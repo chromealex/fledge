@@ -682,7 +682,7 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     for site in w.sites.iter().filter(|s| k.drops.contains_key(&s.stmt)) {
         let (Target::Loop(t) | Target::OuterOr(t)) = k.stores[&site.stmt] else { continue };
         let Some((l, _)) = site.place else { continue };
-        let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+        let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         s.node(p.place(l));
         frees.entry(t).or_default().extend(s.at.into_keys());
         let after = site.around.iter().skip_while(|l| k.loops.get(*l) != Some(&t)).skip(1);
@@ -697,7 +697,7 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
         let e = site.value as *const Expr;
         let to = k.outs.get(&e).map(|d| &d.0).or_else(|| w.conditional.get(&e).and_then(|(b, _)| k.discard.get(b)).map(|d| &d.1));
         let (Some(Target::Loop(t) | Target::OuterOr(t)), Some((ty, key))) = (to, taken(site.value)) else { continue };
-        let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+        let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         s.node(ty);
         if key {
             s.node(&Ty::Str);
@@ -829,7 +829,7 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
         if !matches!(&l.k, EK::Field(..) | EK::Index(..)) || matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) {
             continue;
         }
-        let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+        let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         if s.node(p.place(l)) == 0 {
             continue;
         }
@@ -843,7 +843,7 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
         if !matches!(&site.value.k, EK::Call(_, _, a, _) if matches!(a[0].ty, Ty::Arr(_))) || p.is_value(ty) || ty.is_128() {
             continue;
         }
-        let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+        let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         if s.node(ty) == 0 {
             continue;
         }

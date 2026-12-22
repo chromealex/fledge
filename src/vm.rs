@@ -244,7 +244,8 @@ struct Bc<'c, 'a> {
 
 /// Bytecode for function `i`, or None where the tree interpreter must run it.
 pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
-    if std::env::var_os("FLEDGE_TREE").is_some() {
+    // a program with `delete` (src/delete.rs) runs as closures: the regions of bytecode have no lists of freed places
+    if std::env::var_os("FLEDGE_TREE").is_some() || c.p.has_delete() {
         return None;
     }
     assert_eq!(unsafe { fvm_nops() }, o::COUNT, "vm.c and vm.rs have other instructions");

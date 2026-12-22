@@ -128,6 +128,14 @@ extern "C" {
     fn tn_drop_in(s: P, old: P, shape: *const i32);
     fn tn_keep_new(text: P, s: P) -> P;
     fn tn_release(m: P);
+    fn tn_del_in() -> i64;
+    fn tn_del_out(i: i64);
+    fn tn_del_round(i: i64);
+    fn tn_del_close(i: i64);
+    fn tn_del_new(s: P, off: i64, kind: i64) -> P;
+    fn tn_del(p: P, off: i64, kind: i64, line: i64);
+    fn tn_del_opt(p: P, off: i64, kind: i64, line: i64);
+    fn tn_some(s: P, p: P, off: i64) -> P;
     fn tn_objc_pool();
     fn tn_sorter_new(a: P, size: i64) -> P;
     fn tn_sorter_next(q: P, yes: i64) -> i64;
@@ -1105,6 +1113,31 @@ impl Deny {
     }
 }
 
+/// Memory that a function or a loop frees: where it began (`tn_mark`), and in a program with `delete` (src/delete.rs)
+/// its number for the runtime.
+#[derive(Clone, Copy)]
+struct Region(P, i64);
+impl Region {
+    const NONE: Region = Region(std::ptr::null_mut(), -1);
+    fn new(del: bool) -> Region {
+        unsafe { Region(tn_mark(), if del { tn_del_in() } else { -1 }) }
+    }
+    /// Frees what was made in it; it goes on.
+    fn free(self) {
+        unsafe {
+            tn_release(self.0);
+            if self.1 >= 0 {
+                tn_del_round(self.1);
+            }
+        }
+    }
+    fn end(self) {
+        if self.1 >= 0 {
+            unsafe { tn_del_out(self.1) }
+        }
+    }
+}
+
 /// Aligned constant data, with room for a trailing zero.
 type Constant = Arc<[u64]>;
 
@@ -1216,13 +1249,15 @@ impl<'a> C<'a> {
         let body: S = if self.facts.tidy[i] {
             // frees what the call made when it returns, and pops its autorelease pool (spec/modules/objc.md)
             let pool = self.facts.objc(i);
+            let del = self.p.has_delete();
             Box::new(move |m| {
-                let mark = unsafe { tn_mark() };
+                let mark = Region::new(del);
                 if pool {
                     unsafe { tn_objc_pool() };
                 }
                 let r = body(m);
-                unsafe { tn_release(mark) };
+                mark.free();
+                mark.end();
                 r
             })
         } else {
@@ -1272,15 +1307,16 @@ impl<'a> C<'a> {
         let EK::Field(owner, _, _, field) = &l.k else { unreachable!() };
         let Ty::Struct(s) = owner.ty else { unreachable!() };
         let off = self.p.structs[s].at.off[*field] as usize;
-        let (a, z, item, value, tail) = (self.expr(from), self.expr(end), self.expr(owner), self.expr(r), self.stmt(&body[1], &body[..1]));
+        let (a, z, item, value, tail) = (self.expr(from), self.expr(end), self.object(owner), self.expr(r), self.stmt(&body[1], &body[..1]));
         let shape = crate::own::shape(self.p, &Ty::Str, &Default::default());
+        let del = self.p.has_delete();
         Box::new(move |m| unsafe {
             let (mut i, z) = (a(m), z(m));
             if i >= z { return Flow::Next; }
             let mut slot = [0u64; 16]; // tn_side, as in clif.rs
             let side = slot.as_mut_ptr().cast();
             tn_side_enter_f(side);
-            let mark = tn_mark();
+            let mark = Region::new(del);
             while i < z {
                 m.tick(ln);
                 m.put(id, i);
@@ -1290,11 +1326,12 @@ impl<'a> C<'a> {
                 wr(place, tn_keep_new(text, side));
                 let flow = tail(m);
                 debug_assert!(matches!(flow, Flow::Next));
-                tn_release(mark);
+                mark.free();
                 tn_side_round(side);
                 i += 1;
             }
             tn_side_exit(side);
+            mark.end();
             Flow::Next
         })
     }
@@ -1582,7 +1619,25 @@ impl<'a> C<'a> {
         }
     }
 
+    /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
+    fn object(&mut self, x: &Expr) -> E {
+        let v = self.expr(x);
+        self.live(x, v)
+    }
+    fn live(&self, x: &Expr, v: E) -> E {
+        let Ty::Struct(s) = x.ty else { return v };
+        let Some(off) = self.p.mark_at(s, false) else { return v };
+        let (at, ln) = (off as usize + 4, x.sp.line as i64);
+        Box::new(move |m| {
+            let p = v(m);
+            if unsafe { *(ptr(p).add(at) as *const u32) } != 0 {
+                fail(35, ln, 0, 0);
+            }
+            p
+        })
+    }
     fn stmt(&mut self, s: &Stmt, prior: &[Stmt]) -> S {
+        let del = self.p.has_delete();
         let prev = prior.last();
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
@@ -1635,24 +1690,28 @@ impl<'a> C<'a> {
                 let (c, body) = (self.expr(c), self.block(body));
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
-                    let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let mark = if clean { Region::new(del) } else { Region::NONE };
                     while c(m) != 0 {
                         m.tick(ln);
                         if clean {
-                            unsafe { tn_release(mark) };
+                            mark.free();
                             if pool {
                                 unsafe { tn_objc_pool() };
                             }
                         }
                         match body(m) {
-                            Flow::Return => return Flow::Return,
+                            Flow::Return => {
+                                mark.end();
+                                return Flow::Return;
+                            }
                             Flow::Break => break,
                             _ => {}
                         }
                     }
                     if clean {
-                        unsafe { tn_release(mark) };
+                        mark.free();
                     }
+                    mark.end();
                     Flow::Next
                 })
             }
@@ -1677,19 +1736,20 @@ impl<'a> C<'a> {
                         // A full stack may allocate a new buffer even when
                         // the element is immediately popped. Keep that round.
                         let spare = n < unsafe { *(ptr(a) as *const i32).add(1) as i64 };
-                        let mark = spare.then(|| unsafe { tn_mark() });
+                        let mark = spare.then(|| Region::new(del));
                         let flow = body(m);
                         if let Some(mark) = mark {
                             if flow == Flow::Next && unsafe { len(a) } == n {
-                                unsafe { tn_release(mark) };
+                                mark.free();
                             }
+                            mark.end();
                         }
                         flow
                     })
                 } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
-                    let mut mark = if rounds { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let mut mark = if rounds { Region::new(del) } else { Region::NONE };
                     let build_until = period.filter(|p| p.build > 0).map(|p| i + p.build as V);
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
                     while less(i) {
@@ -1697,22 +1757,29 @@ impl<'a> C<'a> {
                         m.put(id, i);
                         // Release the prefix once more before the first retained store.
                         if rounds && period.is_none_or(|p| i <= z - p.keep as V) {
-                            if build_until.is_some_and(|last| i <= last) { mark = unsafe { tn_mark() }; }
-                            unsafe { tn_release(mark) };
+                            if build_until.is_some_and(|last| i <= last) {
+                                mark.end();
+                                mark = Region::new(del);
+                            }
+                            mark.free();
                             if pool {
                                 unsafe { tn_objc_pool() };
                             }
                         }
                         match body(m) {
-                            Flow::Return => return Flow::Return,
+                            Flow::Return => {
+                                mark.end();
+                                return Flow::Return;
+                            }
                             Flow::Break => break,
                             _ => {}
                         }
                         i += 1;
                     }
                     if clean {
-                        unsafe { tn_release(mark) };
+                        mark.free();
                     }
+                    mark.end();
                     Flow::Next
                 })
             }
@@ -1731,7 +1798,7 @@ impl<'a> C<'a> {
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let x = x(m);
-                    let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let mark = if clean { Region::new(del) } else { Region::NONE };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
                         m.tick(ln);
@@ -1742,7 +1809,7 @@ impl<'a> C<'a> {
                             }
                         };
                         if clean {
-                            unsafe { tn_release(mark) };
+                            mark.free();
                             if pool {
                                 unsafe { tn_objc_pool() };
                             }
@@ -1753,15 +1820,19 @@ impl<'a> C<'a> {
                         }
                         m.put(id, v);
                         match body(m) {
-                            Flow::Return => return Flow::Return,
+                            Flow::Return => {
+                                mark.end();
+                                return Flow::Return;
+                            }
                             Flow::Break => break,
                             _ => {}
                         }
                         i += 1;
                     }
                     if clean {
-                        unsafe { tn_release(mark) };
+                        mark.free();
                     }
+                    mark.end();
                     Flow::Next
                 })
             }
@@ -1883,7 +1954,7 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(s) = x.ty else { unreachable!() };
                 let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
-                let x = self.expr(x);
+                let x = self.object(x);
                 match op {
                     Some(op) => {
                         let u = self.update(op, &t, r, ln);
@@ -2095,6 +2166,14 @@ impl<'a> C<'a> {
                 let v = self.tag(*v);
                 Box::new(move |_| v)
             }
+            EK::Variant(i, v, args) if self.p.boxed_in(*i, *v) => {
+                let Ty::Struct(s) = self.p.enums[*i].variants[*v].tys[0] else { unreachable!() };
+                let (x, off) = (self.expr(&args[0]), self.p.mark_at(s, false).unwrap());
+                Box::new(move |m| {
+                    let p = ptr(x(m));
+                    unsafe { tn_some(std::ptr::null_mut(), p, off) as usize as V }
+                })
+            }
             EK::Variant(i, v, args) => {
                 let of = &self.p.enums[*i].variants[*v];
                 let (tys, offs, size, tag) = (of.tys.clone(), of.at.off.clone(), of.at.size, *v as i32);
@@ -2294,7 +2373,7 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(s) = x.ty else { unreachable!() };
                 let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
-                let x = self.opnd(x, false);
+                let x = if self.p.structs[s].del { O::E(self.object(x)) } else { self.opnd(x, false) };
                 by_kind!(t, K => load_field::<K>(x, off))
             }
             EK::Array(v) => {
@@ -2318,6 +2397,7 @@ impl<'a> C<'a> {
                 let Ty::Struct(s) = e.ty else { unreachable!() };
                 let of = &self.p.structs[s];
                 let (size, tys, offs) = (of.at.size.max(8), of.tys.clone(), of.at.off.clone());
+                let (del, kind) = (self.p.mark_at(s, false), s as i64);
                 let vs: Vec<(usize, E)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &tys[i.idx]))).collect();
                 Box::new(move |m| {
                     // values past the 16th wait on the stack (see push_all)
@@ -2332,7 +2412,10 @@ impl<'a> C<'a> {
                         }
                     }
                     unsafe {
-                        let p = tn_alloc(size);
+                        let p = match del {
+                            Some(off) => tn_del_new(std::ptr::null_mut(), off, kind),
+                            None => tn_alloc(size),
+                        };
                         for (k, (i, _)) in vs.iter().enumerate() {
                             set(&tys[*i], p.add(offs[*i] as usize), if k < 16 { vals[k] } else { m.stack[at + k - 16] });
                         }
@@ -2456,6 +2539,7 @@ impl<'a> C<'a> {
         };
         let info = self.facts.expr(body);
         let clean = info.pure && info.makes && scalar(&rt);
+        let del = self.p.has_delete();
         let var = ps[0].2;
         let body = if b == B::Map { self.stored(body, &out_t) } else { self.expr(body) };
         let sum_t = if b == B::Count { Ty::Long } else { ty.clone() };
@@ -2474,13 +2558,13 @@ impl<'a> C<'a> {
                 B::All => 1,
                 _ => 0,
             };
-            let mark = if clean { tn_mark() } else { std::ptr::null_mut() };
+            let mark = if clean { Region::new(del) } else { Region::NONE };
             let mut i = 0;
             while i < len(x) {
                 let item = get(&t, data(x).add(i as usize * size as usize));
                 m.put(var, item);
                 if clean {
-                    tn_release(mark);
+                    mark.free();
                 }
                 let r = body(m);
                 match b {
@@ -2507,8 +2591,9 @@ impl<'a> C<'a> {
                 i += 1;
             }
             if clean {
-                tn_release(mark);
+                mark.free();
             }
+            mark.end();
             match b {
                 B::SortBy => {
                     tn_sort_keys(ptr(x), size, ptr(out), kind);
@@ -2885,6 +2970,18 @@ impl<'a> C<'a> {
             B::Min | B::Max => {
                 let op = if b == B::Min { Op::Lt } else { Op::Gt };
                 two!(|x, y| if cmp(op, &ty, y, x) { y } else { x })
+            }
+            B::Delete => {
+                let (opt, s) = self.p.deletes_struct(&args[0].ty);
+                let (off, kind) = (self.p.mark_at(s, false).unwrap(), s as i64);
+                one!(|a| {
+                    if opt {
+                        tn_del_opt(ptr(a), off, kind, ln);
+                    } else {
+                        tn_del(ptr(a), off, kind, ln);
+                    }
+                    0
+                })
             }
             B::Sort => {
                 let k = item.kind();
@@ -3339,7 +3436,10 @@ pub fn mark() -> usize {
     unsafe { tn_mark() as usize }
 }
 pub fn release(m: usize) {
-    unsafe { tn_release(m as P) }
+    unsafe {
+        tn_release(m as P);
+        tn_del_close(-1);
+    }
 }
 /// Bytes that this thread may hold from now on, for one call; 0: no limit (see tn_limit_memory).
 pub fn limit_memory(max: i64) {

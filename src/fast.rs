@@ -1459,6 +1459,7 @@ impl C<'_> {
         }
         // what one item needed can be freed, unless it is in the result
         let clean = info.makes && (sink != Sink::Items || p.steps.iter().all(|s| scalar(&s.body.ty)));
+        let (mut round, mut end) = (String::new(), String::new()); // the region, for `delete`
         // Float sums depend on the order, so only their items can be worked out in parallel, when that is most of the work.
         let floats = sink == Sink::Sum && ty.is_float();
         let short = matches!(sink, Sink::Any | Sink::All);
@@ -1497,6 +1498,7 @@ impl C<'_> {
             self.part = true;
             if clean {
                 self.line(format!("char *m{n} = tn_mark();"));
+                (round, end) = self.region();
             }
             let kept = if sink == Sink::Items || floats { Sink::Items } else { sink };
             match kept {
@@ -1506,11 +1508,11 @@ impl C<'_> {
             }
             self.line(format!("for (int64_t i{n} = lo; i{n} < hi; i{n}++) {{"));
             if clean {
-                self.line(format!("tn_release(m{n});"));
+                self.line(format!("tn_release(m{n});{round}"));
             }
-            self.steps(&p, b, kept, n, &first, packed, "{ *acc = 1; return; }");
+            self.steps(&p, b, kept, n, &first, packed, &format!("{{ *acc = 1;{end} return; }}"));
             if clean {
-                self.line(format!("tn_release(m{n});"));
+                self.line(format!("tn_release(m{n});{end}"));
             }
             match kept {
                 Sink::Items if packed => self.line(format!("*acc = k{n} - base;")),
@@ -1547,15 +1549,16 @@ impl C<'_> {
         }
         if clean {
             self.line(format!("char *m{n} = tn_mark();"));
+            (round, end) = self.region();
         }
         self.line(format!("for (int64_t i{n} = 0; i{n} < n{n}; i{n}++) {{"));
         if clean {
-            self.line(format!("tn_release(m{n});"));
+            self.line(format!("tn_release(m{n});{round}"));
         }
         let found = format!("{{ t{n} = {}; break; }}", (sink == Sink::Any) as i32);
         self.steps(&p, b, sink, n, &first, packed, &found);
         if clean {
-            self.line(format!("tn_release(m{n});"));
+            self.line(format!("tn_release(m{n});{end}"));
         }
         if packed && sink == Sink::Items {
             self.line(format!("t{n}->len = k{n};"));
@@ -1644,7 +1647,8 @@ impl C<'_> {
         let work = std::mem::replace(&mut self.o, before);
         let i = self.facts.expr(body);
         let (mark, free) = if i.makes { ("char *m = tn_mark();\n", "tn_release(m);\n") } else { ("", "") };
-        self.top += &format!("{c}}} c{n};\n{w}{mark}{work}uint8_t r = {r};\n{free}return r;\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
+        let (begin, end) = if i.makes && self.p.has_delete() { ("int64_t dr = tn_del_in();\n", "tn_del_out(dr);\n") } else { ("", "") };
+        self.top += &format!("{c}}} c{n};\n{w}{mark}{begin}{work}uint8_t r = {r};\n{free}{end}return r;\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
         let par = !i.fails && i.cost.is_some();
         self.line(format!("c{n} q{n} = {{ {init} }};\ns{n}(&q{n}, {x}, {});", par as i32));
     }

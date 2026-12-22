@@ -16,6 +16,7 @@ extern "C" {
     fn tn_tasks_over() -> i32;
     fn tn_mark() -> *mut u8;
     fn tn_release(m: *mut u8);
+    fn tn_del_close(i: i64);
 }
 
 /// `fledge test --seed N --cases N`
@@ -84,7 +85,7 @@ impl Runner<'_> {
         unsafe { fledge_prop_start(0, self.size, choices.as_ptr(), choices.len() as i64) };
         let r = self.once();
         let used = Self::used();
-        unsafe { tn_release(m) };
+        unsafe { free(m) };
         let e = r?;
         (unsafe { fledge_prop_rejected() } == 0 && kind(&e) == want).then_some((used, e))
     }
@@ -219,6 +220,11 @@ impl Runner<'_> {
 }
 
 /// Runs a test once; if it draws values with `prop`, runs it as a property test.
+/// Frees what a case made, and the lists of its deleted structs (src/delete.rs)
+unsafe fn free(m: *mut u8) {
+    tn_release(m);
+    tn_del_close(-1);
+}
 pub fn test(run: &mut dyn FnMut() -> *const c_char, o: Opts, list_all: bool) -> Outcome {
     let base = o.seed.unwrap_or_else(new_seed);
     let seed = |k: i64| mix(base ^ mix(k as u64));
@@ -256,7 +262,7 @@ pub fn test(run: &mut dyn FnMut() -> *const c_char, o: Opts, list_all: bool) -> 
         }
         k += 1;
         r.size = (k * 100 / cases).min(100);
-        unsafe { tn_release(m) };
+        unsafe { free(m) };
         unsafe { tn_quiet(1) };
         unsafe { fledge_prop_start(seed(k), r.size, std::ptr::null(), 0) };
         err = r.once();
@@ -264,12 +270,12 @@ pub fn test(run: &mut dyn FnMut() -> *const c_char, o: Opts, list_all: bool) -> 
         unsafe { tn_quiet(0) };
     }
     let Some(e) = err else {
-        unsafe { tn_release(m) };
+        unsafe { free(m) };
         unsafe { fledge_prop_stop() };
         let extra = if list_all { format!(",\"cases\":{passed}") } else { String::new() };
         return Outcome { err: None, extra };
     };
-    unsafe { tn_release(m) };
+    unsafe { free(m) };
     // shrink quietly, then run the simplest case once more with its output
     let want = kind(&e);
     unsafe { tn_quiet(1) };

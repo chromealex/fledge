@@ -1872,6 +1872,8 @@ typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; struct tn_le
 typedef struct tn_lent { tn_arena a; tn_bigrec *rec; struct tn_lent *up; } tn_lent;
 TN_FAR void tn_arena_free(tn_arena *a);
 static void tn_dels_free(struct tn_dels *d);
+TN int64_t tn_del_open(void);
+TN void tn_del_close(int64_t i);
 // whether p is in this arena, in a block of its own that the arena lists, or in a loan to it
 static int tn_arena_has(const tn_arena *a, const void *p) {
     for (tn_chunk *c = a->chunk; c; c = c->before) if ((const char *)p > (const char *)c && (const char *)p < c->end) return 1;
@@ -4618,6 +4620,14 @@ TN void tn_del_out(int64_t i) {
     while (d->n > i) tn_dregion_clear(&d->v[--d->n]);
 }
 TN void tn_del_round(int64_t i) { tn_del_out(i); tn_ar.dels->n = i + 1; }
+// The same for memory that the runtime itself frees, for programs with and without `delete`: gives -1 without, and
+// then all lists end that came since.
+TN int64_t tn_del_open(void) { return tn_ar.dels ? tn_del_in() : -1; }
+TN void tn_del_close(int64_t i) {
+    if (!tn_ar.dels) return;
+    tn_del_out(i < 0 ? 0 : i);
+    if (i < 0) tn_ar.dels->n = 1;
+}
 // after an error that was caught: the regions of the functions it left (their frames lie below)
 static void tn_dels_back(const char *frame) {
     tn_dels *d = tn_ar.dels;
@@ -5930,7 +5940,7 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 // what it keeps outlives the region of the code below it. Tidy functions and loops free in it as anywhere. An arena
 // is used again by later callbacks, of any thread; nested ones take another. The keep loops of the code below (sides)
 // are not those of the callback. Large data that it makes for older arrays and maps: see tn_loose_add.
-typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees, nheld, held_cap; void **held; } tn_cb;
+typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees, nheld, held_cap; void **held; int64_t dels; } tn_cb;
 TN_VAR pthread_mutex_t tn_cb_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_cb *tn_cb_spare;
 TN_TLS(tn_cb *, tn_cb_top, )
@@ -5951,6 +5961,7 @@ TN void tn_cb_enter(void *fn, void *ret) {
     c->sides = tn_sides; tn_sides = 0;
     __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
     c->mark = tn_mark();
+    c->dels = tn_del_open();
 }
 #ifdef TN_ASAN
 // whether p lies in an arena of the code that the callbacks of this thread interrupted
@@ -5991,6 +6002,7 @@ TN void *tn_cb_leave(void *result) {
     if (c->frees) {
         result = tn_objc_hold(result);
         tn_release(c->mark);
+        tn_del_close(c->dels);
         tn_objc_unhold(result);
     }
     while (c->nheld) tn_objc_drop_one(c->held[--c->nheld]); // a dealloc may call back, with a tn_cb of its own
@@ -6655,7 +6667,7 @@ static void tn_work_on(tn_group *g) {
                 // small at first: many parts of deep recursion keep little, and malloc keeps small blocks for reuse
                 if (!loan.chunk) {
                     tn_chunk *c = tn_gspare_take(2);
-                    if (c) { c->before = 0; loan.chunk = c; loan.cur = (char *)(c + 1); loan.end = c->end; loan.bigs = 0; loan.loans = 0; }
+                    if (c) { c->before = 0; loan.chunk = c; loan.cur = (char *)(c + 1); loan.end = c->end; loan.bigs = 0; loan.loans = 0; loan.dels = 0; }
                     else tn_arena_sized(&loan, TN_LOAN_FIRST);
                 }
                 tn_arena_get(&mine);
@@ -6669,8 +6681,10 @@ static void tn_work_on(tn_group *g) {
                 loaned = 1;
             } else if (!g->keeps) {
                 char *m = tn_mark();
+                int64_t dels = tn_del_open();
                 err = tn_part_guarded(g, p);
                 tn_release(m);
+                tn_del_close(dels);
             } else err = tn_part_guarded(g, p);
         }
         if (err) {
@@ -8257,8 +8271,10 @@ static void tn_job_part(tn_group *grp) {
         if (j->keeps) err = tn_run_guarded(j->cl, 0, 0, 0, 0);
         else {
             char *m = tn_mark();
+            int64_t dels = tn_del_open();
             err = tn_run_guarded(j->cl, 0, 0, 0, 0);
             tn_release(m);
+            tn_del_close(dels);
         }
     }
     if (err) {
@@ -8529,14 +8545,14 @@ TN_TLS(const char *, tn_lib_by, ) // the exported function whose call made the c
 TN_TLS(const char *, tn_lib_fn, ) // the exported function being entered (set by its wrapper)
 #define tn_lib_fn TN_TL(tn_lib_fn)
 TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "geo_"
-typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; } tn_lib_arena;
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; struct tn_dels *dels; } tn_lib_arena;
 TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
 #define tn_lib_other TN_TL(tn_lib_other)
 static void tn_lib_swap(void) {
     tn_lib_arena a = tn_lib_other;
-    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans };
+    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans, tn_ar.dels };
     tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
-    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans;
+    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans; tn_ar.dels = a.dels;
 }
 #ifdef TN_ASAN
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
@@ -8754,6 +8770,7 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
             tn_lib_by = tn_lib_fn;
             tn_lib_by_gen = ++tn_lib_gen;
         } else tn_release(tn_lib_base);
+        tn_del_close(-1);
     }
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
@@ -8816,8 +8833,10 @@ TN void tn_lib_thread_end(void) {
     tn_lib_graves = 0;
     tn_lib_grave0 = 0;
     tn_release(0);
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
     tn_lib_swap();
     tn_release(0);
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
     memset(&tn_lib_other, 0, sizeof tn_lib_other);
     tn_thread_buffers();
     tn_lib_ready = 0;
@@ -9056,6 +9075,7 @@ typedef struct tn_co {
     char *cur, *end;
     tn_chunk *chunk;
     tn_bigrec *bigs;
+    struct tn_dels *dels;
     int64_t lim_max, lim_used;
     char *lim_base;
     sigjmp_buf jmp;
@@ -9073,7 +9093,7 @@ typedef struct tn_co {
 } tn_co;
 #define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
 static void tn_co_swap(tn_co *c) {
-    TN_SWAP(c->cur, tn_cur); TN_SWAP(c->end, tn_end); TN_SWAP(c->chunk, tn_now_chunk); TN_SWAP(c->bigs, tn_bigs);
+    TN_SWAP(c->cur, tn_cur); TN_SWAP(c->end, tn_end); TN_SWAP(c->chunk, tn_now_chunk); TN_SWAP(c->bigs, tn_bigs); TN_SWAP(c->dels, tn_ar.dels);
     TN_SWAP(c->lim_max, tn_lim_max); TN_SWAP(c->lim_used, tn_lim_used); TN_SWAP(c->lim_base, tn_lim_base);
     TN_SWAP(c->catching, tn_catching);
     sigjmp_buf j; memcpy(j, c->jmp, sizeof j); memcpy(c->jmp, tn_jmp, sizeof j); memcpy(tn_jmp, j, sizeof j);
@@ -9088,6 +9108,7 @@ static void tn_co_body(tn_co *c) {
     c->f(c->arg);
     tn_work_end(&c->work);
     tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
     c->done = 1;
 }
 #ifdef _WIN32
