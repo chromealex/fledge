@@ -485,6 +485,8 @@ fn naga_word(n: &str) -> bool {
 
 struct E<'a> {
     p: &'a Prog,
+    /// struct_map(p, true), made once
+    structs: &'a HashMap<String, Vec<(String, G)>>,
     t: Target,
     out: String,
     tmp: usize,
@@ -646,7 +648,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), inline: HashSet::new(), hoist: vec![], names: HashSet::new() };
+    let mut e = E { p, structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), inline: HashSet::new(), hoist: vec![], names: HashSet::new() };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -1305,7 +1307,7 @@ impl E<'_> {
                         // a uniform struct read in several places: one load, and its fields taken from the value. naga
                         // writes a pointer and a load for each field read from the variable; not with an array in it,
                         // which a value can only index by constants
-                        if *k == PKind::Uniform && matches!(&x.g, G::St(_)) && reads(&f.body, &x.name) > 1 && !has_array(&x.g, &struct_map(p, true)) {
+                        if *k == PKind::Uniform && matches!(&x.g, G::St(_)) && reads(&f.body, &x.name) > 1 && !has_array(&x.g, self.structs) {
                             pre.push(format!("let {id} = {glob};"));
                             self.rename.insert(x.name.clone(), id.clone());
                         }
@@ -1361,14 +1363,14 @@ impl E<'_> {
             let _ = writeln!(self.out, "    {l}");
         }
         // without the checks of the lengths of fixed arrays, which lowering puts first for the CPU
-        let structs = struct_map(p, true);
+        let structs = self.structs;
         let checks: usize = en
             .params
             .iter()
             .map(|x| match (&x.kind, &x.g) {
                 (PKind::UniformArr(_) | PKind::Table(_), _) => 1,
-                (_, G::Buf(t)) => layout::lengths(t, &structs).len(),
-                (_, g) => layout::lengths(g, &structs).len(),
+                (_, G::Buf(t)) => layout::lengths(t, structs).len(),
+                (_, g) => layout::lengths(g, structs).len(),
             })
             .sum();
         self.block(&f.body[checks..], 1);
@@ -1519,6 +1521,7 @@ impl E<'_> {
                 let v = self.ex(v);
                 self.ind(d);
                 let kw = if *mutable || self.written.contains(n) || matches!(t, Ty::Arr(_)) { "var" } else { "let" };
+                let v = strip(&v);
                 let line = if m { format!("{} = {v};", self.decl(n, &t)) } else { format!("{kw} {} = {v};", self.decl(n, &t)) };
                 let _ = writeln!(self.out, "{line}");
             }
@@ -1544,7 +1547,7 @@ impl E<'_> {
             SK::Assign(pl, op, v) => {
                 let (p, v) = (self.place(pl), self.ex(v));
                 let o = op.map_or("", |o| lower::op_sym(o));
-                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { format!("u32({v})") } else { v };
+                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { format!("u32({})", strip(&v)) } else { strip(&v).to_string() };
                 self.ind(d);
                 let _ = writeln!(self.out, "{p} {o}= {v};");
             }
@@ -1815,6 +1818,11 @@ impl E<'_> {
             }
             EK::Bin(op, ea, eb) => {
                 let (mut a, mut b) = (self.ex(ea), self.ex(eb));
+                // the parentheses that the order of operations makes needless, as a person writes it: a + b * c, a * b / c
+                // (the same tree; the right side keeps them at the same level, a - (b - c))
+                if let Some(p) = arith(*op) {
+                    (a, b) = self.unparen(p, ea, a, eb, b);
+                }
                 // an int or u32 next to an i64 or u64 becomes one (WGSL mixes no types)
                 let (ga, gb) = (self.gty(&ea.ty), self.gty(&eb.ty));
                 let wide = |g: &G| g.kind().is_some_and(S::wide);
@@ -2126,6 +2134,28 @@ impl E<'_> {
         }
     }
 
+    /// The level of +, -, * or / (arith) of an operation of numbers or of vectors, None for others
+    fn level(&self, e: &Expr) -> Option<u8> {
+        match &e.k {
+            EK::Bin(o, ..) => arith(*o),
+            EK::Call(_, _, _, Callee::User(j)) => match self.p.funcs[*j].name.strip_prefix("shader_")?.split('_').next()? {
+                "add" | "sub" => Some(1),
+                "mul" | "div" => Some(2),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// a and b, the two sides of an operation of level p, without the parentheses that the order of operations makes
+    /// needless, as a person writes it: a + b * c, a * b / c (the same tree; the right side keeps them at the same
+    /// level, a - (b - c))
+    fn unparen(&self, p: u8, ea: &Expr, a: String, eb: &Expr, b: String) -> (String, String) {
+        let a = if self.level(ea).is_some_and(|q| q >= p && q > 0) { strip(&a).to_string() } else { a };
+        let b = if self.level(eb).is_some_and(|q| q > p && q > 0) { strip(&b).to_string() } else { b };
+        (a, b)
+    }
+
     fn helper(&mut self, r: &str, args: &[Expr], ty: &Ty) -> String {
         let m = self.msl();
         let parts: Vec<&str> = r.split('_').collect();
@@ -2142,7 +2172,9 @@ impl E<'_> {
                     "div" => "/",
                     _ => "%",
                 };
-                format!("({} {o} {})", a[0], a[1])
+                let p = if matches!(o, "+" | "-") { 1 } else { 2 };
+                let (l, r) = if o == "%" { (a[0].clone(), a[1].clone()) } else { self.unparen(p, &args[0], a[0].clone(), &args[1], a[1].clone()) };
+                format!("({l} {o} {r})")
             }
             "neg" => format!("(-{})", a[0]),
             // wrapping, rounding and reading of the CPU: the GPU does them by itself
@@ -2363,6 +2395,17 @@ pub fn uses_f16(w: &str) -> bool {
 }
 
 /// `x` without the outer parentheses that `ex` puts around operators.
+/// The level of +, -, * and / (and of a comparison, 0, as a parent only), for leaving out parentheses: higher binds
+/// first. None for the others, whose parentheses stay.
+fn arith(op: Op) -> Option<u8> {
+    match op {
+        Op::Mul | Op::Div => Some(2),
+        Op::Add | Op::Sub => Some(1),
+        Op::Lt | Op::Le | Op::Gt | Op::Ge => Some(0),
+        _ => None,
+    }
+}
+
 fn strip(x: &str) -> &str {
     if x.starts_with('(') && x.ends_with(')') {
         let inner = &x[1..x.len() - 1];
