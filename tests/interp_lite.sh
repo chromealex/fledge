@@ -96,7 +96,9 @@ peak() { python3 -c 'import resource, subprocess, sys
 subprocess.run(sys.argv[1:], stdout=subprocess.DEVNULL)
 r = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
 print("%.2f MB" % (r / (1 << 20 if sys.platform == "darwin" else 1 << 10)))' "$@"; }
-echo "peak memory of hello: $(peak "$fledge" run --interpret "$tmp/h.fdg"), without fledge-interp $(peak "$tmp/i/bin/fledge" run --interpret "$tmp/h.fdg")"
+p="peak memory of hello: $(peak "$fledge" run --interpret "$tmp/h.fdg"), without fledge-interp $(peak "$tmp/i/bin/fledge" run --interpret "$tmp/h.fdg")"
+# run.sh shows only SKIP lines of a script that passes
+[ "$(uname -s)" = Darwin ] && echo "$p" || echo "SKIP a limit for the memory: only macOS counts it from the exec on; here the $p"
 out=$("$interp" x.fdg 2>&1); [ $? = 2 ] && [[ "$out" == *"is a part of fledge"* ]] || fail "fledge-interp alone: $out"
 # the list that keeps the start-up code together names the functions of this build: a new version, dependency or rustc
 # renames all; with another rustc than the one in its first line it does nothing, which costs memory but is no error
