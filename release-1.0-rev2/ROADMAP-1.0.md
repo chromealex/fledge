@@ -64,6 +64,9 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Added 20 Dec: Check index validation, public search and installation by name in a clean project. Test the locked build offline. Live changes still require approval.
 - Workstream: `proposed: package-security`
 - State, 19 Dec: open. Done: tests/package_security.sh, packages.sh, registry.sh, index_repo.sh, fs_links.sh and package_capabilities.sh; on Linux in run 50497222649. Missing: a green Windows run of them; letter case and Unicode in names; flushing and locks of the package store; a threat model judged by someone other than its author.
+- State, 22 Dec: done. The threat model was reviewed by an agent that did not write it (d45b070f; the owner accepted it):
+  a git package with index dependencies must name its index (FDG0027), `fledge publish` takes only tracked files of a git
+  repository, look-alike names are refused for git packages too (83ec6989). The runs on the release commit belong to 24.
 - State, 22 Dec: Windows x64 and arm64 run every package script, the package parts of internal.sh and iface_files.sh too (CI run 50915295412, green there). Names in upper case or with letters outside a-z are refused everywhere with the reason (U+0458, `json`). add, remove, update, fetch and vendor of one project take turns: eight `fledge add` at once had kept one of eight (10cf2b76). Missing: the threat model judged by someone other than its author; these runs on the release commit.
 - State, 22 Dec (outside review): the threat model was checked against src/pkg.rs by someone other than its author. Two gaps found and closed (d45b070f): a git package with dependencies of an index must name its index, and `publish` refuses outside git. Also look-alike names of git packages and five statements of the model corrected (83ec6989). Missing: these runs on the release commit.
 
@@ -168,8 +171,10 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 24. Final acceptance (P0)
 
-- [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks with a win or tie in every comparison, readiness report, explicit owner approval before tag/publish.
-- Run `python3 bench/losses.py --require-first --allow-ties` on all tables and charts. A difference of at most 3% of the larger magnitude counts as a tie.
+- [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks, readiness report, explicit owner approval before tag/publish.
+- 24.2 (the owner, 22 Dec): the benchmarks are measured on the release commit and every lost row is reported in
+  bench/LOSSES.md with its reason; winning or tying every row is no longer a condition of the tag. Rows still lost go to 1.1.
+  `python3 bench/losses.py --require-first --allow-ties` shows how far that goal is.
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
 - 24.5, 22 Dec: PREVIEW = True stays until the release commit; release.yml refuses the tag of a final version while it is set (tests/site.sh checks that step). Setting it to False goes into the release commit with the owner's go-ahead, since the site deploys on every push to main.
@@ -241,13 +246,26 @@ The owner's decisions of 21 Dec, word for word in HANDOFF.md, change these stage
 
 - 23, 24. The release is a git tag only. Signing and notarization (23.2) move to 1.x; nothing is published.
   The archives are still built, tested and installed by release.yml on the tag (23.1, 24.4).
-- 24.2 is unchanged: every comparison won or tied before the tag (`bench/losses.py --require-first --allow-ties`).
+- 24.2 changed on 22 Dec (see the decisions of 22 December): the tag no longer waits for every comparison.
 - 10, 11, 12. WARP, software renderers and phone emulators are enough. Intel Macs are checked on CI's Intel runners
   and under Rosetta; no Intel Mac with its own GPU is needed.
 - 04. The third step of memory is in 1.0, due 28 Dec.
 - 05, 06. Threads stay preview in 1.0; stable in 1.x after the complete sharing check and the runs on 1 to 128 threads.
 - 07. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0. @verify goes to 1.1 (claude/verify).
   No own ChaCha20.
+
+## Decisions of 22 December
+
+The owner, 22 Dec 08:30 UTC: «Срок - давай сделаем что можем без сдвига, остальное в 1.1».
+
+- The tag stays on 3 to 5 January. What is not ready by then goes to 1.1.
+- 24.2: winning or tying every benchmark row is no longer a condition of the tag; lost rows are reported with a reason.
+- Deadlines: risky changes (compiler, runtime, memory, object layout, maps) in main by the end of 28 Dec; all other work
+  by the end of 30 Dec. From then on only repairs, the random tests (24 hours, and 4 hours of http and websocket) and the
+  release commit.
+- Added to 1.0 on 22 Dec: async handlers with coroutines, the light interpreter, compact objects (steps 1 and 3 of them
+  went to 1.1 the same day), structs from extern fn, additions to `random`, and the algorithm packages (`grid`, `random`,
+  `graphs`, ...). Each of them is in 1.0 only if it is in main by its deadline above.
 
 ## Execution and dependencies
 
@@ -265,17 +283,18 @@ Breaking changes wait for 2.0.
 
 ## Schedule
 
-Estimate of 21 Dec, after the owner's decisions of that day:
+After the owner's decision of 22 Dec (the tag stays on 3 to 5 January):
 
 | When | What |
 |---|---|
 | 22–23 Dec | CI on main green again; native Windows ARM64 |
 | by 28 Dec | memory steps 2 and 3, sharing checks, `std` in internal/, all other work in main |
-| open | every lost benchmark row won or tied: 553 of 1,216 table rows were lost on 21 Dec; the freeze waits for them |
-| 29 Dec | the freeze; bench/final.sh (8 to 9 hours) and CI on the frozen commit |
-| 30–31 Dec | 24 hours of random tests (tools/difffuzz/final.py) without a finding |
-| 1–2 Jan | the evidence (`release_evidence.py check`) and the readiness report (24.3) |
-| after all rows are won or tied | the owner's yes, then the tag v1.0.0 and its release run (24.4) |
+| end of 28 Dec | risky changes in main: compiler, runtime, memory, object layout, maps |
+| end of 30 Dec | all other work in main; what is not there goes to 1.1 |
+| 31 Dec | the freeze; bench/final.sh (8 to 9 hours) and CI on the frozen commit |
+| 31 Dec – 2 Jan | 24 hours of random tests (tools/difffuzz/final.py) and 4 hours of http and websocket, without a finding; only repairs |
+| 2–3 Jan | the evidence (`release_evidence.py check`) and the readiness report (24.3), lost benchmark rows with reasons |
+| 3–5 Jan | the owner's yes, then the tag v1.0.0 and its release run (24.4) |
 
-The dates from the freeze on hold only once the benchmarks are won or tied.
-A finding in the final random tests or a red run on the frozen commit moves the dates: repair, freeze again, repeat.
+The owner's decision of 22 Dec: the tag does not move; what is not ready goes to 1.1. On 22 Dec 417 of 1,228 rows were lost.
+A finding in the final random tests or a red run on the frozen commit is repaired before the tag.

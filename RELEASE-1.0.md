@@ -57,7 +57,8 @@
 
 ## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
 
-- [ ] **First place in every benchmark table** (bench/LOSSES.md: 99 speed rows). Honest wins only: no benchmark-specific
+- [ ] **First place in every benchmark table** (bench/LOSSES.md; a goal, not a condition of the tag since the owner's decision
+      of 22 Dec: rows still lost go to 1.1 with a reason). Honest wins only: no benchmark-specific
       code, no weaker checks; a tie inside the tolerance counts. A row that can't be won honestly (hardware limit, hand
       asm) is reported with the reason, not faked.
 - [ ] **Memory below C and Rust everywhere** (bench/LOSSES.md: 130 peak-memory rows): streaming APIs for csv, sqlite

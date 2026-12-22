@@ -5,7 +5,8 @@ Each row compares Fledge with the best other language in that table. The main co
 tables, the best available run or interpreter value for scripting, and direct Metal where both shader paths appear.
 See the separate counts below for each mode. A fast build can win while release loses.
 
-For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
+`python3 bench/losses.py --require-first --allow-ties` checks the goal that every comparison wins or ties. Since the owner's
+decision of 22 Dec it is no longer a condition of the 1.0 tag: rows still lost go to 1.1 and keep a reason here.
 A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
 Program sizes tie when they take as many pages of 16 KB (macOS on ARM64), as in `marks.py`. C#, C# AOT, Java and
 Kotlin are measured with their runtime and compared with the static Fledge build; the rest with Fledge built with
@@ -815,10 +816,11 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   reads the files where they are; C keeps one buffer, while the program holds the 2,000 texts of its files list too.
   Decompress is a win since 22 December (37.5 MB against C's 53): the data goes straight into its text, and
   `len(split(text, sep))` counts the separators without making the pieces.
-- **fs copy, memory (5.5 MB against Rust's 3.1).** Removing the 20,000 copies costs macOS about 75 bytes a file of
-  the process's memory, in C's nftw too. The copy is a clone of the folder on macOS (1.23 s, Rust 3.74); Bun's 1.18 s
-  against `fledge run`'s 1.27 is the interpreters' row. Walk is a win since 22 December (1.8 MB, C 1.8, Rust 2.4):
-  `fs.files` gives one entry at a time.
+- **fs copy, memory (3.1 MB against Rust's 3.0) and the interpreters' row.** Since 22 December the program counts
+  the copies one by one with `fs.files`, as Rust does with walkdir (it made a list of 20,000 paths: 5.5 MB). What is
+  left is removing the copies, which costs macOS about 75 bytes a file of the process's memory, in C's nftw too.
+  The copy is a clone of the folder on macOS (1.15 s, Rust 3.42); Bun's 1.07 s against `fledge interp`'s 1.13 is the
+  interpreters' row. Walk is a win (1.5 MB, C 1.6, Rust 2.2): `fs.files` gives one entry at a time.
 - **crypto sign and password.** Fledge and C use libsodium; Rust uses ed25519-dalek (1.24 s against 1.62 for sign)
   and the argon2 crate (1.18 against 1.25 for password). The owner decided against cryptography of our own
   (21 December). Encrypt now ties C (0.254 s against 0.250): the runtime keeps freed blocks of 2 MB for the next
