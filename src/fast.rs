@@ -130,6 +130,8 @@ pub(crate) fn fresh(e: &Expr) -> bool {
 pub fn fresh_text(e: &Expr) -> bool {
     match &e.k {
         EK::Call(_, _, _, Callee::Builtin(B::ReadFile)) => true,
+        // the last use of a text that only its variable has (joins.rs, `last_texts`)
+        EK::Var(n, _) => n.ends_with(crate::joins::LAST),
         EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) => fresh_text(&a[0]),
         _ => false,
     }
@@ -845,6 +847,11 @@ impl Facts {
     /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
     /// may still give such a thing back, because it ends the loop first.
     pub fn cleans(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
+        self.cleans_making(cond, body, false)
+    }
+    /// The same for a loop that makes something in each round outside its body too: `for w in split(s, sep)`, whose
+    /// pieces tn_split_next makes (own::lazy_split). Each round may then free its piece when the body keeps nothing.
+    pub fn cleans_making(&self, cond: Option<&Expr>, body: &[Stmt], made: bool) -> bool {
         let own = own_vars(body);
         if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
@@ -852,7 +859,7 @@ impl Facts {
         let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links), quiet: &self.quiet };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
-        i.makes && !i.keeps
+        (i.makes || made) && !i.keeps
     }
     /// For a loop that does not clean: would it, if the stores into older data were made safe that this gives (their
     /// addresses, see `Look::trust`)? `older`: a variable of the body whose data counts as older than the loop (`born`

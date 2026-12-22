@@ -810,6 +810,7 @@ impl Files {
         crate::inline::sincos(&mut prog);
         crate::lift::lift(&mut prog);
         crate::lift::close_unused_queries(&mut prog);
+        crate::joins::joins(&mut prog);
         crate::values::copies(&mut prog);
         phase("lift", &mut t);
         // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
