@@ -8,6 +8,14 @@
 #if defined(__APPLE__)
 #include <dlfcn.h>
 #endif
+// fdg: inline
+// (src/inline.rs) the small functions, such as the readers of a struct result, are inlined in a release build; the
+// copies in each unit keep their own caches and share the variables marked FDG_OBJC_SHARED
+#if defined(TN_UNIT) && !defined(FDG_HOME)
+#define FDG_OBJC_SHARED extern
+#else
+#define FDG_OBJC_SHARED
+#endif
 
 // A block as clang lays it out (https://clang.llvm.org/docs/Block-ABI-Apple.html), with one captured word: the
 // Fledge function value. Its invoke function is the same for every signature: it is called as
@@ -32,8 +40,13 @@ static struct fdg_objc_desc fdg_objc_desc = {0, sizeof(struct fdg_objc_block)};
 // caller made it, for arguments on it, so the return address waits in the runtime and 1: is returned to instead.
 void tn_cb_enter(void *fn, void *ret);
 void *tn_cb_leave(void *result);
+#if defined(TN_UNIT) && !defined(FDG_HOME)
+extern void (*fledge_cb_enter)(void *, void *);
+extern void *(*fledge_cb_leave)(void *);
+#else
 void (*fledge_cb_enter)(void *, void *) = tn_cb_enter;
 void *(*fledge_cb_leave)(void *) = tn_cb_leave;
+#endif
 static __attribute__((naked)) void fdg_objc_invoke(void) {
 #if defined(__aarch64__)
     __asm__ volatile("ldr x0, [x0, #32]\n"   // the function value, after isa, flags, invoke and desc
@@ -137,7 +150,7 @@ static void *fdg_objc_fn(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 #define FDG_OBJC 1
 // objc_msgSend (and objc_msgSend_stret on x86-64) for the helpers below; set with the first selector, which every
 // message needs first (fdg_objc_sel). The runtime library is linked without libobjc, so they are not named here.
-void *fledge_objc_send, *fledge_objc_send_stret, *fledge_objc_claim;
+FDG_OBJC_SHARED void *fledge_objc_send, *fledge_objc_send_stret, *fledge_objc_claim;
 #endif
 // (FDG_OBJC is undefined, so 0, on other systems)
 #if FDG_OBJC
@@ -260,15 +273,21 @@ void fdg_objc_msg_claim(void) {}
 // of this thread can send a message.
 static _Thread_local uint64_t fdg_objc_out_w[16];
 void *fdg_objc_out(void) { return fdg_objc_out_w; }
-uint64_t fdg_objc_out_u64(int64_t i) { return fdg_objc_out_w[i & 15]; }
-double fdg_objc_out_f64(int64_t i) {
+// word i of out (the address that fdg_objc_out gave, read once for each call: an access of a thread-local costs a call
+// on macOS), as u64, f64, or the f32 in half h
+uint64_t fdg_objc_word(const void *out, int64_t i) {
+    uint64_t w;
+    memcpy(&w, (const uint64_t *)out + (i & 15), 8);
+    return w;
+}
+double fdg_objc_word_f64(const void *out, int64_t i) {
     double d;
-    memcpy(&d, fdg_objc_out_w + (i & 15), 8);
+    memcpy(&d, (const uint64_t *)out + (i & 15), 8);
     return d;
 }
-float fdg_objc_out_f32(int64_t i, int64_t h) {
+float fdg_objc_word_f32(const void *out, int64_t i, int64_t h) {
     float f;
-    memcpy(&f, (const char *)(fdg_objc_out_w + (i & 15)) + 4 * (h & 1), 4);
+    memcpy(&f, (const char *)((const uint64_t *)out + (i & 15)) + 4 * (h & 1), 4);
     return f;
 }
 // A field of a struct result, from the array of fdg_objc_msg_*: the f64 in word i, the f32 in half h of word i.
