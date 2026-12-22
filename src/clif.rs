@@ -1227,6 +1227,51 @@ impl<'a> G<'_, 'a> {
         let code = self.b.ins().load(I, MemFlagsData::trusted(), at, 0);
         self.b.ins().call_indirect(sig, code, a)
     }
+    /// `u8x16_shuffle(v, idx)` of the simd module on ARM64: one table lookup (`tbl`) of the 16 lanes, which the
+    /// module's code does with a call of `v[i]` per lane. An index past 15 calls the module's code, which stops with
+    /// its error of the first such lane.
+    fn shuffle(&mut self, f: usize, a: &[Value]) -> Option<Vec<Value>> {
+        let func = &self.p.funcs[f];
+        if func.name != "u8x16_shuffle" || self.p.std_at(func.sp) != Some("simd") || a.len() != 32 {
+            return None;
+        }
+        if self.env.isa.name() != "aarch64" {
+            return None;
+        }
+        let fl = MemFlagsData::trusted();
+        let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 32, 4));
+        let at = self.b.ins().stack_addr(I, slot, 0);
+        for (i, v) in a.iter().enumerate() {
+            self.b.ins().istore8(fl, *v, at, i as i32);
+        }
+        let v = self.b.ins().load(types::I8X16, fl, at, 0);
+        let idx = self.b.ins().load(types::I8X16, fl, at, 16);
+        let most = self.b.ins().iconst(types::I8, 15);
+        let most = self.b.ins().splat(types::I8X16, most);
+        let past = self.b.ins().icmp(IntCC::UnsignedGreaterThan, idx, most);
+        let past = self.b.ins().vany_true(past);
+        let (slow, fast, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let lane = ct(&Ty::U8.val());
+        for _ in 0..16 {
+            self.b.append_block_param(join, lane);
+        }
+        self.b.set_cold_block(slow);
+        self.b.ins().brif(past, slow, &[], fast, &[]);
+        self.b.switch_to_block(slow);
+        self.b.seal_block(slow);
+        let c = self.call_user(f, a);
+        let r: Vec<BlockArg> = self.b.inst_results(c).iter().map(|x| BlockArg::Value(*x)).collect();
+        self.b.ins().jump(join, &r);
+        self.b.switch_to_block(fast);
+        self.b.seal_block(fast);
+        let out = self.b.ins().swizzle(v, idx);
+        self.b.ins().store(fl, out, at, 0);
+        let r: Vec<BlockArg> = (0..16).map(|i| BlockArg::Value(self.b.ins().uload8(lane, fl, at, i))).collect();
+        self.b.ins().jump(join, &r);
+        self.b.switch_to_block(join);
+        self.b.seal_block(join);
+        Some(self.b.block_params(join).to_vec())
+    }
     /// Same as `Module::declare_func_in_func`, which needs the module itself.
     fn declare(&mut self, id: FuncId) -> FuncRef {
         let d = self.env.decls.get_function_decl(id);
@@ -2595,6 +2640,9 @@ impl<'a> G<'_, 'a> {
             EK::Call(_, _, args, Callee::Builtin(B::Copy)) => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
+                if let Some(v) = self.shuffle(*f, &a) {
+                    return v;
+                }
                 if let Some(t) = self.keep.of_call(e) {
                     let sv = self.sv(t);
                     self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
