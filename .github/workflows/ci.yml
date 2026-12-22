@@ -127,8 +127,10 @@ jobs:
         if: matrix.name == 'linux-x86-64'
         working-directory: editors/vscode
         run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
+      # macOS: stopped 5 minutes before its job, so that tests.log, whose last "run" line names what hung, is kept
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: ${{ runner.os == 'macOS' && 55 || 300 }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh 2>&1 | tee tests.log
       # the log as a file too: a runner that hangs later never uploads the logs of its steps (seen on Intel Macs)
       - uses: actions/upload-artifact@v4
