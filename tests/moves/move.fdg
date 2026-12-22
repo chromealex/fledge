@@ -1,0 +1,62 @@
+// Nodes move between two long-lived lists, and every eighth round both are built again.
+// Owner of a node: the list it is in; between `take` and `put`, nobody.
+struct Node {
+	value: int
+	next: Node?
+}
+
+struct Pair {
+	a: Node?
+	b: Node?
+}
+
+fn put_b(p: Pair, link: Node?) {
+	if let n = link {
+		n.next = p.b
+		p.b = link
+	}
+}
+
+fn take_a(p: Pair) -> Node? {
+	let link = p.a
+	if let n = link {
+		p.a = n.next
+		n.next = none
+	}
+	return link
+}
+
+fn build(p: Pair) {
+	p.a = none
+	p.b = none
+	for i in 0..8 {
+		p.a = Node { value: i, next: p.a }
+	}
+}
+
+fn total(link: Node?) -> int {
+	var at = link
+	var sum = 0
+	while true {
+		if let n = at {
+			sum = sum*3%1009+n.value
+			at = n.next
+			continue
+		}
+		break
+	}
+	return sum
+}
+
+fn main() {
+	let p = Pair { a: none, b: none }
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		if i%8==0 {
+			build(p)
+		}
+		put_b(p, take_a(p))
+		sum += total(p.b)
+	}
+	print(sum)
+}

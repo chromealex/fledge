@@ -1,0 +1,51 @@
+// A queue with one owner for each node: two stacks, the back one is turned over when the front one is empty.
+struct Node {
+	value: int
+	next: Node?
+}
+
+struct Queue {
+	front: Node?
+	back: Node?
+}
+
+fn put(q: Queue, value: int) {
+	q.back = Node { value: value, next: q.back }
+}
+
+fn turn(q: Queue) {
+	while true {
+		if let n = q.back {
+			let link = q.back
+			q.back = n.next
+			n.next = q.front
+			q.front = link
+			continue
+		}
+		break
+	}
+}
+
+fn take(q: Queue) -> int {
+	if q.front==none {
+		turn(q)
+	}
+	if let n = q.front {
+		q.front = n.next
+		return n.value
+	}
+	return -1
+}
+
+fn main() {
+	let q = Queue { front: none, back: none }
+	for i in 0..10 {
+		put(q, i)
+	}
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		put(q, i)
+		sum += take(q)
+	}
+	print(sum)
+}

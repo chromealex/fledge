@@ -1,0 +1,34 @@
+// Not one owner: a node is in the list and is also remembered in `last`. Nothing of its type may be freed.
+struct Node {
+	value: int
+	next: Node?
+}
+
+struct Book {
+	top: Node?
+	last: Node?
+}
+
+fn put(b: Book, value: int) {
+	b.top = Node { value: value, next: none }
+	if value%5==0 {
+		b.last = b.top
+	}
+}
+
+fn seen(b: Book) -> int {
+	if let n = b.last {
+		return n.value
+	}
+	return -1
+}
+
+fn main() {
+	let b = Book { top: none, last: none }
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		put(b, i)
+		sum += seen(b)
+	}
+	print(sum)
+}
