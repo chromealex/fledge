@@ -79,7 +79,9 @@ if release:
     # -O3: lines and calls may be merged; the stop and the frame of main are what is sure
     expect("process launch -o /dev/null", r"f_main.* at " + at)
     expect("frame variable -P 1", r"\(int32_t\) count = 42$")
-    expect("frame variable -P 1", r"\(A_i \*\) nums = len=3")
+    # the list may live only in a register the clang of the runner reuses before the stop: then lldb has no location
+    # for it, and the release test only asks that the name and type are there
+    expect("frame variable -P 1", r"\(A_i \*\) nums = (len=3|<variable not available>)")
     sys.exit(bad)
 if not release:
     v = "frame variable -P 1"
