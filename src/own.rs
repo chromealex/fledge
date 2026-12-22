@@ -780,6 +780,8 @@ fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> 
     match t {
         Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Void => return false,
         Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 => return false,
+        // what is behind a handle is not data of a region
+        _ if t.counted() => {}
         // what is behind these is not known
         Ty::Ptr | Ty::Fn(..) | Ty::Param(..) | Ty::Handle(..) | Ty::Err => return true,
         Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..) => {}
@@ -967,7 +969,7 @@ fn moves(e: &Expr, v: &mut HashSet<*const Expr>) {
             moves(x, v);
             moves(y, v)
         }),
-        _ if takes(e) && e.ty != Ty::Str && e.ty != Ty::Obj => {
+        _ if takes(e) && e.ty != Ty::Str && e.ty != Ty::Obj && !e.ty.counted() => {
             v.insert(e);
         }
         _ => {}
@@ -977,7 +979,7 @@ fn moves(e: &Expr, v: &mut HashSet<*const Expr>) {
 /// Can a store into `p` free the value it replaces?
 fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
     let boxed = matches!(&p.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) && (prog.is_value(&p.ty) || p.ty.is_128());
-    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
+    let heap = boxed || p.ty.counted() || matches!(p.ty, Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
     heap && !text && match p.k {
         EK::Var(..) => op.is_none() && p.ty != Ty::Str,
         _ => op.is_none() || p.ty == Ty::Str,
@@ -996,8 +998,8 @@ fn aliases(e: &Expr, born: &HashSet<usize>, shared: &mut HashSet<String>) {
         }),
         EK::Var(_, v) if born.contains(v) => {}
         _ if takes(e) => {} // see `moves`
-        // texts are copied and objects get a reference of their own (tn_keep_obj): neither is shared
-        _ if e.ty != Ty::Str && e.ty != Ty::Obj && !scalar(&e.ty) => {
+        // texts are copied, objects and handles get a reference of their own (tn_keep_obj): none is shared
+        _ if e.ty != Ty::Str && e.ty != Ty::Obj && !e.ty.counted() && !scalar(&e.ty) => {
             shared.insert(format!("{:?}", e.ty));
         }
         _ => {}
@@ -1021,6 +1023,7 @@ const MAP: i32 = 4;
 const ENUM: i32 = 5;
 const BOX: i32 = 6;
 const OBJ: i32 = 7;
+const HANDLE: i32 = 8;
 
 /// What `tn_drop_in` of the runtime frees of a value of type `t`, and where the pointers in it are: a list of
 /// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
@@ -1033,6 +1036,7 @@ const OBJ: i32 = 7;
 ///   and shape of each
 /// - box of a map value: BOX, size
 /// - objc.id: OBJ (the reference that the loop kept is given back)
+/// - task, channel, mutex, atomic, atomics, ring: HANDLE (the same)
 /// Types in `shared` are never freed, nor what they hold.
 pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
     let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
@@ -1063,6 +1067,7 @@ impl Shape<'_> {
     fn heap(&self, t: &Ty) -> bool {
         match t {
             Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) => true,
+            Ty::Handle(..) => t.counted(),
             Ty::Struct(_) => !self.p.is_value(t),
             Ty::Enum(_, 0) => !self.p.is_value(t),
             _ => false,
@@ -1091,6 +1096,7 @@ impl Shape<'_> {
         match t {
             Ty::Str => self.v.push(STR),
             Ty::Obj => self.v.push(OBJ),
+            Ty::Handle(..) => self.v.push(HANDLE),
             Ty::Arr(x) => {
                 self.v.extend([ARR, self.size(x) as i32, 0]);
                 let c = self.node(x);
@@ -1414,8 +1420,8 @@ impl<'a> Walk<'a> {
         self.regions.contains(&l) && self.new_result(e) && movable(self.p, &e.ty)
     }
     fn keeps_as_is(&self, e: &Expr, l: *const Stmt) -> bool {
-        // a str is copied, an objc.id gets a reference of the older arena (tn_keep_obj)
-        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj {
+        // a str is copied, an objc.id and a handle get a reference of the older arena (tn_keep_obj, tn_keep_handle)
+        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj || e.ty.counted() {
             return true;
         }
         match &e.k {

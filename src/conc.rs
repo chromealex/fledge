@@ -165,7 +165,7 @@ pub fn lower(p: &mut Prog, run: bool) -> bool {
     if !run {
         return any;
     }
-    // handles are addresses for the backends
+    // a handle is an address for the backends, and its region has a reference (see Ty::counted)
     let many = p.funcs.len() >= 1000;
     crate::modules::parallel(p.funcs.chunks_mut(64).collect(), many, |part| {
         for f in part {
@@ -180,7 +180,9 @@ pub fn lower(p: &mut Prog, run: bool) -> bool {
 }
 
 fn plain(t: &mut Ty) {
+    let counted = t.counted();
     match t {
+        Ty::Handle(_, x) if counted => **x = Ty::Void,
         Ty::Handle(..) => *t = Ty::Ptr,
         Ty::Arr(x) => plain(x),
         Ty::Map(k, v) => {
@@ -240,7 +242,7 @@ fn let_(id: usize, e: Expr, mutable: bool) -> Stmt {
 }
 /// A value that holds no memory of a thread: copied as its bytes, and kept by a part as it is.
 pub(crate) fn bits(t: &Ty) -> bool {
-    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..) | Ty::Obj)
+    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..) | Ty::Obj) && !t.counted()
 }
 
 /// Bytes of `t` in compiled code, where value structs and enums are in place (spec/values.md; values::decide
@@ -322,6 +324,7 @@ impl<'a> Desc<'a> {
             }
             Ty::Obj => "q".into(), // the same object, with a reference of the other thread
             Ty::Fn(..) if self.fns => "f".into(),
+            t if t.counted() => "k".into(), // the same one, with a reference of the region that the copy is in
             Ty::Handle(..) | Ty::Ptr | Ty::Fn(..) => "h".into(),
             _ => format!("n {}", t.size()),
         };

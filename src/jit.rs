@@ -22,7 +22,7 @@ runtime!(
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_at, tn_cstr_reset, tn_from_cstr,
     tn_side_enter, tn_side_exit, tn_side_drop, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_keep_made, tn_map_del_drop, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in, tn_ks_take, tn_ks_set, tn_ksd_take, tn_ks_set_d, tn_drop_ks, tn_drop_unless, tn_split_next, tn_split_count, tn_drop_text, tn_strip_own, tn_case_own,
     tn_side_enter_f, tn_side_enter_ks, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop, tn_map_new_in,
-    tn_conc, tn_tr_enter, tn_tr_set, tn_tr_line, tn_objc_pool, tn_objc_take, tn_cb_frees, tn_cb_hold, tn_cb_began, tn_keep_obj,
+    tn_conc, tn_tr_enter, tn_tr_set, tn_tr_line, tn_objc_pool, tn_objc_take, tn_cb_frees, tn_cb_hold, tn_cb_began, tn_keep_obj, tn_keep_handle,
 );
 
 /// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)

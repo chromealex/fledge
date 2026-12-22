@@ -1450,7 +1450,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
-            Ty::Ptr | Ty::Obj => "void *".into(),
+            Ty::Ptr | Ty::Obj | Ty::Handle(..) => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -1461,7 +1461,7 @@ impl<'a> C<'a> {
             Ty::Enum(i, 0) if self.p.enums[*i].value => format!("E{i}"),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
-            Ty::Err | Ty::Param(..) | Ty::Handle(..) => unreachable!(),
+            Ty::Err | Ty::Param(..) => unreachable!(),
         }
     }
     /// Bytes of a `t` in an array, as C text.
@@ -1902,6 +1902,7 @@ impl<'a> C<'a> {
         match keep {
             // an object gets a reference of the older arena (spec/modules/objc.md)
             Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, {t})")),
+            Some(t) if ty.counted() => self.tmp(ty, format!("tn_keep_handle({v}, {t})")),
             Some(t) if *ty == Ty::Str => {
                 let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
                 self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
@@ -1948,7 +1949,7 @@ impl<'a> C<'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
-        if e.ty == Ty::Obj {
+        if e.ty == Ty::Obj || e.ty.counted() {
             return self.keep_str(v, &e.ty, Some(t));
         }
         if e.ty != Ty::Str {

@@ -218,6 +218,7 @@ _Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
 // and those of threads (spec/concurrency.md): see also tn_thread and tn_own_thread
 #define pthread_cond_init(c, a) InitializeConditionVariable(c)
 #define pthread_cond_destroy(c) ((void)(c))
+#define pthread_mutex_destroy(m) ((void)(m))
 #define sched_yield() SwitchToThread()
 #define flockfile _lock_file
 #define funlockfile _unlock_file
@@ -1432,12 +1433,14 @@ enum {
     TN_CODE_OBJC, // an Objective-C object (see tn_objc_take)
     TN_CODE_POOL, // an autorelease pool
     TN_CODE_GONE, // a block that was freed before its region (tn_drop_text)
+    TN_CODE_HANDLE, // a task, channel, mutex, ring or atomics (see tn_handle)
     TN_CODES
 };
 #define TN_LOAN (INT64_MIN + TN_CODE_LOAN)
 #define TN_OBJC (INT64_MIN + TN_CODE_OBJC)
 #define TN_POOL (INT64_MIN + TN_CODE_POOL)
 #define TN_GONE (INT64_MIN + TN_CODE_GONE)
+#define TN_HANDLE (INT64_MIN + TN_CODE_HANDLE)
 // is it the record of a block of its own, with its size?
 #define TN_OWN_BLOCK(r) ((r)->size < 0 && (r)->size >= INT64_MIN + TN_CODES)
 // The arena of this thread. One thread-local struct, not a variable each: on macOS finding a thread-local variable
@@ -4230,6 +4233,7 @@ static void tn_record_check(const tn_bigrec *r) {
 // An autorelease pool of a region has a record too: freeing it pops the pool. The objc runtime is found by name;
 // only programs that use the module `objc` make such records.
 static void tn_objc_drop(tn_bigrec *r);
+static void tn_handle_drop(void *h);
 static void tn_drop(tn_bigrec *r) {
     if (!r->owner) return; // reserved record, allocation did not complete
     switch (r->size) {
@@ -4242,6 +4246,7 @@ static void tn_drop(tn_bigrec *r) {
         return;
     }
     case TN_OBJC: case TN_POOL: tn_objc_drop(r); return;
+    case TN_HANDLE: tn_handle_drop(r->owner); return;
     }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_text_gone(r->owner, r); tn_tmp_free(r->owner, (size_t)-r->size); return; }
@@ -4491,8 +4496,10 @@ static int tn_unbig(tn_side *s, void *owner) {
 }
 // frees p, a value of shape d[i] (own::shape), with its parts, when this run of the loop made it
 static void tn_objc_unrec(tn_side *s, void *o);
+static void tn_handle_unrec(tn_side *s, void *h);
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
     if (i && p && d[i] == 7) { tn_objc_unrec(s, p); return; } // an objc.id: its record, not the object, is young
+    if (i && p && d[i] == 8) { tn_handle_unrec(s, p); return; } // the same for a task, channel, mutex...
     if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
     switch (d[i]) {
     case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
@@ -4648,12 +4655,98 @@ static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
 #endif
 // a store into older data replaces p, a value of shape d (own::shape)
 TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
-    if (!p || (d[1] != 7 && !tn_young_in(p, s))) return;
+    if (!p || (d[1] < 7 && !tn_young_in(p, s))) return;
     if (d[1] == 1) tn_pend(s, p, 4 + ((tn_str *)p)->len); // a text never changes: no walk for its one block
     else tn_note(s, p, (intptr_t)d + TN_NOTE_VALUE);
 }
 // a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
 TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
+// ---- handles: tasks, channels, mutexes, atomics, rings (spec/concurrency.md, "Memory") ----
+// A handle is shared by all threads that have it, and counts its references. They are held by regions, as those of an
+// objc.id: the region that made it, and each region that a copy went to (tn_cp_val: arguments of a task, a message, the
+// value in a mutex), have a record in their arena, and freeing the record gives the reference back. Data of a region
+// points to a handle without counting: the region is there as long as its data. A task that runs holds itself.
+// A handle that reaches itself (a channel sent into itself) is never freed.
+enum { TN_H_ATOMIC, TN_H_CHAN, TN_H_MUTEX, TN_H_RING, TN_H_TASK };
+typedef struct tn_head { union { int64_t refs; struct tn_head *next; }; int64_t kind; } tn_head; // before the handle
+#define TN_HEAD(h) ((tn_head *)(h) - 1)
+static void tn_handle_end(void *h, int64_t kind);
+// a new one with one reference, which no region has yet
+static void *tn_handle_new(size_t n, int kind) {
+    tn_head *h = calloc(1, sizeof *h + n);
+    if (!h) tn_panic(10, 0, 0, 0);
+    h->refs = 1;
+    h->kind = kind;
+    return h + 1;
+}
+// a new one of the current region
+static void *tn_handle(size_t n, int kind) {
+    void *h = tn_handle_new(n, kind);
+    tn_own_big(h, TN_HANDLE);
+    return h;
+}
+static void tn_handle_more(void *h) { __atomic_add_fetch(&TN_HEAD(h)->refs, 1, __ATOMIC_RELAXED); }
+// Freeing a channel frees the messages in it, which may hold the last reference of the next channel: those wait in a
+// list until the first is done, so that a long chain needs no stack.
+TN_TLS(tn_head *, tn_dying, )
+#define tn_dying TN_TL(tn_dying)
+TN_TLS(int, tn_ending, )
+#define tn_ending TN_TL(tn_ending)
+static int tn_task_less(void *t);
+static void tn_handle_drop(void *h) {
+    if (TN_HEAD(h)->kind == TN_H_TASK) { if (tn_task_less(h)) return; }
+    else if (__atomic_sub_fetch(&TN_HEAD(h)->refs, 1, __ATOMIC_ACQ_REL)) return;
+    TN_HEAD(h)->next = tn_dying;
+    tn_dying = TN_HEAD(h);
+    if (tn_ending) return;
+    tn_ending = 1;
+    for (tn_head *x; (x = tn_dying);) {
+        tn_dying = x->next;
+        tn_handle_end(x + 1, x->kind);
+        free(x);
+    }
+    tn_ending = 0;
+}
+// a reference that is never given back: of a frozen value
+typedef struct tn_forever { struct tn_forever *next; void *h; } tn_forever;
+TN_VAR tn_forever *tn_forevers; // so that a leak checker sees them
+static void tn_handle_forever(void *h) {
+    tn_forever *f = malloc(sizeof *f);
+    if (!f) tn_panic(10, 0, 0, 0);
+    f->h = h;
+    f->next = __atomic_load_n(&tn_forevers, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&tn_forevers, &f->next, f, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+    tn_handle_more(h);
+}
+// one more reference, of the current region
+static void *tn_handle_take(void *h) {
+    if (!h) return h;
+    tn_own_big(h, TN_HANDLE); // first: without memory for the record nothing is counted
+    tn_handle_more(h);
+    return h;
+}
+// a handle stored into data of the arena below keep loop s: a reference of that arena
+TN void *tn_keep_handle(void *h, tn_side *s) {
+    if (!h) return h;
+    tn_use(s);
+    tn_own_big_rs(h, TN_HANDLE, s);
+    tn_unuse(s);
+    tn_handle_more(h);
+    return h;
+}
+// A store replaces h: the reference that this run of the loop kept is given back. Only the newest records are looked at,
+// so that a loop over many handles stays linear; the reference of an older one goes with its region.
+static void tn_handle_unrec(tn_side *s, void *h) {
+    int k = 0;
+    for (tn_bigrec **q = &s->bigs; *q && k < 256 && tn_young_in(*q, s); q = &(*q)->next, k++) {
+        tn_bigrec *r = *q;
+        if (r->owner != h || r->size != TN_HANDLE) continue;
+        *q = r->next;
+        tn_pend(s, r, sizeof *r);
+        tn_handle_drop(h);
+        return;
+    }
+}
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
 // (a text made before the loop began is never freed by it, so it needs no copy; one that the loop stored into the arena of
 // the caller is, see tn_side_enter_ks)
@@ -5583,10 +5676,11 @@ TN int32_t tn_cap_take_llm(void) {
 // so a value is copied into an arena of its own on one thread and out of it on another. A descriptor of the
 // type (a str made by src/conc.rs) says what to copy:
 //   entries split by '|', the first is the type itself; others are named by their number. Each is a letter and
-//   numbers: `n S` S plain bytes, `h` a handle (shared), `s` str, `b` a box of 16 bytes (i128 in a map),
+//   numbers: `n S` S plain bytes, `h` a C pointer or a job graph (shared), `s` str, `b` a box of 16 bytes (i128 in a map),
 //   `a S T` array of items of S bytes, `m K T` map (K as in tn_map_put), `r Z N (o t)*` struct of Z bytes with
 //   N fields to copy, `e V (Z N (o t)*)*` enum with V variants (Z 0: a variant without values, which is static),
 //   `q` an objc.id: the same object, owned by the region that the copy is in,
+//   `k` a task, channel, mutex, atomic, atomics or ring: the same one, with a reference of the region of the copy,
 //   `f` a function value: its own descriptor lies behind the address of its code (`describe` in src/conc.rs),
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
@@ -5863,6 +5957,7 @@ static void tn_copies_end(int frees) {
     }
     tn_copies = 0;
 }
+static void *tn_handle_take(void *h);
 static int tn_plain(const tn_desc *d, int t) { return d->ent[t][0] == 'n' || d->ent[t][0] == 'h'; }
 // The interpreter and compiled code both store pointers in fields and arrays at their native width.
 // The runtime carries them in int64_t slots. Copy only the pointer bytes, even on wasm32.
@@ -5941,6 +6036,7 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
         return (int64_t)r;
     }
     case 'q': return (int64_t)tn_objc_take((void *)v, 0);
+    case 'k': return (int64_t)tn_handle_take((void *)v);
     case 'r': return tn_cp_fields(d, x + 1, v);
     case 'e': {
         const int *y = x + 2;
@@ -6044,19 +6140,6 @@ static void tn_call_cl(void *cl, int n, int64_t a, int64_t b, int64_t c) {
 // What threads wait for, and finding deadlocks. tn_awake counts the threads that can go on: main, tasks that
 // do not wait, and threads of modules. A thread that sleeps takes one away, a thread that wakes another adds
 // one for it first. Who takes it to 0 found a deadlock: the main thread gets the error.
-// Channels, mutexes and atomics live until the program ends (they are small, and any thread may still use
-// one): all are in this list.
-TN_VAR pthread_mutex_t tn_handles_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
-TN_VAR void *tn_handles;
-static void *tn_handle(size_t n) {
-    void **h = calloc(1, 16 + n);
-    if (!h) tn_panic(10, 0, 0, 0);
-    pthread_mutex_lock(&tn_handles_mu);
-    *h = tn_handles;
-    tn_handles = h;
-    pthread_mutex_unlock(&tn_handles_mu);
-    return (char *)h + 16;
-}
 typedef struct tn_waiter {
     struct tn_waiter *next, *all;
     pthread_cond_t cv;
@@ -6683,7 +6766,9 @@ typedef struct tn_task {
     tn_str *res_desc;
     int64_t line;
     int state;        // 0 runs, 1 done, 2 failed
-    int waited, told;
+    int waited, told, held; // held: failed, and the error is still to be told at the end
+    int64_t seq;
+    struct tn_task **at; // what points to it in the list of all
     int stop_request; // atomic, only the task decides how to finish
     tn_arr *res;
     char *err;
@@ -6692,6 +6777,8 @@ typedef struct tn_task {
 TN_VAR pthread_mutex_t tn_tk_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER); // of all tasks
 TN_VAR pthread_cond_t tn_tk_cv TN_INIT_SYNC(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
+TN_VAR tn_task *tn_lone; // the oldest that failed and that nothing refers to any more: only its error can be the first
+TN_VAR int64_t tn_task_seq;
 TN_VAR int tn_tk_idle;
 // Keeps the result of t, in `out`, in an arena of its own. Gives 0 or the error, as tn_run_guarded; the current arena is
 // then the one before.
@@ -6719,6 +6806,24 @@ static char *tn_task_keeps(tn_task *t, tn_desc *d, const tn_arr *out) {
     tn_arena_set(&task);
     return 0;
 }
+// The failed task t is held only for its error. Of all such tasks the oldest is told at the end; gives the one that is not
+// needed, whose reference the caller gives back. Under tn_tk_mu.
+static tn_task *tn_task_alone(tn_task *t) {
+    tn_task *gone = tn_lone && tn_lone->seq < t->seq ? t : tn_lone;
+    if (gone != t) tn_lone = t;
+    if (gone) gone->held = 0;
+    return gone;
+}
+// Gives back a reference of task x; 0 when it was the last one. Under the lock, as the task may end at the same time.
+static int tn_task_less(void *x) {
+    tn_task *t = x, *gone = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    int64_t left = __atomic_sub_fetch(&TN_HEAD(t)->refs, 1, __ATOMIC_ACQ_REL);
+    if (left == 1 && t->held) gone = tn_task_alone(t);
+    pthread_mutex_unlock(&tn_tk_mu);
+    if (gone) tn_handle_drop(gone);
+    return left != 0;
+}
 static void tn_task_body(tn_task *t) {
     tn_arena own, task;
     tn_arena_get(&own);
@@ -6742,8 +6847,16 @@ static void tn_task_body(tn_task *t) {
     t->err = err;
     t->state = err ? 2 : 1;
     tn_wake(&t->waiters, 1);
+    tn_task *gone = t;
+    if (err && !t->told) {
+        // the error of a task that nobody waits for is told at the end, and only the first one: a program that runs for
+        // long does not collect the others
+        t->held = 1;
+        gone = __atomic_load_n(&TN_HEAD(t)->refs, __ATOMIC_RELAXED) == 1 ? tn_task_alone(t) : 0;
+    }
     pthread_mutex_unlock(&tn_tk_mu);
     tn_awake_less();
+    if (gone) tn_handle_drop(gone); // a running task holds itself
 }
 static void *tn_task_thread(void *x) {
     void *alt = tn_own_thread();
@@ -6769,9 +6882,39 @@ static void *tn_task_thread(void *x) {
         if (!t) { tn_own_thread_end(alt); return 0; }
     }
 }
+// in and out of the list of all tasks, under tn_tk_mu
+static void tn_task_link(tn_task *t) {
+    t->all = tn_tasks;
+    t->at = &tn_tasks;
+    if (t->all) t->all->at = &t->all;
+    tn_tasks = t;
+}
+static void tn_task_end(tn_task *t) {
+    pthread_mutex_lock(&tn_tk_mu);
+    if (t->at) {
+        *t->at = t->all;
+        if (t->all) t->all->at = t->at;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    tn_arena_free(&t->ra);
+    free(t->err);
+}
+// Gives back the references of failed tasks whose error is told or was seen; `but` stays, its error is still read.
+static void tn_tasks_told(const tn_task *but) {
+    tn_task *gone = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    if (tn_lone && tn_lone->told) tn_lone = 0;
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->held || !t->told || t == but) continue;
+        t->held = 0;
+        t->next = gone;
+        gone = t;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    for (tn_task *t = gone, *n; t; t = n) { n = t->next; tn_handle_drop(t); }
+}
 static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line) {
-    tn_task *t = calloc(1, sizeof *t);
-    if (!t) tn_panic(10, line, 0, 0);
+    tn_task *t = tn_handle(sizeof *t, TN_H_TASK);
     t->line = line; t->res_desc = res;
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
@@ -6780,16 +6923,17 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_arena_get(&own);
     memset(&t->a, 0, sizeof t->a);
     tn_arena_set(&t->a);
-    TN_COPY(.own = &own, .d = &d, .block = t);
+    TN_COPY(.own = &own, .d = &d);
     t->cl = (void *)tn_cp_val(&d, 0, (int64_t)cl);
     TN_COPIED();
     tn_arena_give(&t->a, 0);
     tn_arena_set(&own);
     tn_desc_done(&d);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
+    tn_handle_more(t); // the task's own, while it runs
     pthread_mutex_lock(&tn_tk_mu);
-    t->all = tn_tasks;
-    tn_tasks = t;
+    t->seq = ++tn_task_seq;
+    tn_task_link(t);
     int ok = 1;
     if (tn_tk_idle > 0) {
         tn_tk_idle--;
@@ -6798,12 +6942,11 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
         *p = t;
         pthread_cond_signal(&tn_tk_cv);
     } else ok = tn_thread(tn_task_thread, t);
-    if (!ok) tn_tasks = t->all;
     pthread_mutex_unlock(&tn_tk_mu);
     if (!ok) {
         __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         tn_arena_free(&t->a);
-        free(t);
+        tn_handle_drop(t);
         tn_conc_fail("FDG1021", "the system gives no more threads for spawn", line);
     }
     return t;
@@ -6830,7 +6973,11 @@ static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
         if (tn_sleep(&t->waiters, &tn_tk_mu, "wait", line)) { pthread_mutex_unlock(&tn_tk_mu); tn_dl_raise(line); }
     }
     t->waited = 1;
+    int held = t->held;
+    t->held = 0;
+    if (tn_lone == t) tn_lone = 0;
     pthread_mutex_unlock(&tn_tk_mu);
+    if (held) tn_handle_drop(t); // the caller has a reference too
     if (t->state == 2) tn_task_error(t);
     if (!desc->len || !t->res) return 0;
     tn_desc d;
@@ -6844,20 +6991,27 @@ static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
 // at the end of main and of each test: waits for all tasks, and reports an error that no `wait` saw
 static void tn_join_all(int64_t line) {
     pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all)
-        while (!t->state && !t->told) {
-            if (tn_sleep(&t->waiters, &tn_tk_mu, "the wait for all tasks at the end", line)) {
-                for (tn_task *u = tn_tasks; u; u = u->all) u->told = 1; // these never end
-                pthread_mutex_unlock(&tn_tk_mu);
-                tn_dl_raise(line);
-            }
-        }
+    tn_task *slept = 0; // held until the walk is over: a task leaves the list when its last reference goes
+    int dead = 0;
+    for (tn_task *t = tn_tasks; t && !dead; t = t->all) {
+        if (t->state || t->told) continue;
+        tn_handle_more(t);
+        while (!t->state && !t->told && !dead) dead = tn_sleep(&t->waiters, &tn_tk_mu, "the wait for all tasks at the end", line);
+        t->next = slept;
+        slept = t;
+    }
+    if (dead) for (tn_task *u = tn_tasks; u; u = u->all) u->told = 1; // these never end
+    pthread_mutex_unlock(&tn_tk_mu);
+    for (tn_task *t = slept, *n; t; t = n) { n = t->next; tn_handle_drop(t); }
+    if (dead) tn_dl_raise(line);
+    pthread_mutex_lock(&tn_tk_mu);
     tn_task *bad = 0;
     for (tn_task *t = tn_tasks; t; t = t->all) {
         if (t->state == 2 && !t->waited && !t->told) bad = t; // the list is newest first
         t->told = 1;
     }
     pthread_mutex_unlock(&tn_tk_mu);
+    tn_tasks_told(bad);
     if (bad) tn_task_error(bad);
 }
 
@@ -6872,6 +7026,7 @@ TN int tn_tasks_over(void) {
         int over = runs == __atomic_load_n(&tn_tasks_parked, __ATOMIC_SEQ_CST);
         if (over) for (tn_task *t = tn_tasks; t; t = t->all) t->told = 1;
         pthread_mutex_unlock(&tn_tk_mu);
+        if (over) tn_tasks_told(0);
         if (over || tn_monotonic() > until) return over;
     }
 }
@@ -6917,7 +7072,7 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
         snprintf(m, sizeof m, "a channel holds 1 or more values, got %lld", (long long)n);
         tn_conc_fail("FDG1005", m, line);
     }
-    tn_chan *c = tn_handle(sizeof *c);
+    tn_chan *c = tn_handle(sizeof *c, TN_H_CHAN);
     c->ring = calloc((size_t)n, sizeof(tn_cell));
     if (!c->ring) tn_panic(10, line, 0, 0);
     tn_mutex_init(&c->mu);
@@ -7279,7 +7434,7 @@ static void tn_close(tn_chan *c, int64_t line) {
 
 // Mutexes hold a copy of their value; `lock` gives a copy to the block, the end of the block puts a copy back.
 static tn_mx *tn_mutex(tn_arr *x, const tn_str *desc) {
-    tn_mx *m = tn_handle(sizeof *m);
+    tn_mx *m = tn_handle(sizeof *m, TN_H_MUTEX);
     tn_mutex_init(&m->mu);
     tn_desc d;
     tn_desc_of(&d, desc);
@@ -7449,6 +7604,7 @@ static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
         for (int32_t tag = *(int32_t *)v; tag > 0; tag--) y += 2 + 2 * y[1];
         return y[0] ? tn_fz_fields(d, y, v) : v;
     }
+    case 'k': tn_handle_forever((void *)v); return v;
     default: return v;
     }
 }
@@ -7502,7 +7658,7 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
 typedef struct { int64_t n; int64_t v[]; } tn_atomics;
 static tn_atomics *tn_atomics_new(int64_t n, int64_t line) {
     if (n < 0 || n > INT32_MAX) tn_panic(5, line, n, 0);
-    tn_atomics *a = tn_handle(8 + 8 * (size_t)n); // zeroed
+    tn_atomics *a = tn_handle(8 + 8 * (size_t)n, TN_H_ATOMIC); // zeroed
     a->n = n;
     return a;
 }
@@ -7536,7 +7692,7 @@ static tn_ring *tn_ring_new(int64_t n, const tn_str *desc, int64_t line) {
     }
     tn_desc d;
     tn_desc_of(&d, desc);
-    tn_ring *r = tn_handle(sizeof *r);
+    tn_ring *r = tn_handle(sizeof *r, TN_H_RING);
     r->boxed = d.ent[0][0] == 'r';
     r->size = r->boxed ? d.ent[0][1] : tn_desc_size(&d, 0);
     tn_desc_done(&d);
@@ -7546,6 +7702,27 @@ static tn_ring *tn_ring_new(int64_t n, const tn_str *desc, int64_t line) {
     if (!r->seq || !r->data) tn_panic(10, line, 0, 0);
     for (int64_t i = 0; i < n; i++) r->seq[i] = 2 * i;
     return r;
+}
+// the last reference of a handle is gone: frees what it holds; tn_handle_drop frees the block itself
+static void tn_handle_end(void *h, int64_t kind) {
+    switch (kind) {
+    case TN_H_CHAN: {
+        tn_chan *c = h;
+        tn_slot s;
+        if (c->ring && c->cap) while (tn_chan_take(c, &s, 0) > 0) tn_slot_drop(&s); // nobody else has it: these are the messages left
+        free(c->ring);
+        pthread_mutex_destroy(&c->mu);
+        return;
+    }
+    case TN_H_MUTEX: {
+        tn_mx *m = h;
+        if (m->a) { tn_arena_free(m->a); free(m->a); }
+        pthread_mutex_destroy(&m->mu);
+        return;
+    }
+    case TN_H_RING: free(((tn_ring *)h)->seq); free(((tn_ring *)h)->data); return;
+    case TN_H_TASK: tn_task_end(h); return;
+    }
 }
 // puts the item at p in; 0 when the ring is full
 static int tn_ring_put(tn_ring *r, const void *p) {
@@ -7680,7 +7857,11 @@ static void tn_g_lock(tn_graph *g) {
         while (__atomic_load_n(&g->spin, __ATOMIC_RELAXED)) tn_pause();
 }
 static void tn_g_unlock(tn_graph *g) { __atomic_store_n(&g->spin, 0, __ATOMIC_RELEASE); }
-static tn_graph *tn_graph_new(void) { return tn_handle(sizeof(tn_graph)); }
+static tn_graph *tn_graph_new(void) { // lives until the program ends
+    tn_graph *g = tn_handle_new(sizeof *g, TN_H_ATOMIC);
+    tn_handle_forever(g);
+    return g;
+}
 static int64_t tn_job_add(tn_graph *g, void *cl, const tn_str *info, tn_arr *after) {
     const char *s = info->d, *e = info->d + info->len, *semi = memchr(s, ';', (size_t)info->len);
     char *q;
@@ -8123,7 +8304,7 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
         return r;
     }
     case 10: tn_close((tn_chan *)a, b); return 0;
-    case 11: { int64_t *p = tn_handle(8); __atomic_store_n(p, a, __ATOMIC_SEQ_CST); return (int64_t)p; }
+    case 11: { int64_t *p = tn_handle(8, TN_H_ATOMIC); __atomic_store_n(p, a, __ATOMIC_SEQ_CST); return (int64_t)p; }
     case 12: return (int64_t)((uint64_t)__atomic_add_fetch((int64_t *)a, b, __ATOMIC_SEQ_CST));
     case 13: return __atomic_load_n((int64_t *)a, __ATOMIC_SEQ_CST);
     case 14: __atomic_store_n((int64_t *)a, b, __ATOMIC_SEQ_CST); return 0;
@@ -8879,6 +9060,8 @@ struct tn_tlb {
     tn_waiter f_tn_task_waiter;
     tn_mx *f_tn_held[64];
     int f_tn_held_n;
+    tn_head *f_tn_dying;
+    int f_tn_ending;
     int *f_tn_stop_request;
     int f_tn_fnest;
     int f_tn_nest;
@@ -8981,6 +9164,8 @@ TN_TLA(int64_t, tn_my_task, )
 TN_TLA(tn_waiter, tn_task_waiter, )
 TN_TLA(tn_mx *, tn_held, [64])
 TN_TLA(int, tn_held_n, )
+TN_TLA(tn_head *, tn_dying, )
+TN_TLA(int, tn_ending, )
 TN_TLA(int *, tn_stop_request, )
 TN_TLA(int, tn_fnest, )
 TN_TLA(int, tn_nest, )
@@ -9017,7 +9202,7 @@ static int *tn_bad_again(void) {
 __attribute__((constructor)) static void tn_tlb_start(void) {
     pthread_key_create(&tn_thkey, free);
     // from tables: one store loop each instead of a copy of the start value for each lock, which is code
-    static pthread_mutex_t *const mus[] = {&tn_gspare_mu, &tn_pool.lock, &tn_loose_mu, &tn_cb_mu, &tn_handles_mu, &tn_dl_mu, &tn_q.mu, &tn_tk_mu, &tn_fz_mu};
+    static pthread_mutex_t *const mus[] = {&tn_gspare_mu, &tn_pool.lock, &tn_loose_mu, &tn_cb_mu, &tn_dl_mu, &tn_q.mu, &tn_tk_mu, &tn_fz_mu};
     static pthread_cond_t *const cvs[] = {&tn_pool.go, &tn_pool.ended, &tn_q.work, &tn_q.done, &tn_tk_cv};
     _Pragma("clang loop unroll(disable)")
     for (size_t i = 0; i < sizeof mus / sizeof *mus; i++) *mus[i] = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;

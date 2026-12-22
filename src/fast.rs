@@ -475,6 +475,8 @@ impl Look<'_> {
                 i.pure = false;
             }
             op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT | op::FREEZE | op::RING_POP => i.makes = true,
+            // the region has a reference of the new handle
+            op::SPAWN | op::CHAN_NEW | op::ATOMIC_NEW | op::MUTEX_NEW | op::ATOMICS_NEW | op::RING_NEW => i.makes = true,
             // With a memory limit these still account for the original one-item array.
             op::SEND_INT | op::NEXT_INT => i.makes = true,
             op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP | op::LEN => i.fails = false,
@@ -483,9 +485,9 @@ impl Look<'_> {
             // ring_read writes the items of its array
             op::RING_READ => i.resizes = false,
             // these copy what they are given, or take no more than numbers and their own handles
-            op::SPAWN | op::JOIN_ALL | op::CHAN_NEW | op::SEND | op::SEND_MOVE | op::CLOSE | op::ATOMIC_NEW | op::MUTEX_NEW | op::UNLOCK | op::HAND => {}
-            op::ATOMICS_NEW | op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {}
-            op::RING_NEW | op::RING_PUSH | op::RING_WRITE | op::GRAPH_NEW | op::SAME => {}
+            op::JOIN_ALL | op::SEND | op::SEND_MOVE | op::CLOSE | op::UNLOCK | op::HAND => {}
+            op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {}
+            op::RING_PUSH | op::RING_WRITE | op::GRAPH_NEW | op::SAME => {}
             // an operation that is not named here may keep anything
             _ => i.keeps = true,
         }
