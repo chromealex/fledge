@@ -120,7 +120,9 @@ extern fn _copy_ids(to: ptr, from: [long], n: long) -> ptr = "memcpy"
 extern fn _copy_px(to: ptr, from: [f32], n: long) -> ptr = "memcpy"
 
 // An argument buffer for a shader parameter `[texture2d; N]`: the ids of the N textures. It fails on a GPU with argument
-// buffers of tier 1, where such a shader would read 0 without any error. Call useResource for each texture in every pass.
+// buffers of tier 1 (Intel Macs, virtual GPUs), where such a shader would read 0 or stop: there the entry point
+// NAME_direct of the same library takes the table as N textures after the others (see pick_from_table). Call
+// useResource for each texture in every pass.
 fn texture_table(dev: objc.id, textures: [objc.id]) -> objc.id! {
 	if apple.argumentBuffersSupport(dev)<apple.MTLArgumentBuffersTier2 {
 		fail("the GPU `"+objc.text(apple.name(dev))+"` has no tables of textures ([texture2d; N]): it has argument buffers of tier 1, and they need tier 2")
@@ -146,8 +148,12 @@ fn pick_from_table(g: Gpu) -> [f32]! {
 		push(textures, tex)
 	}
 	c.free(px)
-	let table = texture_table(g.device, textures)?
-	let pipe = apple.newComputePipelineStateWithFunction_error(g.device, apple.newFunctionWithName(g.library, objc.nsstr("pick")), c.null())
+	let direct = apple.argumentBuffersSupport(g.device)<apple.MTLArgumentBuffersTier2
+	var name = "pick"
+	if direct {
+		name = "pick_direct"
+	}
+	let pipe = apple.newComputePipelineStateWithFunction_error(g.device, apple.newFunctionWithName(g.library, objc.nsstr(name)), c.null())
 	if objc.is_nil(pipe) {
 		fail("no pipeline for the kernel `pick`")
 	}
@@ -155,10 +161,16 @@ fn pick_from_table(g: Gpu) -> [f32]! {
 	let cb = apple.commandBuffer(g.queue)
 	let enc = apple.computeCommandEncoder(cb)
 	apple.setComputePipelineState(enc, pipe)
-	for t in textures {
-		apple.useResource_usage(enc, t, apple.MTLResourceUsageRead)
+	if direct {
+		for i in 0..len(textures) {
+			apple.setTexture_atIndex(enc, textures[i], long(i))
+		}
+	} else {
+		for t in textures {
+			apple.useResource_usage(enc, t, apple.MTLResourceUsageRead)
+		}
+		apple.setBuffer_offset_atIndex(enc, texture_table(g.device, textures)?, 0, 0)
 	}
-	apple.setBuffer_offset_atIndex(enc, table, 0, 0)
 	apple.setBuffer_offset_atIndex(enc, buf, 0, 1)
 	apple.dispatchThreads_threadsPerThreadgroup(enc, apple.MTLSize { width: 4, height: 1, depth: 1 }, apple.MTLSize { width: 4, height: 1, depth: 1 })
 	apple.endEncoding(enc)

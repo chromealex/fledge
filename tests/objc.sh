@@ -129,7 +129,6 @@ if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/
         python3 "$here/../tools/tests_to_main.py" "$here/../examples/metal/offscreen.fdg" "$dir/offscreen.fdg"
         "$fledge" build --release "$dir/offscreen.fdg" -o "$dir/offscreen" > "$dir/log" 2>&1 || fail "build --release offscreen: $(cat "$dir/log")"
         (cd "$dir" && ./offscreen > out 2>&1) || fail "offscreen --release: $(cat "$dir/out")"
-        why=$(grep 'they need tier 2' "$dir/out") && echo "SKIP metal table of textures: $why"
         if [ -n "$FLEDGE_OBJC_WINDOW" ]; then
             (cd "$dir" && "$fledge" run "$here/../examples/metal/triangle.fdg" --frames 60) > "$dir/out" 2>&1
             grep -q '^60 frames, squares\[9\] = 81' "$dir/out" || fail "window: $(cat "$dir/out")"
