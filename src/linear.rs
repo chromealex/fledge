@@ -105,6 +105,8 @@ struct Val {
     gone: BTreeSet<Site>,
     /// made in this run of the function, with all below it
     new: bool,
+    /// in how many loops of the function, one more; for a value from an earlier round one less
+    level: usize,
 }
 #[derive(Clone, PartialEq, Default, Debug)]
 struct St {
@@ -156,6 +158,8 @@ struct Scan<'a> {
     sums: Vec<Sum>,
     takes: Vec<BTreeSet<usize>>,
     off: HashSet<Site>,
+    /// types with a drop that frees more than the end of the block or function would: a value that is older
+    worth: BTreeSet<usize>,
 }
 
 /// Can one get from a value of `t` to a struct of `of`? Function values and handles can hide everything.
@@ -242,8 +246,16 @@ pub fn plan(p: &Prog) -> Plan {
         if types.is_empty() {
             return plan;
         }
-        let mut s = Scan { p, types: types.clone(), reach: HashMap::new(), sums: vec![], takes: takes.clone(), off: off.clone() };
+        let mut s = Scan { p, types: types.clone(), reach: HashMap::new(), sums: vec![], takes: takes.clone(), off: off.clone(), worth: BTreeSet::new() };
         match s.all() {
+            Ok(_) if s.worth.len() < types.len() => {
+                for t in types.difference(&s.worth) {
+                    plan.why.push(format!("{}: all that could be freed goes with its block", p.structs[*t].name));
+                }
+                types = s.worth;
+                off.clear();
+                takes.iter_mut().for_each(BTreeSet::clear);
+            }
             Ok(drops) => {
                 plan.types = types;
                 plan.drops = drops;
@@ -333,6 +345,10 @@ struct Run<'s, 'a> {
     loops: Vec<Loop>,
     /// variables declared so far, by block, innermost last
     scope: Vec<usize>,
+    /// a `return` is looked at
+    leaves: bool,
+    /// in how many loops each variable is declared
+    depth: HashMap<usize, usize>,
 }
 
 impl<'s, 'a> Run<'s, 'a> {
@@ -349,7 +365,7 @@ impl<'s, 'a> Run<'s, 'a> {
         changed(&f.body, &mut ch);
         let fixed = (0..f.locals.len()).filter(|v| !ch.contains(v)).collect();
         let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, ..Sum::default() };
-        Run { s, me, f, sum, drops: Drops::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![] }
+        Run { s, me, f, sum, drops: Drops::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
     }
     fn func(mut self) -> Res<(Sum, Drops)> {
         let mut st = St::default();
@@ -386,7 +402,7 @@ impl<'s, 'a> Run<'s, 'a> {
     }
     fn make(&mut self, st: &mut St, ty: usize, hold: Hold) -> Obj {
         self.next += 1;
-        st.vals.insert(self.next, Val { ty, hold, stale: 0, killed: BTreeSet::new(), gone: BTreeSet::new(), new: false });
+        st.vals.insert(self.next, Val { ty, hold, stale: 0, killed: BTreeSet::new(), gone: BTreeSet::new(), new: false, level: self.loops.len() + 1 });
         self.next
     }
 
@@ -597,6 +613,9 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
             }
         }
+        let level = to.map_or(0, |(x, _)| st.vals[&x].level);
+        let w = st.vals.get_mut(&v).unwrap();
+        w.level = w.level.min(level);
         // a place in a value that nobody holds gives its part up: it is cut before that value is dropped
         let hold = &mut st.vals.get_mut(&v).unwrap().hold;
         match &p {
@@ -616,16 +635,20 @@ impl<'s, 'a> Run<'s, 'a> {
             let new = if st.vals[&v].hold.some > 0 { last } else { last - 1 };
             let found = st.vals[&v].hold.at[..new].iter().position(|p| p.direct().is_some_and(|(x, _)| st.vals.get(&x).is_some_and(|x| x.hold.free())));
             let Some(i) = found else { return };
-            let p = st.vals.get_mut(&v).unwrap().hold.at.remove(i);
-            let (x, f) = p.direct().unwrap();
-            st.vals.get_mut(&x).unwrap().stale |= 1 << f;
-            // v left x: it is not below x any more, nor is what is below v, as far as it is known to be another value
-            st.out.insert((v, x));
-            let below: Vec<Obj> = st.vals.iter().filter(|(_, w)| w.hold.some == 0 && w.hold.at.len() == 1 && w.hold.at[0].direct().is_some_and(|(y, _)| y == v)).map(|(o, _)| *o).collect();
-            below.into_iter().filter(|b| *b != x).for_each(|b| {
-                st.out.insert((b, x));
-            });
+            self.part(st, v, i);
         }
+    }
+    /// v loses its place number i, a field of a value that nobody holds: that field is not dropped with it any more
+    fn part(&mut self, st: &mut St, v: Obj, i: usize) {
+        let p = st.vals.get_mut(&v).unwrap().hold.at.remove(i);
+        let (x, f) = p.direct().unwrap();
+        st.vals.get_mut(&x).unwrap().stale |= 1 << f;
+        // v left x: it is not below x any more, nor is what is below v, as far as it is known to be another value
+        st.out.insert((v, x));
+        let below: Vec<Obj> = st.vals.iter().filter(|(_, w)| w.hold.some == 0 && w.hold.at.len() == 1 && w.hold.at[0].direct().is_some_and(|(y, _)| y == v)).map(|(o, _)| *o).collect();
+        below.into_iter().filter(|b| *b != x).for_each(|b| {
+            st.out.insert((b, x));
+        });
     }
     /// Forgets what is known about places that a store into `p` may change
     fn forget(st: &mut St, p: Option<&Place>, of: &dyn Fn(&Place) -> bool) {
@@ -698,7 +721,20 @@ impl<'s, 'a> Run<'s, 'a> {
             st.vals.get_mut(&o).unwrap().hold.some = 1;
             return;
         }
+        // what a variable still names is taken out of it, and is then held by nobody
+        let named: BTreeSet<Obj> = st.vars.values().flatten().copied().filter(|v| *v != o).collect();
+        for v in named {
+            let w = &st.vals[&v];
+            if w.killed.is_empty() && w.hold.some == 0 && w.hold.at.len() == 1 && w.hold.at[0].direct().is_some_and(|(x, _)| x == o) {
+                self.part(st, v, 0);
+            }
+        }
         let stale = st.vals[&o].stale;
+        // what was made in this round goes with it, and what this function made when it returns
+        let round = if self.leaves { 0 } else { self.loops.len() };
+        if !st.vals[&o].new || st.vals[&o].level <= round {
+            self.s.worth.insert(st.vals[&o].ty);
+        }
         *self.drops.entry(at).or_default() |= stale;
         self.kill(st, &BTreeSet::from([site]), &|st, b| b != o && st.out.contains(&(b, o)));
     }
@@ -839,7 +875,7 @@ impl<'s, 'a> Run<'s, 'a> {
     /// No value of a type looked at may come into this expression
     fn hidden(&mut self, e: &Expr) -> Res<()> {
         if let Some(t) = self.s.reach(&e.ty).into_iter().next() {
-            return self.bad(t, "a value goes to code that is not known here", e.sp);
+            return self.bad(t, &format!("a value goes to code that is not known here: {}", format!("{:?}", e.k).chars().take(30).collect::<String>()), e.sp);
         }
         let mut v = vec![];
         parts(e, &mut |x| v.push(x));
@@ -1318,6 +1354,7 @@ impl<'s, 'a> Run<'s, 'a> {
             SK::Let(.., e, id) => {
                 let g = self.eval(&mut st, e)?;
                 self.scope.push(*id);
+                self.depth.insert(*id, self.loops.len());
                 if let Got::Val(o) = g {
                     if let Some(o) = o {
                         self.used(&st, o)?;
@@ -1375,7 +1412,9 @@ impl<'s, 'a> Run<'s, 'a> {
                     }
                 }
                 self.commit(&mut st, s.sp)?;
+                self.leaves = true;
                 self.leave(&mut st, 0, At::Exit(s as *const Stmt as usize, 0))?;
+                self.leaves = false;
                 return Ok(None);
             }
             SK::Break | SK::Continue => {
@@ -1422,6 +1461,11 @@ impl<'s, 'a> Run<'s, 'a> {
             let Got::Val(new) = g else { return self.bad(t, "an unknown value", s.sp) };
             if let Some(n) = new {
                 self.used(&st, n)?;
+            }
+            if let Some(n) = new {
+                // in a variable from outside of the loop it does not go with the round
+                let n = st.vals.get_mut(&n).unwrap();
+                n.level = n.level.min(self.depth.get(v).copied().unwrap_or(0) + 1);
             }
             let was = st.vars.insert(*v, new).flatten();
             if let Some(o) = was.filter(|o| Some(*o) != new) {
@@ -1509,6 +1553,8 @@ impl<'s, 'a> Run<'s, 'a> {
         self.sweep(&mut head);
         let depth = self.scope.len();
         for round in 0..30 {
+            let level = self.loops.len() + 1; // inside, a value of this round has one more
+            head.vals.values_mut().for_each(|v| v.level = v.level.min(level));
             let mut st = head.clone();
             if let Some(c) = cond {
                 self.eval(&mut st, c)?;
@@ -1676,7 +1722,7 @@ impl<'s, 'a> Run<'s, 'a> {
             let v = match (one(&a, *x, true), one(&b, *y, false)) {
                 (Some(l), Some(r)) => {
                     let hold = if l.hold == r.hold && l.stale == r.stale { l.hold.clone() } else { Hold { at: vec![], some: l.hold.n().max(r.hold.n()).max(1) } };
-                    Val { ty: l.ty, hold, stale: l.stale | r.stale, killed: &l.killed | &r.killed, gone: &l.gone | &r.gone, new: l.new && r.new }
+                    Val { ty: l.ty, hold, stale: l.stale | r.stale, killed: &l.killed | &r.killed, gone: &l.gone | &r.gone, new: l.new && r.new, level: l.level.min(r.level) }
                 }
                 (Some(v), None) | (None, Some(v)) => v,
                 (None, None) => unreachable!(),
@@ -1771,6 +1817,12 @@ fn simple(e: &Expr) -> bool {
         _ => false,
     }
 }
+/// Is there anything in it that may store: a call or a block?
+fn acts(e: &Expr) -> bool {
+    let mut a = calls(e) || matches!(e.k, EK::Match(_));
+    parts(e, &mut |x| a |= acts(x));
+    a
+}
 fn calls(e: &Expr) -> bool {
     let mut c = matches!(e.k, EK::Call(_, _, _, Callee::User(_) | Callee::Builtin(B::Pop | B::Remove | B::Push | B::Insert)) | EK::CallFn(..));
     parts(e, &mut |x| c |= calls(x));
@@ -1858,7 +1910,14 @@ fn put(b: &mut Vec<Stmt>, locals: &mut Vec<Ty>, d: &Drops, n: &mut usize) {
         }
         let old = d.get(&At::Old(a)).map(|m| {
             *n += 1;
-            let SK::Assign(l, ..) = &s.k else { unreachable!() };
+            let SK::Assign(l, _, r) = &mut s.k else { unreachable!() };
+            if !matches!(l.k, EK::Var(..)) && acts(r) {
+                // the new value first: it may store into this place
+                let (sp, ty) = (r.sp, r.ty.clone());
+                let (new, v) = keep(std::mem::replace(r, ex(EK::Known, sp, ty)), locals);
+                *r = name(v, locals, sp);
+                out.push(new);
+            }
             let (l, v) = keep(l.clone(), locals);
             out.push(l);
             (v, *m)
