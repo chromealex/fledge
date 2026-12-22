@@ -10,6 +10,7 @@ extern fn msg_u64(o: objc.id, s: ptr) -> u64 = "objc_msgSend"
 extern fn msg_object(o: objc.id, s: ptr, a: objc.id) -> u64 = "objc_msgSend"
 extern fn msg_numbers(o: objc.id, s: ptr, i: long, x: f64, j: long, y: f64) -> f64 = "objc_msgSend"
 extern fn msg_ptr(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
 extern fn msg_regs(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: [u64]) = "fdg_objc_msg_regs"
 extern fn msg_regs_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: [u64]) = "fdg_objc_msg_regs"
 
@@ -65,7 +66,7 @@ fn same(o: objc.id, n: long) -> u64 {
 	var t = u64(0)
 	let k = objc.key(o)
 	for i in 0..n {
-		let x = objc.take(msg_ptr(o, objc.sel("same")))
+		let x = objc.own(msg_claim(o, objc.sel("same")))
 		if objc.key(x)==k {
 			t += 1
 		}
