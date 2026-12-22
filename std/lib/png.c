@@ -919,8 +919,10 @@ static void fdg_png_widen(int ct, const uint8_t *cur, uint8_t *o, int w, uint8_t
         for (int i = 0; i < w; i++) memcpy(o + i * 4, pal[cur[i]], 4);
 }
 
-// of libdeflate.h (std/lib/deflate.c), declared here so that tests/asm can compile this file on its own
-#ifndef FDG_LIBDEFLATE_DECL
+#if __has_include("libdeflate/libdeflate.h")
+#include "libdeflate/libdeflate.h"
+#elif !defined(FDG_LIBDEFLATE_DECL)
+// of libdeflate.h (std/lib/deflate.c), for tests/asm, which compiles this file without vendor/
 #define FDG_LIBDEFLATE_DECL
 struct libdeflate_decompressor;
 struct libdeflate_decompressor *libdeflate_alloc_decompressor(void);
@@ -957,7 +959,9 @@ static int fdg_png_body_whole(fdg_png_src *s, int w, int h, int ct, uint8_t *out
         if (len > 0x7fffffffu) goto done;
         if (memcmp(ck + 4, "IDAT", 4) == 0) {
             if (ct == 3 && npal == 0) { *why = "corrupt PNG: no palette"; goto done; }
-            if (!s->f && !n && s->n - s->at >= len) {
+            if (!len) {
+                // an empty chunk adds nothing
+            } else if (!s->f && !n && s->n - s->at >= len) {
                 idat = s->m + s->at; n = len; s->at += len;  // read in place, unless a second chunk follows
             } else {
                 if (n + len > cap) {

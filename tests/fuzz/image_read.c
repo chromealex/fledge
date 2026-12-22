@@ -27,6 +27,7 @@ static void *fz_malloc(size_t n) { void *p = malloc(n); if (p) memset(p, old, n 
 // the vendored writer has functions of these names too; the library compiles the two apart
 #define fdg_png_score fz_png_score
 #define fdg_png_paeth fz_png_paeth
+#include IMAGE_SRC(deflate.c)  // libdeflate, with which png.c inflates; before png.c, which includes its header
 #include IMAGE_SRC(png.c)
 #include IMAGE_SRC(jpeg.c)
 #include IMAGE_SRC(image.c)
