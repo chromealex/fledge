@@ -143,7 +143,8 @@ Each lane follows the rules above, so these give the same bits in every mode (te
 - `sin cos tan pow exp log` and their relatives come from the C library, see the next section.
 
 Vectors of f64, f32, long and int lanes for vector instructions of the CPU (`f64x4`, `f32x8`, ...) are in the module
-`simd` (spec/modules/simd.md); each lane follows the rules above.
+`simd` (spec/modules/simd.md); each lane follows the rules above: int lanes stop, long lanes wrap
+(tests/semantics/simd_lanes.fdg).
 
 ## What may differ
 

@@ -1,0 +1,38 @@
+// The lanes of the simd module follow their number types (spec/modules/simd.md, spec/numbers.md): long lanes wrap,
+// float lanes keep the sign of zero and the rules of NaN; the int lanes that stop are in errors.cases.
+use simd
+
+fn lanes2(v: simd.i64x2) -> str = $"{v[0]} {v[1]}"
+
+fn lanes4(v: simd.f64x4) -> str = $"{v[0]} {v[1]} {v[2]} {v[3]}"
+
+fn main() {
+	let big = simd.i64x2(9223372036854775807, -9223372036854775807-1)
+	print("i64x2 +1: "+lanes2(big+simd.i64x2(1)))
+	print("i64x2 -1: "+lanes2(big-simd.i64x2(1)))
+	print("i64x2 *2: "+lanes2(big*long(2)))
+	print("i64x2 neg: "+lanes2(-big))
+	print("i64x2 abs: "+lanes2(abs(big)))
+	print("i64x2 sum: "+str(sum(big+simd.i64x2(0, -1))))
+	let i = simd.i32x4(2147483647, -2147483647-1, 7, -7)
+	print($"i32x4 edges: {i[0]} {i[1]} {(i/simd.i32x4(1, -2, 2, 2))[2]} {(i/simd.i32x4(1, -2, 2, 2))[3]}")
+	let nz = simd.f64x4(-0.0, 0.0, -0.0, 1.0)
+	let pz = simd.f64x4(0.0, -0.0, -0.0, -1.0)
+	print("neg: "+lanes4(-nz))
+	print("abs: "+lanes4(abs(nz)))
+	print("sqrt: "+lanes4(sqrt(nz)))
+	print("floor: "+lanes4(floor(nz)))
+	print("min: "+lanes4(min(nz, pz)))
+	print("max: "+lanes4(max(nz, pz)))
+	print("sub: "+lanes4(simd.f64x4(0.0)-nz))
+	print("eq: "+str(nz==pz)+" "+str(count(eq(nz, pz))))
+	let n = 0.0/0.0
+	let a = simd.f64x4(n, 1.0, n, -0.0)
+	let b = simd.f64x4(1.0, n, n, 0.0)
+	print("min nan: "+lanes4(min(a, b)))
+	print("max nan: "+lanes4(max(a, b)))
+	print("sum nan: "+str(sum(a)))
+	let f = simd.f32x8(1e8, 1.0, -1e8, 1.0, 0.1, 0.2, 0.3, -0.0)
+	print("f32x8 sum: "+str(sum(f)))
+	print("f32x8 /0: "+str((simd.f32x8(1.0)/simd.f32x8(0.0))[0])+" "+str((simd.f32x8(-1.0)/simd.f32x8(0.0))[0]))
+}
