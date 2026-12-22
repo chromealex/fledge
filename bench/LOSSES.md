@@ -787,6 +787,19 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   buffer of the same size, which Rust's in-place pdqsort does not need.
 - **Parallel, scripting, peak memory against Lua (12 MB against 1.5).** The interpreter and the JIT start with the
   compiler in memory (about 7 MB before the program runs); Lua's whole VM is a few hundred KB.
+- **Parallel: mandelbrot, peak memory at 28 threads (35.4 MB against C's 1.1).** The picture of 16000 x 16000 bits is
+  32 MB. Fledge keeps it until the end, as C++, Rust, Go and Swift do (33-36 MB); the C program writes each row as soon
+  as it is done. Winning the row would need another algorithm in the Fledge port, and every language runs the same one.
+- **Are We Fast Yet, compiled: DeltaBlue and Havlak, peak memory (44.5 MB against C++'s 25.9; 398 against 38.1).** Both
+  build large graphs of objects with optional links (`T?`), and a `T?` of a struct is a block of its own next to the
+  object. A `T?` that is a pointer, null for `none`, is a step of compact objects that went to 1.1 on 22 Dec
+  (release-1.0-rev2/ROADMAP-1.0.md); these rows wait for it.
+- **Are We Fast Yet, compiled: Towers, peak memory (4.1 MB against C++'s 1.7).** Each of the 6,000 runs makes a new
+  `piles` array and 13 disks, which helper functions move between the piles. C++ deletes the old disks, and the other
+  languages collect them. Fledge frees by regions: a store into older data frees the value it replaces only when
+  nothing else can hold it, and the disks are shared between piles while they move, so each run keeps about 0.5 KB.
+  Freeing them needs proof that nothing outside the old piles reaches them (ownership of a linked structure), or a
+  collector for the rounds of a loop. Both wait for 1.1.
 - **pipe and psum, peak memory (1.8-1.9 MB against 1.5-1.7).** One 16 KB page of stack and the thread-local state
   for each worker; within a few pages of Rust.
 - **jobs ecs, peak memory (16.2 MB against C++'s 15).** The 16 components are 12.8 MB in every language; the rest is
