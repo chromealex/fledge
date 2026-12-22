@@ -2,5 +2,5 @@
 
 random.seed(7)
 var sum = 0.0
-for _ in 0..50_000_000 { sum += random.f64() }
-print(int(sum/50_000_000.0*100.0+0.5))
+for 50_000_000 { sum += random.f64() }
+print(int(sum/5e5+0.5))

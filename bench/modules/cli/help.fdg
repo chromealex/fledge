@@ -1,7 +1,7 @@
 // Declares 8 options and makes the --help text, 20,000 times; prints how many texts name --verbose.
 
 var n = 0
-for i in 0..20000 {
+for 20000 {
 	let o = cli.options("tool", "a tool with options")
 	cli.flag(o, "verbose", "v", "say more")
 	cli.flag(o, "force", "f", "overwrite files")

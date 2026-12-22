@@ -1,4 +1,4 @@
 // Parses 10 MB of JSON into values; prints the number of users, the sum of their ages and the number of tags.
 
 let users = json.items(json.parse(read_file(args[0]+"/data.json"))?)
-print(len(users), sum(users, u => long(json.number_of(json.get(u, "age")))), sum(users, u => len(json.items(json.get(u, "tags")))))
+print(len(users), sum(users, u => long(json.number_of(u["age"]))), sum(users, u => len(json.items(u["tags"]))))

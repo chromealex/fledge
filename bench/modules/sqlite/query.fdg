@@ -1,19 +1,12 @@
 // Reads all 200,000 rows of a table five times; prints the sums of ages, of name lengths and of scores.
-use sqlite
 
-let db = sqlite.open(args()[0]+"/users.db")?
-var ages: long = 0
-var names: long = 0
-var score = 0.0
-for k in 0..5 {
-	let q = sqlite.query(db, "select id, name, age, score from users", [])?
-	for r in q {
+let db = sqlite.open(args[0]+"/users.db")?
+var ages: long = 0; var names = 0; var score = 0.0
+for 5 {
+	for r in sqlite.query(db, "select id, name, age, score from users", [])? {
 		names += len(sqlite.as_text(r[1]))
 		ages += sqlite.as_int(r[2])
 		score += sqlite.as_float(r[3])
 	}
-	if sqlite.err(q)!="" { fail(sqlite.err(q)) }
 }
-print(ages)
-print(names)
-print(int(score))
+print(ages); print(names); print(int(score))

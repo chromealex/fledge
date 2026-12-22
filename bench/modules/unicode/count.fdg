@@ -1,4 +1,4 @@
 // Code points, display width and letters of 16 MB of text in nine scripts.
 
 let text = read_file(args[0]+"/text.txt")
-print($"{unicode.len(text)}\n{unicode.width(text)}\n{unicode.count(text, unicode.is_letter)}")
+print(unicode.len(text)); print(unicode.width(text)); print(unicode.count(text, unicode.is_letter))

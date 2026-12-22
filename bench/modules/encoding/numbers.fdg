@@ -12,4 +12,4 @@ for k in 0..n {
 	ints += long(encoding.get_le(buf, k*12, 4))
 	floats += encoding.f64_from_bits(encoding.get_be(buf, k*12+4, 8))
 }
-print($"{len(buf)}\n{ints}\n{long(floats)}")
+print(len(buf)); print(ints); print(long(floats))
