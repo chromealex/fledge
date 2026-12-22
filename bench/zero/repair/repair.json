@@ -66,7 +66,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 113,
+   "tokens": 70,
    "fixed": false
   },
   "zero": {
@@ -626,7 +626,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 193,
+   "tokens": 154,
    "fixed": false
   },
   "zero": {

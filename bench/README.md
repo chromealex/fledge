@@ -267,7 +267,7 @@ Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min PROGRA
 | n-body, 5M steps | 0.123 | 0.124 | 🔴 0.207 | 0.131 | 0.125 | 0.125 | 🔴 0.203 | 🟢 **0.118** | – |
 | collatz, 5M | 0.659 | 0.65 | 0.9 | 0.662 | 0.653 | 0.659 | 0.89 | 🟢 **0.425** | 🔴 3.68 |
 | words | 0.17 | 0.172 | 0.228 | 🔴 0.272 | 🟢 **0.0882** | 0.204 | – | – | – |
-| trees | 🟢 **0.031** | 🟢 **0.031** | 0.053 | 0.183 | 🔴 0.339 | 🔴 0.327 | – | – | – |
+| trees | 🟢 **0.031** | 🟢 **0.031** | 0.053 | 0.183 | 🔴 0.339 | 0.327 | – | – | – |
 | sort | 🟢 **0.0575** | 0.0797 | 0.0753 | 0.283 | 🔴 0.356 | 0.237 | – | – | – |
 | text | 🟢 **0.105** | 🟢 **0.105** | 0.166 | 0.174 | 0.142 | 🔴 0.264 | – | – | – |
 | pipeline | 🟢 **0.0135** | 0.0597 | 🔴 0.121 | 0.0492 | 0.0474 | 0.0705 | – | – | – |
@@ -511,8 +511,8 @@ valid, so like `+=` it is a mistake in Zero only). Found by the compiler: 21 of 
 
 | | Fledge JSON | Zero text | Zero JSON |
 |---|---:|---:|---:|
-| median | 🟢 **73** | 🟢 **72** | 🔴 484 |
-| mean | 🟢 **80.4** | 🟢 **79.9** | 🔴 517 |
+| median | 🟢 **72.5** | 🟢 **72** | 🔴 484 |
+| mean | 🟢 **76.2** | 79.9 | 🔴 517 |
 
 Zero has `zero explain CODE` (as Fledge's `fledge explain`) and `zero fix --plan --json`, which names a repair kind
 (`guard-maybe-payload`, `make-binding-mutable`, `initialize-missing-field`, ...; median 165 tokens) but writes

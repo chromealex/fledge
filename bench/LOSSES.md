@@ -38,14 +38,14 @@ is outside this comparison. Size includes managed packages without their runtime
 | Run time | 454 | 304 | 30 | 4 | 25 | 91 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
 | Throughput | 13 | 7 | 1 | 0 | 0 | 5 |
-| Tokens | 162 | 98 | 6 | 3 | 10 | 45 |
-| **Total** | 1228 | 676 | 66 | 68 | 105 | 313 |
+| Tokens | 162 | 99 | 6 | 3 | 9 | 45 |
+| **Total** | 1228 | 677 | 66 | 68 | 104 | 313 |
 
 ## Results by page
 
 | Page | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
-| bench/README.md | 162 | 79 | 6 | 10 | 30 | 37 |
+| bench/README.md | 162 | 80 | 6 | 10 | 29 | 37 |
 | bench/embed/README.md | 21 | 6 | 1 | 0 | 0 | 14 |
 | bench/f32/README.md | 4 | 2 | 1 | 0 | 1 | 0 |
 | bench/fixed/README.md | 6 | 6 | 0 | 0 | 0 | 0 |
@@ -66,7 +66,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/shaders/README.md | 30 | 13 | 0 | 8 | 2 | 7 |
 | bench/shaders/real/README.md | 28 | 17 | 5 | 0 | 6 | 0 |
 | bench/threads/README.md | 12 | 8 | 1 | 0 | 0 | 3 |
-| **Total** | 1228 | 676 | 66 | 68 | 105 | 313 |
+| **Total** | 1228 | 677 | 66 | 68 | 104 | 313 |
 
 ## Website charts, counted separately
 
@@ -141,7 +141,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | fledge fast, hand-written | 3 | 0 | 0 | 0 | 0 | 3 |
 | fledge interp | 328 | 133 | 8 | 1 | 4 | 182 |
 | fledge jit | 16 | 5 | 1 | 0 | 0 | 10 |
-| fledge json | 2 | 0 | 0 | 0 | 2 | 0 |
+| fledge json | 2 | 1 | 0 | 0 | 1 | 0 |
 | fledge release | 265 | 107 | 20 | 9 | 43 | 86 |
 | fledge release after | 6 | 2 | 1 | 1 | 0 | 2 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
@@ -570,7 +570,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.062x | /s | bench/modules/README.md:352 http server (compiled): requests per second | hello | 129861 | fledge --release | 137890 | Zig | 11 |
 | 1.041x | /s | bench/modules/README.md:409 http server (interpreters): requests per second | hello | 127748 | fledge run | 133017 | php | 11 |
 
-## Tokens below first place (55 rows)
+## Tokens below first place (54 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -624,11 +624,10 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.017x (tie) | tokens | bench/shaders/real/README.md:246 source, tokens (o200k_base) | bloom_down | 653 | fledge | 642 | slang | 11 |
 | 1.017x (tie) | tokens | bench/shaders/real/README.md:248 source, tokens (o200k_base) | tonemap | 970 | fledge | 954 | slang | 11 |
 | 1.016x (tie) | tokens | bench/modules/README.md:1052 time: Size of the source: lines / tokens | parse | 65 | fledge | 64 | ruby | 11.9 |
-| 1.014x (tie) | tokens | bench/README.md:514 Compiler messages per mistake, tokens | median | 73 | Fledge JSON | 72 | Zero text | 11-20 |
 | 1.014x (tie) | tokens | bench/shaders/real/README.md:241 source, tokens (o200k_base) | shadow | 514 | fledge | 507 | slang | 11 |
 | 1.010x (tie) | tokens | bench/shaders/real/README.md:239 source, tokens (o200k_base) | deferred | 413 | fledge | 409 | slang | 11 |
 | 1.009x (tie) | tokens | bench/modules/README.md:129 c, interpreters: size of the source, lines / tokens | tokens | 108 | fledge | 107 | ruby | 11.3 |
-| 1.006x (tie) | tokens | bench/README.md:515 Compiler messages per mistake, tokens | mean | 80.4 | Fledge JSON | 79.9 | Zero text | 11-20 |
+| 1.007x (tie) | tokens | bench/README.md:514 Compiler messages per mistake, tokens | median | 72.5 | Fledge JSON | 72 | Zero text | 11-20 |
 
 ## Why some rows are not won
 
