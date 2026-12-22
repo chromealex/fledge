@@ -1086,7 +1086,7 @@ impl<'a> C<'a> {
             let def = match self.lanes(si) {
                 // clang: a vector of C, whose operations are those of the machine (NEON, SSE); gcc: a struct
                 Some((t, n)) => {
-                    let fs: String = (0..n).map(|i| format!("{t} s{i}; ")).collect();
+                    let fs: String = (0..n).map(|i| format!("{t} s{i:x}; ")).collect();
                     format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned(8)));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size)
                 }
                 None => format!("typedef struct S_{0} S_{0};\n", s.name),
@@ -1390,7 +1390,7 @@ impl<'a> C<'a> {
     pub fn fld(&self, s: usize, i: usize) -> String {
         match self.dbg {
             Some(_) => crate::debuginfo::field(&self.p.structs[s], i),
-            None if self.lanes(s).is_some() => format!("s{i}"),
+            None if self.lanes(s).is_some() => format!("s{i:x}"),
             None => format!("f{i}"),
         }
     }
@@ -1398,7 +1398,7 @@ impl<'a> C<'a> {
     /// build, whose debugger shows the fields by name.
     fn lanes(&self, s: usize) -> Option<(&'static str, usize)> {
         let st = &self.p.structs[s];
-        if self.dbg.is_some() || !st.value || self.p.std_at(st.sp) != Some("simd") || !matches!(st.tys.len(), 2 | 4 | 8) {
+        if self.dbg.is_some() || !st.value || self.p.std_at(st.sp) != Some("simd") || !matches!(st.tys.len(), 2 | 4 | 8 | 16) {
             return None;
         }
         let t = match st.tys[0] {
@@ -1406,6 +1406,7 @@ impl<'a> C<'a> {
             Ty::F32 => "float",
             Ty::Long => "int64_t",
             Ty::Int => "int32_t",
+            Ty::U8 => "uint8_t",
             _ => return None,
         };
         st.tys.iter().all(|x| *x == st.tys[0]).then_some((t, st.tys.len()))
@@ -2947,12 +2948,19 @@ impl<'a> C<'a> {
         if self.p.std_at(func.sp) != Some("simd") {
             return None;
         }
+        if func.name.ends_with("_shuffle") {
+            return self.simd_shuffle(f, args);
+        }
+        if func.name == "[]" {
+            return self.simd_lane(f, args);
+        }
         let store = func.name.ends_with("_store");
         if !store && !func.name.ends_with("_load") {
             return None;
         }
         let si = self.p.value(if store { &args[0].ty } else { &func.ret_ty })?;
         let (t, n) = self.lanes(si)?;
+        let t = if t == "uint8_t" { "tn_u8" } else { t }; // as arrays of u8 hold their items
         let mut lines = vec![];
         crate::lint::walk(&func.body, &mut |x| {
             if let crate::lint::Node::Expr(e) = x {
@@ -2972,13 +2980,64 @@ impl<'a> C<'a> {
         // lane by lane, as items of their type: a store then changes no length or address that clang must read again
         let name = &self.p.structs[si].name;
         if store {
-            let ls: String = (0..n).map(|j| format!(" p[{j}] = {}.s{j};", vs[0])).collect();
+            let ls: String = (0..n).map(|j| format!(" p[{j}] = {}.s{j:x};", vs[0])).collect();
             self.line(format!("{{ {t} *p = ({t} *){a}->p + i{k};{ls} }}"));
             return Some(String::new());
         }
         let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
         self.line(format!("{t} *p{k} = ({t} *){a}->p + i{k};"));
         Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
+    }
+
+    /// `shuffle(v, idx)` of simd.u8x16: one table lookup (`tbl` on ARM64). An index past 15 is the error of the
+    /// module's code, `_u8x16_lane`: of the first such lane.
+    /// The line of the error of a lane past the end: the index in `_T_lane` of the module, which `v[i]` calls.
+    fn lane_line(&self, f: usize, t: &str) -> Option<usize> {
+        let want = format!("_{t}_lane");
+        let lane = self.p.funcs.iter().find(|g| g.name == want && self.p.std_at(g.sp) == self.p.std_at(self.p.funcs[f].sp))?;
+        let mut line = None;
+        crate::lint::walk(&lane.body, &mut |x| {
+            if let crate::lint::Node::Expr(e) = x {
+                if matches!(e.k, EK::Index(..)) {
+                    line.get_or_insert(e.sp.line);
+                }
+            }
+        });
+        Some(self.ln(line?))
+    }
+
+    /// `v[i]` of a vector: one read of the lane, with the error of `_T_lane` when i is not a lane.
+    fn simd_lane(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let si = self.p.value(&args[0].ty)?;
+        let (t, n) = self.lanes(si)?;
+        let short = self.p.structs[si].name.rsplit('_').next()?.to_string();
+        let line = self.lane_line(f, &short)?;
+        let ret = self.ty(&self.p.funcs[f].ret_ty);
+        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        self.n += 1;
+        let k = self.n;
+        self.line(format!("{ret} r{k}; if (__builtin_expect((uint64_t)(int64_t){i} >= {n}, 0)) tn_panic(1, {line}, {i}, {n});", i = vs[1]));
+        // a struct of gcc has no []: the lanes as an array
+        self.line(format!("#if defined(__clang__)\nr{k} = ({ret}){v}[{i}];\n#else\n{{ {t} a[{n}]; memcpy(a, &{v}, sizeof a); r{k} = ({ret})a[{i}]; }}\n#endif", v = vs[0], i = vs[1]));
+        Some(format!("r{k}"))
+    }
+
+    fn simd_shuffle(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let si = self.p.value(&args[0].ty)?;
+        if self.lanes(si) != Some(("uint8_t", 16)) {
+            return None;
+        }
+        let name = &self.p.structs[si].name;
+        let line = self.lane_line(f, "u8x16")?;
+        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        self.n += 1;
+        let k = self.n;
+        // the first lane past 15 stops it, as `v[idx.a]`, `v[idx.b]`... of the module would
+        let bad = format!("{{ uint8_t b[16]; memcpy(b, &k, 16); int j = 0; while (b[j] <= 15) j++; tn_panic(1, {line}, b[j], 16); }}");
+        self.line(format!("S_{name} r{k};\n#if defined(__aarch64__) && defined(__clang__)\n{{ S_{name} k = {}; if (__builtin_expect(__builtin_reduce_max(k) > 15, 0)) {bad} __asm__(\"tbl %0.16b, {{%1.16b}}, %2.16b\" : \"=w\"(r{k}) : \"w\"({}), \"w\"(k)); }}", vs[1], vs[0]));
+        // a struct of gcc has no []: the lanes as bytes
+        self.line(format!("#else\n{{ S_{name} k = {}; uint8_t v[16], b[16], r[16]; memcpy(v, &{}, 16); memcpy(b, &k, 16); for (int j = 0; j < 16; j++) if (__builtin_expect(b[j] > 15, 0)) {bad} for (int j = 0; j < 16; j++) r[j] = v[b[j]]; memcpy(&r{k}, r, 16); }}\n#endif", vs[1], vs[0]));
+        Some(format!("r{k}"))
     }
 
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs), on a value struct: C
