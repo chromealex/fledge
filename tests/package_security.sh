@@ -420,6 +420,48 @@ fresh
 pkg broken 1.0.0; printf 'fn v() -> int {\n\tlet x = lenght("ab")\n\treturn x\n}\n' > broken.fdg; git commit -qam b; git tag -f v1.0.0 > /dev/null; app a17; ok "add broken" "$fledge" add "$dir/src/broken"
 printf 'use broken\n\nfn main() {\n\tprint(broken.v())\n}\n' > main.fdg; "$fledge" fix main.fdg > /dev/null 2>&1; grep -q lenght "$FLEDGE_HOME"/pkg/*/broken.fdg || fail "fledge fix changed a fetched package"
 
+# packages in folders of one repository (`fledge add URL --path DIR`): the folder is the package; it cannot lead out
+rm -rf "$dir/src/mono"; mkdir -p "$dir/src/mono/packages/a" "$dir/src/mono/packages/b" "$dir/src/mono/packages/c" "$dir/src/mono/packages/d"; cd "$dir/src/mono" || exit 1; git init -q
+printf 'fn v() -> int {\n\treturn 9\n}\n' > top.fdg; git add -A; git commit -qm zero; git tag v0.1.0
+for n in a b c d; do printf 'fn v() -> int {\n\treturn 1\n}\n' > "packages/$n/$n.fdg"; done
+printf '[package]\nname = "a"\nversion = "1.0.0"\n' > packages/a/fledge.toml
+printf '[package]\nname = "b"\nversion = "1.0.0"\n\n[dependencies]\na = { path = "../a" }\n' > packages/b/fledge.toml
+printf '[package]\nname = "c"\nversion = "1.0.0"\n\n[dependencies]\nx = { path = "../../../src/lib" }\n' > packages/c/fledge.toml
+printf '[package]\nname = "d"\nversion = "1.0.0"\n\n[dependencies]\na = { path = "../a" }\n' > packages/d/fledge.toml
+printf 'top\n' > packages/file
+git add -A; git commit -qm one
+# a folder that is a link in the commit
+{ git ls-tree HEAD; printf '120000 blob %s\tlink\n' "$(printf 'packages/a' | git hash-object -w --stdin)"; } | git mktree | { read -r t; c=$(git commit-tree -p HEAD -m link "$t"); git update-ref refs/heads/main "$c"; }
+r1=$(git rev-parse HEAD)
+fresh; app a30; printf '[package]\nname = "app"\n' > fledge.toml
+out=$("$fledge" add "$dir/src/mono" --path packages/a 2>&1); case $out in *'"ok":true'*"$r1"*) ;; *) fail "add --path: $out" ;; esac
+case $out in *"v0.1.0"*"packages/a"*"$r1"*) ;; *) fail "add --path: the newest tag has no such folder, HEAD was taken without a word: $out" ;; esac
+grep -q 'path = "packages/a"' fledge.toml && grep -q 'path = "packages/a"' fledge.lock || fail "--path: fledge.toml or fledge.lock: $(cat fledge.toml fledge.lock)"
+[ "$(sed -n 's/^hash = "\(.*\)"/\1/p' fledge.lock)" = "$("$fledge" hash "$dir/src/mono/packages/a" | sed 's/.*"hash":"\([^"]*\)".*/\1/')" ] || fail "--path: the hash is not that of the folder: $(cat fledge.lock)"
+printf 'use a\n\nfn main() {\n\tprint(a.v())\n}\n' > main.fdg; [ "$("$fledge" run main.fdg 2>&1)" = 1 ] || fail "--path: run: $("$fledge" run main.fdg 2>&1)"
+# a folder next to it, from the same commit
+app a31; printf '[package]\nname = "app"\n' > fledge.toml; ok "add --path packages/b" "$fledge" add "$dir/src/mono" --path packages/b
+[ "$(grep -c "rev = \"$r1\"" fledge.lock)" = 2 ] && grep -q 'path = "packages/a"' fledge.lock || fail "a dependency in the same repository: $(cat fledge.lock)"
+ok "fetch --locked with folders" "$fledge" fetch --locked
+ok "update with folders" "$fledge" update
+# the path of fledge.toml changed, the lock not: refused until fetch
+sed -i.bak 's|packages/b|packages/d|' fledge.toml; out=$("$fledge" fetch --locked 2>&1) && fail "a changed path with the old lock: $out"
+for d in ../src packages/../.. /etc .git packages/.git 'packages\a' C:/x; do
+    no "--path $d" FDG0027 "no folder in the repository" "$fledge" add "$dir/src/mono" --path "$d"
+done
+no "--path to a link" FDG0027 "not a folder" "$fledge" add "$dir/src/mono" --path link
+no "--path to a file" FDG0027 "not a folder" "$fledge" add "$dir/src/mono" --path packages/file
+out=$("$fledge" add "$dir/src/mono" --path packages/none 2>&1) && fail "--path to no folder: $out"
+case $out in *"has no folder packages/none"*) ;; *) fail "--path to no folder: $out" ;; esac
+no "a dependency path out of the repository" FDG0027 "leads out of the repository" "$fledge" add "$dir/src/mono" --path packages/c
+app a32; toml 'x = { path = "../x" }'; no "a path without git in a project" FDG0027 "only for packages of one git repository" "$fledge" fetch
+# two folders of one repository at two commits, which both need a third: one commit, or an error that says so
+cd "$dir/src/mono" || exit 1; printf 'fn v() -> int {\n\treturn 2\n}\n' > packages/a/a.fdg; git commit -qam two; r2=$(git rev-parse HEAD)
+app a33; toml "b = { git = \"$dir/src/mono\", path = \"packages/b\", rev = \"$r1\" }
+d = { git = \"$dir/src/mono\", path = \"packages/d\", rev = \"$r2\" }"
+out=$("$fledge" fetch 2>&1) && fail "two commits of one folder: $out"
+case $out in *"asked at different commits"*) ;; *) fail "two commits of one folder: $out" ;; esac
+
 [ -e "$dir/pwned" ] && fail "a file was written outside"
 [ "$(ls "$dir/victim")" = keep ] || fail "a folder outside was changed"
 cd / || exit 1
