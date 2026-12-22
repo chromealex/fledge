@@ -27,6 +27,13 @@ int main(int argc, char **argv) {
     if (strcmp(work, "png-write") == 0) {
         stbi_write_png_to_func(put, &b, w, h, 4, px, w * 4);
         printf("%s\n", b.len > 0 ? "true" : "false");
+    } else if (strcmp(work, "png-small") == 0) {
+        // stb's strongest: zlib level 9 (its default is 8); RGB, as opaque pictures are written by Fledge
+        unsigned char *rgb = malloc((size_t)w * h * 3);
+        for (size_t i = 0; i < (size_t)w * h; i++) memcpy(rgb + i * 3, px + i * 4, 3);
+        stbi_write_png_compression_level = 9;
+        stbi_write_png_to_func(put, &b, w, h, 3, rgb, w * 3);
+        printf("%zu\n", b.len);
     } else if (strcmp(work, "jpeg-write") == 0) {
         stbi_write_jpg_to_func(put, &b, w, h, 4, px, 91);
         printf("%s\n", b.len > 0 ? "true" : "false");

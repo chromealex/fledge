@@ -1,5 +1,6 @@
 // image workloads on a 4000 x 3000 picture: `png-read DIR`, `jpeg-read DIR`, and three that start by reading
-// the JPEG: `resize DIR` (to 1000 x 750 and 2000 x 1500), `png-write DIR` and `jpeg-write DIR` (to memory).
+// the JPEG: `resize DIR` (to 1000 x 750 and 2000 x 1500), `png-write DIR`, `jpeg-write DIR` and
+// `png-small DIR` (the smallest PNG file each can write; prints its size), to memory.
 use image
 
 let file = args()[0]=="png-read" ? "/big.png" : "/big.jpg"
@@ -11,6 +12,7 @@ match args()[0] {
 		print($"{s.width}x{s.height} {m.width}x{m.height}")
 	}
 	"png-write" => print(len(image.encode(img, "png", 0)?)>0)
+	"png-small" => print(len(image.encode_small(img)?))
 	"jpeg-write" => print(len(image.encode(img, "jpg", 91)?)>0)
 	_ => print($"{img.width}x{img.height}")
 }
