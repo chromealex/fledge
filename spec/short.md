@@ -80,6 +80,8 @@ fn main() {
   `fn json()`, a lambda `x => ...`. Then `time.now()` is the field or method of that value, and the module needs
   `use time as clock`.
 - Not when the program has its own file of that name (json.fdg): `use json` loads that file, as always.
+- Not for the modules that hand out C pointers: `c`, `objc`, `com`, `js`, `vk`, `webgl` and `webgpu` need their
+  `use` line, so that the file shows it reaches outside Fledge.
 - A `use` line of its own still works, and is needed for `use json as j`.
 
 ## `args` without parentheses

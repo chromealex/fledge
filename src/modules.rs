@@ -560,7 +560,8 @@ impl Files {
 
     /// A standard module that the file names as `json.parse(...)` with no `use json` is used as if the line were
     /// there (spec/modules.md): unless the file has a name `json` of its own (a variable, parameter, field or
-    /// function), or the program a file json.fdg, or another `use` already gives that name.
+    /// function), or the program a file json.fdg, or another `use` already gives that name. Never the modules of C
+    /// pointers (c, objc, com, js, vk, webgl, webgpu: src/caps.rs `raw`): their use stays visible in the file.
     fn implicit_uses(&self, text: &str, h: &mut Head) {
         // most files name no module without `use`: a look at the bytes before each `.` says so without the lexer
         let b = text.as_bytes();
@@ -568,7 +569,7 @@ impl Files {
             let s = (0..e).rev().find(|i| !(b[*i].is_ascii_alphanumeric() || b[*i] == b'_')).map_or(0, |i| i + 1);
             (s == 0 || b[s - 1] != b'.').then(|| &text[s..e])
         };
-        let maybe = |w: &str| !w.is_empty() && crate::stdlib::get(w).is_some() && !h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == w || u.1 == w);
+        let maybe = |w: &str| !w.is_empty() && crate::stdlib::get(w).is_some() && !crate::caps::raw(w) && !h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == w || u.1 == w);
         if !(h.end.0..b.len()).any(|i| b[i] == b'.' && word(i).is_some_and(maybe)) {
             return;
         }
@@ -591,7 +592,7 @@ impl Files {
         }
         for i in 0..toks.len() {
             let Some(n) = id(i) else { continue };
-            if !p(i + 1, ".") || i > 0 && p(i - 1, ".") || own.contains(n) || !is_name(n) || crate::stdlib::get(n).is_none() {
+            if !p(i + 1, ".") || i > 0 && p(i - 1, ".") || own.contains(n) || !is_name(n) || crate::stdlib::get(n).is_none() || crate::caps::raw(n) {
                 continue;
             }
             if h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == n || u.1 == n) || self.is_file(&self.local(n)) {
