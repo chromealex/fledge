@@ -992,7 +992,7 @@ impl Ctx {
     pub fn manifest_at(&mut self, url: &str, rev: &str, dir: &str) -> R<Option<String>> {
         self.has_dir(url, rev, dir)?;
         let m = self.mirror(url)?;
-        let at = format!("{}/fledge.toml", tree_of(rev, dir)).replacen(":/", ":", 1);
+        let at = if dir.is_empty() { format!("{rev}:fledge.toml") } else { format!("{rev}:{dir}/fledge.toml") };
         let Ok(size) = gits(&m, &["cat-file", "-s", &at]) else { return Ok(None) };
         if size.parse::<u64>().map_or(true, |n| n > MAX_MANIFEST) {
             return Err(refused(format!("{url}: its fledge.toml has {size} bytes")));
