@@ -1,0 +1,319 @@
+// The cost from every cell of a space to the nearest goal, for many agents: `use navigation/volume_field`. Each agent
+// asks for the next cell. After a change of the space only what depends on it is computed again.
+use collections
+use volume
+
+// The part of the space that a field covers. All around it is as if blocked.
+struct Area {
+	near: int // bricks of 8 cells from a goal, or -1 for no limit
+	along: [volume.Cell] // only bricks on the line through these cells, if there are any
+	wide: int // and so many bricks beside that line
+	most: int // bricks: a field that needs more is not made
+}
+
+fn area() -> Area {
+	return Area { near: -1, along: [], wide: 1, most: 65536 }
+}
+
+struct _Costs {
+	of: [u32] // bit 0 to 2 x, then y, then z
+	count: int // cells with a cost
+}
+
+struct Field {
+	space: volume.Space
+	goals: [volume.Cell]
+	area: Area
+	looked: int // cells at the last search or update
+	_ends: {long: bool} // the goals
+	_line: {long: bool}
+	_inside: {long: bool} // whether a brick is in the area
+	_costs: {long: _Costs}
+	_need: [int]
+	_back: [int]
+	_version: int
+	_open: [bool]
+}
+
+value struct Next {
+	cell: volume.Cell
+	link: int // that leads there, or -1
+}
+
+const _NONE: long = 4294967295
+
+// None if the field needs more bricks than `area.most`. Goals that are blocked or outside do not count.
+fn field(s: volume.Space, goals: [volume.Cell], within: Area) -> Field? {
+	let f = Field { space: s, goals: goals[0..len(goals)], area: Area { near: within.near, along: within.along[0..len(within.along)], wide: max(within.wide, 0), most: within.most }, looked: 0, _ends: {}, _line: {}, _inside: {}, _costs: {}, _need: volume._needs(false), _back: volume._needs(true), _version: s.version, _open: s.open[0..len(s.open)] }
+	for i in 0..len(within.along) { _draw(f, within.along[max(i-1, 0)], within.along[i]) }
+	let q = collections.heap[u128]()
+	for g in goals {
+		if volume.inside(s, g) { f._ends[volume._key(g)] = true }
+		if !_closed(f, g)&&!_lower(f, q, g, 0) { return none }
+	}
+	if !_spread(f, q) { return none }
+	return f
+}
+
+// The bricks on the line between two cells, and those beside it.
+fn _draw(f: Field, a, b: volume.Cell) {
+	let x = b.x/8-a.x/8
+	let y = b.y/8-a.y/8
+	let z = b.z/8-a.z/8
+	let n = max(max(max(abs(x), abs(y)), abs(z)), 1)
+	let w = f.area.wide
+	for i in 0..n+1 {
+		let c = volume.cell(_part(a.x/8, x, i, n), _part(a.y/8, y, i, n), _part(a.z/8, z, i, n))
+		for dx in -w..w+1 {
+			for dy in -w..w+1 {
+				for dz in -w..w+1 {
+					if c.x+dx>=0&&c.y+dy>=0&&c.z+dz>=0 { f._line[volume._key(volume.cell(c.x+dx, c.y+dy, c.z+dz))] = true }
+				}
+			}
+		}
+	}
+}
+
+fn _part(from, by, i, n: int) -> int {
+	return int((2*long(n)*from+2*long(by)*i+n)/(2*long(n)))
+}
+
+fn _covers(f: Field, c: volume.Cell) -> bool {
+	if f.area.near<0&&len(f.area.along)==0 { return true }
+	let k = volume._brick(c)
+	if has(f._inside, k) { return f._inside[k] }
+	var yes = len(f.area.along)==0||has(f._line, k)
+	if yes&&f.area.near>=0 {
+		yes = false
+		for g in f.goals {
+			if volume.inside(f.space, g)&&max(max(abs(g.x/8-c.x/8), abs(g.y/8-c.y/8)), abs(g.z/8-c.z/8))<=f.area.near { yes = true }
+		}
+	}
+	f._inside[k] = yes
+	return yes
+}
+
+fn _closed(f: Field, c: volume.Cell) -> bool {
+	return volume.blocked(f.space, c)||!_covers(f, c)
+}
+
+fn _around(f: Field, c: volume.Cell) -> int {
+	var m = volume._around(f.space, c)
+	if f.area.near<0&&len(f.area.along)==0 { return m }
+	let x = c.x&7
+	let y = c.y&7
+	let z = c.z&7
+	if x>0&&y>0&&z>0&&x<7&&y<7&&z<7 { return m }
+	for i in 0..27 {
+		let n = volume.cell(c.x+i%3-1, c.y+i/3%3-1, c.z+i/9-1)
+		if m>>i&1==0&&!_covers(f, n) { m |= 1<<i }
+	}
+	return m
+}
+
+fn _spot(c: volume.Cell) -> int {
+	return (c.z&7)*64+(c.y&7)*8+(c.x&7)
+}
+
+fn _cost(f: Field, c: volume.Cell) -> long {
+	if !volume.inside(f.space, c) { return _NONE }
+	let k = volume._brick(c)
+	if !has(f._costs, k) { return _NONE }
+	return long(f._costs[k].of[_spot(c)])
+}
+
+// Makes the cost of a cell smaller if it can; false if there are too many bricks.
+fn _lower(f: Field, q: collections.Heap[u128], c: volume.Cell, cost: long) -> bool {
+	if cost>=_cost(f, c) { return true }
+	let k = volume._brick(c)
+	if !has(f._costs, k) {
+		if len(f._costs)>=f.area.most { return false }
+		f._costs[k] = _Costs { of: array(512, 0xFFFFFFFF), count: 0 }
+	}
+	let b = f._costs[k]
+	if long(b.of[_spot(c)])==_NONE { b.count += 1 }
+	b.of[_spot(c)] = cost
+	push(q, u128(u64(cost))<<64|u128(u64(volume._key(c))))
+	return true
+}
+
+fn _spread(f: Field, q: collections.Heap[u128]) -> bool {
+	let s = f.space
+	while len(q)>0 {
+		let e = pop(q)??0
+		let key = long(u64(e))
+		let cost = long(u64(e>>64))
+		let c = volume._cell(key)
+		if cost!=_cost(f, c) { continue }
+		f.looked += 1
+		let m = _around(f, c)
+		for k in 0..26 {
+			if m&f._back[k]!=0 { continue }
+			let from = volume._side(c, k)
+			if !_lower(f, q, from, cost+volume._step_cost(from, c)) { return false }
+		}
+		for j in volume._entering(s, key) {
+			let x = s._edges[j]
+			if s.open[x.link]&&!_closed(f, x.from)&&!_lower(f, q, x.from, cost+x.cost) { return false }
+		}
+	}
+	return true
+}
+
+// The cost from a cell to the nearest goal; none if there is no way in the area.
+fn cost(f: Field, c: volume.Cell) -> long? {
+	let d = _cost(f, c)
+	if d==_NONE { return none }
+	return d
+}
+
+// The next cell on the cheapest way; none at a goal and where there is no way.
+fn next(f: Field, c: volume.Cell) -> Next? {
+	let d = _cost(f, c)
+	if d==_NONE||d==0 { return none }
+	let s = f.space
+	var best = _NONE
+	var to = Next { cell: c, link: -1 }
+	let m = _around(f, c)
+	for k in 0..26 {
+		if m&f._need[k]!=0 { continue }
+		let n = volume._side(c, k)
+		let all = _cost(f, n)+volume._step_cost(c, n)
+		if all<best {
+			best = all
+			to = Next { cell: n, link: -1 }
+		}
+	}
+	for j in volume._leaving(s, volume._key(c)) {
+		let x = s._edges[j]
+		let all = _cost(f, x.to)+x.cost
+		if s.open[x.link]&&all<best {
+			best = all
+			to = Next { cell: x.to, link: x.link }
+		}
+	}
+	if best==_NONE { return none }
+	return to
+}
+
+// What a cell costs by its neighbours now.
+fn _by_neighbours(f: Field, c: volume.Cell) -> long {
+	if _closed(f, c) { return _NONE }
+	if has(f._ends, volume._key(c)) { return 0 }
+	let s = f.space
+	var best = _NONE
+	let m = _around(f, c)
+	for k in 0..26 {
+		if m&f._need[k]!=0 { continue }
+		let n = volume._side(c, k)
+		best = min(best, _cost(f, n)+volume._step_cost(c, n))
+	}
+	for j in volume._leaving(s, volume._key(c)) {
+		let x = s._edges[j]
+		if s.open[x.link] { best = min(best, _cost(f, x.to)+x.cost) }
+	}
+	return best
+}
+
+// Call it after the space or its links changed: the field is then as if made anew. False if it now needs too many
+// bricks; then make a new one.
+fn update(f: Field) -> bool {
+	let s = f.space
+	f.looked = 0
+	let cells: [long] = [] // that may have other costs, first those near a change
+	for k in keys(s._bricks) {
+		if s._bricks[k].version<=f._version { continue }
+		let b = volume._cell(k)
+		for x in b.x*8-1..b.x*8+9 {
+			for y in b.y*8-1..b.y*8+9 {
+				for z in b.z*8-1..b.z*8+9 {
+					let c = volume.cell(x, y, z)
+					if volume.inside(s, c) { push(cells, volume._key(c)) }
+				}
+			}
+		}
+	}
+	for x in s._edges {
+		if x.link>=len(f._open)||f._open[x.link]!=s.open[x.link] { push(cells, volume._key(x.from)) }
+	}
+	f._version = s.version
+	f._open = s.open[0..len(s.open)]
+	// takes the costs that nothing explains any more, from the smallest on
+	let q = collections.heap[u128]()
+	for key in cells {
+		let d = _cost(f, volume._cell(key))
+		if d!=_NONE { push(q, u128(u64(d))<<64|u128(u64(key))) }
+	}
+	while len(q)>0 {
+		let e = pop(q)??0
+		let key = long(u64(e))
+		let c = volume._cell(key)
+		let d = _cost(f, c)
+		if d!=long(u64(e>>64))||_by_neighbours(f, c)<=d { continue }
+		f.looked += 1
+		push(cells, key)
+		let k = volume._brick(c)
+		let b = f._costs[k]
+		b.of[_spot(c)] = _NONE
+		b.count -= 1
+		if b.count==0 { remove(f._costs, k) }
+		for i in 0..26 {
+			let from = volume._side(c, i)
+			let far = _cost(f, from)
+			if far!=_NONE&&far>d { push(q, u128(u64(far))<<64|u128(u64(volume._key(from)))) }
+		}
+		for j in volume._entering(s, key) {
+			let far = _cost(f, s._edges[j].from)
+			if far!=_NONE&&far>d { push(q, u128(u64(far))<<64|u128(u64(volume._key(s._edges[j].from)))) }
+		}
+	}
+	for key in cells {
+		let c = volume._cell(key)
+		if !_lower(f, q, c, _by_neighbours(f, c)) { return false }
+	}
+	return _spread(f, q)
+}
+
+// ---- Tests ----
+
+test "a field over a wall" {
+	let s = volume.space(40, 40, 40, false)?
+	volume.set_box(s, volume.cell(20, 0, 0), volume.cell(20, 39, 30), true)
+	let goal = volume.cell(30, 5, 5)
+	let f = field(s, [goal, volume.cell(50, 0, 0)], area())?
+	let from = volume.cell(10, 5, 5)
+	var c = from
+	var sum: long = 0
+	for i in 0..1000 {
+		if let n = next(f, c) {
+			assert volume.can_step(s, c, n.cell)
+			sum += volume._step_cost(c, n.cell)
+			c = n.cell
+		}
+	}
+	assert volume._key(c)==volume._key(goal)&&sum==cost(f, from)??0
+	assert (volume.path(s, from, goal, 1000000)?).cost==sum
+	volume.set(s, volume.cell(20, 5, 5), false)
+	assert update(f)&&cost(f, from)??0==200
+	let n = volume.link(s, volume.Link { from: from, to: goal, cost: 50, both_ways: false })?
+	assert update(f)&&cost(f, from)??0==50&&(next(f, from)?).link==n
+	s.open[n] = false
+	assert update(f)&&cost(f, from)??0==200
+	volume.set(s, goal, true)
+	assert update(f)&&cost(f, from)==none&&len(f._costs)==0
+}
+
+test "a part of a large space" {
+	let s = volume.space(100000, 100000, 100000, false)?
+	let goal = volume.cell(5000, 5000, 5000)
+	let a = area()
+	a.near = 1
+	let f = field(s, [goal], a)?
+	assert len(f._costs)==27&&cost(f, volume.cell(5015, 5000, 5000))??0==150&&cost(f, volume.cell(5016, 5000, 5000))==none
+	a.most = 26
+	assert field(s, [goal], a)==none
+	let b = area()
+	b.along = [goal, volume.cell(5200, 5100, 5000)]
+	let g = field(s, [goal], b)?
+	assert cost(g, volume.cell(5200, 5100, 5000))??0==2400&&len(g._costs)<400
+}
