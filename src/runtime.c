@@ -6410,7 +6410,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
             t = tn_monotonic() - start;
         }
         lo += done; n -= done;
-        if (n > 0 && (__int128)t * n < (__int128)50000 * done) { tn_par_more(cl, lo, hi, acc, more, 1); n = 0; }
+        if (n > 0 && (unsigned __int128)t * (unsigned __int128)n < (unsigned __int128)50000 * (unsigned __int128)done) { tn_par_more(cl, lo, hi, acc, more, 1); n = 0; }
         if (n == 0) return acc;
     }
     tn_group g;
