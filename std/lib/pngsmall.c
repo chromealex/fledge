@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "libdeflate/lib/deflate_compress.c"  // the rest of libdeflate is in std/lib/deflate.c
+#include "libdeflate/libdeflate.h" // the compressor is in std/lib/deflate_compress.c, the rest in std/lib/deflate.c
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
