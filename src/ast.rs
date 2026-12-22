@@ -901,6 +901,11 @@ pub fn op_range(op: Op, ty: &Ty, l: Rg, r: Rg) -> Rg {
             let x = ((l.0 as i128) << r.0, (l.1 as i128) << r.0);
             return if x.0 >= full.0 as i128 && x.1 <= full.1 as i128 { (x.0 as i64, x.1 as i64) } else { full };
         }
+        // a divisor whose range leaves out 0: the quotient is monotonic in both, so the corners bound it (`(lo+hi)/2`)
+        Op::Div if r.0 > 0 || r.1 < 0 => {
+            let q = [(l.0, r.0), (l.0, r.1), (l.1, r.0), (l.1, r.1)].map(|(x, y)| x as i128 / y as i128);
+            (*q.iter().min().unwrap(), *q.iter().max().unwrap())
+        }
         Op::Div if l.0 >= 0 && r.0 >= 0 => (0, l.1 as i128),
         Op::Div => (-big(l), big(l)),
         Op::Rem => {
