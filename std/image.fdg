@@ -10,6 +10,7 @@ struct Image {
 extern fn _load(path: str) -> ptr = "fdg_image_load"
 extern fn _decode(data: [u8], n: long) -> ptr = "fdg_image_decode"
 extern fn _encode(px: [u8], w: int, h: int, format: int, quality: int) -> ptr = "fdg_image_encode"
+extern fn _encode_small(px: [u8], w: int, h: int) -> ptr = "fdg_image_encode_small"
 extern fn _write(path: str, px: [u8], w: int, h: int, format: int, quality: int) -> bool = "fdg_image_write"
 extern fn _buf_w(b: ptr) -> int = "fdg_image_buf_w"
 extern fn _buf_h(b: ptr) -> int = "fdg_image_buf_h"
@@ -66,6 +67,19 @@ fn _format(name: str) -> int {
 		return 4
 	}
 	return 0
+}
+
+// the bytes of a PNG file at the smallest size: up to a fifth smaller than encode(img, "png", 0), and much slower
+// (about 2 s for 12 million pixels on one processor); it uses all processors
+fn encode_small(img: Image) -> [u8]! {
+	assert _fits(img.width, img.height, img.pixels)
+	let b = _encode_small(img.pixels, img.width, img.height)
+	if _is_null(b) {
+		fail(_error())
+	}
+	let out: [u8] = array(int(_buf_len(b)), 0)
+	_buf_take(b, out)
+	return out
 }
 
 // writes PNG, JPEG (quality 90), BMP or TGA, by the ending of path

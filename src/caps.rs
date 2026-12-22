@@ -109,7 +109,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("http", "_read _stream_error _close _keep _start_error _port _stop", 0),
     ("image", "_load", READ),
     ("image", "_write", WRITE),
-    ("image", "_decode _encode _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
+    ("image", "_decode _encode _encode_small _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
         _error", 0),
     ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text _exact _into_text", 0),
     ("js", "*", FFI),
