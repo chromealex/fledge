@@ -11,8 +11,8 @@ extern fn msg_object(o: objc.id, s: ptr, a: objc.id) -> u64 = "objc_msgSend"
 extern fn msg_numbers(o: objc.id, s: ptr, i: long, x: f64, j: long, y: f64) -> f64 = "objc_msgSend"
 extern fn msg_ptr(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
 extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
-extern fn msg_regs(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: [u64]) = "fdg_objc_msg_regs"
-extern fn msg_regs_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: [u64]) = "fdg_objc_msg_regs"
+extern fn msg_regs(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: ptr) = "fdg_objc_msg_regs"
+extern fn msg_regs_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: ptr) = "fdg_objc_msg_regs"
 
 struct Range {
 	location: u64
@@ -20,13 +20,12 @@ struct Range {
 }
 
 fn range_of(o: objc.id) -> Range {
-	let v: [u64] = array(6, u64(0))
 	if target.arch=="x86_64" {
-		msg_regs_x86(o, objc.sel("range"), 0, 0, 0, v)
+		msg_regs_x86(o, objc.sel("range"), 0, 0, 0, objc.out())
 	} else {
-		msg_regs(o, objc.sel("range"), 0, 0, 0, 0, 0, v)
+		msg_regs(o, objc.sel("range"), 0, 0, 0, 0, 0, objc.out())
 	}
-	return Range { location: v[0], length: v[1] }
+	return Range { location: objc.out_u64(0), length: objc.out_u64(1) }
 }
 
 fn none(o: objc.id, n: long) -> u64 {
