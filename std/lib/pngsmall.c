@@ -293,16 +293,16 @@ unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64
     if (c0) libdeflate_free_compressor(c0);
     uint8_t *out = room ? malloc(8 + 25 + 12 + 2 + room + 4 + 12) : 0;
     if (!j.p || !out) { free(j.p); free(out); return 0; }
-    // threads: as many as processors, but their memory (about 7 MB each) no more than a sixth of the picture's
-    // pixels, and at least 2
+    // threads: FLEDGE_THREADS of them, or as many as processors with their memory (about 9 MB each) no more than a
+    // fifth of the picture's pixels, and at least 2
     int threads = 1;
 #ifndef _WIN32
     long cpus = sysconf(_SC_NPROCESSORS_ONLN);
     const char *th = getenv("FLEDGE_THREADS");
-    if (th && atoi(th) > 0) cpus = atoi(th);
     size_t most = (size_t)w * (size_t)h * 4 / ((size_t)42 << 20);
     if (most < 2) most = 2;
     threads = (int)((size_t)cpus < most ? (size_t)cpus : most);
+    if (th && atoi(th) > 0) threads = atoi(th);
     if (threads > j.n) threads = j.n;
     if (threads > 64) threads = 64;
     if (threads < 1) threads = 1;
