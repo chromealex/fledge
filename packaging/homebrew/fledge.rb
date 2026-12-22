@@ -32,6 +32,7 @@ class Fledge < Formula
 
   def install
     bin.install "fledge"
+    libexec.install "fledge-interp" # started by `fledge run --interpret`
     doc.install "README.md", "LICENSE"
     doc.install "CHANGELOG.md" if File.exist?("CHANGELOG.md")
   end
@@ -48,6 +49,7 @@ class Fledge < Formula
       }
     FDG
     assert_equal "Hello, Fledge!\n", shell_output("#{bin}/fledge run hello.fdg")
+    assert_equal "Hello, Fledge!\n", shell_output("#{bin}/fledge run --interpret hello.fdg")
     system bin/"fledge", "test", "hello.fdg"
     system bin/"fledge", "build", "--release", "hello.fdg", "-o", "hello"
     assert_equal "Hello, Fledge!\n", shell_output("./hello")

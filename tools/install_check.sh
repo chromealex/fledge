@@ -30,6 +30,7 @@ else
     fledge=$prefix/bin/fledge
 fi
 [ -x "$fledge" ] || fail "no $fledge after install"
+[ -n "$win" ] || [ -x "$prefix/libexec/fledge-interp" ] || fail "no $prefix/libexec/fledge-interp after install"
 grep -q "Installed fledge" "$work/install.log" || fail "install did not report the version"
 
 # the version the binary reports is the one of Cargo.toml

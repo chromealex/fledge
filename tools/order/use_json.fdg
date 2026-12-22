@@ -1,0 +1,11 @@
+use json
+
+struct P {
+	x: int
+	names: [str]
+}
+
+fn main() {
+	let p = json.read(P, "{\"x\": 1, \"names\": [\"a\", \"b\"]}")?
+	print(json.write(p))
+}

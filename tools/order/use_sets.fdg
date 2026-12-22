@@ -1,0 +1,4 @@
+use collections
+
+let s = collections.set_of([1, 1, 2])
+print(len(s))

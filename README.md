@@ -125,7 +125,8 @@ rustup takes the version of Rust from `rust-toolchain.toml`; another version bui
 
 Linux: the C compiler is GCC 11 or clang 14 at least, and the system has glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9).
 
-Then put `target/release/fledge` on your PATH: it is one file that carries the runtime and the standard modules. `check`, `fix`, `test`
+Then put `target/release/fledge` on your PATH: it carries the runtime and the standard modules. (`fledge run --interpret`
+starts `fledge-interp` from the same folder, which takes less memory; without that file it works too.) `check`, `fix`, `test`
 and `run` need nothing else; `build` uses the C compiler. Tested on Linux x64 and arm64, macOS arm64 and Windows x64
 ([CI](.github/workflows/ci.yml)). Changes: [CHANGELOG.md](CHANGELOG.md).
 

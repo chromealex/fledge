@@ -14,12 +14,18 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 name = "fledge"
 path = "src/main.rs"
 
+# `fledge run --interpret` alone, without the compilers: `fledge` starts it by itself (src/lite.rs)
+[[bin]]
+name = "fledge-interp"
+path = "src/interp_main.rs"
+
 [dependencies]
 # shaders: WGSL to SPIR-V and HLSL, spec/shaders.md
 naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out", "glsl-out"] }
 
 # The JIT is not part of the playground build for wasm32 (tools/play, spec/wasm.md).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+fledge-build-id = { path = "tools/build_id" }
 cranelift = "0.138"
 cranelift-jit = "0.138"
 cranelift-module = "0.138"
