@@ -35,7 +35,8 @@ fn drop_first(head: Entry) -> Entry? {
 ## After delete
 
 Every use of a deleted struct stops the program with FDG1035: reading a field, setting one, and deleting it again.
-This holds in every mode, also in `--release`. Copying the reference around is not a use.
+This holds in every mode, also in `--release`, until a new struct takes its place (see below). Copying the reference
+around is not a use.
 
 ```
 struct P {
@@ -72,9 +73,9 @@ fn main() {
 ```
 
 So the program can see wrong values of the right type, but never the memory of another type, a wild pointer or a
-crash. `run`, `test`, `build` and `build -g` wait until 1000 structs of the type were deleted before they use the oldest place again,
-so tests find most of these mistakes; a release build takes the newest place at once, which is the fastest. Set the
-fields and variables that lead to a deleted struct to something else.
+crash. `run`, `test`, `build` and `build -g` wait until 1000 structs of the type were deleted before they use the
+oldest place again, so tests find most of these mistakes; a release build takes the newest place at once, which is the
+fastest. Set the fields and variables that lead to a deleted struct to something else.
 
 ## Lists, maps and loops
 

@@ -4618,7 +4618,10 @@ static tn_dels *tn_dels_now(void) {
     if (TN_LIKELY(d != 0)) return d;
     if (!(d = calloc(1, sizeof *d)) || !(d->v = calloc(8, sizeof *d->v))) tn_panic(10, 0, 0, 0);
     d->cap = 8; d->n = 1;
-    d->id = __atomic_add_fetch(&tn_dels_id, TN_DEL_REGIONS + 1, __ATOMIC_RELAXED) & ~(TN_GONE | TN_DEL_REGIONS);
+    // no number is given twice: 0, for those after the last one, means that tn_del always looks for the chunk
+    uint32_t id = __atomic_load_n(&tn_dels_id, __ATOMIC_RELAXED);
+    while (id < TN_GONE - (TN_DEL_REGIONS + 1) && !__atomic_compare_exchange_n(&tn_dels_id, &id, id + TN_DEL_REGIONS + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    d->id = id < TN_GONE - (TN_DEL_REGIONS + 1) ? id + TN_DEL_REGIONS + 1 : 0;
     return tn_ar.dels = d;
 }
 // after tn_mark: a region begins; gives its number for the functions below
@@ -4728,7 +4731,7 @@ TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
     if (h->mark & TN_GONE) tn_panic(35, line, 1, 0);
     tn_dels *d = tn_dels_now();
     int64_t i = h->mark & TN_DEL_REGIONS;
-    tn_dregion *r = h->self == p && (h->mark & ~TN_DEL_REGIONS) == d->id && i < TN_DEL_REGIONS && i < d->n ? &d->v[i] : tn_del_region(p);
+    tn_dregion *r = d->id && h->self == p && (h->mark & ~TN_DEL_REGIONS) == d->id && i < TN_DEL_REGIONS && i < d->n ? &d->v[i] : tn_del_region(p);
     if (!r) {
         int lent = 0; // made by a part of `parallel` that ended: it stays with its loan, and only gets the mark
         for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_arena_has(&l->a, p);
