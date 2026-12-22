@@ -1,0 +1,411 @@
+// An R*-tree: `use spatial/rtree`, for boxes that come and go one by one or in bulk, of any size and place.
+// Coordinates are at most 2147483647 (and at least -2147483648). Answers are ids in ascending order.
+use spatial
+
+const _MOST = 8 // children of a node
+const _LEAST = 3 // except in the root
+
+// The children are nodes, or entries in a leaf.
+struct Node {
+	box: spatial.Box
+	leaf: bool
+	parent: int
+	kids: [int]
+}
+
+struct Entry {
+	id: long
+	box: spatial.Box
+	leaf: int
+}
+
+struct Tree {
+	nodes: [Node]
+	entries: [Entry]
+	free_nodes, free_entries: [int]
+	places: {long: int}
+	root: int // -1 if empty
+}
+
+fn tree() -> Tree {
+	return Tree { nodes: [], entries: [], free_nodes: [], free_entries: [], places: {}, root: -1 }
+}
+
+fn _valid(b: spatial.Box) -> bool {
+	return spatial.valid(b)&&spatial.inside(b, spatial.box(-2147483648, -2147483648, -2147483648, 2147483647, 2147483647, 2147483647))
+}
+
+fn _volume(b: spatial.Box) -> u128 {
+	return u128(spatial.extent(b, 0)*spatial.extent(b, 1))*u128(spatial.extent(b, 2))
+}
+
+fn _margin(b: spatial.Box) -> u64 {
+	return spatial.extent(b, 0)+spatial.extent(b, 1)+spatial.extent(b, 2)
+}
+
+// The volume that two boxes share.
+fn _shared(a, b: spatial.Box) -> u128 {
+	if !spatial.overlap(a, b) { return 0 }
+	return _volume(spatial.box(max(a.low.x, b.low.x), max(a.low.y, b.low.y), max(a.low.z, b.low.z), min(a.high.x, b.high.x), min(a.high.y, b.high.y), min(a.high.z, b.high.z)))
+}
+
+fn _box(t: Tree, leaf: bool, kid: int) -> spatial.Box {
+	if leaf { return t.entries[kid].box }
+	return t.nodes[kid].box
+}
+
+fn _new(t: Tree, leaf: bool, kids: [int]) -> int {
+	let n = Node { box: spatial.box(0, 0, 0, 0, 0, 0), leaf: leaf, parent: -1, kids: kids }
+	var i = len(t.nodes)
+	if len(t.free_nodes)>0 {
+		i = pop(t.free_nodes)
+		t.nodes[i] = n
+	} else {
+		push(t.nodes, n)
+	}
+	for k in kids { _adopt(t, i, k) }
+	if len(kids)>0 { _fit(t, i) }
+	return i
+}
+
+fn _release(t: Tree, node: int) {
+	t.nodes[node].kids = []
+	push(t.free_nodes, node)
+}
+
+fn _adopt(t: Tree, node, kid: int) {
+	if t.nodes[node].leaf { t.entries[kid].leaf = node } else { t.nodes[kid].parent = node }
+}
+
+fn _around(t: Tree, leaf: bool, kids: [int], first, end: int) -> spatial.Box {
+	var b = _box(t, leaf, kids[first])
+	for i in first+1..end { b = spatial.merge(b, _box(t, leaf, kids[i])) }
+	return b
+}
+
+fn _fit(t: Tree, node: int) {
+	let n = t.nodes[node]
+	n.box = _around(t, n.leaf, n.kids, 0, len(n.kids))
+}
+
+// How many levels are below a node.
+fn _level(t: Tree, node: int) -> int {
+	var i = node
+	var level = 0
+	while !t.nodes[i].leaf {
+		i = t.nodes[i].kids[0]
+		level++
+	}
+	return level
+}
+
+fn height(t: Tree) -> int {
+	if t.root<0 { return 0 }
+	return _level(t, t.root)+1
+}
+
+// The child that grows least in volume, then the smallest, then the first.
+fn _choose(t: Tree, node: int, box: spatial.Box) -> int {
+	let kids = t.nodes[node].kids
+	var best = -1
+	var grown: u128 = 0
+	var size: u128 = 0
+	for k in kids {
+		let v = _volume(t.nodes[k].box)
+		let u = _volume(spatial.merge(t.nodes[k].box, box))
+		if best<0||u-v<grown||u-v==grown&&v<size {
+			best = k
+			grown = u-v
+			size = v
+		}
+	}
+	return best
+}
+
+fn _key(b: spatial.Box, axis: int, by_end: bool) -> long {
+	if by_end { return spatial.along(b.high, axis) }
+	return spatial.along(b.low, axis)
+}
+
+fn _order(t: Tree, n: Node, axis: int, by_end: bool) -> [int] {
+	let out = copy(n.kids)
+	sort_by(out, k => _key(_box(t, n.leaf, k), axis, !by_end))
+	sort_by(out, k => _key(_box(t, n.leaf, k), axis, by_end))
+	return out
+}
+
+// Moves a part of a node that is too full into a new one: along the axis with the least sum of margins, where the
+// two parts share the least volume.
+fn _split(t: Tree, node: int) -> int {
+	let n = t.nodes[node]
+	let count = len(n.kids)
+	var axis = 0
+	var least = ~u64(0)
+	for a in 0..3 {
+		var total: u64 = 0
+		for by_end in [false, true] {
+			let o = _order(t, n, a, by_end)
+			for k in _LEAST..count-_LEAST+1 { total += _margin(_around(t, n.leaf, o, 0, k))+_margin(_around(t, n.leaf, o, k, count)) }
+		}
+		if total<least {
+			least = total
+			axis = a
+		}
+	}
+	var order: [int] = []
+	var cut = 0
+	var shared: u128 = 0
+	var size: u128 = 0
+	for by_end in [false, true] {
+		let o = _order(t, n, axis, by_end)
+		for k in _LEAST..count-_LEAST+1 {
+			let a = _around(t, n.leaf, o, 0, k)
+			let b = _around(t, n.leaf, o, k, count)
+			let s = _shared(a, b)
+			let v = _volume(a)+_volume(b)
+			if cut==0||s<shared||s==shared&&v<size {
+				order = o
+				cut = k
+				shared = s
+				size = v
+			}
+		}
+	}
+	n.kids = order[..cut]
+	_fit(t, node)
+	return _new(t, n.leaf, order[cut..])
+}
+
+// Gives a node one more child and mends the way up to the root.
+fn _attach(t: Tree, node, kid: int) {
+	push(t.nodes[node].kids, kid)
+	_adopt(t, node, kid)
+	var i = node
+	while true {
+		let parent = t.nodes[i].parent
+		if len(t.nodes[i].kids)>_MOST {
+			let other = _split(t, i)
+			if parent<0 {
+				t.root = _new(t, false, [i, other])
+				return
+			}
+			push(t.nodes[parent].kids, other)
+			t.nodes[other].parent = parent
+		} else {
+			_fit(t, i)
+		}
+		if parent<0 { return }
+		i = parent
+	}
+}
+
+// Puts an entry or a node below a node that has `level` levels below it.
+fn _insert(t: Tree, kid: int, box: spatial.Box, level: int) {
+	if t.root<0 { t.root = _new(t, true, []) }
+	var i = t.root
+	for step in level.._level(t, t.root) { i = _choose(t, i, box) }
+	_attach(t, i, kid)
+}
+
+// Adds a box or moves the one with this id; false if the box is not valid.
+fn put(t: Tree, id: long, box: spatial.Box) -> bool {
+	if !_valid(box) { return false }
+	erase(t, id)
+	let e = Entry { id: id, box: box, leaf: -1 }
+	var i = len(t.entries)
+	if len(t.free_entries)>0 {
+		i = pop(t.free_entries)
+		t.entries[i] = e
+	} else {
+		push(t.entries, e)
+	}
+	t.places[id] = i
+	_insert(t, i, box, 0)
+	return true
+}
+
+// False if there is no such id.
+fn erase(t: Tree, id: long) -> bool {
+	if !has(t.places, id) { return false }
+	let e = t.places[id]
+	let leaf = t.entries[e].leaf
+	remove(t.nodes[leaf].kids, find(t.nodes[leaf].kids, e))
+	push(t.free_entries, e)
+	remove(t.places, id)
+	_condense(t, leaf)
+	return true
+}
+
+value struct _Orphan {
+	node, level: int
+}
+
+// Takes nodes with too few children out of the way up and puts what they held in again.
+fn _condense(t: Tree, leaf: int) {
+	let nodes: [_Orphan] = []
+	let entries: [int] = []
+	var i = leaf
+	var level = 0
+	while i!=t.root {
+		let n = t.nodes[i]
+		if len(n.kids)<_LEAST {
+			let kids = t.nodes[n.parent].kids
+			remove(kids, find(kids, i))
+			for k in n.kids {
+				if n.leaf { push(entries, k) } else { push(nodes, _Orphan { node: k, level: level-1 }) }
+			}
+			_release(t, i)
+		} else {
+			_fit(t, i)
+		}
+		i = n.parent
+		level++
+	}
+	if len(t.nodes[i].kids)>0 { _fit(t, i) }
+	sort_by(nodes, o => -o.level)
+	for o in nodes {
+		_shrink(t)
+		if t.root<0||_level(t, t.root)<=o.level {
+			let held: [int] = []
+			_collect(t, o.node, held)
+			for e in held {
+				_shrink(t)
+				_insert(t, e, t.entries[e].box, 0)
+			}
+		} else {
+			_insert(t, o.node, t.nodes[o.node].box, o.level+1)
+		}
+	}
+	for e in entries {
+		_shrink(t)
+		_insert(t, e, t.entries[e].box, 0)
+	}
+	_shrink(t)
+}
+
+fn _collect(t: Tree, node: int, out: [int]) {
+	for k in t.nodes[node].kids {
+		if t.nodes[node].leaf { push(out, k) } else { _collect(t, k, out) }
+	}
+	_release(t, node)
+}
+
+// A root with one child gives way to it.
+fn _shrink(t: Tree) {
+	while t.root>=0 {
+		let n = t.nodes[t.root]
+		if len(n.kids)>1||n.leaf&&len(n.kids)>0 { return }
+		var next = -1
+		if len(n.kids)>0 {
+			next = n.kids[0]
+			t.nodes[next].parent = -1
+		}
+		_release(t, t.root)
+		t.root = next
+	}
+}
+
+fn box_of(t: Tree, id: long) -> spatial.Box? {
+	if !has(t.places, id) { return none }
+	return t.entries[t.places[id]].box
+}
+
+// The boxes that meet `box`.
+fn query(t: Tree, box: spatial.Box) -> [long] {
+	let out: [long] = []
+	if t.root<0||!spatial.valid(box) { return out }
+	let stack = [t.root]
+	while len(stack)>0 {
+		let n = t.nodes[pop(stack)]
+		if !spatial.overlap(n.box, box) { continue }
+		for k in n.kids {
+			if !n.leaf {
+				push(stack, k)
+			} else if spatial.overlap(t.entries[k].box, box) {
+				push(out, t.entries[k].id)
+			}
+		}
+	}
+	sort(out)
+	return out
+}
+
+// A tree of all these boxes, packed well (Sort-Tile-Recursive). None if one is not valid or an id comes twice.
+fn tree_of(items: [spatial.Item]) -> Tree? {
+	if !all(items, e => _valid(e.box)) { return none }
+	let t = tree()
+	let sorted = copy(items)
+	sort_by(sorted, e => e.id)
+	for e in sorted {
+		if has(t.places, e.id) { return none }
+		t.places[e.id] = len(t.entries)
+		push(t.entries, Entry { id: e.id, box: e.box, leaf: -1 })
+	}
+	if len(items)==0 { return t }
+	var level = range(0, len(items))
+	var leaf = true
+	while leaf||len(level)>1 {
+		let groups: [[int]] = []
+		_tile(t, leaf, level, 0, groups)
+		let next: [int] = []
+		for g in groups { push(next, _new(t, leaf, g)) }
+		level = next
+		leaf = false
+	}
+	t.root = level[0]
+	return t
+}
+
+fn _tile(t: Tree, leaf: bool, all: [int], axis: int, groups: [[int]]) {
+	let kids = copy(all)
+	let n = len(kids)
+	sort_by(kids, k => spatial.along(_box(t, leaf, k).low, axis)+spatial.along(_box(t, leaf, k).high, axis))
+	let pages = (n+_MOST-1)/_MOST
+	var at = 0
+	if axis==2 {
+		for g in 0..pages {
+			var size = n/pages
+			if g<n%pages { size++ }
+			push(groups, kids[at..at+size])
+			at += size
+		}
+		return
+	}
+	var slices: long = 1
+	while slices*slices<pages&&axis==1||slices*slices*slices<pages&&axis==0 { slices++ }
+	let size = (pages+int(slices)-1)/int(slices)*_MOST
+	while at<n {
+		var end = min(n, at+size)
+		if n-end<_LEAST { end = n } // no slice with too few
+		_tile(t, leaf, kids[at..end], axis+1, groups)
+		at = end
+	}
+}
+
+fn _sample() -> [spatial.Item] {
+	return map(range(0, 300), i => spatial.Item { id: i, box: spatial.box(i*37%500, i*91%300, i%7, i*37%500+i%9, i*91%300+3, 9) })
+}
+
+test "one by one and in bulk" {
+	let items = _sample()
+	let t = tree()
+	for e in items { assert put(t, e.id, e.box) }
+	let b = spatial.box(100, 100, 0, 180, 150, 3)
+	let want = map(filter(items, e => spatial.overlap(e.box, b)), e => e.id)
+	let bulk = tree_of(items)??tree()
+	assert len(want)>3&&len(query(t, b))==len(want)&&len(query(bulk, b))==len(want)
+	assert height(t)<=4&&height(bulk)==3
+	assert put(t, 5, spatial.box(900, 900, 900, 900, 900, 900))
+	assert query(t, spatial.box(900, 900, 900, 999, 999, 999))[0]==5
+	for e in items { assert erase(t, e.id)&&erase(bulk, e.id) }
+	assert height(t)==0&&height(bulk)==0&&!erase(t, 1)
+}
+
+test "limits" {
+	let t = tree()
+	assert !put(t, 1, spatial.box(0, 0, 0, 2147483648, 0, 0))&&!put(t, 1, spatial.box(1, 0, 0, 0, 0, 0))
+	for i in 0..20 { assert put(t, i, spatial.box(-2147483648, -2147483648, -2147483648, 2147483647, 2147483647, 2147483647)) }
+	assert len(query(t, spatial.box(0, 0, 0, 0, 0, 0)))==20
+	let e = _sample()[0]
+	assert tree_of([e, e])==none
+}

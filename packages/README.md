@@ -6,6 +6,8 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [grid](grid/README.md): distances, connected parts and more on 2D and 3D grids
 - [noise](noise/README.md): value, gradient, simplex and other noise in 2D and 3D
 - [graphs](graphs/README.md): walks, cheapest ways, connected parts and more
+- [geometry](geometry/README.md): hulls, triangulation, clipping, Voronoi cells, rays
+- [spatial](spatial/README.md): indexes that find boxes and points in space
 
 `fledge add` does not install from this folder yet: it takes a package from the top of a git repository. Until then,
 copy a folder into a git repository of its own, or its `.fdg` files into the project.

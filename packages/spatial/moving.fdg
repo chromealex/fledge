@@ -1,0 +1,230 @@
+// A tree of boxes that move: `use spatial/moving`. Each box is kept with a margin around it, and a small move that
+// stays inside changes nothing. Answers are for the boxes with their margins: test your own shapes after it.
+use spatial
+
+value struct Node {
+	box: spatial.Box
+	id: long
+	parent, left, right, height: int // left is -1 in a leaf
+}
+
+struct Tree {
+	margin: long
+	nodes: [Node]
+	free: [int]
+	leaves: {long: int}
+	root: int // -1 if empty
+}
+
+// None unless the margin is at least 0 and below spatial.LIMIT.
+fn tree(margin: long) -> Tree? {
+	if margin<0||margin>=spatial.LIMIT { return none }
+	return Tree { margin: margin, nodes: [], free: [], leaves: {}, root: -1 }
+}
+
+fn _add(a, b: u64) -> u64 {
+	if a+b<a { return ~u64(0) }
+	return a+b
+}
+
+// The sum of the lengths, at most the largest u64.
+fn _cost(b: spatial.Box) -> u64 {
+	return _add(_add(spatial.extent(b, 0), spatial.extent(b, 1)), spatial.extent(b, 2))
+}
+
+fn _new(t: Tree, box: spatial.Box, id: long, height: int) -> int {
+	let n = Node { box: box, id: id, parent: -1, left: -1, right: -1, height: height }
+	if len(t.free)>0 {
+		let i = pop(t.free)
+		t.nodes[i] = n
+		return i
+	}
+	push(t.nodes, n)
+	return len(t.nodes)-1
+}
+
+// Adds a box or moves the one with this id; false if the box is not valid.
+fn put(t: Tree, id: long, box: spatial.Box) -> bool {
+	if !spatial.valid(box) { return false }
+	let m = t.margin
+	let wide = spatial.box(box.low.x-m, box.low.y-m, box.low.z-m, box.high.x+m, box.high.y+m, box.high.z+m)
+	if has(t.leaves, id) {
+		let i = t.leaves[id]
+		if spatial.inside(box, t.nodes[i].box) { return true }
+		_take_out(t, i)
+		t.nodes[i].box = wide
+		_put_in(t, i)
+		return true
+	}
+	let i = _new(t, wide, id, 0)
+	t.leaves[id] = i
+	_put_in(t, i)
+	return true
+}
+
+// False if there is no such id.
+fn erase(t: Tree, id: long) -> bool {
+	if !has(t.leaves, id) { return false }
+	let i = t.leaves[id]
+	_take_out(t, i)
+	push(t.free, i)
+	remove(t.leaves, id)
+	return true
+}
+
+// The box with its margin.
+fn box_of(t: Tree, id: long) -> spatial.Box? {
+	if !has(t.leaves, id) { return none }
+	return t.nodes[t.leaves[id]].box
+}
+
+fn height(t: Tree) -> int {
+	if t.root<0 { return 0 }
+	return t.nodes[t.root].height
+}
+
+// The ids whose boxes, with their margins, meet `box`, in ascending order.
+fn query(t: Tree, box: spatial.Box) -> [long] {
+	let out: [long] = []
+	if t.root<0||!spatial.valid(box) { return out }
+	let stack = [t.root]
+	while len(stack)>0 {
+		let n = t.nodes[pop(stack)]
+		if !spatial.overlap(n.box, box) { continue }
+		if n.left<0 {
+			push(out, n.id)
+		} else {
+			push(stack, n.left)
+			push(stack, n.right)
+		}
+	}
+	sort(out)
+	return out
+}
+
+fn _down(t: Tree, child: int, box: spatial.Box, inherited: u64) -> u64 {
+	let merged = _cost(spatial.merge(box, t.nodes[child].box))
+	if t.nodes[child].left<0 { return _add(merged, inherited) }
+	return _add(merged-_cost(t.nodes[child].box), inherited)
+}
+
+fn _put_in(t: Tree, leaf: int) {
+	if t.root<0 {
+		t.root = leaf
+		t.nodes[leaf].parent = -1
+		return
+	}
+	let box = t.nodes[leaf].box
+	var i = t.root
+	while t.nodes[i].left>=0 {
+		let both = _cost(spatial.merge(t.nodes[i].box, box))
+		let more = both-_cost(t.nodes[i].box)
+		let l = _down(t, t.nodes[i].left, box, _add(more, more))
+		let r = _down(t, t.nodes[i].right, box, _add(more, more))
+		let here = _add(both, both)
+		if here<l&&here<r { break }
+		if l<r { i = t.nodes[i].left } else { i = t.nodes[i].right }
+	}
+	let above = t.nodes[i].parent
+	let p = _new(t, spatial.merge(box, t.nodes[i].box), 0, t.nodes[i].height+1)
+	_replace(t, above, i, p)
+	t.nodes[p].left = i
+	t.nodes[p].right = leaf
+	t.nodes[i].parent = p
+	t.nodes[leaf].parent = p
+	_refit(t, p)
+}
+
+// Puts `next` where `old` was below `above`; -1 is the root.
+fn _replace(t: Tree, above, old, next: int) {
+	t.nodes[next].parent = above
+	if above<0 {
+		t.root = next
+	} else if t.nodes[above].left==old {
+		t.nodes[above].left = next
+	} else {
+		t.nodes[above].right = next
+	}
+}
+
+fn _take_out(t: Tree, leaf: int) {
+	if t.root==leaf {
+		t.root = -1
+		return
+	}
+	let p = t.nodes[leaf].parent
+	let above = t.nodes[p].parent
+	var other = t.nodes[p].left
+	if other==leaf { other = t.nodes[p].right }
+	_replace(t, above, p, other)
+	push(t.free, p)
+	_refit(t, above)
+}
+
+fn _update(t: Tree, i: int) {
+	let l = t.nodes[i].left
+	let r = t.nodes[i].right
+	t.nodes[i].height = 1+max(t.nodes[l].height, t.nodes[r].height)
+	t.nodes[i].box = spatial.merge(t.nodes[l].box, t.nodes[r].box)
+}
+
+fn _refit(t: Tree, start: int) {
+	var i = start
+	while i>=0 {
+		i = _balance(t, i)
+		_update(t, i)
+		i = t.nodes[i].parent
+	}
+}
+
+// If one child is higher by 2 or more, moves it up; gives the top of this part of the tree.
+fn _balance(t: Tree, a: int) -> int {
+	let l = t.nodes[a].left
+	let r = t.nodes[a].right
+	let more = t.nodes[r].height-t.nodes[l].height
+	if abs(more)<2 { return a }
+	var up = l
+	if more>0 { up = r }
+	// The higher child of `up` stays there, the other one goes to a.
+	var keep = t.nodes[up].left
+	var give = t.nodes[up].right
+	if t.nodes[keep].height<=t.nodes[give].height {
+		keep = t.nodes[up].right
+		give = t.nodes[up].left
+	}
+	_replace(t, t.nodes[a].parent, a, up)
+	t.nodes[up].left = a
+	t.nodes[up].right = keep
+	t.nodes[a].parent = up
+	if more>0 { t.nodes[a].right = give } else { t.nodes[a].left = give }
+	t.nodes[give].parent = a
+	_update(t, a)
+	return up
+}
+
+fn _row() -> Tree {
+	let t = tree(2)??Tree { margin: 0, nodes: [], free: [], leaves: {}, root: -1 }
+	for i in 0..64 { assert put(t, i, spatial.box(i*10, 0, 0, i*10+3, 3, 3)) }
+	return t
+}
+
+test "query, move and erase" {
+	let t = _row()
+	assert height(t)<10
+	assert len(query(t, spatial.box(0, 0, 0, 15, 0, 0)))==2
+	assert put(t, 0, spatial.box(1, 0, 0, 4, 3, 3))
+	assert (box_of(t, 0)??spatial.box(0, 0, 0, 0, 0, 0)).low.x==-2
+	assert put(t, 0, spatial.box(1000, 0, 0, 1000, 0, 0))
+	assert query(t, spatial.box(1002, 2, 2, 1010, 2, 2))[0]==0
+	for i in 0..64 { assert erase(t, i) }
+	assert !erase(t, 0)&&height(t)==0&&len(query(t, spatial.box(0, 0, 0, 9, 9, 9)))==0
+}
+
+test "limits" {
+	let l = spatial.LIMIT
+	assert tree(-1)==none&&tree(l)==none
+	let t = tree(l-1)??_row()
+	assert !put(t, 1, spatial.box(1, 0, 0, 0, 0, 0))
+	for i in 0..9 { assert put(t, i, spatial.box(-l, -l, -l, l, l, l)) }
+	assert len(query(t, spatial.box(l, l, l, l, l, l)))==9
+}
