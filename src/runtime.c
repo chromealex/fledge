@@ -1746,10 +1746,10 @@ TN void tn_side_enter(tn_side *s) {
         size_t size = (size_t)1 << 20;
         if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
         c->end = (char *)c + size;
+        TN_POISON(c + 1, c->end - (char *)(c + 1)); // a spare chunk is poisoned already
     }
     c->before = tn_now_chunk;
     tn_now_chunk = s->bottom = c;
-    TN_POISON(c + 1, c->end - (char *)(c + 1));
     tn_cur = (char *)(c + 1);
     tn_end = c->end;
 }
@@ -1780,9 +1780,10 @@ TN void tn_side_exit(tn_side *s) {
     TN_LENT(s, "at the end of a loop");
     if (__builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0)) tn_loose_since((char *)(s->bottom + 1));
     if (tn_bigs) tn_drop_after((char *)(s->bottom + 1));
-    for (;;) {
+    // the last chunk is poisoned from tn_cur on: with 1 MB each time a call that has a region took 50 us (AddressSanitizer)
+    for (char *top = tn_cur;; top = tn_now_chunk->end) {
         tn_chunk *c = tn_now_chunk;
-        TN_POISON(c + 1, c->end - (char *)(c + 1));
+        TN_POISON(c + 1, top - (char *)(c + 1));
         tn_now_chunk = c->before;
         c->before = tn_spare;
         tn_spare = c;
@@ -8453,6 +8454,7 @@ static void tn_lib_unbury(void) {
     if (g->kind == 0) {
         tn_chunk *c = (tn_chunk *)g->p;
         c->end = g->p + g->n;
+        TN_POISON(c + 1, c->end - (char *)(c + 1)); // as every spare chunk is
         c->before = tn_spare;
         tn_spare = c;
     } else if (g->kind == 2) tn_tmp_free(g->p, g->n);
