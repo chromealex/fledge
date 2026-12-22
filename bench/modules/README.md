@@ -1053,29 +1053,29 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.9; best of 5 runs. A million 
 
 ## unicode
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs. Upper and lower case of 16 MB in nine scripts (case), NFC of the same text decomposed (nfc), code points, display width and letters (count). Rust: std, unicode-normalization 0.1, unicode-width 0.2. C and Lua have no Unicode tables without a library such as ICU.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.2; best of 5 runs. Upper and lower case of 16 MB in nine scripts (case), NFC of the same text decomposed (nfc), code points, display width and letters (count). Rust: std, unicode-normalization 0.1, unicode-width 0.2. C and Lua have no Unicode tables without a library such as ICU.
 
 ### Compiled: run time, seconds
 
-<!-- chart: unicode-time unit=" s" title="unicode: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
+<!-- chart: unicode-time unit=" s" title="unicode: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.2; best of 5 runs" -->
 ![unicode: run time, compiled](../charts/unicode-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| case | 🟢 **0.101** | 0.125 | 🔴 0.216 |
-| count | 🟢 **0.134** | 0.188 | 🔴 0.199 |
-| nfc | 🟢 **0.0974** | 0.114 | 🔴 0.195 |
+| case | 🟢 **0.0981** | 0.12 | 🔴 0.206 |
+| count | 🟢 **0.106** | 0.167 | 🔴 0.187 |
+| nfc | 🟢 **0.0965** | 0.111 | 🔴 0.192 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: unicode-memory unit=" MB" title="unicode: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
+<!-- chart: unicode-memory unit=" MB" title="unicode: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.2; best of 5 runs" -->
 ![unicode: peak memory, compiled](../charts/unicode-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
 | case | 49.3 | 49.3 | 49.4 |
-| count | 17.3 | 17.3 | 17.5 |
-| nfc | 35.7 | 35.8 | 35.9 |
+| count | 17.2 | 17.3 | 17.4 |
+| nfc | 35.7 | 35.8 | 36.0 |
 
 ### Compiled: size of the program, KB
 
@@ -1090,25 +1090,25 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs. Upper and 
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: unicode-interp-time unit=" s" title="unicode: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
+<!-- chart: unicode-interp-time unit=" s" title="unicode: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.2; best of 5 runs" -->
 ![unicode: run time, interpreters](../charts/unicode-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| case | 0.196 | 🟢 **0.129** | 0.194 | 0.256 | 0.289 | 0.18 | 🔴 0.315 |
-| count | 0.748 | 🟢 **0.19** | 🔴 0.9 | 0.247 | – | – | – |
-| nfc | 0.156 | 🟢 **0.117** | 0.363 | 0.237 | 0.216 | 0.155 | 🔴 1.13 |
+| case | 0.191 | 🟢 **0.121** | 0.185 | 0.24 | 🔴 0.303 | 0.171 | 🔴 0.298 |
+| count | 0.775 | 🟢 **0.174** | 🔴 0.901 | 0.242 | – | – | – |
+| nfc | 0.188 | 🟢 **0.116** | 0.355 | 0.239 | 0.213 | 0.153 | 🔴 1.11 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: unicode-interp-memory unit=" MB" title="unicode: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
+<!-- chart: unicode-interp-memory unit=" MB" title="unicode: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.2; best of 5 runs" -->
 ![unicode: peak memory, interpreters](../charts/unicode-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| case | 🟢 **55.2** | 61.5 | 🔴 227.5 | 🟢 **54.1** | 128.9 | 86.3 | 78.5 |
-| count | 🟢 **23.2** | 29.3 | 🔴 68.5 | 38.5 | – | – | – |
-| nfc | 🟢 **41.6** | 47.8 | 🔴 169.5 | 85.6 | 154.4 | 87.8 | 52.2 |
+| case | 🟢 **55.5** | 61.6 | 🔴 227.4 | 🟢 **54.0** | 129.0 | 86.2 | 78.7 |
+| count | 🟢 **23.4** | 27.8 | 🔴 68.5 | 38.5 | – | – | – |
+| nfc | 🟢 **41.9** | 47.8 | 🔴 169.5 | 85.5 | 153.8 | 87.8 | 52.4 |
 
 ### Size of the source: lines / tokens
 
@@ -2036,29 +2036,29 @@ were building), so differences under ~10% mean little.
 
 ## json
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library. Other compiled languages (bench/langs.py): C# System.Text.Json (JsonDocument for parse; records with a source-generated context for read/write, so the same code runs under NativeAOT); Java Jackson 2.20 (readTree; records); Kotlin Jackson with jackson-module-kotlin (data classes); Go encoding/json (into any; structs); Swift Foundation (JSONSerialization; JSONDecoder/JSONEncoder with Codable, encode(to:) written out so that a missing note is written as null); Zig std.json (Value; parseFromSlice into structs; Stringify), with std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 12.6; best of 5 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library. Other compiled languages (bench/langs.py): C# System.Text.Json (JsonDocument for parse; records with a source-generated context for read/write, so the same code runs under NativeAOT); Java Jackson 2.20 (readTree; records); Kotlin Jackson with jackson-module-kotlin (data classes); Go encoding/json (into any; structs); Swift Foundation (JSONSerialization; JSONDecoder/JSONEncoder with Codable, encode(to:) written out so that a missing note is written as null); Zig std.json (Value; parseFromSlice into structs; Stringify), with std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
 
 ### Compiled: run time, seconds
 
-<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
+<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 12.6; best of 5 runs" -->
 ![json: run time, compiled](../charts/json-time.svg)
 
 | | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 0.0334 | 0.0427 | 0.0695 | 0.0942 | 🟢 **0.0282** | 0.206 | 🔴 0.222 | 0.119 | 0.13 | 0.065 |
-| read | 🟢 **0.0236** | 0.0348 | 0.0318 | 0.145 | 0.0628 | 0.238 | 🔴 0.44 | 0.0564 | 0.163 | 0.0342 |
-| write | 🟢 **0.029** | 0.0433 | 0.0383 | 0.174 | 0.084 | 0.285 | 🔴 0.483 | 0.0763 | 0.33 | 0.053 |
+| parse | 0.0291 | 0.0445 | 0.068 | 0.0913 | 🟢 **0.0276** | 0.202 | 🔴 0.21 | 0.116 | 0.129 | 0.0633 |
+| read | 🟢 **0.0213** | 0.0348 | 0.0308 | 0.143 | 0.0622 | 0.234 | 🔴 0.434 | 0.0556 | 0.163 | 0.0338 |
+| write | 🟢 **0.0272** | 0.0434 | 0.0371 | 0.174 | 0.0843 | 0.288 | 🔴 0.475 | 0.0765 | 0.328 | 0.0525 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
+<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 12.6; best of 5 runs" -->
 ![json: peak memory, compiled](../charts/json-memory.svg)
 
 | | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 58.0 | 58.0 | 67.8 | 61.1 | 🟢 **25.4** | 🔴 193.5 | 🔴 193.6 | 69.1 | 60.2 | 103.8 |
-| read | 🟢 **25.3** | 🟢 **25.2** | 26.1 | 77.4 | 42.3 | 141.4 | 🔴 184.9 | 40.6 | 73.0 | 32.0 |
-| write | 🟢 **34.1** | 🟢 **34.0** | 🟢 **34.0** | 102.1 | 68.0 | 185.5 | 🔴 204.1 | 58.0 | 126.3 | 45.0 |
+| parse | 58.3 | 58.1 | 67.9 | 60.8 | 🟢 **25.4** | 🔴 194.0 | 🔴 192.0 | 69.0 | 60.6 | 103.8 |
+| read | 🟢 **25.3** | 🟢 **25.2** | 26.1 | 75.5 | 42.2 | 150.5 | 🔴 191.5 | 40.4 | 73.2 | 32.0 |
+| write | 🟢 **34.1** | 🟢 **34.0** | 🟢 **34.1** | 102.7 | 68.0 | 192.7 | 🔴 211.1 | 58.0 | 122.4 | 45.0 |
 
 ### Compiled: size of the program, KB
 
@@ -2073,25 +2073,25 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs. 10.5 MB, a
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
+<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 12.6; best of 5 runs" -->
 ![json: run time, interpreters](../charts/json-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| parse | 🔴 0.232 | 0.063 | 0.0987 | 0.102 | 0.0981 | 🟢 **0.0346** | 0.0916 |
-| read | 🔴 0.202 | 0.058 | 0.177 | 0.118 | 0.101 | 🟢 **0.0367** | 0.134 |
-| write | 0.25 | 0.0701 | 🔴 0.306 | 0.131 | 0.121 | 🟢 **0.0454** | 0.179 |
+| parse | 🔴 0.233 | 0.0636 | 0.0995 | 0.0992 | 0.0955 | 🟢 **0.0342** | 0.0892 |
+| read | 🔴 0.2 | 0.0573 | 0.18 | 0.118 | 0.102 | 🟢 **0.0366** | 0.134 |
+| write | 0.245 | 0.0694 | 🔴 0.299 | 0.131 | 0.12 | 🟢 **0.045** | 0.181 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
+<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 12.6; best of 5 runs" -->
 ![json: peak memory, interpreters](../charts/json-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| parse | 65.8 | 75.4 | 66.2 | 92.8 | 🔴 100.8 | 🟢 **61.7** | 🟢 **63.6** |
-| read | 🟢 **32.2** | 44.7 | 75.6 | 93.3 | 🔴 102.0 | 72.4 | 79.5 |
-| write | 🟢 **40.8** | 53.8 | 92.1 | 101.8 | 🔴 108.1 | 88.2 | 🔴 107.6 |
+| parse | 66.2 | 75.5 | 66.5 | 🔴 92.8 | 🔴 94.3 | 🟢 **61.7** | 🟢 **62.9** |
+| read | 🟢 **32.7** | 44.5 | 75.5 | 93.3 | 🔴 102.3 | 72.4 | 79.3 |
+| write | 🟢 **41.1** | 53.5 | 92.1 | 101.7 | 🔴 112.2 | 88.2 | 108.2 |
 
 ### Size of the source: lines / tokens
 
