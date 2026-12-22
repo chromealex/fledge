@@ -1203,6 +1203,13 @@ impl<'a> C<'a> {
         }
         // C functions of `extern fn`, under names of their own: a header of the system may declare them with other types
         let mut syms = HashSet::new();
+        // a C function that `extern fn` declares with more than one signature (objc_msgSend): one declaration of
+        // its own type, and a cast at each call, for a declaration of each signature under the same name would let
+        // the optimizer of clang call it with the arguments of another (a double in an integer register)
+        let mut sigs: std::collections::HashMap<&str, HashSet<String>> = std::collections::HashMap::new();
+        for x in p.funcs.iter().filter_map(|f| f.ext.as_ref()) {
+            sigs.entry(x.sym.as_str()).or_default().insert(c_ident(x));
+        }
         for x in p.funcs.iter().filter_map(|f| f.ext.as_ref()) {
             if syms.is_empty() {
                 h.add(vec!["TN_S1".into()], "#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n".into());
@@ -1228,6 +1235,15 @@ impl<'a> C<'a> {
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
                 h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
+            } else if sigs[x.sym.as_str()].len() > 1 && syms.insert(id.clone()) {
+                let any = format!("tn_x_{}", x.sym);
+                if syms.insert(any.clone()) {
+                    // void(void): clang does not turn a call with arguments or a result into a call of this type
+                    h.add(vec![any.clone()], format!("extern void {any}(void) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");\n", x.sym));
+                }
+                let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
+                let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
+                h.add(vec![id.clone()], format!("#define {id} (({} (*)({ps}))(void *){any})\n", c_ty(&x.ret)));
             } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
