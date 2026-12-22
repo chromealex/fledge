@@ -8,6 +8,9 @@ cat > "$dir/test.c" <<'C'
 #include PG_C
 void tn_cap_net(const char *host, int32_t port, int32_t listen) {}
 int32_t tn_caps_limited(void) { return 0; }
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) { return 0; } // as in main: nothing to close
+void tn_work_closed(void *p, int64_t gen) {}
+void *tn_work_now(void) { return 0; }
 static int bad = 0;
 static void is(const char *what, int64_t got, int64_t want) {
     if (got != want) { printf("FAIL %s: %lld, want %lld\n", what, (long long)got, (long long)want); bad = 1; }

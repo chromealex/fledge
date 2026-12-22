@@ -163,10 +163,11 @@ test "threads share the rows of one query" {
 	sqlite.stop(late)
 }
 
-// a Db through a channel, and as the result of a task
+// a Db through a channel, and as the result of a task: kept, or it would be closed when the task is over
 fn opened() -> sqlite.Db! {
 	let db = sqlite.open(":memory:")?
 	sqlite.run(db, "create table t(x int)", [])?
+	sqlite.keep(db)
 	return db
 }
 
@@ -227,6 +228,44 @@ test "last_id asks SQLite only when it is needed, and is right when work takes t
 	assert sqlite.as_int(r[0][0])==sqlite.last_id(db)
 	sqlite.close(db)
 	assert sqlite.last_id(db)==0
+}
+
+fn opens(path: str, keep: bool) -> sqlite.Db! {
+	let db = sqlite.open(path)?
+	sqlite.run(db, "create table if not exists t(x int)", [])?
+	if keep { sqlite.keep(db) }
+	return db
+}
+
+fn files_open() -> int {
+	if let names = fs.list("/dev/fd") { return len(names) }
+	return 0
+}
+
+test "a database that a task opens is closed when the task is over, unless kept" {
+	let left = wait(spawn opens(":memory:", false))?
+	if let _ = count(left) { assert false } else e { assert contains(e, "sqlite.keep(db)") }
+	let kept = wait(spawn opens(":memory:", true))?
+	assert count(kept)?==0
+	assert wait(spawn count(kept))?==0
+	sqlite.close(kept)
+	// files of databases that tasks left open: none stays
+	let dir = fs.temp_dir()?
+	let before = files_open()
+	for i in 0..200 { wait(spawn opens(dir+"/"+str(i%4)+".db", false))? }
+	assert files_open()<=before+2
+	// what other work opens and closes itself, and what a task opens in a task
+	for _ in 0..3 { assert wait(spawn closes(dir+"/x.db"))?==0 }
+	fs.remove(dir)?
+}
+
+fn closes(path: str) -> int! {
+	let db = opens(path, false)?
+	let n = wait(spawn count(db))?
+	let inner = wait(spawn opens(path, false))?
+	if let _ = count(inner) { assert false } else e { assert contains(e, "is closed") }
+	sqlite.close(db)
+	return n
 }
 
 fn main() {

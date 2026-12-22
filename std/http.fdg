@@ -68,6 +68,7 @@ extern fn _open(r: Request) -> _Opened = "fdg_http_open"
 extern fn _read(id: long) -> _Part = "fdg_http_read"
 extern fn _stream_error(id: long) -> str = "fdg_http_stream_error"
 extern fn _close(id: long) = "fdg_http_close"
+extern fn _keep(id: long) = "fdg_http_keep"
 extern fn _serve(port: int, handler: fn(Request) -> Response, o: Options) -> str = "fdg_http_serve"
 extern fn _start(port: int, handler: fn(Request) -> Response, o: Options) -> long = "fdg_http_start"
 extern fn _start_error() -> str = "fdg_http_start_error"
@@ -159,6 +160,12 @@ fn read(s: Stream) -> str! {
 
 fn close(s: Stream) {
 	_close(s._id)
+}
+
+// A stream that a handler, task or part of parallel opens is closed when that work is over; keep leaves it open
+// until close.
+fn keep(s: Stream) {
+	_keep(s._id)
 }
 
 fn response(status: int, body: str, content_type: str) -> Response {

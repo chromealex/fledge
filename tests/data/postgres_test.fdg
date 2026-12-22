@@ -2,6 +2,7 @@
 // reach it to a file of its run, the path of which it puts in place of /tmp/fledge-postgres-url below; without
 // that file (no PostgreSQL installed) these tests do nothing.
 use postgres
+use time
 
 const URL_FILE = "/tmp/fledge-postgres-url"
 
@@ -313,6 +314,47 @@ fn t_pool_size(url: str) -> ! {
 	}
 	assert sum==66
 	postgres.close(big)
+}
+
+// a Db holds C pointers, so it stays in the task that opens it
+fn pg_opens(url: str) -> long! {
+	let db = postgres.open_pool(url, 2)?
+	return postgres.as_int(postgres.rows(db, "select 1", [])?[0][0])
+}
+
+// how many connections the server has to this database, after those that just ended have gone
+fn backends(db: postgres.Db, most: long) -> long! {
+	var n: long = 0
+	for _ in 0..100 {
+		n = postgres.as_int(postgres.rows(db, "select count(*) from pg_stat_activity where datname = current_database()", [])?[0][0])
+		if n<=most { return n }
+		time.sleep(20)
+	}
+	return n
+}
+
+fn pg_ends_in_tx(url: str) -> ! {
+	let db = postgres.open_pool(url, 1)?
+	postgres.begin(db)?
+	postgres.rows(db, "select 1", [])?
+	fail("stop inside the transaction")
+}
+
+fn t_pools_of_tasks(url: str) -> ! {
+	let db = postgres.open_pool(url, 1)?
+	let before = backends(db, 1000)?
+	for _ in 0..30 { assert wait(spawn pg_opens(url))?==1 }
+	assert backends(db, before)?==before
+	// a task that ends inside a transaction: its pool is closed all the same
+	for _ in 0..3 { if let _ = wait(spawn pg_ends_in_tx(url)) { assert false } else {} }
+	assert backends(db, before)?==before
+	postgres.close(db)
+}
+
+test "a pool that a task opens is closed when the task is over" {
+	if file_exists(URL_FILE) {
+		t_pools_of_tasks(trim(read_file(URL_FILE)))?
+	}
 }
 
 test "pools of other sizes" {

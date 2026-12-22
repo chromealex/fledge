@@ -21,6 +21,7 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.open(r)` | `Stream!` with `status` and `headers`; the body comes in parts |
 | `http.read(stream)` | `str!`: the next part, "" at the end; for long answers (see below) and server-sent events |
 | `http.close(stream)` | ends it |
+| `http.keep(stream)` | a stream that a handler, task or part of `parallel` opens is closed when that work ends; keep leaves it open until `close` |
 | `http.serve(port, handler)` | `!`; answers with `fn handler(r: Request) -> Response` until the program ends |
 | `http.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
 | `http.start_tls(port, cert, key, handler)`, `http.serve_tls(...)` | HTTPS; cert and key are PEM files |

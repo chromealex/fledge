@@ -130,14 +130,16 @@ typedef struct { uint64_t hash; int64_t number; char *sql; } pg_statement;
 typedef struct { int64_t count, cap; pg_statement e[]; } pg_statements;
 // One connection: the statements prepared on it (0: none; in malloc'd memory, since calls run in request memory
 // that is released after each request); the thread whose query holds it until its last row, else 0; in use
-typedef struct { pg_statements *names; uint64_t holder; unsigned char busy; } pg_slot;
+// what libpq connects (in the Db as well: here for closing it when the work that opened the pool is over); the work
+// that took it (tn_work_now)
+typedef struct { pg_statements *names; uint64_t holder; unsigned char busy; void *conn, *work; } pg_slot;
 // A Db can outlive close. Its handle is a number that is never reused. Waiters
 // look it up again after waking, so they do not keep the pool alive.
 typedef struct pg_pool {
     struct pg_pool *next;
     uintptr_t id;
     int64_t n, last;
-    int closed;
+    int closed, kept;        // kept: by postgres.keep, so the work that opened it does not close it
     pg_slot c[];
 } pg_pool;
 
@@ -166,6 +168,11 @@ static pg_pool *pg_lookup(void *id) {
         if (s->id == (uintptr_t)id) return s;
     return NULL;
 }
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
+void *tn_work_now(void);
+static void pg_close_left(void *p, int64_t gen);
+static pg_pool *pg_taken(void *p);
 void *fdg_postgres_slots(int64_t n) {
     if (n <= 0 || (uint64_t)n > (SIZE_MAX - sizeof(pg_pool)) / sizeof(pg_slot)) return NULL;
     pg_pool *s = calloc(1, sizeof *s + (size_t)n * sizeof *s->c);
@@ -177,7 +184,19 @@ void *fdg_postgres_slots(int64_t n) {
     s->next = pg_pools;
     pg_pools = s;
     pg_unlock();
+    tn_work_own(pg_close_left, (void *)s->id, 0);
     return (void *)s->id;
+}
+void fdg_postgres_keep_pool(void *p) {
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (s) s->kept = 1;
+    pg_unlock();
+}
+// connection i of the pool is c now
+void fdg_postgres_conn_is(void *p, int64_t i, void *c) {
+    pg_pool *s = pg_taken(p);
+    if (s) s->c[i].conn = c;
 }
 // -2: closed. -1: this thread would wait for its own queries.
 int64_t fdg_postgres_take(void *p) {
@@ -188,6 +207,7 @@ int64_t fdg_postgres_take(void *p) {
         for (int64_t i = 0; i < s->n; i++)
             if (!s->c[i].busy) {
                 s->c[i].busy = 1;
+                s->c[i].work = tn_work_now();
                 pg_unlock();
                 return i;
             }
@@ -275,7 +295,41 @@ _Bool fdg_postgres_closed(void *p, int64_t tx) {
     *link = s->next;
     pg_unlock();
     free(s);
+    tn_work_closed(p, 0);
     return 1;
+}
+// The work that opened the pool is over and did not close or keep it: as postgres.close (std/postgres.fdg) does. What
+// that work itself still has (a transaction a runtime error ended) is not waited for: it is over.
+static void pg_close_left(void *p, int64_t gen) {
+    (void)gen;
+    void (*finish)(void *) = 0;
+#ifndef _WIN32
+    *(void **)&finish = dlsym(RTLD_DEFAULT, "PQfinish");
+#endif
+    if (!finish) return; // left open, as before (Windows)
+    void *me = tn_work_now();
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (!s || s->closed || s->kept) { pg_unlock(); return; }
+    s->closed = 1;
+    pg_wake();
+    for (;;) {
+        int active = 0;
+        for (int64_t i = 0; i < s->n; i++) {
+            pg_slot *c = &s->c[i];
+            if (c->busy && !c->holder && c->work != me) active = 1;
+            else pg_forget(c);
+        }
+        if (!active) break;
+        pg_wait();
+    }
+    pg_pool **link = &pg_pools;
+    while (*link != s) link = &(*link)->next;
+    *link = s->next;
+    pg_unlock();
+    for (int64_t i = 0; i < s->n; i++)
+        if (s->c[i].conn) finish(s->c[i].conn);
+    free(s);
 }
 // Claim a paused connection for next or stop. A transaction already owns it.
 _Bool fdg_postgres_resume(void *p, int64_t i) {

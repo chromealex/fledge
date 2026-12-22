@@ -15,6 +15,7 @@
 | `sqlite.begin(db)`, `sqlite.commit(db)`, `sqlite.rollback(db)` | `!`: a transaction |
 | `sqlite.last_id(db)` | the rowid of the last INSERT of this task; 0 if none |
 | `sqlite.close(db)` | closes it for all tasks; db cannot be used after this |
+| `sqlite.keep(db)` | a db that a handler, task or part of `parallel` opens is closed when that work ends; keep leaves it open until `close` |
 | `sqlite.as_int(v)`, `sqlite.as_float(v)`, `sqlite.as_text(v)`, `sqlite.is_null(v)` | a column value as long, f64, str; Null gives 0, 0.0, "" |
 | `sqlite.version()` | the library version |
 

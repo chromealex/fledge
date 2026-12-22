@@ -632,8 +632,11 @@ void *fdg_http_send(void *r) {
 // one stream: each call counts as a user, and the last one frees a closed stream. The id of a stream is its place and
 // the number of its life (55 bits), so an old id never means a newer stream.
 #define H_STREAMS 256
-static struct { h_call *c; int64_t life; int users; } h_streams[H_STREAMS];
+// kept: by http.keep, so the work that opened it does not close it when it is over
+static struct { h_call *c; int64_t life; int users, kept; } h_streams[H_STREAMS];
 static pthread_mutex_t h_streams_lock = PTHREAD_MUTEX_INITIALIZER;
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
 static void h_multi_end(h_call *c) { // it may still write: the goodbye of TLS
     if (c->own) { hc_end(c); return; }
     nc_quiet q;
@@ -697,17 +700,36 @@ static void h_stream_put(int64_t id) {
     free(c);
 }
 static void h_stream_end(int64_t id) {
+    tn_work_closed((void *)(intptr_t)id, 0);
     h_call *c = h_stream_take(id);
     if (!c) return;
     __atomic_store_n(&c->closed, 1, __ATOMIC_RELAXED);
     h_stream_put(id);
 }
+// The work that opened the stream is over and did not close or keep it.
+static void h_close_left(void *p, int64_t gen) {
+    (void)gen;
+    int64_t id = (int64_t)(intptr_t)p, i = id % H_STREAMS;
+    pthread_mutex_lock(&h_streams_lock);
+    int kept = h_streams[i].life == id / H_STREAMS && h_streams[i].kept;
+    pthread_mutex_unlock(&h_streams_lock);
+    if (!kept) h_stream_end(id);
+}
+void fdg_http_keep(int64_t id) {
+    int64_t i = id % H_STREAMS;
+    if (id <= 0) return;
+    pthread_mutex_lock(&h_streams_lock);
+    if (h_streams[i].life == id / H_STREAMS) h_streams[i].kept = 1;
+    pthread_mutex_unlock(&h_streams_lock);
+}
 // a place in h_streams for c: its id, or 0 when all are taken
 static int64_t h_stream_add(h_call *c) {
     int64_t id = 0;
     pthread_mutex_lock(&h_streams_lock);
-    for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i].c) { h_streams[i].c = c; id = ++h_streams[i].life * H_STREAMS + i; }
+    for (int64_t i = 1; i < H_STREAMS && !id; i++)
+        if (!h_streams[i].c) { h_streams[i].c = c; h_streams[i].kept = 0; id = ++h_streams[i].life * H_STREAMS + i; }
     pthread_mutex_unlock(&h_streams_lock);
+    if (id) tn_work_own(h_close_left, (void *)(intptr_t)id, 0);
     return id;
 }
 void *fdg_http_open(void *r) {

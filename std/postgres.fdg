@@ -44,6 +44,8 @@ extern fn _number(s: ptr) -> long = "fdg_postgres_number"
 extern fn _mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
 extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
 extern fn _all_closed(s: ptr, tx: long) -> bool = "fdg_postgres_closed"
+extern fn _conn_is(s: ptr, i: long, c: ptr) = "fdg_postgres_conn_is"
+extern fn _keep_pool(s: ptr) = "fdg_postgres_keep_pool"
 extern fn _resume(s: ptr, i: long) -> bool = "fdg_postgres_resume"
 extern fn _batch(c: ptr, name: str, values: ptr, n: long, k: long, out: ptr) -> bool = "fdg_postgres_batch"
 extern fn _result(b: ptr, i: long) -> ptr = "fdg_postgres_result"
@@ -109,6 +111,15 @@ fn _ready(db: Db, i: int) -> ! {
 	// no NOTICE lines on standard error
 	PQclear(PQexec(c, "SET client_min_messages TO warning"))
 	db._conns[i] = c
+	_conn_is(db._slots, long(i), c)
+}
+
+const CLOSED = "closed (by close, or the handler or task that opened it is over: postgres.keep(db) keeps it)"
+
+// A pool that a handler, task or part of parallel opens is closed when that work is over; keep leaves it open
+// until close, for other work too.
+fn keep(db: Db) {
+	_keep_pool(db._slots)
 }
 
 // Closes all connections; db cannot be used after this.
@@ -150,7 +161,7 @@ fn _digit(c: int) -> int {
 // The connection of a call: the one of the open transaction, else a free one, which _release gives back.
 fn _conn(db: Db) -> int! {
 	if db._tx>=0 {
-		if !_resume(db._slots, long(db._tx)) { fail("postgres: the pool of "+db.url+" is closed") }
+		if !_resume(db._slots, long(db._tx)) { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
 		if db._reading { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
 		return db._tx
 	}
@@ -159,7 +170,7 @@ fn _conn(db: Db) -> int! {
 
 fn _free(db: Db) -> int! {
 	let i = int(_take(db._slots))
-	if i==-2 { fail("postgres: the pool of "+db.url+" is closed") }
+	if i==-2 { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
 	if i<0 { fail("postgres: all "+str(len(db._conns))+" connections still have rows to read for queries of this thread: read them or stop them") }
 	return i
 }
@@ -427,7 +438,7 @@ fn err(q: Rows) -> str {
 	return match q._bad {
 		0 => ""
 		1 => "postgres: "+trim(str(slice(q._text, 0, int(q._len))))+" in: "+q._sql
-		_ => "postgres: the pool of "+q._db.url+" is closed"
+		_ => "postgres: the pool of "+q._db.url+" is "+CLOSED
 	}
 }
 
