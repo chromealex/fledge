@@ -1,0 +1,40 @@
+// A place that the call on the right side of its own assignment changes: what is replaced is the rest of the list.
+// Owner of a node: the field `a` or `b`, or the `next` of the node above it.
+struct Node {
+	value: int
+	next: Node?
+}
+
+struct World {
+	a: Node?
+	b: Node?
+}
+
+fn take(w: World) -> Node? {
+	if let n = w.b {
+		w.b = n.next
+		n.next = none
+		return n
+	}
+	return none
+}
+
+fn main() {
+	let w = World { a: none, b: none }
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		w.b = Node { value: i, next: w.b }
+		w.b = Node { value: i+1, next: w.b }
+		w.b = take(w)
+		let t = w.b
+		w.b = w.a
+		w.a = t
+		if let n = w.a {
+			sum += n.value
+		}
+		if let n = w.b {
+			sum += 2*n.value
+		}
+	}
+	print(sum)
+}

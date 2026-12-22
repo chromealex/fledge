@@ -1804,7 +1804,8 @@ impl<'a> C<'a> {
     fn object(&mut self, x: &Expr) -> String {
         let v = self.expr(x);
         match x.ty {
-            Ty::Struct(i) if self.p.structs[i].del => {
+            // proven by src/linear.rs: only other builds check that too
+            Ty::Struct(i) if self.p.structs[i].del && !(self.p.structs[i].own && self.dbg.is_none()) => {
                 let (n, off, ln) = (self.p.structs[i].name.clone(), self.p.mark_at(i, true).unwrap(), self.ln(x.sp.line));
                 self.tmp(&x.ty, format!("(S_{n} *)tn_live({v}, {off}, {ln})"))
             }
@@ -2972,7 +2973,8 @@ impl<'a> C<'a> {
                 };
                 let del = self.p.mark_at(si, true).map(|off| {
                     let side = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) { "tn_sides".into() } else { to.map_or("0".to_string(), |k| k.side()) };
-                    format!("tn_del_new({side}, {off}, {si})")
+                    let new = if self.p.structs[si].own && self.dbg.is_none() { "tn_own_new" } else { "tn_del_new" };
+                    format!("{new}({side}, {off}, {si})")
                 });
                 let s = self.tmp(&e.ty, slot.or(del).unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
@@ -3619,8 +3621,15 @@ impl<'a> C<'a> {
             }
             B::Delete if matches!(&args[..], [_, m] if m.ty == Ty::Long) => {
                 let (opt, si) = self.p.deletes_struct(&args[0].ty);
-                let d: Vec<String> = crate::linear::shape(self.p, si).iter().map(|i| i.to_string()).collect();
-                self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_del_all({}, {}, {}, D, {ln}); }}", d.join(", "), a[0], opt as i32, a[1]));
+                let shape = crate::linear::shape(self.p, si);
+                let one = !opt && self.dbg.is_none() && matches!(args[1].k, EK::Int(m) if (0..shape[2] as usize).all(|j| m >> shape[4 + 4 * j] & 1 == 1));
+                let d: Vec<String> = shape.iter().map(|i| i.to_string()).collect();
+                if one {
+                    self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_own_del({}, {}, {si}, {}, D, {ln}); }}", d.join(", "), a[0], shape[1], a[1]));
+                    return String::new();
+                }
+                let some = if opt { format!("if (!{}->tag) ", a[0]) } else { String::new() };
+                self.line(format!("{some}{{ static const int32_t D[] = {{ {} }}; tn_del_all({}, {}, {}, D, {ln}); }}", d.join(", "), a[0], opt as i32, a[1]));
                 return String::new();
             }
             B::Delete => {
