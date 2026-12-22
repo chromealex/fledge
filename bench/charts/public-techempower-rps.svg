@@ -6,31 +6,31 @@
 <rect x="175" y="50" width="12" height="12" rx="2" fill="#ffc078"/><text x="193" y="60">Fledge fast</text>
 <rect x="350" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="368" y="60">axum (Rust)</text>
 <line class="ax" x1="170.0" y1="64" x2="170.0" y2="448"/><text class="m" x="170.0" y="462" text-anchor="middle">0x</text>
-<line class="ax" x1="381.6" y1="64" x2="381.6" y2="448"/><text class="m" x="381.6" y="462" text-anchor="middle">1x</text>
-<line class="ax" x1="593.2" y1="64" x2="593.2" y2="448"/><text class="m" x="593.2" y="462" text-anchor="middle">2x</text>
+<line class="ax" x1="359.2" y1="64" x2="359.2" y2="448"/><text class="m" x="359.2" y="462" text-anchor="middle">1x</text>
+<line class="ax" x1="548.3" y1="64" x2="548.3" y2="448"/><text class="m" x="548.3" y="462" text-anchor="middle">2x</text>
 <text x="160" y="97.0" text-anchor="end" font-weight="600">json</text>
-<rect x="170" y="68" width="211.8" height="13" rx="2" fill="#f76707"/><text x="386.8" y="79" font-weight="600">126007 req/s</text>
-<rect x="170" y="84" width="211.6" height="13" rx="2" fill="#ffc078"/><text x="386.6" y="95" font-weight="600">126104 req/s</text>
-<rect x="170" y="100" width="223.7" height="13" rx="2" fill="#9c7b6b"/><text x="398.7" y="111">119290 req/s</text>
+<rect x="170" y="68" width="189.2" height="13" rx="2" fill="#f76707"/><text x="364.2" y="79" font-weight="600">127422 req/s</text>
+<rect x="170" y="84" width="189.3" height="13" rx="2" fill="#ffc078"/><text x="364.3" y="95" font-weight="600">127318 req/s</text>
+<rect x="170" y="100" width="212.8" height="13" rx="2" fill="#9c7b6b"/><text x="387.8" y="111">113256 req/s</text>
 <text x="160" y="159.0" text-anchor="end" font-weight="600">plaintext</text>
-<rect x="170" y="130" width="212.5" height="13" rx="2" fill="#f76707"/><text x="387.5" y="141" font-weight="600">1785062 req/s</text>
-<rect x="170" y="146" width="211.6" height="13" rx="2" fill="#ffc078"/><text x="386.6" y="157" font-weight="600">1792509 req/s</text>
-<rect x="170" y="162" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="173">861998 req/s</text>
+<rect x="170" y="130" width="189.3" height="13" rx="2" fill="#f76707"/><text x="364.3" y="141" font-weight="600">1836362 req/s</text>
+<rect x="170" y="146" width="189.2" height="13" rx="2" fill="#ffc078"/><text x="364.2" y="157" font-weight="600">1838038 req/s</text>
+<rect x="170" y="162" width="416.2" height="13" rx="2" fill="#9c7b6b"/><text x="591.2" y="173">835368 req/s</text>
 <text x="160" y="221.0" text-anchor="end" font-weight="600">db</text>
-<rect x="170" y="192" width="326.9" height="13" rx="2" fill="#f76707"/><text x="501.9" y="203">64254 req/s</text>
-<rect x="170" y="208" width="324.9" height="13" rx="2" fill="#ffc078"/><text x="499.9" y="219">64652 req/s</text>
-<rect x="170" y="224" width="211.6" height="13" rx="2" fill="#9c7b6b"/><text x="386.6" y="235" font-weight="600">99269 req/s</text>
+<rect x="170" y="192" width="286.1" height="13" rx="2" fill="#f76707"/><text x="461.1" y="203">61491 req/s</text>
+<rect x="170" y="208" width="263.4" height="13" rx="2" fill="#ffc078"/><text x="438.4" y="219">66795 req/s</text>
+<rect x="170" y="224" width="189.2" height="13" rx="2" fill="#9c7b6b"/><text x="364.2" y="235" font-weight="600">92994 req/s</text>
 <text x="160" y="283.0" text-anchor="end" font-weight="600">queries</text>
-<rect x="170" y="254" width="283.4" height="13" rx="2" fill="#f76707"/><text x="458.4" y="265">5349 req/s</text>
-<rect x="170" y="270" width="281.6" height="13" rx="2" fill="#ffc078"/><text x="456.6" y="281">5382 req/s</text>
-<rect x="170" y="286" width="211.6" height="13" rx="2" fill="#9c7b6b"/><text x="386.6" y="297" font-weight="600">7164 req/s</text>
+<rect x="170" y="254" width="189.2" height="13" rx="2" fill="#f76707"/><text x="364.2" y="265" font-weight="600">13573 req/s</text>
+<rect x="170" y="270" width="191.4" height="13" rx="2" fill="#ffc078"/><text x="366.4" y="281" font-weight="600">13418 req/s</text>
+<rect x="170" y="286" width="378.6" height="13" rx="2" fill="#9c7b6b"/><text x="553.6" y="297">6782 req/s</text>
 <text x="160" y="345.0" text-anchor="end" font-weight="600">fortunes</text>
-<rect x="170" y="316" width="279.7" height="13" rx="2" fill="#f76707"/><text x="454.7" y="327">62900 req/s</text>
-<rect x="170" y="332" width="278.1" height="13" rx="2" fill="#ffc078"/><text x="453.1" y="343">63255 req/s</text>
-<rect x="170" y="348" width="211.6" height="13" rx="2" fill="#9c7b6b"/><text x="386.6" y="359" font-weight="600">83143 req/s</text>
+<rect x="170" y="316" width="258.1" height="13" rx="2" fill="#f76707"/><text x="433.1" y="327">58985 req/s</text>
+<rect x="170" y="332" width="238.5" height="13" rx="2" fill="#ffc078"/><text x="413.5" y="343">63822 req/s</text>
+<rect x="170" y="348" width="189.2" height="13" rx="2" fill="#9c7b6b"/><text x="364.2" y="359" font-weight="600">80478 req/s</text>
 <text x="160" y="407.0" text-anchor="end" font-weight="600">updates</text>
-<rect x="170" y="378" width="228.0" height="13" rx="2" fill="#f76707"/><text x="403.0" y="389">5001 req/s</text>
-<rect x="170" y="394" width="225.7" height="13" rx="2" fill="#ffc078"/><text x="400.7" y="405">5053 req/s</text>
-<rect x="170" y="410" width="211.6" height="13" rx="2" fill="#9c7b6b"/><text x="386.6" y="421" font-weight="600">5390 req/s</text>
-<text class="m" x="700" y="484" text-anchor="end" font-size="10">M3 Ultra, 2026-12-21, wrk 10 s, best of 3, load 6.3-6.8</text>
+<rect x="170" y="378" width="189.2" height="13" rx="2" fill="#f76707"/><text x="364.2" y="389" font-weight="600">11511 req/s</text>
+<rect x="170" y="394" width="195.9" height="13" rx="2" fill="#ffc078"/><text x="370.9" y="405">11118 req/s</text>
+<rect x="170" y="410" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="421">4949 req/s</text>
+<text class="m" x="700" y="484" text-anchor="end" font-size="10">M3 Ultra, 2026-12-22, wrk 10 s, best of 3, load 16.5-10.1</text>
 </svg>

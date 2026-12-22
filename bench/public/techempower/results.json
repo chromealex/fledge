@@ -1,44 +1,44 @@
 {
- "date": "2026-12-21 15:55",
- "load_before": 6.3,
+ "date": "2026-12-22 04:45",
+ "load_before": 16.5,
  "runs": 3,
  "seconds": 10,
  "rps": {
   "json": {
-   "Fledge release": 126007,
-   "Fledge fast": 126104,
-   "axum (Rust)": 119290
+   "Fledge release": 127422,
+   "Fledge fast": 127318,
+   "axum (Rust)": 113256
   },
   "plaintext": {
-   "Fledge release": 1785062,
-   "Fledge fast": 1792509,
-   "axum (Rust)": 861998
+   "Fledge release": 1836362,
+   "Fledge fast": 1838038,
+   "axum (Rust)": 835368
   },
   "db": {
-   "Fledge release": 64254,
-   "Fledge fast": 64652,
-   "axum (Rust)": 99269
+   "Fledge release": 61491,
+   "Fledge fast": 66795,
+   "axum (Rust)": 92994
   },
   "queries": {
-   "Fledge release": 5349,
-   "Fledge fast": 5382,
-   "axum (Rust)": 7164
+   "Fledge release": 13573,
+   "Fledge fast": 13418,
+   "axum (Rust)": 6782
   },
   "fortunes": {
-   "Fledge release": 62900,
-   "Fledge fast": 63255,
-   "axum (Rust)": 83143
+   "Fledge release": 58985,
+   "Fledge fast": 63822,
+   "axum (Rust)": 80478
   },
   "updates": {
-   "Fledge release": 5001,
-   "Fledge fast": 5053,
-   "axum (Rust)": 5390
+   "Fledge release": 11511,
+   "Fledge fast": 11118,
+   "axum (Rust)": 4949
   }
  },
  "mb": {
-  "Fledge release": 36.4,
-  "Fledge fast": 36.7,
-  "axum (Rust)": 45.1
+  "Fledge release": 39.0,
+  "Fledge fast": 39.0,
+  "axum (Rust)": 40.3
  },
  "errors": {
   "json": {
@@ -72,5 +72,5 @@
    "axum (Rust)": 0
   }
  },
- "load_after": 6.8
+ "load_after": 10.1
 }

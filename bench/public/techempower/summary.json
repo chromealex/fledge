@@ -1,15 +1,15 @@
 {
  "rps": {
   "win": [
-   "json (126,007 vs 119,290 req/s)",
-   "plaintext (1,785,062 vs 861,998 req/s)"
+   "json (127,422 vs 113,256 req/s)",
+   "plaintext (1,836,362 vs 835,368 req/s)",
+   "queries (13,573 vs 6,782 req/s)",
+   "updates (11,511 vs 4,949 req/s)"
   ],
   "tie": [],
   "loss": [
-   "db (64,254 vs 99,269 req/s)",
-   "queries (5,349 vs 7,164 req/s)",
-   "fortunes (62,900 vs 83,143 req/s)",
-   "updates (5,001 vs 5,390 req/s)"
+   "db (61,491 vs 92,994 req/s)",
+   "fortunes (58,985 vs 80,478 req/s)"
   ]
  }
 }

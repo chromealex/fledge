@@ -37,9 +37,9 @@ is outside this comparison. Size includes managed packages without their runtime
 | Program size | 125 | 54 | 3 | 15 | 48 | 5 |
 | Run time | 449 | 277 | 25 | 4 | 20 | 123 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
-| Throughput | 13 | 5 | 1 | 0 | 0 | 7 |
+| Throughput | 13 | 7 | 1 | 0 | 0 | 5 |
 | Tokens | 162 | 98 | 6 | 3 | 10 | 45 |
-| **Total** | 1223 | 646 | 61 | 69 | 100 | 347 |
+| **Total** | 1223 | 648 | 61 | 69 | 100 | 345 |
 
 ## Results by page
 
@@ -61,11 +61,11 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/public/multipl-e/README.md | 2 | 0 | 0 | 1 | 0 | 1 |
 | bench/public/plb2/README.md | 16 | 11 | 0 | 0 | 0 | 5 |
 | bench/public/rosetta/README.md | 12 | 5 | 0 | 0 | 0 | 7 |
-| bench/public/techempower/README.md | 7 | 3 | 0 | 0 | 0 | 4 |
+| bench/public/techempower/README.md | 7 | 5 | 0 | 0 | 0 | 2 |
 | bench/shaders/README.md | 30 | 13 | 0 | 8 | 2 | 7 |
 | bench/shaders/real/README.md | 28 | 17 | 5 | 0 | 6 | 0 |
 | bench/threads/README.md | 12 | 7 | 1 | 1 | 1 | 2 |
-| **Total** | 1223 | 646 | 61 | 69 | 100 | 347 |
+| **Total** | 1223 | 648 | 61 | 69 | 100 | 345 |
 
 ## Website charts, counted separately
 
@@ -136,12 +136,12 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | fledge after | 6 | 1 | 0 | 0 | 2 | 3 |
 | fledge before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge build | 6 | 6 | 0 | 0 | 0 | 0 |
-| fledge fast | 202 | 46 | 2 | 5 | 7 | 142 |
+| fledge fast | 202 | 48 | 2 | 5 | 7 | 140 |
 | fledge fast, hand-written | 3 | 0 | 0 | 0 | 0 | 3 |
 | fledge interp | 328 | 137 | 7 | 1 | 3 | 180 |
 | fledge jit | 16 | 5 | 0 | 0 | 0 | 11 |
 | fledge json | 2 | 0 | 0 | 0 | 2 | 0 |
-| fledge release | 260 | 83 | 15 | 9 | 37 | 116 |
+| fledge release | 260 | 85 | 15 | 9 | 37 | 114 |
 | fledge release after | 6 | 2 | 1 | 1 | 0 | 2 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge release, 1 thread | 10 | 4 | 0 | 0 | 0 | 6 |
@@ -586,15 +586,13 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 5.000x | ms | bench/embed/README.md:30 Embedded interpreters: game-script work | start and load the script | 0.5 | Fledge interp | 0.1 | Lua 5.5 | 11-21 |
 | 1.481x | ms | bench/README.md:679 Start-up: hello world | hello world | 3.42 | Fledge interp | 2.31 | LuaJIT | 8-11 |
 
-## Throughput below first place (7 rows)
+## Throughput below first place (5 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
-| 1.545x | req/s | bench/public/techempower/README.md:60 TechEmpower test types, local run: requests per second | db | 64254 | Fledge release | 99269 | axum (Rust) | 6.3-6.8 |
-| 1.339x | req/s | bench/public/techempower/README.md:61 TechEmpower test types, local run: requests per second | queries | 5349 | Fledge release | 7164 | axum (Rust) | 6.3-6.8 |
-| 1.322x | req/s | bench/public/techempower/README.md:62 TechEmpower test types, local run: requests per second | fortunes | 62900 | Fledge release | 83143 | axum (Rust) | 6.3-6.8 |
+| 1.512x | req/s | bench/public/techempower/README.md:60 TechEmpower test types, local run: requests per second | db | 61491 | Fledge release | 92994 | axum (Rust) | 16.5-10.1 |
+| 1.364x | req/s | bench/public/techempower/README.md:62 TechEmpower test types, local run: requests per second | fortunes | 58985 | Fledge release | 80478 | axum (Rust) | 16.5-10.1 |
 | 1.129x | /s | bench/modules/README.md:353 http server (compiled): requests per second | JSON, 10 items | 118787 | fledge --release | 134112 | Zig | 11 |
-| 1.078x | req/s | bench/public/techempower/README.md:63 TechEmpower test types, local run: requests per second | updates | 5001 | Fledge release | 5390 | axum (Rust) | 6.3-6.8 |
 | 1.062x | /s | bench/modules/README.md:352 http server (compiled): requests per second | hello | 129861 | fledge --release | 137890 | Zig | 11 |
 | 1.041x | /s | bench/modules/README.md:409 http server (interpreters): requests per second | hello | 127748 | fledge run | 133017 | php | 11 |
 

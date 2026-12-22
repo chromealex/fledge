@@ -49,27 +49,27 @@ database, the server and the load generator together, with one concurrency level
 
 ### requests per second
 
-<!-- chart: public-techempower-rps unit=" req/s" title="TechEmpower test types, local run: requests per second" caption="M3 Ultra, 2026-12-21, wrk 10 s, best of 3, load 6.3-6.8" -->
+<!-- chart: public-techempower-rps unit=" req/s" title="TechEmpower test types, local run: requests per second" caption="M3 Ultra, 2026-12-22, wrk 10 s, best of 3, load 16.5-10.1" -->
 ![TechEmpower test types, local run: requests per second](../../charts/public-techempower-rps.svg)
 
 <!-- higher is better -->
 | test | Fledge release | Fledge fast | axum (Rust) |
 |---|---:|---:|---:|
-| json | 🟢 **126,007** | 🟢 **126,104** | 🔴 119,290 |
-| plaintext | 🟢 **1,785,062** | 🟢 **1,792,509** | 🔴 861,998 |
-| db | 🔴 64,254 | 🔴 64,652 | 🟢 **99,269** |
-| queries | 🔴 5,349 | 🔴 5,382 | 🟢 **7,164** |
-| fortunes | 🔴 62,900 | 🔴 63,255 | 🟢 **83,143** |
-| updates | 🔴 5,001 | 🔴 5,053 | 🟢 **5,390** |
+| json | 🟢 **127,422** | 🟢 **127,318** | 🔴 113,256 |
+| plaintext | 🟢 **1,836,362** | 🟢 **1,838,038** | 🔴 835,368 |
+| db | 🔴 61,491 | 66,795 | 🟢 **92,994** |
+| queries | 🟢 **13,573** | 🟢 **13,418** | 🔴 6,782 |
+| fortunes | 🔴 58,985 | 63,822 | 🟢 **80,478** |
+| updates | 🟢 **11,511** | 11,118 | 🔴 4,949 |
 
 ### server memory
 
 | | Fledge release | Fledge fast | axum (Rust) |
 |---|---:|---:|---:|
-| memory after the tests, MB (largest server) | 🟢 **36.4** | 🟢 **36.7** | 🔴 45.1 |
+| memory after the tests, MB (largest server) | 🟢 **39.0** | 🟢 **39.0** | 🔴 40.3 |
 
 No non-2xx answers during the runs.
 
-System load: 6.3 before, 6.8 after.
+System load: 16.5 before, 10.1 after.
 
 <!-- /results -->

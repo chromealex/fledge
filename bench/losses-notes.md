@@ -169,10 +169,14 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   thread for each connection, so with 64 connections it uses more than one core. Fledge's one thread spends over 90%
   of its time in `recvfrom`, `sendto` and `kevent` (`sample` of the hello test). "CPU per request" compares the cost
   of each server, and there Fledge ties or wins.
-- **TechEmpower db, queries, fortunes, updates against axum.** The Fledge server spends most samples in `poll`,
-  waiting for PostgreSQL: one query at a time on each of its 56 connections. axum's tokio-postgres pipelines the
-  queries of many requests on one connection. More HTTP threads did not help (61,000 against 64,000 requests a second
-  for db). The server's memory is a win (36 MB against axum's 45).
+- **TechEmpower db and fortunes against axum (61,000 and 59,000 requests a second against 93,000 and 80,000).**
+  A Fledge handler holds its thread while it waits for PostgreSQL, so at most 28 queries are out at once; the server
+  spends most samples in `poll`, and PostgreSQL uses under two cores. axum runs one single-thread runtime a core,
+  each with one connection that carries the queries of all its requests. More HTTP threads (56 to 256, pool up to
+  256) and a shared pipeline of the threads' single queries (7 to 28 connections) did not help. Winning needs
+  handlers that do not hold a thread while they wait. Queries and updates are wins since 22 December
+  (`postgres.rows_many`: the 20 queries of a request in pipeline mode, a Sync after each, as axum's tokio-postgres
+  does them); memory is a win (39.0 MB against 40.3).
 - **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
   (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
   that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.
