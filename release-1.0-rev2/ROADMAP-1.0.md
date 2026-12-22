@@ -257,7 +257,7 @@ The owner's decisions of 21 Dec, word for word in HANDOFF.md, change these stage
   and under Rosetta; no Intel Mac with its own GPU is needed.
 - 04. The third step of memory is in 1.0, due 28 Dec.
 - 05, 06. Threads stay preview in 1.0; stable in 1.x after the complete sharing check and the runs on 1 to 128 threads.
-- 07. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0. @verify goes to 1.1 (claude/verify).
+- 07. C ABI 1 is frozen (22 Dec: the owner promises only the core for 1.x, so the C ABI is experimental: ABI 1 and its check stay, a change gives a new number). The short forms of spec/short.md are in 1.0. @verify goes to 1.1 (claude/verify).
   No own ChaCha20.
 
 ## Decisions of 22 December
