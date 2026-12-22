@@ -1,0 +1,52 @@
+// Jobs that the program deletes itself, with lists of steps that nobody deletes: the compiler frees those it can.
+// Owner of a step: the field `steps` or the `next` of the step above it. A job is in one queue until it is deleted.
+struct Step {
+	id: int
+	next: Step?
+}
+
+struct Job {
+	id: int
+	steps: Step?
+	next: Job?
+}
+
+struct Queue {
+	top: Job?
+}
+
+fn add(q: Queue, id: int) {
+	let j = Job { id: id, steps: none, next: q.top }
+	for k in 0..3 {
+		j.steps = Step { id: id+k, next: j.steps }
+	}
+	q.top = j
+}
+
+fn run(q: Queue) -> long {
+	var sum: long = 0
+	if let j = q.top {
+		q.top = j.next
+		for k in 0..3 {
+			if let s = j.steps {
+				j.steps = s.next
+				sum += s.id
+			}
+		}
+		sum += j.id
+		delete j
+	}
+	return sum
+}
+
+fn main() {
+	let q = Queue { top: none }
+	add(q, 1)
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		add(q, i)
+		add(q, i+1)
+		sum += run(q)-run(q)*2
+	}
+	print(sum, run(q))
+}

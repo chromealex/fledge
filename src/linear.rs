@@ -1012,6 +1012,15 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
                 Ok(None)
             }
+            // `delete x` of a struct that is not looked at frees only its place, not what its fields lead to: that stays,
+            // with an owner nobody knows. The place may become another struct of that type, so names of places are over
+            B::Delete if a.len() == 1 && self.s.node(&a[0].ty).is_none() => {
+                self.eval(st, &a[0])?;
+                self.sum.writes = true;
+                self.shift(st);
+                Self::forget(st, None, &|_| true);
+                Ok(None)
+            }
             // n times the same value: only `none` or an empty array or map has no owner to lose
             B::Array => {
                 let g = self.eval(st, &a[0]).and(self.eval(st, &a[1]))?;
