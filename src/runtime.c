@@ -9040,11 +9040,28 @@ TN void tn_loop_end(void) {
     tn_loop_now = 0;
     free(l);
 }
+// Whether the ended coroutine c once used more than 512 KB of its stack (as endless recursion does): such a one is not kept,
+// as the pages would stay in use.
+#ifndef _WIN32
+#if defined(__clang__)
+__attribute__((no_sanitize("address", "thread")))
+#endif
+static int tn_co_deep(tn_co *c) {
+    if (c->size < (2 << 20)) return 0;
+    const volatile int64_t *p = (const int64_t *)(c->stack + c->size - (512 << 10));
+    int64_t any = 0;
+    for (int i = 0; i < 16; i++) any |= p[i];
+    return any != 0;
+}
+#else
+static int tn_co_deep(tn_co *c) { (void)c; return 0; }
+#endif
 static int tn_loop_go(tn_loop *l, tn_co *c) {
     l->now = c;
     int64_t done = tn_co_resume(c);
     l->now = 0;
     if (!done) return 0;
+    if (tn_co_deep(c) && !__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { l->n--; tn_co_free(c); return 1; }
     c->next = l->idle; l->idle = c;
     l->nidle++;
     return 1;

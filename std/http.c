@@ -1505,7 +1505,7 @@ static int hc_wait(m_conn *c, int want, volatile int *closed) {
         if (closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) return 0;
         int64_t left = c->deadline - m_ms();
         if (left <= 0) return 0;
-        if (tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 1000 ? 1000 : left) > 0) return 1;
+        if (tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 1000 ? 1000 : left) != 0) return 1; // also when it cannot be waited for: the next call tells why
     }
 }
 // Up to n bytes: those read before, else from the socket, straight into p when n is large. >0, 0 at the end, -1 on
@@ -2023,7 +2023,7 @@ typedef struct h_conn {
     int busy;               // a request of it runs, in a coroutine that may sleep: nobody else touches it
     int held;               // something came meanwhile, or no coroutine was free: not watched until it is served again
     int later;              // no coroutine was free
-    int unlisted;           // not in epoll while it is held
+    int unlisted;           // held as h_watch saw it last: then it is not in epoll
     int fd, closing, lingering, eof, paused, want_write, tls_write, watched_write, watched_read; // eof: no TLS close_notify
     int phase, continued;   // phase: HC_*; continued: 100 Continue was sent for this request
     int64_t since, seen;    // ms: when the phase began; when bytes last came or went
@@ -2497,7 +2497,7 @@ static int h_nonblock(int fd) { return nc_nonblock(fd); }
 // Tells kqueue or epoll what c waits for (on Windows the loop reads watched_* before each WSAPoll): reading unless paused, writing while answers wait.
 static void h_watch(h_worker *w, h_conn *c, int add) {
     int rd = !c->held && ((!c->paused && !c->closing) || c->lingering), wr = !c->held && (c->want_write || c->tls_write);
-    if (!add && rd == c->watched_read && wr == c->watched_write) return;
+    if (!add && rd == c->watched_read && wr == c->watched_write && c->held == c->unlisted) return;
 #ifdef __APPLE__
     struct kevent ev[2];
     int n = 0;
@@ -2510,8 +2510,8 @@ static void h_watch(h_worker *w, h_conn *c, int add) {
     struct epoll_event ev = { .events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0), .data.ptr = c };
     // epoll tells the end of a connection also without EPOLLIN, so one that is held is taken out
     epoll_ctl(w->q, c->held ? EPOLL_CTL_DEL : add || c->unlisted ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
-    c->unlisted = c->held;
 #endif
+    c->unlisted = c->held;
     c->watched_read = rd; c->watched_write = wr;
 }
 static void h_conn_free(h_conn *c) {
