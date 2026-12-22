@@ -1,0 +1,70 @@
+// A binary search tree: each round removes the smallest key and inserts a new one.
+// Owner of a node: `root`, or `left` or `right` of its parent.
+struct Node {
+	key: int
+	left: Node?
+	right: Node?
+}
+
+struct Tree {
+	root: Node?
+}
+
+fn insert_key(t: Tree, key: int) {
+	if let r = t.root {
+		var at = r
+		while true {
+			if key<at.key {
+				if let l = at.left {
+					at = l
+					continue
+				}
+				at.left = Node { key: key, left: none, right: none }
+				return
+			}
+			if let r = at.right {
+				at = r
+				continue
+			}
+			at.right = Node { key: key, left: none, right: none }
+			return
+		}
+	}
+	t.root = Node { key: key, left: none, right: none }
+}
+
+fn remove_min(t: Tree) -> int {
+	if let r = t.root {
+		if let first = r.left {
+			var up = r
+			var at = first
+			while true {
+				if let l = at.left {
+					up = at
+					at = l
+					continue
+				}
+				break
+			}
+			up.left = at.right
+			return at.key
+		}
+		t.root = r.right
+		return r.key
+	}
+	return 0
+}
+
+fn main() {
+	let t = Tree { root: none }
+	for i in 0..64 {
+		insert_key(t, i*37%64)
+	}
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		let low = remove_min(t)
+		sum += low
+		insert_key(t, low+1+i*37%64)
+	}
+	print(sum%1000003)
+}

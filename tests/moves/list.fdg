@@ -1,0 +1,68 @@
+// A sorted linked list: each round inserts a node in the middle and unlinks another one.
+// Owner of a node: `first`, or the `next` of the node before it.
+struct Node {
+	key: int
+	next: Node?
+}
+
+struct List {
+	first: Node?
+}
+
+fn insert_key(l: List, key: int) {
+	var at = l.first
+	if let f = l.first {
+		if f.key<key {
+			var prev = f
+			while true {
+				if let n = prev.next {
+					if n.key<key {
+						prev = n
+						continue
+					}
+				}
+				break
+			}
+			prev.next = Node { key: key, next: prev.next }
+			return
+		}
+	}
+	l.first = Node { key: key, next: at }
+}
+
+fn remove_key(l: List, key: int) -> bool {
+	if let f = l.first {
+		if f.key==key {
+			l.first = f.next
+			return true
+		}
+		var prev = f
+		while true {
+			if let n = prev.next {
+				if n.key==key {
+					prev.next = n.next
+					return true
+				}
+				prev = n
+				continue
+			}
+			break
+		}
+	}
+	return false
+}
+
+fn main() {
+	let l = List { first: none }
+	for i in 0..20 {
+		insert_key(l, i*7%20)
+	}
+	var hits = 0
+	for i in 0..int(args()[0]) {
+		if remove_key(l, i*7%20) {
+			hits += 1
+		}
+		insert_key(l, i*7%20)
+	}
+	print(hits)
+}

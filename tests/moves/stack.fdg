@@ -1,0 +1,35 @@
+// A stack of linked nodes that lives as long as the program: each round pushes three and pops three.
+// Owner of a node: the field `top` or the `next` of the node above it; between `pop` and its end, nobody.
+struct Node {
+	value: int
+	next: Node?
+}
+
+struct Stack {
+	top: Node?
+}
+
+fn put(s: Stack, value: int) {
+	s.top = Node { value: value, next: s.top }
+}
+
+fn take(s: Stack) -> int {
+	if let n = s.top {
+		s.top = n.next
+		return n.value
+	}
+	return 0
+}
+
+fn main() {
+	let s = Stack { top: none }
+	put(s, 1)
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		put(s, i)
+		put(s, i+1)
+		put(s, i+2)
+		sum += take(s)+take(s)-take(s)
+	}
+	print(sum, take(s))
+}
