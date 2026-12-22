@@ -15,6 +15,8 @@
 //! - What a store pushes out, and what variables no longer name when nobody holds it, is dropped there. All values that
 //!   may be below it are then dead (`killed`). The use of a dead one takes that drop away (`Again::Off`): the object is
 //!   left alone, which is always right.
+//! - A statement can be looked at several times, with other states: a drop stands there only if it is right each time
+//!   (`kept`).
 //! - A call does to the state what `Sum` of its function says; the sums are computed to a fixed point.
 //!
 //! All that is not known here counts against T (`Again::Bad`).
@@ -338,6 +340,9 @@ struct Run<'s, 'a> {
     f: &'a Func,
     sum: Sum,
     drops: Drops,
+    /// places for drops where on some visit there is a value that must stay. The drop would run on each visit, so there
+    /// is none
+    kept: BTreeSet<At>,
     next: Obj,
     anon: u32,
     /// variables that never change after their declaration
@@ -365,7 +370,7 @@ impl<'s, 'a> Run<'s, 'a> {
         changed(&f.body, &mut ch);
         let fixed = (0..f.locals.len()).filter(|v| !ch.contains(v)).collect();
         let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, ..Sum::default() };
-        Run { s, me, f, sum, drops: Drops::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
+        Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
     }
     fn func(mut self) -> Res<(Sum, Drops)> {
         let mut st = St::default();
@@ -394,6 +399,10 @@ impl<'s, 'a> Run<'s, 'a> {
         let f = self.f;
         if let Some(mut st) = self.block(&f.body, st)? {
             self.leave(&mut st, 0, At::End(at(&f.body), 0))?;
+        }
+        let not: BTreeSet<Site> = self.drops.keys().filter(|a| self.kept.contains(a)).map(|a| (self.me, *a)).collect();
+        if !not.is_empty() {
+            return Err(Again::Off(not));
         }
         Ok((self.sum, self.drops))
     }
@@ -1296,16 +1305,24 @@ impl<'s, 'a> Run<'s, 'a> {
         let mine: Vec<usize> = self.scope[n..].to_vec();
         // several variables can name one value: it is dropped through one of them
         for v in mine.iter().rev() {
-            let Some(Some(o)) = st.vars.remove(v) else { continue };
-            let named = st.vars.values().any(|x| *x == Some(o));
-            if named || !st.vals[&o].hold.free() || !st.vals[&o].killed.is_empty() {
-                continue;
-            }
             let at = match site {
                 At::End(b, _) => At::End(b, *v),
                 At::Exit(s, _) => At::Exit(s, *v),
                 x => x,
             };
+            let o = match st.vars.remove(v) {
+                Some(Some(o)) => o,
+                Some(None) => continue, // `none`: a drop does nothing
+                None => {
+                    self.kept.insert(at);
+                    continue;
+                }
+            };
+            let named = st.vars.values().any(|x| *x == Some(o));
+            if named || !st.vals[&o].hold.free() || !st.vals[&o].killed.is_empty() {
+                self.kept.insert(at);
+                continue;
+            }
             self.drop(st, o, at);
         }
         Ok(())
@@ -1329,7 +1346,24 @@ impl<'s, 'a> Run<'s, 'a> {
         Ok(Some(st))
     }
     /// Values that nobody holds at the end of one branch, but have a holder in another one, are dropped there
-    fn agree(&mut self, a: &mut St, b: &St, site: At) {
+    fn agree(&mut self, a: &mut St, others: &[&St], site: At) {
+        let mut done = BTreeSet::new();
+        for b in others {
+            self.agree_one(a, b, site, &mut done);
+        }
+        // the variables that no drop stands for on this visit
+        for (v, o) in &a.vars {
+            let at = match site {
+                At::End(s, _) => At::End(s, *v),
+                At::Exit(s, _) => At::Exit(s, *v),
+                x => x,
+            };
+            if o.is_some() && !done.contains(&at) {
+                self.kept.insert(at);
+            }
+        }
+    }
+    fn agree_one(&mut self, a: &mut St, b: &St, site: At, done: &mut BTreeSet<At>) {
         let vars: Vec<(usize, Obj)> = a.vars.iter().filter_map(|(v, o)| o.map(|o| (*v, o))).collect();
         for (v, o) in vars {
             let x = &a.vals[&o];
@@ -1347,6 +1381,7 @@ impl<'s, 'a> Run<'s, 'a> {
                 x => x,
             };
             self.drop(a, o, at);
+            done.insert(at);
         }
     }
     fn stmt(&mut self, s: &'a Stmt, mut st: St) -> Res<Option<St>> {
@@ -1368,6 +1403,8 @@ impl<'s, 'a> Run<'s, 'a> {
                 if let Got::Val(Some(o)) = g {
                     if st.vals[&o].hold.free() && !st.vars.values().any(|x| *x == Some(o)) {
                         self.drop(&mut st, o, At::Value(s as *const Stmt as usize));
+                    } else {
+                        self.kept.insert(At::Value(s as *const Stmt as usize));
                     }
                 }
             }
@@ -1472,7 +1509,11 @@ impl<'s, 'a> Run<'s, 'a> {
                 let named = st.vars.values().any(|x| *x == Some(o));
                 if st.vals[&o].hold.free() && !named && st.vals[&o].killed.is_empty() {
                     self.drop(&mut st, o, old);
+                } else {
+                    self.kept.insert(old);
                 }
+            } else if was.is_some() {
+                self.kept.insert(old);
             }
             return Ok(Some(st));
         }
@@ -1482,6 +1523,7 @@ impl<'s, 'a> Run<'s, 'a> {
         let p = self.place(&mut st, l)?;
         if let Some(q) = &p {
             if new.is_some() && st.facts.get(q) == Some(&new) {
+                self.kept.insert(old);
                 return Ok(Some(st)); // the same value again
             }
         }
@@ -1493,6 +1535,7 @@ impl<'s, 'a> Run<'s, 'a> {
         // can the old value be read for a drop? A map may have no such key yet.
         let known = p.as_ref().is_some_and(|q| st.facts.contains_key(q));
         let read = simple(l) && (known || !map);
+        let none = p.as_ref().is_some_and(|q| st.facts.get(q) == Some(&None));
         let gone = self.vacate(&mut st, t, p.as_ref())?;
         if let Some(o) = gone.filter(|o| !read && !st.vars.values().any(|x| *x == Some(*o))) {
             st.vals.get_mut(&o).unwrap().hold.some = 1; // it stays
@@ -1514,10 +1557,12 @@ impl<'s, 'a> Run<'s, 'a> {
                 _ => true,
             });
         }
-        if let Some(o) = gone {
-            let named = st.vars.values().any(|x| *x == Some(o));
-            if st.vals.contains_key(&o) && st.vals[&o].hold.free() && !named {
-                self.drop(&mut st, o, old);
+        match gone {
+            Some(o) if st.vals.get(&o).is_some_and(|v| v.hold.free()) && !st.vars.values().any(|x| *x == Some(o)) => self.drop(&mut st, o, old),
+            _ => {
+                if !none {
+                    self.kept.insert(old);
+                }
             }
         }
         Ok(Some(st))
@@ -1529,14 +1574,9 @@ impl<'s, 'a> Run<'s, 'a> {
             self.commit(s, sp)?;
         }
         for i in 0..v.len() {
-            for j in 0..v.len() {
-                if i != j {
-                    let other = v[j].0.clone();
-                    let (s, a) = &mut v[i];
-                    let a = *a;
-                    self.agree(s, &other, a);
-                }
-            }
+            let others: Vec<St> = v.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, (s, _))| s.clone()).collect();
+            let (s, a) = &mut v[i];
+            self.agree(s, &others.iter().collect::<Vec<_>>(), *a);
         }
         let mut out: Option<St> = None;
         for (s, _) in v {
@@ -1584,7 +1624,7 @@ impl<'s, 'a> Run<'s, 'a> {
             let mut next = head.clone();
             for (mut e, a) in ends {
                 self.sweep(&mut e);
-                self.agree(&mut e, &head, a);
+                self.agree(&mut e, &[&head], a);
                 next = self.join(next, e);
             }
             if round >= 3 {

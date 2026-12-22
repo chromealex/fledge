@@ -1,0 +1,39 @@
+// A variable names a node that the first round of a loop takes out of its list; the later rounds take out others.
+// Owner of a node: the field `a` or `b`, or the `next` of the node above it.
+struct Node {
+	id: int
+	next: Node?
+}
+
+struct World {
+	a: Node?
+	b: Node?
+}
+
+fn main() {
+	let w = World { a: none, b: none }
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		let first = w.b
+		w.b = w.a
+		w.a = first
+		for k in 0..3 {
+			if let n = w.a {
+				w.a = n.next
+				sum += n.id
+			}
+		}
+		w.a = Node { id: i, next: w.a }
+		w.a = Node { id: i+1, next: w.a }
+		w.a = Node { id: i+2, next: w.a }
+	}
+	var left = 0
+	var at = w.b
+	for k in 0..10 {
+		if let n = at {
+			left += 1
+			at = n.next
+		}
+	}
+	print(sum, left)
+}
