@@ -10,7 +10,7 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [spatial](spatial/README.md): indexes that find boxes and points in space
 - [planning](planning/README.md): plans of actions (GOAP), tasks that split into smaller ones (HTN), behavior trees
 - [linear](linear/README.md): vectors, quaternions and matrices of `fixed.Q32`, equations, curves, numeric methods
-- [navigation](navigation/README.md): ways for agents on grids and on floors of any shape, crowds and formations
+- [navigation](navigation/README.md): ways for agents on grids, floors of any shape, in three dimensions and over planets, crowds and formations
 
 `fledge add` does not install from this folder yet: it takes a package from the top of a git repository. Until then,
 copy a folder into a git repository of its own, or its `.fdg` files into the project.
