@@ -6222,6 +6222,8 @@ typedef struct tn_group {
     int users;       // atomic: threads that may still take parts
     int nest;        // of `parallel { }` blocks around the lines, or of parallel for loops around the loop
     int64_t spread;  // parts of a loop are taken spread over the range: the first `spread` ones lie that far apart
+    struct tn_stretch { int64_t next; char pad[56]; } *stretches; // with spread: the next part of each stretch, atomic
+    int arrived;     // atomic: threads that took a part, which gives each its own stretch
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
     void *graph;     // a job graph: each part runs a job that is ready (tn_job_part)
@@ -6294,10 +6296,24 @@ static void tn_work_on(tn_group *g) {
     int *previous_request = tn_stop_request;
     tn_stop_request = g->stop_request;
     tn_in_part++;
+    int at = -1; // the stretch this thread takes from
     for (;;) {
-        int64_t p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
-        if (p >= g->parts) break;
-        if (g->spread) p = p % g->spread * (g->parts / g->spread) + p / g->spread;
+        int64_t p = -1;
+        if (g->stretches) {
+            // the parts of its own stretch in order, then those of the others: a thread stays in its own pages
+            int64_t per = g->parts / g->spread;
+            if (at < 0) at = __atomic_fetch_add(&g->arrived, 1, __ATOMIC_RELAXED) % (int)g->spread;
+            for (int64_t k = 0; k < g->spread && p < 0; k++) {
+                int64_t q = __atomic_load_n(&g->stretches[at].next, __ATOMIC_RELAXED) < per ? __atomic_fetch_add(&g->stretches[at].next, 1, __ATOMIC_RELAXED) : per;
+                if (q < per) p = at * per + q;
+                else at = (int)((at + 1) % g->spread);
+            }
+            if (p < 0) break;
+            __atomic_add_fetch(&g->take, 1, __ATOMIC_RELAXED); // for tn_take
+        } else {
+            p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
+            if (p >= g->parts) break;
+        }
         char *err = 0;
         if (p < __atomic_load_n(&g->stop, __ATOMIC_RELAXED)) {
             if (g->keeps && !own) {
@@ -6504,9 +6520,14 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     // of 100k cheap items each at a time, 3 times slower with 32 parts a thread)
     g.parts = n < threads * 8 ? n : n >= threads * 32 * 1024 ? threads * 32 : threads * 8;
     // Threads that start side by side in fresh memory wait for each other in the kernel, which gives them its
-    // pages (macOS: 4 times slower with 28 threads). So the first parts taken are the first ones of `threads`
-    // stretches of the range, the next ones the second ones of them, and so on: each thread goes on where it was
-    if (g.parts % threads == 0 && g.parts > threads) g.spread = threads;
+    // pages (macOS: 4 times slower with 28 threads). So each thread takes the parts of a stretch of its own in order,
+    // then helps with those of others (bench/parallel pmap, 100M items in fresh memory: 0.047 -> 0.031 s on 28 threads)
+    struct tn_stretch stretches[TN_PARTS];
+    if (g.parts % threads == 0 && g.parts > threads && threads <= TN_PARTS) {
+        g.spread = threads;
+        g.stretches = stretches;
+        for (int64_t k = 0; k < threads; k++) stretches[k].next = 0;
+    }
     int64_t *sums = 0;
     if (nred) {
         sums = calloc((size_t)(g.parts * nred), 8);
