@@ -147,7 +147,7 @@ const DATA: u32 = 2;
 /// Code of an int overflow, for `stop`. Others are the number of the error.
 const OVERFLOW: u8 = 217;
 
-/// Below this many functions, starting threads costs more than it saves.
+/// Below this many functions, starting threads costs more than it saves; each thread gets this many at least.
 const MIN_PARALLEL: usize = 16;
 
 /// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`. The functions
@@ -406,7 +406,9 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
         }
         done
     };
-    let threads = if todo.len() < MIN_PARALLEL { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+    // a thread for each MIN_PARALLEL functions at most: a thread costs its start and memory of its own (malloc
+    // gives each thread its own regions), more than compiling a few small functions
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(todo.len() / MIN_PARALLEL).max(1);
     let mut codes = std::thread::scope(|s| {
         // This thread works too. The stack is as large as the usual main one: nested expressions need it.
         let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
