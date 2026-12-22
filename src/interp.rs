@@ -129,6 +129,8 @@ extern "C" {
     fn tn_keep_new(text: P, s: P) -> P;
     fn tn_release(m: P);
     fn tn_objc_pool();
+    fn tn_objc_loop() -> P;
+    fn tn_objc_round(rec: P, n: *mut i64);
     fn tn_sorter_new(a: P, size: i64) -> P;
     fn tn_sorter_next(q: P, yes: i64) -> i64;
     fn tn_init();
@@ -1635,13 +1637,15 @@ impl<'a> C<'a> {
                 let (c, body) = (self.expr(c), self.block(body));
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
+                    // the autorelease pool of the loop, in the region around it, drained every 64 rounds (tn_objc_round)
+                    let (op, mut oc) = if pool { (unsafe { tn_objc_loop() }, 0i64) } else { (std::ptr::null_mut(), 0) };
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     while c(m) != 0 {
                         m.tick(ln);
                         if clean {
                             unsafe { tn_release(mark) };
                             if pool {
-                                unsafe { tn_objc_pool() };
+                                unsafe { tn_objc_round(op, &mut oc) };
                             }
                         }
                         match body(m) {
@@ -1689,6 +1693,8 @@ impl<'a> C<'a> {
                 } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
+                    // the autorelease pool of the loop, in the region around it, drained every 64 rounds (tn_objc_round)
+                    let (op, mut oc) = if pool { (unsafe { tn_objc_loop() }, 0i64) } else { (std::ptr::null_mut(), 0) };
                     let mut mark = if rounds { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let build_until = period.filter(|p| p.build > 0).map(|p| i + p.build as V);
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
@@ -1700,7 +1706,7 @@ impl<'a> C<'a> {
                             if build_until.is_some_and(|last| i <= last) { mark = unsafe { tn_mark() }; }
                             unsafe { tn_release(mark) };
                             if pool {
-                                unsafe { tn_objc_pool() };
+                                unsafe { tn_objc_round(op, &mut oc) };
                             }
                         }
                         match body(m) {
@@ -1731,6 +1737,8 @@ impl<'a> C<'a> {
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let x = x(m);
+                    // the autorelease pool of the loop, in the region around it, drained every 64 rounds (tn_objc_round)
+                    let (op, mut oc) = if pool { (unsafe { tn_objc_loop() }, 0i64) } else { (std::ptr::null_mut(), 0) };
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
@@ -1744,7 +1752,7 @@ impl<'a> C<'a> {
                         if clean {
                             unsafe { tn_release(mark) };
                             if pool {
-                                unsafe { tn_objc_pool() };
+                                unsafe { tn_objc_round(op, &mut oc) };
                             }
                         }
                         // after the release: the copy belongs to this round

@@ -1850,6 +1850,13 @@ impl<'a> C<'a> {
         }
         self.n += 1;
         let n = self.n;
+        // a loop that takes Objective-C objects: an autorelease pool in the region around it, drained every 64 rounds
+        let pool = if self.facts.objc_body(cond, body) {
+            self.line(format!("void *op{n} = tn_objc_loop(); int64_t oc{n} = 0;"));
+            format!(" tn_objc_round(op{n}, &oc{n});")
+        } else {
+            String::new()
+        };
         let exit = match side {
             Some(k) => {
                 self.line(match (self.keep.over.contains(&k), self.keep.reuse.contains(&k)) {
@@ -1863,8 +1870,6 @@ impl<'a> C<'a> {
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
-        // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
-        let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
         match side {
             Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{inner}{pool}"), exit),
             _ => (format!("tn_release(m{n});{inner}{pool}"), exit),
