@@ -24,6 +24,7 @@ use crate::ast::*;
 use crate::diag::Span;
 use crate::fast::{blocks, exprs, parts, var};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 /// Where a drop stands
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -32,6 +33,8 @@ pub enum At {
     Old(usize),
     /// the end of a block (address of its first statement) for a variable
     End(usize, usize),
+    /// after a statement (its address), the last one that reads a variable
+    After(usize, usize),
     /// before a `return`, `break` or `continue`, for a variable
     Exit(usize, usize),
     /// the value of an expression statement
@@ -343,6 +346,8 @@ struct Run<'s, 'a> {
     /// places for drops where on some visit there is a value that must stay. The drop would run on each visit, so there
     /// is none
     kept: BTreeSet<At>,
+    /// see `last_reads`, by the address of the block
+    last: HashMap<usize, Rc<Vec<Vec<usize>>>>,
     next: Obj,
     anon: u32,
     /// variables that never change after their declaration
@@ -370,7 +375,7 @@ impl<'s, 'a> Run<'s, 'a> {
         changed(&f.body, &mut ch);
         let fixed = (0..f.locals.len()).filter(|v| !ch.contains(v)).collect();
         let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, ..Sum::default() };
-        Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
+        Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), last: HashMap::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
     }
     fn func(mut self) -> Res<(Sum, Drops)> {
         let mut st = St::default();
@@ -1264,7 +1269,7 @@ impl<'s, 'a> Run<'s, 'a> {
                     }
                 }
             }
-            if let Some(mut e) = self.block(&a.body, s)? {
+            if let Some(mut e) = self.block_with(&a.body, s, a.value.as_ref())? {
                 let v = match &a.value {
                     Some(x) => Some(self.eval(&mut e, x)?),
                     None => None,
@@ -1303,10 +1308,14 @@ impl<'s, 'a> Run<'s, 'a> {
     /// at `site`, whose variable is filled in here.
     fn leave(&mut self, st: &mut St, n: usize, site: At) -> Res<()> {
         let mine: Vec<usize> = self.scope[n..].to_vec();
+        self.leave_vars(st, &mine, site)
+    }
+    fn leave_vars(&mut self, st: &mut St, mine: &[usize], site: At) -> Res<()> {
         // several variables can name one value: it is dropped through one of them
         for v in mine.iter().rev() {
             let at = match site {
                 At::End(b, _) => At::End(b, *v),
+                At::After(s, _) => At::After(s, *v),
                 At::Exit(s, _) => At::Exit(s, *v),
                 x => x,
             };
@@ -1327,15 +1336,24 @@ impl<'s, 'a> Run<'s, 'a> {
         }
         Ok(())
     }
-    fn block(&mut self, b: &'a [Stmt], mut st: St) -> Res<Option<St>> {
+    fn block(&mut self, b: &'a [Stmt], st: St) -> Res<Option<St>> {
+        self.block_with(b, st, None)
+    }
+    /// `tail`: the value of the arm that has this block
+    fn block_with(&mut self, b: &'a [Stmt], mut st: St, tail: Option<&'a Expr>) -> Res<Option<St>> {
         let n = self.scope.len();
-        for s in b {
+        let last = self.last_reads(b, tail);
+        for (i, s) in b.iter().enumerate() {
             match self.stmt(s, st)? {
                 Some(x) => st = x,
                 None => {
                     self.scope.truncate(n);
                     return Ok(None);
                 }
+            }
+            // the others leave at the end of the block
+            if i + 1 < b.len() && !last[i].is_empty() {
+                self.leave_vars(&mut st, &last[i], At::After(s as *const Stmt as usize, 0))?;
             }
             self.sweep(&mut st);
         }
@@ -1344,6 +1362,30 @@ impl<'s, 'a> Run<'s, 'a> {
             self.scope.truncate(n);
         }
         Ok(Some(st))
+    }
+    /// Per statement of a block the variables of the block that nothing after it reads or assigns
+    fn last_reads(&mut self, b: &'a [Stmt], tail: Option<&'a Expr>) -> Rc<Vec<Vec<usize>>> {
+        if let Some(l) = self.last.get(&at(b)) {
+            return l.clone();
+        }
+        let mut later = HashSet::new();
+        tail.iter().for_each(|e| mentions(e, &mut later));
+        let mine: HashSet<usize> = b.iter().filter_map(|s| if let SK::Let(.., id) = &s.k { Some(*id) } else { None }).filter(|v| self.f.locals.get(*v).is_some_and(|t| self.s.node(t).is_some())).collect();
+        let mut out = vec![vec![]; b.len()];
+        for (i, s) in b.iter().enumerate().rev() {
+            let mut here = HashSet::new();
+            mentioned(s, &mut here);
+            if let SK::Let(.., id) = &s.k {
+                here.insert(*id);
+            }
+            let mut v: Vec<usize> = here.iter().filter(|v| mine.contains(v) && !later.contains(*v)).copied().collect();
+            v.sort();
+            out[i] = v;
+            later.extend(here);
+        }
+        let out = Rc::new(out);
+        self.last.insert(at(b), out.clone());
+        out
     }
     /// Values that nobody holds at the end of one branch, but have a holder in another one, are dropped there
     fn agree(&mut self, a: &mut St, others: &[&St], site: At) {
@@ -1857,6 +1899,18 @@ fn simple(e: &Expr) -> bool {
         _ => false,
     }
 }
+/// All variables that an expression names, also in the blocks in it
+fn mentions(e: &Expr, out: &mut HashSet<usize>) {
+    out.extend(var(e));
+    if let EK::Match(m) = &e.k {
+        m.arms.iter().flat_map(|a| &a.body).for_each(|s| mentioned(s, out));
+    }
+    parts(e, &mut |x| mentions(x, out));
+}
+fn mentioned(s: &Stmt, out: &mut HashSet<usize>) {
+    exprs(s).into_iter().for_each(|(e, _)| mentions(e, out));
+    blocks(s).into_iter().flatten().for_each(|s| mentioned(s, out));
+}
 /// Is there anything in it that may store: a call or a block?
 fn acts(e: &Expr) -> bool {
     let mut a = calls(e) || matches!(e.k, EK::Match(_));
@@ -1911,21 +1965,46 @@ fn keep(e: Expr, locals: &mut Vec<Ty>) -> (Stmt, usize) {
     locals.push(e.ty.clone());
     (Stmt { k: SK::Let(format!("drop{v}"), sp, sp, false, None, e, v), sp }, v)
 }
+fn put_expr(e: &mut Expr, locals: &mut Vec<Ty>, d: &Drops, n: &mut usize) {
+    match &mut e.k {
+        EK::Match(m) => put_match(m, locals, d, n),
+        _ => crate::conc::kids(e).into_iter().for_each(|x| put_expr(x, locals, d, n)),
+    }
+}
+fn put_match(m: &mut Match, locals: &mut Vec<Ty>, d: &Drops, n: &mut usize) {
+    put_expr(&mut m.on, locals, d, n);
+    for a in &mut m.arms {
+        put(&mut a.body, locals, d, n);
+        if let Some(v) = &mut a.value {
+            put_expr(v, locals, d, n);
+        }
+    }
+}
 fn put(b: &mut Vec<Stmt>, locals: &mut Vec<Ty>, d: &Drops, n: &mut usize) {
     let first = at(b);
     let addrs: Vec<usize> = b.iter().map(|s| s as *const Stmt as usize).collect();
     for s in b.iter_mut() {
+        // the blocks in a statement, also those in its expressions: a `?` has a `return`
         match &mut s.k {
-            SK::If(_, x, y) => {
+            SK::If(c, x, y) => {
+                put_expr(c, locals, d, n);
                 put(x, locals, d, n);
                 put(y, locals, d, n);
             }
-            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => put(x, locals, d, n),
-            SK::Match(m) => m.arms.iter_mut().for_each(|a| put(&mut a.body, locals, d, n)),
-            SK::Let(.., e, _) | SK::Return(Some(e)) | SK::Assign(_, _, e) => {
-                if let EK::Match(m) = &mut e.k {
-                    m.arms.iter_mut().for_each(|a| put(&mut a.body, locals, d, n));
-                }
+            SK::While(e, x) | SK::Each(_, _, e, x, _) => {
+                put_expr(e, locals, d, n);
+                put(x, locals, d, n);
+            }
+            SK::For(_, _, e, f, x, _) => {
+                put_expr(e, locals, d, n);
+                put_expr(f, locals, d, n);
+                put(x, locals, d, n);
+            }
+            SK::Match(m) => put_match(m, locals, d, n),
+            SK::Let(.., e, _) | SK::Return(Some(e)) | SK::Expr(e) | SK::Assert(e) => put_expr(e, locals, d, n),
+            SK::Assign(l, _, e) => {
+                put_expr(l, locals, d, n);
+                put_expr(e, locals, d, n);
             }
             _ => {}
         }
@@ -1968,10 +2047,15 @@ fn put(b: &mut Vec<Stmt>, locals: &mut Vec<Ty>, d: &Drops, n: &mut usize) {
             let (l, v) = keep(e, locals);
             out.push(l);
             out.push(drop_of(name(v, locals, sp), *m));
-            continue;
+        } else {
+            out.push(s);
+            out.extend(old.map(|(v, m)| drop_of(name(v, locals, sp), m)));
         }
-        out.push(s);
-        out.extend(old.map(|(v, m)| drop_of(name(v, locals, sp), m)));
+        for (k, m) in d.range(At::After(a, 0)..=At::After(a, usize::MAX)) {
+            let At::After(_, v) = k else { unreachable!() };
+            *n += 1;
+            out.push(drop_of(name(*v, locals, sp), *m));
+        }
     }
     if first != 0 {
         let sp = out.last().unwrap().sp;
