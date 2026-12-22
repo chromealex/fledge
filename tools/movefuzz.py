@@ -384,9 +384,9 @@ class Gen:
         return "\n".join(o) + "\n"
 
 
-def out(cmd, limit=60):
+def out(cmd, limit=60, env=None):
     try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
+        p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
         return p.stdout.decode("utf8", "replace"), p.returncode
     except subprocess.TimeoutExpired:
         return "timeout", -1
@@ -398,7 +398,8 @@ def one(a, seed):
     b = f"{a.out}/m{seed}"
     with open(b + ".fdg", "w") as f:
         f.write(src)
-    want, code = out([a.fledge, "run", "--interpret", b + ".fdg"])
+    plain = {k: v for k, v in os.environ.items() if k != "FLEDGE_LINEAR"}  # what is right comes without drops
+    want, code = out([a.fledge, "run", "--interpret", b + ".fdg"], env=plain)
     if '"ok":false' in want and "FDG1" not in want:
         return seed, "does not compile: " + want[:300], True
     if want == "timeout":

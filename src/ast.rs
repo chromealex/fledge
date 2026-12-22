@@ -506,6 +506,8 @@ pub struct Struct {
     pub c: bool,
     /// the program deletes values of this type (src/delete.rs): each has a mark behind its fields
     pub del: bool,
+    /// all deletes of this type were put in by the compiler (src/linear.rs); `del` is set too
+    pub own: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {

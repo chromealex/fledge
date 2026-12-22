@@ -23,6 +23,20 @@ pub const DELAY: i64 = 1000;
 /// Sets `Struct::del` and `Prog::deleted`. After checking and before `values::decide`, which makes room for the mark.
 pub fn mark(p: &mut Prog) {
     let mut found = vec![];
+    if std::env::var_os("FLEDGE_LINEAR").is_some() {
+        for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
+            block(&f.body, &mut found);
+        }
+        for t in found.drain(..) {
+            if let Some(i) = struct_of(p, &t) {
+                p.structs[i].del = true;
+            }
+        }
+        let by_hand: Vec<bool> = p.structs.iter().map(|s| s.del).collect();
+        for t in crate::linear::insert(p) {
+            p.structs[t].own = !by_hand[t];
+        }
+    }
     for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
         block(&f.body, &mut found);
     }
@@ -42,6 +56,14 @@ pub fn mark(p: &mut Prog) {
     }
     for s in p.structs.iter_mut().filter(|s| s.del) {
         room(&mut s.at);
+    }
+}
+
+fn struct_of(p: &Prog, t: &Ty) -> Option<usize> {
+    match t {
+        Ty::Struct(i) => Some(*i),
+        Ty::Enum(i, 0) => struct_of(p, p.enums[*i].variants[0].tys.first()?),
+        _ => None,
     }
 }
 
