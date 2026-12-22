@@ -40,7 +40,7 @@ whose result may not exist, such as an inverse, gives `none`.
 | `nlerp(a, b, t)`, `slerp(a, b, t)` | between two rotations the short way; slerp at even speed |
 | `axes(q)`, `rotation(m)` | a quaternion as `Mat3` and back |
 | `one3()`, `one4()`, `m*v`, `m*n` | the matrix that changes nothing; products |
-| `transpose3(m)`, `transpose4(m)`, `inverse3(m)`, `inverse4(m)` | |
+| `transpose(m)`, `inverse(m)` | for both sizes |
 | `place(at, q, scale)`, `unplace(at, q, scale)` | the `Mat4` that scales, turns and moves; its inverse |
 | `point(m, p)`, `direction(m, d)` | a point or a direction moved by such a matrix |
 
