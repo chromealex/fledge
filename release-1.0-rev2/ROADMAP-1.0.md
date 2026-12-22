@@ -41,6 +41,12 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Added 20 Dec: Compare fixed-point results across platforms and modes. Check each mutation of a structure after type checking, including writes through another name. Evaluate the target once.
 - Workstream: `spec-freeze`
 - State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). 22 Dec: the owner decided the statuses, only the core of the language is stable in 1.x; the standard modules, the command line, the C ABI and the rest are experimental (spec/stability.md). Missing: value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
+- 23 Dec: written as every mode does it today, with no new promises (the coordinator, 22 Dec, after the check of all
+  modes): aliasing in spec/values.md (tests/semantics/aliasing.fdg); int lanes of vectors stop on overflow, long, u64
+  and uvec lanes wrap, the sign of zero as IEEE (spec/modules/simd.md, tests/semantics/simd_lanes.fdg and cases 30
+  and 31 of errors.cases); the list of the vector operations that are compared is in spec/modules/simd.md. Shared
+  value structs and the sign of zero already had tests (value_shared.fdg, zero_sign.fdg). Left: invariants of structs
+  from other files; the runs of semantics.sh on Windows come from the CI runs, the manual one is on 29 Dec.
 
 ## 07. Native ABI (P0)
 

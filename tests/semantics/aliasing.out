@@ -1,0 +1,13 @@
+two slots: 9
+field: 4 true
+loop variable: 29 4
+new array in callee: 3 1
+same struct twice: 2 2
+capture: 3 3
+value in plain: 2 2 50
+value items: 1 5 6
+pushed twice: 70 70
+map value: 3
+swap: 70 11 11
+self store: 3
+optional: 4
