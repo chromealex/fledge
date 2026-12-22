@@ -21,8 +21,8 @@ pub const MARK: i64 = 16;
 pub const DELAY: i64 = 1000;
 
 /// Sets `Struct::del` and `Prog::deleted`. After checking and before `values::decide`, which makes room for the mark.
-pub fn mark(p: &mut Prog) {
-    if std::env::var_os("FLEDGE_LINEAR").is_some() {
+pub fn mark(p: &mut Prog, frees: bool) {
+    if frees && std::env::var_os("FLEDGE_LINEAR").is_some() {
         for t in deleted(p) {
             if let Some(i) = struct_of(p, &t) {
                 p.structs[i].del = true;
