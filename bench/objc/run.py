@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     progs = {"Fledge release": out("release"), "Fledge fast": out("fast"), "Objective-C": out("objc")}
     print(f"{BEST} best in row, {WORST} worst in row; values within 3% of each other count as a tie.")
     noisy = []
-    print(f'\n<!-- chart: objc-calls unit=" ns" title="Calls of Objective-C methods" '
+    print(f'\n<!-- chart: objc_calls unit=" ns" title="Calls of Objective-C methods" '
           f'caption="{platform.machine()} Darwin, {time.strftime("%Y-%m-%d")}, median of at least {o.runs} runs" -->')
     print("| | " + " | ".join(progs) + " |\n|---|" + "---:|" * len(progs))
     for case, (row, n) in CASES.items():

@@ -20,12 +20,13 @@ struct Range {
 }
 
 fn range_of(o: objc.id) -> Range {
+	let r_ = objc.out()
 	if target.arch=="x86_64" {
-		msg_regs_x86(o, objc.sel("range"), 0, 0, 0, objc.out())
+		msg_regs_x86(o, objc.sel("range"), 0, 0, 0, r_)
 	} else {
-		msg_regs(o, objc.sel("range"), 0, 0, 0, 0, 0, objc.out())
+		msg_regs(o, objc.sel("range"), 0, 0, 0, 0, 0, r_)
 	}
-	return Range { location: objc.out_u64(0), length: objc.out_u64(1) }
+	return Range { location: objc.word(r_, 0), length: objc.word(r_, 1) }
 }
 
 fn none(o: objc.id, n: long) -> u64 {
