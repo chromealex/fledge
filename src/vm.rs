@@ -217,7 +217,6 @@ pub(super) struct Code {
     /// registers
     pub frame: usize,
     /// frees what the call made when it returns
-    tidy: bool,
 }
 
 const NONE: u32 = u32::MAX;
@@ -280,7 +279,6 @@ pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
             exprs: vec![],
             stmts: vec![],
             frame: nlocals,
-            tidy,
         },
         top: nlocals,
         loops: vec![],

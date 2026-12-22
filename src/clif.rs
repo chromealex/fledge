@@ -1340,7 +1340,8 @@ impl<'a> G<'_, 'a> {
         if let Ty::Struct(s) = x.ty {
             if let Some(off) = self.p.mark_at(s, true) {
                 let mark = self.load(Mem::Field, types::I32, v, off as i32 + 4);
-                self.guard(mark, 35, x.sp.line, None, None);
+                let gone = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, mark, 0);
+                self.guard(gone, 35, x.sp.line, None, None);
             }
         }
         v

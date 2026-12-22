@@ -328,7 +328,7 @@ L_MARK:
     if (ip->b) r[ip->a] |= (V)tn_del_in() << 64;
     STEP();
 L_LIVE:
-    if (__builtin_expect(*(uint32_t *)(P(r[ip->a]) + ip->i) != 0, 0)) fail(35, LINE(), 0, 0);
+    if (__builtin_expect(*(int32_t *)(P(r[ip->a]) + ip->i) < 0, 0)) fail(35, LINE(), 0, 0);
     STEP();
 L_REL:
     tn_release((void *)(uintptr_t)r[ip->a]);

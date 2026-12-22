@@ -4572,10 +4572,22 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
 // functions that free what they made (tn_del_in after their tn_mark, tn_del_round after each tn_release, tn_del_out at
 // the end). A struct made in a region takes only places of that region: one from outside would be lost when the round
 // ends, and with it the memory that delete gave back.
+// mark: TN_GONE when it was deleted; else the lists it belongs to (tn_dels.id) and the number of the region it was made in,
+// so that tn_del need not look for its chunk. Only a hint: what it says is right while `self` is its address, or the
+// place is lost until a round ends.
+// Its tag and self stand where the box of any `T?` has them, 16 bytes in all.
+#if UINTPTR_MAX > UINT32_MAX
 typedef struct { int32_t tag; uint32_t mark; void *self; } tn_hd;
+#else // wasm32
+typedef struct { _Alignas(8) int32_t tag; void *self; uint32_t mark; } tn_hd;
+#endif
+_Static_assert(sizeof(tn_hd) == 16, "delete::MARK");
+#define TN_GONE 0x80000000u
+#define TN_DEL_REGIONS 4095u // the last number stands for it and all above
 typedef struct { void **v; int64_t first, n, cap; } tn_dlist; // v[first..n]
 typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind; int32_t nkinds, used; } tn_dregion;
-typedef struct tn_dels { tn_dregion *v; int64_t n, cap; } tn_dels;
+typedef struct tn_dels { tn_dregion *v; int64_t n, cap; uint32_t id; } tn_dels; // id: in the bits of tn_hd.mark between the two
+TN_VAR uint32_t tn_dels_id;
 #define TN_HD(p, off) ((tn_hd *)((char *)(p) + (off)))
 // how many deleted structs of a type wait before the oldest is used again: `run` and `test` set it, so that a use after
 // delete meets a deleted struct and not a new one; 0 in release builds, which take the newest
@@ -4599,6 +4611,7 @@ static tn_dels *tn_dels_now(void) {
     if (TN_LIKELY(d != 0)) return d;
     if (!(d = calloc(1, sizeof *d)) || !(d->v = calloc(8, sizeof *d->v))) tn_panic(10, 0, 0, 0);
     d->cap = 8; d->n = 1;
+    d->id = __atomic_add_fetch(&tn_dels_id, TN_DEL_REGIONS + 1, __ATOMIC_RELAXED) & ~(TN_GONE | TN_DEL_REGIONS);
     return tn_ar.dels = d;
 }
 // after tn_mark: a region begins; gives its number for the functions below
@@ -4649,7 +4662,7 @@ static tn_dregion *tn_del_region(const void *p) {
 TN_COLD TN_FAR __attribute__((noreturn)) TN void tn_deleted(int64_t line) { tn_panic(35, line, 0, 0); }
 // each use of a struct of such a type
 TN_INLINE void *tn_live(void *p, int64_t off, int64_t line) {
-    if (__builtin_expect(TN_HD(p, off)->mark != 0, 0)) tn_deleted(line);
+    if (__builtin_expect((int32_t)TN_HD(p, off)->mark < 0, 0)) tn_deleted(line);
     return p;
 }
 TN void *tn_live_f(void *p, int64_t off, int64_t line) { return tn_live(p, off, line); }
@@ -4678,7 +4691,8 @@ TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
     if (p) TN_UNPOISON(p, off);
     else p = s ? tn_alloc_in(s, off + (int64_t)sizeof(tn_hd)) : tn_alloc(off + (int64_t)sizeof(tn_hd));
     tn_hd *h = TN_HD(p, off);
-    h->tag = 0; h->mark = 0; h->self = p;
+    h->tag = 0; h->self = p;
+    h->mark = d->id | (i >= 0 && i < TN_DEL_REGIONS ? (uint32_t)i : TN_DEL_REGIONS);
     return p;
 }
 static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
@@ -4704,22 +4718,25 @@ static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
 // delete p, a struct with its tn_hd at `off`
 TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
     tn_hd *h = TN_HD(p, off);
-    if (h->mark) tn_panic(35, line, 1, 0);
-    tn_dregion *r = tn_del_region(p);
+    if (h->mark & TN_GONE) tn_panic(35, line, 1, 0);
+    tn_dels *d = tn_dels_now();
+    int64_t i = h->mark & TN_DEL_REGIONS;
+    tn_dregion *r = h->self == p && (h->mark & ~TN_DEL_REGIONS) == d->id && i < TN_DEL_REGIONS && i < d->n ? &d->v[i] : tn_del_region(p);
     if (!r) {
         int lent = 0; // made by a part of `parallel` that ended: it stays with its loan, and only gets the mark
         for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_arena_has(&l->a, p);
         if (!lent) tn_panic(35, line, 2, 0);
     }
-    h->mark = 1;
+    h->mark = TN_GONE;
     if (!r) return;
     tn_del_list(r, p, kind);
     TN_POISON(p, off); // the tn_hd stays readable
 }
 // the same for a `T?`: nothing for none
 TN void tn_del_opt(void *b, int64_t off, int64_t kind, int64_t line) {
+    if (*(int32_t *)b) return; // the box of `none` is aligned as an int32_t
     struct { int32_t tag; void *f0; } *o = b;
-    if (!o->tag) tn_del(o->f0, off, kind, line);
+    tn_del(o->f0, off, kind, line);
 }
 // ---- objc.id (see TN_OBJC) ----
 #if defined(__APPLE__)

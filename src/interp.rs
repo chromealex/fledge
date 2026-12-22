@@ -1630,7 +1630,7 @@ impl<'a> C<'a> {
         let (at, ln) = (off as usize + 4, x.sp.line as i64);
         Box::new(move |m| {
             let p = v(m);
-            if unsafe { *(ptr(p).add(at) as *const u32) } != 0 {
+            if unsafe { *(ptr(p).add(at) as *const i32) } < 0 {
                 fail(35, ln, 0, 0);
             }
             p
