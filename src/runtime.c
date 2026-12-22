@@ -4861,7 +4861,7 @@ static tn_dregion *tn_del_region(const void *p) {
     }
     return 0;
 }
-TN_COLD TN_FAR __attribute__((noreturn)) TN void tn_deleted(int64_t line) { tn_panic(35, line, 0, 0); }
+TN_COLD TN_FAR __attribute__((noreturn)) void tn_deleted(int64_t line) { tn_panic(35, line, 0, 0); }
 // each use of a struct of such a type
 TN_INLINE void *tn_live(void *p, int64_t off, int64_t line) {
     if (__builtin_expect((int32_t)TN_HD(p, off)->mark < 0, 0)) tn_deleted(line);
