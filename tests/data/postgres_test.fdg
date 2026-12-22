@@ -253,6 +253,18 @@ fn t_rows_many(db: postgres.Db) -> ! {
 	assert postgres.as_int(in_tx[0][0][0])==1&&postgres.as_int(in_tx[1][0][0])==0
 	postgres.rollback(db)?
 	assert postgres.as_int(postgres.rows(db, "select count(*) from rm", [])?[0][0])==0
+	// after a query read one by one on the same connection (libpq keeps its mode of rows in parts for the first
+	// statement of the next pipeline): whole answers still, here 600 rows in three parts
+	let one = postgres.open_pool(trim(read_file(URL_FILE)), 1)?
+	for k in 0..3 {
+		var seen = 0
+		for r in postgres.query(one, "select generate_series(1, 300)", [])? { seen += 1 }
+		assert seen==300
+		let parts = postgres.rows_many(one, "select g, 'n' || g from generate_series(1, $1::int) g", [[postgres.Int(600)], [postgres.Int(2)]])?
+		assert len(parts[0])==600&&len(parts[1])==2
+		assert postgres.as_int(parts[0][599][0])==600&&postgres.as_text(parts[0][599][1])=="n600"
+	}
+	postgres.close(one)
 	// many lists at once
 	let ids = map(array(500, 0), x => [postgres.Int(0)])
 	for i in 0..len(ids) { ids[i] = [postgres.Int(i)] }

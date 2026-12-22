@@ -317,6 +317,14 @@ static struct {
     void (*clear)(void *);
     void (*reset)(void *);
     int (*send_sync)(void *), (*flush)(void *); // libpq 17: a sync without writing yet
+    // to join the parts of one answer (pq_join)
+    void *(*empty)(void *, int);
+    int (*set_attrs)(void *, int, void *), (*set_value)(void *, int, int, char *, int);
+    int (*nfields)(const void *), (*ntuples)(const void *), (*ftype)(const void *, int), (*fsize)(const void *, int),
+        (*fmod)(const void *, int), (*fformat)(const void *, int), (*ftablecol)(const void *, int),
+        (*getlength)(const void *, int, int), (*getisnull)(const void *, int, int);
+    char *(*fname)(const void *, int), *(*getvalue)(const void *, int, int);
+    unsigned (*ftable)(const void *, int);
 } pq;
 static int pq_looked, pq_all;
 static int pq_find(void) {
@@ -331,11 +339,60 @@ static int pq_find(void) {
         *(void **)&pq.send_sync = dlsym(RTLD_DEFAULT, "PQsendPipelineSync");
         *(void **)&pq.flush = dlsym(RTLD_DEFAULT, "PQflush");
         if (!pq.flush) pq.send_sync = NULL;
+        static const char *const more[] = {"PQmakeEmptyPGresult", "PQsetResultAttrs", "PQsetvalue", "PQnfields",
+            "PQntuples", "PQftype", "PQfsize", "PQfmod", "PQfformat", "PQftablecol", "PQgetlength", "PQgetisnull",
+            "PQfname", "PQgetvalue", "PQftable"};
+        void **g = (void **)&pq.empty;
+        for (size_t i = 0; i < sizeof more / sizeof *more; i++) all &= (g[i] = dlsym(RTLD_DEFAULT, more[i])) != NULL;
+        pq_all = all;
         __atomic_store_n(&pq_looked, 1, __ATOMIC_RELEASE);
     }
 #endif
     return pq_all;
 }
+// libpq keeps the chunked-rows mode of a query of postgres.query (std/postgres.fdg) for the first statement of a
+// pipeline that follows on the connection (libpq 17): its rows then come in parts, PGRES_TUPLES_CHUNK (12) or
+// PGRES_SINGLE_TUPLE (9), and a last PGRES_TUPLES_OK without rows. pq_join reads the rest of the answer whose part
+// is first and gives one PGRES_TUPLES_OK (2) with all rows, or the answer's error; NULL when out of memory.
+#define PG_PART(st) ((st) == 12 || (st) == 9)
+typedef struct { char *name; unsigned tableid; int columnid, format; unsigned typid; int typlen, atttypmod; } pg_att;
+static void *pq_join(void *c, void *first) {
+    void *parts[64], *end = NULL, *r;
+    int n = 0, lost = 0;
+    parts[n++] = first;
+    while ((r = pq.result(c))) {
+        if (PG_PART(pq.status(r)) && n < 64) { parts[n++] = r; continue; }
+        if (PG_PART(pq.status(r))) { lost = 1; pq.clear(r); continue; }
+        if (end) pq.clear(end);
+        end = r;
+        break;
+    }
+    // the NULL after the answer is read by the caller
+    void *out = NULL;
+    if (end && pq.status(end) != 2) { out = end; end = NULL; } // an error after some rows: the error
+    else if (!lost) {
+        int nf = pq.nfields(first);
+        pg_att *a = calloc(nf > 0 ? (size_t)nf : 1, sizeof *a);
+        out = a ? pq.empty(c, 2) : NULL;
+        for (int j = 0; a && j < nf; j++)
+            a[j] = (pg_att){pq.fname(first, j), pq.ftable(first, j), pq.ftablecol(first, j), pq.fformat(first, j),
+                            (unsigned)pq.ftype(first, j), pq.fsize(first, j), pq.fmod(first, j)};
+        if (out && !pq.set_attrs(out, nf, a)) { pq.clear(out); out = NULL; }
+        int row = 0;
+        for (int k = 0; out && k < n; k++)
+            for (int i = 0; out && i < pq.ntuples(parts[k]); i++, row++)
+                for (int j = 0; j < nf; j++) {
+                    int null = pq.getisnull(parts[k], i, j);
+                    if (!pq.set_value(out, row, j, null ? NULL : pq.getvalue(parts[k], i, j),
+                                      null ? -1 : pq.getlength(parts[k], i, j))) { pq.clear(out); out = NULL; break; }
+                }
+        free(a);
+    }
+    for (int k = 0; k < n; k++) pq.clear(parts[k]);
+    if (end) pq.clear(end);
+    return out;
+}
+
 int32_t fdg_postgres_batch(void *c, const char *name, char **values, int64_t n, int64_t k, void **out) {
 #ifndef _WIN32
     if (!pq_find() || pq.enter(c) != 1) return 0;
@@ -349,6 +406,7 @@ int32_t fdg_postgres_batch(void *c, const char *name, char **values, int64_t n, 
     // each statement: its result, then NULL, then its sync
     for (int64_t i = 0; !bad && i < sent; i++) {
         void *r = pq.result(c);
+        if (r && PG_PART(pq.status(r))) r = pq_join(c, r);
         if (!r) { bad = 1; break; }
         out[i] = r;
         while ((r = pq.result(c))) {
