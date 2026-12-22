@@ -1,0 +1,24 @@
+// A list that one function builds and takes apart in its loop, without a struct around it.
+// Owner of a node: the variable `top` or the `next` of the node above it.
+struct Node {
+	value: int
+	next: Node?
+}
+
+fn main() {
+	var top: Node? = none
+	var sum: long = 0
+	var size = 0
+	for i in 0..int(args()[0]) {
+		top = Node { value: i, next: top }
+		size += 1
+		if size>4 {
+			if let n = top {
+				top = n.next
+				sum += n.value
+				size -= 1
+			}
+		}
+	}
+	print(sum, size)
+}

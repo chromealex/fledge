@@ -4799,7 +4799,7 @@ typedef struct { _Alignas(8) int32_t tag; void *self; uint32_t mark; } tn_hd;
 _Static_assert(sizeof(tn_hd) == 16, "delete::MARK");
 #define TN_DELETED 0x80000000u
 #define TN_DEL_REGIONS 4095u // the last number stands for it and all above
-typedef struct { void **v; int64_t first, n, cap; } tn_dlist; // v[first..n]
+typedef struct { void **v; int64_t first, n, cap; void *top; } tn_dlist; // v[first..n]; top: see tn_del_all
 // kind: deleted structs, and the headers of deleted arrays and maps, by type; block: the small data of deleted arrays and maps, by size
 typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind, *block; int32_t nkinds, nblocks, used; } tn_dregion;
 typedef struct tn_dels { tn_dregion *v; int64_t n, cap; uint32_t id; } tn_dels; // id: in the bits of tn_hd.mark between the two
@@ -4811,7 +4811,7 @@ TN_VAR int64_t tn_del_wait;
 TN void tn_del_delay(int64_t n) { tn_del_wait = n; }
 static void tn_dregion_clear(tn_dregion *r) {
     if (!r->used) return;
-    for (int32_t k = 0; k < r->nkinds; k++) r->kind[k].first = r->kind[k].n = 0;
+    for (int32_t k = 0; k < r->nkinds; k++) { r->kind[k].first = r->kind[k].n = 0; r->kind[k].top = 0; }
     for (int32_t k = 0; k < r->nblocks; k++) r->block[k].n = 0;
     r->used = 0;
 }
@@ -4917,7 +4917,9 @@ static void *tn_del_place(tn_dels *d, int64_t i, int64_t kind) {
 TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
     tn_dels *d = tn_dels_now();
     int64_t i = tn_del_at(d, s);
-    void *p = tn_del_place(d, i, kind);
+    void *p = i >= 0 && kind < d->v[i].nkinds ? d->v[i].kind[kind].top : 0;
+    if (p) d->v[i].kind[kind].top = TN_HD(p, off)->self;
+    else p = tn_del_place(d, i, kind);
     if (p) TN_UNPOISON(p, off);
     else p = s ? tn_alloc_in(s, off + (int64_t)sizeof(tn_hd)) : tn_alloc(off + (int64_t)sizeof(tn_hd));
     tn_hd *h = TN_HD(p, off);
@@ -5129,6 +5131,89 @@ TN_FAR tn_map *tn_del_map_new(tn_side *s, int64_t n, int64_t kind) {
         tn_use(s); tn_map_grow_rs(m, cap, 0, 0, TN_NO_ROOM); tn_unuse(s);
     }
     return m;
+}
+// The drops that src/linear.rs puts in: frees x (`opt`: it is a T?) and all that its fields lead to, but not what the
+// fields in the bit mask `cut` do. D has a table per struct, see `shape` there. No recursion: the structs that wait are a
+// list through their tn_hd, where the mark has the region meanwhile (TN_DEL_REGIONS: to be looked for). A struct that is
+// not in this arena only gets the mark. In release builds the free places are a list through their tn_hd too (`top`):
+// nobody has their address any more, that is what the analysis proves.
+static uint32_t tn_del_gone(tn_dels *d, tn_hd *h, void *p, int64_t line) {
+    uint32_t m = h->mark;
+    if (__builtin_expect((m & TN_DELETED) != 0, 0)) tn_panic(35, line, 1, 0);
+    int64_t i = m & TN_DEL_REGIONS;
+    return TN_DELETED | (d->id && h->self == p && (m & ~TN_DEL_REGIONS) == d->id && i < d->n ? (uint32_t)i : TN_DEL_REGIONS);
+}
+TN void tn_del_all(void *x, int64_t opt, int64_t cut, const int32_t *D, int64_t line) {
+    typedef struct { int32_t tag; void *f0; } box;
+    if (opt) { // the tag alone first: the box of `none` is aligned as an int32_t
+        if (*(int32_t *)x) return;
+        x = ((box *)x)->f0;
+    }
+    tn_dels *g = tn_dels_now();
+    tn_hd *h = TN_HD(x, D[1]);
+    h->mark = tn_del_gone(g, h, x, line); h->tag = 0; h->self = 0;
+    void *first = x; // the list, and the table of its first struct; those of the others are in the tn_hd before them
+    int32_t t = 0;
+    while (first) {
+        char *p = first;
+        const int32_t *d = D + t;
+        h = TN_HD(p, d[1]);
+        first = h->self; t = h->tag;
+        for (int32_t j = 0; j < d[2]; j++) {
+            const int32_t *f = d + 3 + 4 * j;
+            if (p == (char *)x && (cut >> f[1] & 1)) continue;
+            void *c = *(void **)(p + f[0]);
+            if (f[2]) {
+                if (*(int32_t *)c) continue;
+                c = ((box *)c)->f0;
+            }
+            tn_hd *k = TN_HD(c, D[f[3] + 1]);
+            k->mark = tn_del_gone(g, k, c, line); k->self = first; k->tag = t;
+            first = c; t = f[3];
+        }
+        int64_t i = h->mark & TN_DEL_REGIONS;
+        tn_dregion *r = i < TN_DEL_REGIONS ? &g->v[i] : tn_del_region(p);
+        h->mark = TN_DELETED; h->tag = 0; h->self = p;
+        if (!r) continue;
+        if (!tn_del_wait && d[0] < r->nkinds) {
+            h->self = r->kind[d[0]].top; r->kind[d[0]].top = p; r->used = 1;
+        } else {
+            tn_del_list(r, p, d[0]); // also makes room for this kind
+        }
+        TN_POISON(p, d[1]);
+    }
+}
+// The same in release builds for one struct (not a T?) of which nothing else goes: `cut` has all its fields that D has
+TN_INLINE void tn_own_del(void *p, int64_t off, int64_t kind, int64_t cut, const int32_t *D, int64_t line) {
+    tn_arena_state *a = &tn_ar;
+    tn_dels *d = a->dels;
+    tn_hd *h = TN_HD(p, off);
+    int64_t i = h->mark & TN_DEL_REGIONS;
+    if (TN_LIKELY(d != 0 && d->id && (h->mark & ~TN_DEL_REGIONS) == d->id && h->self == p && i < TN_DEL_REGIONS && i < d->n && kind < d->v[i].nkinds)) {
+        tn_dregion *r = &d->v[i];
+        h->mark = TN_DELETED;
+        h->self = r->kind[kind].top; r->kind[kind].top = p; r->used = 1;
+        TN_POISON(p, off);
+    } else {
+        tn_del_all(p, 0, cut, D, line);
+    }
+}
+// tn_del_new for such a struct in release builds
+TN_INLINE void *tn_own_new(tn_side *s, int64_t off, int64_t kind) {
+    tn_dels *d = tn_ar.dels;
+    if (TN_LIKELY(d != 0) && !s) {
+        int64_t i = d->n - 1;
+        tn_dregion *r = &d->v[i];
+        void *p = kind < r->nkinds ? r->kind[kind].top : 0;
+        if (TN_LIKELY(p != 0)) {
+            tn_hd *h = TN_HD(p, off);
+            r->kind[kind].top = h->self;
+            h->tag = 0; h->self = p; h->mark = d->id | (i < TN_DEL_REGIONS ? (uint32_t)i : TN_DEL_REGIONS);
+            TN_UNPOISON(p, off);
+            return p;
+        }
+    }
+    return tn_del_new(s, off, kind);
 }
 // ---- objc.id (see TN_OBJC) ----
 #if defined(__APPLE__)
@@ -6295,45 +6380,6 @@ TN int32_t tn_cap_take_llm(void) {
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
 // in its own arena (tn_own_big with size TN_LOAN), so that a release there frees it like a big block.
-// The drops that src/linear.rs puts in: frees p (`opt`: it is a T?) and all that its fields lead to, but not what the
-// fields in the bit mask `cut` do. D has a table per struct, see `shape` there. Without a stack: the structs that wait
-// are a list through their tn_hd. A struct that is not in this arena only gets the mark. Whoever still uses one after that
-// meets the mark in `run`, `test` and debug builds.
-TN void tn_del_all(void *x, int64_t opt, int64_t cut, const int32_t *D, int64_t line) {
-    typedef struct { int32_t tag; void *f0; } box;
-    if (opt) { // the tag alone first: all `none` are one place of 4 bytes
-        if (*(int32_t *)x) return;
-        x = ((box *)x)->f0;
-    }
-    tn_hd *h = TN_HD(x, D[1]);
-    if (h->mark) tn_panic(35, line, 1, 0);
-    h->mark = 1; h->tag = 0; h->self = 0;
-    void *first = x; // the list, and the table of its first struct; the others are in the tn_hd before them
-    int32_t t = 0;
-    while (first) {
-        char *p = first;
-        const int32_t *d = D + t;
-        h = TN_HD(p, d[1]);
-        first = h->self; t = h->tag;
-        for (int32_t j = 0; j < d[2]; j++) {
-            const int32_t *f = d + 3 + 4 * j;
-            if (p == (char *)x && (cut >> f[1] & 1)) continue;
-            void *c = *(void **)(p + f[0]);
-            if (f[2]) {
-                if (*(int32_t *)c) continue;
-                c = ((box *)c)->f0;
-            }
-            tn_hd *k = TN_HD(c, D[f[3] + 1]);
-            if (k->mark) tn_panic(35, line, 1, 0);
-            k->mark = 1; k->self = first; k->tag = t;
-            first = c; t = f[3];
-        }
-        tn_dregion *r = tn_del_region(p);
-        if (!r) continue;
-        tn_del_list(r, p, d[0]);
-        TN_POISON(p, d[1]);
-    }
-}
 static void tn_arena_get(tn_arena *a) { a->cur = tn_cur; a->end = tn_end; a->chunk = tn_now_chunk; a->bigs = tn_bigs; a->loans = tn_loans; a->dels = tn_ar.dels; }
 // a = the current arena, which another thread may free from now on: a loop of this thread has no use for the entries of
 // its blocks (down to the record `until`), and they would stay for as long as the loop runs
