@@ -384,6 +384,7 @@ class Out:
         self.structs = {}
         self.count = 0
         self.blocks = {}
+        self.twins = {}  # struct of C layout -> its leaf types
 
     def fields(self, s):
         """Fledge struct for C struct s: [(name, type)] where type is a scalar face or another struct."""
@@ -575,53 +576,6 @@ class Out:
         v = reg + stack
         return [c for c, _ in v], [x for _, x in v], pre, ints, fps, bool(stack)
 
-    def read_leaf(self, t, slot, off, word=None):
-        """A field of a struct result: leaf type t at byte off of word `slot` of the array v (or the long `word`)."""
-        if t == "f64":
-            return f"objc.word_f64(_r, {slot})"
-        if t == "f32":
-            return f"objc.word_f32(_r, {slot}, {off // 4})"
-        w = word or f"long(objc.word(_r, {slot}))"
-        n = SIZES[t]
-        x = w if off == 0 else f"({w} >> {off * 8})"
-        if n < 8:
-            x = f"({x} & {(1 << n * 8) - 1})"
-        if t in ("i8", "i16", "int"):
-            b = 1 << (n * 8 - 1)
-            x = f"(({x} ^ {b}) - {b})"
-        if t == "bool":
-            return f"{x} != 0"
-        return f"int({x})" if FACE[t] == "int" else x
-
-    def ret_plan(self, arch, s):
-        """How struct s comes back on arch: (mode, [slot of each word]) with mode long, regs, mem or stret; or None."""
-        la = self.leaves_at(s)
-        if la is None or any(t == "ptr" for _, t in la):
-            return None
-        size, enc, leaves = self.layout[s]
-        ws = self.words(s)
-        if arch == "arm64":
-            if all(l in ("f32", "f64") for l in leaves) and len(set(leaves)) == 1 and len(leaves) <= 4:
-                return ("hfa", None)
-            if size <= 8 and all(c == "int" for c, _ in ws):
-                return ("long", [0])
-            if size <= 16:
-                return ("regs", [0, 1])
-            return ("mem", list(range(len(ws))))
-        if size <= 8 and all(c == "int" for c, _ in ws):
-            return ("long", [0])
-        if size <= 16:
-            slots, i, f = [], 0, 2
-            for c, w in ws:
-                if c == "int":
-                    slots.append(i)
-                    i += 1
-                else:
-                    slots.append(f)
-                    f += 1
-            return ("regs", slots)
-        return ("stret", list(range(len(ws))))
-
     def body(self, arch, recv, sel_expr, items, ret):
         """The lines of a wrapper on arch: ret is ('void',) | ('value', C type, wrap) | ('struct', s); or a reason."""
         if ret[0] != "struct":
@@ -639,46 +593,25 @@ class Out:
                 return pre + [f"\t{call}"]
             return pre + [f"\treturn {ret[2].format(call)}"]
         s = ret[1]
-        plan = self.ret_plan(arch, s)
-        if plan is None:
+        la = self.leaves_at(s)
+        if la is None:
             return f"returns struct {s}"
-        mode, slots = plan
-        if len(self.words(s)) > 16:
-            return f"returns struct {s} of more than the 16 words of objc.out()"
-        lines = []
-        if mode == "long":
-            lw = self.lower_args(arch, items, 2)
-            if isinstance(lw, str):
-                return lw
-            cps, args, pre, *_ = lw
-            call = f"{self.ext(['objc.id', 'ptr'] + cps, 'long')}({', '.join([recv, sel_expr] + args)})"
-            lines = pre + [f"\tlet w = {call}"]
-            vals = [self.read_leaf(t, 0, o, "w") for o, t in self.leaves_at(s)]
-            return lines + [f"\treturn {self.literal(s, iter(vals))}"]
-        if mode == "stret":
-            lw = self.lower_args(arch, items, 3)
-            if isinstance(lw, str):
-                return lw
-            cps, args, pre, *_ = lw
-            e = self.ext(["ptr", "objc.id", "ptr"] + cps, "void", "fdg_objc_msg_stret")
-            lines = pre + ["\tlet _r = objc.out()", f"\t{e}({', '.join(['_r', recv, sel_expr] + args)})"]
-        else:
-            lw = self.lower_args(arch, items, 2)
-            if isinstance(lw, str):
-                return lw
-            cps, args, pre, ints, fps, stack = lw
-            last = 7 if arch == "arm64" else 5  # the register of the array: x7 or r9
-            if stack or ints > last:
-                return f"returns struct {s}"
-            pad = last - ints
-            cps = cps + ["long"] * pad + ["ptr"]
-            args = args + ["0"] * pad + ["_r"]
-            e = self.ext(["objc.id", "ptr"] + cps, "void", "fdg_objc_msg_mem" if mode == "mem" else "fdg_objc_msg_regs")
-            lines = pre + ["\tlet _r = objc.out()", f"\t{e}({', '.join([recv, sel_expr] + args)})"]
-        if mode == "hfa":
-            vals = [self.read_leaf(t, 2 + k, 0) for k, (o, t) in enumerate(self.leaves_at(s))]
-        else:
-            vals = [self.read_leaf(t, slots[o // 8], o % 8) for o, t in self.leaves_at(s)]
+        # the struct as C lays it out: its leaves in order, of their C types (spec/modules/c.md); on x86-64 a struct
+        # of more than 16 bytes comes back through objc_msgSend_stret (fdg_objc_msg_stret, which arm64 also links),
+        # whose hidden first argument the call passes
+        twin = f"_c_{s}"
+        self.twins[twin] = [t for _, t in la]
+        stret = arch != "arm64" and self.layout[s][0] > 16
+        lw = self.lower_args(arch, items, 3 if stret else 2)
+        if isinstance(lw, str):
+            return lw
+        cps, args, pre, *_ = lw
+        e = self.ext(["objc.id", "ptr"] + cps, twin, "fdg_objc_msg_stret" if stret else "objc_msgSend")
+        lines = pre + [f"\tlet _r = {e}({', '.join([recv, sel_expr] + args)})"]
+        vals = []
+        for k, t in enumerate(self.twins[twin]):
+            x = f"_r.f{k}"
+            vals.append(x if FACE[t] == t else f"{FACE[t]}({x})")
         return lines + [f"\treturn {self.literal(s, iter(vals))}"]
 
     def ext(self, params, ret, sym="objc_msgSend"):
@@ -870,6 +803,10 @@ class Out:
         for s, fs in sorted(self.structs.items()):
             o.append(f"struct {s} {{")
             o += [f"\t{n}: {t}" for n, t in fs]
+            o.append("}")
+        for s, ts in sorted(self.twins.items()):
+            o.append(f"struct {s} {{")
+            o += [f"\tf{k}: {t}" for k, t in enumerate(ts)]
             o.append("}")
         o.append("")
         for c in names:
