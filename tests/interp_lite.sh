@@ -92,10 +92,23 @@ try "../libexec/fledge-interp" "$tmp/link/fledge"
 # for the log: Linux counts the peak of a process also before exec, macOS does not
 printf 'print("hi")\n' > "$tmp/h.fdg"
 rm "$tmp/i/libexec/fledge-interp"
-peak() { python3 -c 'import resource, subprocess, sys
-subprocess.run(sys.argv[1:], stdout=subprocess.DEVNULL)
-r = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-print("%.2f MB" % (r / (1 << 20 if sys.platform == "darwin" else 1 << 10)))' "$@"; }
+cat > "$tmp/peak.c" <<'C'
+#include <stdio.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int n, char **a) {
+	(void)n;
+	if (!fork()) { freopen("/dev/null", "w", stdout); execv(a[1], a + 1); _exit(1); }
+	struct rusage r; wait4(-1, 0, 0, &r);
+#ifdef __APPLE__
+	r.ru_maxrss /= 1024;
+#endif
+	printf("%.2f MB", r.ru_maxrss / 1024.0);
+}
+C
+cc "$tmp/peak.c" -o "$tmp/peak" || fail "cc peak.c" # a small program: on Linux the peak of the one that forks counts too
+peak() { "$tmp/peak" "$@"; }
 p="peak memory of hello: $(peak "$fledge" run --interpret "$tmp/h.fdg"), without fledge-interp $(peak "$tmp/i/bin/fledge" run --interpret "$tmp/h.fdg")"
 # run.sh shows only SKIP lines of a script that passes
 [ "$(uname -s)" = Darwin ] && echo "$p" || echo "SKIP a limit for the memory: only macOS counts it from the exec on; here the $p"
