@@ -1,0 +1,58 @@
+// Lists that live as long as their task: each task builds one, takes items out of it, waits for others in the middle.
+// Owner of an item: the field `top` or the `next` of the item above it.
+use time
+
+struct Item {
+	id: int
+	next: Item?
+}
+
+struct Stack {
+	top: Item?
+}
+
+fn put(s: Stack, id: int) {
+	s.top = Item { id: id, next: s.top }
+}
+
+fn take(s: Stack) -> int {
+	if let x = s.top {
+		s.top = x.next
+		return x.id
+	}
+	return 0
+}
+
+fn work(from: int, rounds: int) -> long {
+	let s = Stack { top: none }
+	put(s, from)
+	var sum: long = 0
+	for i in 0..rounds {
+		put(s, from+i)
+		put(s, from+i+1)
+		sum += take(s)+take(s)
+		if i%50==0 {
+			let t = spawn inner(from)
+			time.sleep(1)
+			sum += wait(t)
+		}
+	}
+	return sum+take(s)
+}
+
+fn inner(from: int) -> long {
+	let s = Stack { top: none }
+	for i in 0..20 { put(s, from+i) }
+	var sum: long = 0
+	for i in 0..20 { sum += take(s) }
+	return sum
+}
+
+fn main() {
+	let n = min(int(args()[0]), 2000)
+	let ts = map(range(0, 8), i => spawn work(i*1000, n))
+	var sum: long = 0
+	for t in ts { sum += wait(t) }
+	parallel for i in 0..8 { let x = work(i, 60); assert x>0 }
+	print(sum)
+}
