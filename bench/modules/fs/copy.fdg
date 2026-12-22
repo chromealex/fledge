@@ -3,5 +3,9 @@ use fs
 
 let to = args()[0]+"/copy"
 fs.copy(args()[0]+"/tree", to)?
-print(len(fs.walk(to)?))
+var n = 0
+for f in fs.files(to)? {
+	n += 1
+}
+print(n)
 fs.remove(to)?
