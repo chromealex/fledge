@@ -47,7 +47,15 @@ fn client(port: int, from: int) -> long {
 
 // A request that waits for the server: on one thread of http.serve the others go on meanwhile (std/postgres.c waits
 // without the thread there), also for a connection of a pool smaller than the requests.
-fn slow(db: postgres.Db, r: http.Request) -> http.Response {
+fn slow(db: postgres.Db, silent: int, r: http.Request) -> http.Response {
+	if r.path=="/fast" { return http.text(200, "fast") }
+	if r.path=="/down" { // a server that takes the connection and says nothing: the request waits for it alone
+		if let _ = postgres.open_pool($"postgres://u@127.0.0.1:{silent}/x?connect_timeout=2", 1) {
+			return http.text(200, "connected")
+		} else e {
+			return http.text(503, e)
+		}
+	}
 	if r.path!="/slow" { return answer(db, r) }
 	if let rs = postgres.rows(db, "select pg_sleep(0.2), 1", []) {
 		return http.text(200, str(len(rs)))
@@ -61,11 +69,20 @@ fn get_slow(port: int) -> int {
 	return 0
 }
 
+fn get_down(port: int) -> int {
+	if let a = http.get($"http://127.0.0.1:{port}/down") { return a.status==503&&contains(a.body, "connect_timeout") ? 1 : 0 }
+	return 0
+}
+
+fn quiet(r: http.Request) -> http.Response = http.text(200, "")
+
 fn check_one_thread(url: str) -> bool! {
 	let db = postgres.open_pool(url, 4)?
 	let o = http.options()
 	o.threads = 1
-	let s = http.start_with(0, o, r => slow(db, r))?
+	// what postgres sends first is no HTTP request: this server waits for the rest of it, and says nothing
+	let silent = http.start(0, quiet)?
+	let s = http.start_with(0, o, r => slow(db, silent.port, r))?
 	// the same answers as on many threads
 	let tasks: [task[long]] = []
 	for t in 0..8 {
@@ -90,10 +107,28 @@ fn check_one_thread(url: str) -> bool! {
 		ok += wait(t)
 	}
 	let ms = (time.monotonic()-start)/1000000
+	// requests that connect to a server that does not answer, and meanwhile one that does not wait
+	let downs: [task[int]] = []
+	for _ in 0..3 {
+		push(downs, spawn get_down(s.port))
+	}
+	time.sleep(300)
+	let t0 = time.monotonic()
+	let fast = http.get($"http://127.0.0.1:{s.port}/fast")?.body
+	let fast_ms = (time.monotonic()-t0)/1000000
+	var down = 0
+	for t in downs {
+		down += wait(t)
+	}
+	http.stop(silent)
 	http.stop(s)
 	postgres.close(db)
 	if ok!=16||ms>2000 {
 		print($"{ok} of 16 slow requests in {ms} ms")
+		return false
+	}
+	if fast!="fast"||fast_ms>1000||down!=3 {
+		print($"a request in {fast_ms} ms while 3 connected; {down} of 3 gave up")
 		return false
 	}
 	return total==want
