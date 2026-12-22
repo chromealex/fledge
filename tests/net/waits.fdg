@@ -1,0 +1,72 @@
+// The server of tests/net/waits.py: handlers that wait. waits.fdg PORT THREADS [CERT KEY]; the end of its input stops it.
+use http
+use time
+
+struct State {
+	hits: int
+}
+
+fn work(r: http.Request, n: int) -> str {
+	// what a handler made before it waited is there after it
+	let words: [str] = []
+	let seen: {str: int} = {}
+	for i in 0..200 {
+		push(words, r.path+str(n)+"-"+str(i))
+		seen[words[i]] = i
+	}
+	var long = ""
+	for i in 0..200 {
+		if i==100 { time.sleep(n) }
+		long += words[i]
+		assert seen[words[i]]==i
+	}
+	assert len(long)==len(join(words, ""))
+	return words[199]
+}
+
+fn deep(n: int) -> int = deep(n+1)+1
+
+fn answer(state: mutex[State], r: http.Request) -> http.Response {
+	let given = http.query(r, "n")
+	let n = given=="" ? 0 : int(given)
+	if r.path=="/sleep" { return http.text(200, work(r, n)) }
+	if r.path=="/get" {
+		let a = http.get("http://127.0.0.1:"+http.query(r, "port")+"/sleep?n="+str(n))
+		if let ok = a { return http.text(200, "got "+ok.body) } else e { return http.text(502, str(e)) }
+	}
+	if r.path=="/crash" {
+		time.sleep(n)
+		let none: [int] = []
+		return http.text(200, str(none[n]))
+	}
+	if r.path=="/deep" {
+		time.sleep(n)
+		return http.text(200, str(deep(0)))
+	}
+	if r.path=="/lock" {
+		var hits = 0
+		lock state as v {
+			hits = v.hits
+			time.sleep(1)
+			let none: [int] = []
+			if n==1 { hits = none[n] }
+			v.hits = hits+1
+		}
+		return http.text(200, str(hits))
+	}
+	return http.text(200, r.path)
+}
+
+fn main() {
+	let o = http.options()
+	o.threads = int(args()[1])
+	if len(args())>2 {
+		o.cert = args()[2]
+		o.key = args()[3]
+	}
+	let state = mutex(State { hits: 0 })
+	let s = http.start_with(int(args()[0]), o, r => answer(state, r))?
+	read_input()
+	http.stop(s)
+	print("stopped")
+}
