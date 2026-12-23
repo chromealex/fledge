@@ -153,8 +153,8 @@ if dxc:
         if in_table:
             if kind not in ("tex", "mip"):
                 sys.exit(f"{name}: a table on D3D12 holds tex and mip only, not {kind}")
-            w, h, *rest = path.split(":")
-            levels, file = (rest[0], rest[1]) if kind == "mip" else ("1", rest[0])
+            # the path of the file may have a colon in it (C:\...)
+            w, h, levels, file = path.split(":", 3) if kind == "mip" else path.split(":", 2)[:2] + ["1", path.split(":", 2)[2]]
             out.append(f"tabletex@{table_reg}:{w}:{h}:{levels}:{file}")
             in_table, table_reg = in_table - 1, table_reg + 1
             continue
