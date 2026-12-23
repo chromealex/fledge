@@ -3,7 +3,8 @@
 
 Usage: gpu.py FLEDGE METALRUN NAME.fdg WORKDIR
        gpu.py FLEDGE D3D12RUN NAME.fdg WORKDIR DXC     on Windows: the HLSL, through DXC, on WARP (host/d3d12run.cpp);
-                                                       compute and mesh samples with buf and accel only
+                                                       compute, mesh and render samples with buf, accel, smp and
+                                                       tables of tex and mip
 
 NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H   or   mesh MS FS W H GX GY GZ
@@ -137,16 +138,37 @@ if run[0] in ("render", "mesh"):
     for n, t in zip(names, targets):
         outs[n] = (t, "f")
 if dxc:
-    # registers: the binding of a resource is its place; its class comes from the HLSL
+    # registers: a resource that is not in a table has the binding of its place among those (the class comes from the
+    # HLSL; a sampler is a place in naga's heap of samplers); the textures of tables are t0, t1, ... of space1
     hlsl = open(metal).read()
-    entries = run[1:3] if run[0] == "mesh" else run[1:2]
+    entries = run[1:3] if run[0] in ("mesh", "render") else run[1:2]
+    names = "(?:%s)" % "|".join(entries)
     kinds = {"t": "srv", "u": "uav", "b": "cbv"}
-    for k, x in enumerate(res):
+    out, binding, in_table, table_reg = [], 0, 0, 0
+    for x in res:
         kind, path = x.split(":", 1)
-        reg = re.search(r"%s_\w+ : register\(([tub])%d\)" % (entries[0], k), hlsl)
+        if kind == "table":
+            in_table = int(path)
+            continue
+        if in_table:
+            if kind not in ("tex", "mip"):
+                sys.exit(f"{name}: a table on D3D12 holds tex and mip only, not {kind}")
+            w, h, *rest = path.split(":")
+            levels, file = (rest[0], rest[1]) if kind == "mip" else ("1", rest[0])
+            out.append(f"tabletex@{table_reg}:{w}:{h}:{levels}:{file}")
+            in_table, table_reg = in_table - 1, table_reg + 1
+            continue
+        k, binding = binding, binding + 1
+        if kind == "smp":
+            out.append(f"smp@{k}:{path}")
+            continue
+        if kind in ("smpcmp", "tex", "mip", "cube", "arr", "tex3", "depth", "deptharr", "img"):
+            sys.exit(f"{name}: d3d12run has no {kind} outside a table")
+        reg = re.search(r"%s_\w+ : register\(([tub])%d\)" % (names, k), hlsl)
         if not reg:
             sys.exit(f"{name}: no register {k} in the HLSL")
-        res[k] = f"{'accel' if kind == 'accel' else kinds[reg[1]]}@{k}:{path}"
+        out.append(f"{'accel' if kind == 'accel' else kinds[reg[1]]}@{k}:{path}")
+    res = out
     dxil = []
     for e in entries:
         # the HLSL says how to compile each entry point
@@ -157,6 +179,10 @@ if dxc:
             sys.exit(f"{name}: dxc {e}: {r.stdout}{r.stderr}")
     if run[0] == "mesh":
         args = [metalrun, "mesh"] + dxil + run[3:5] + [outs["target"][0]] + run[5:]
+    elif run[0] == "render":
+        if "targets" in draw or "depth" in draw:
+            sys.exit(f"{name}: d3d12run draws into one target without depth")
+        args = [metalrun, "render"] + dxil + run[3:5] + [outs["target"][0], draw.get("instances", "1")]
     else:
         wg = re.search(r"numthreads\((\d+), (\d+), (\d+)\)\]\s*void %s\(" % entries[0], hlsl)
         args = [metalrun, "compute"] + dxil + [str(-(-int(g) // int(w))) for g, w in zip(run[2:5], wg.groups())]
