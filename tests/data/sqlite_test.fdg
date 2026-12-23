@@ -118,9 +118,14 @@ test "query reads rows one by one" {
 	// in the middle of the rows; the text stays after other queries and after close
 	let third = sqlite.query(db, "select abs(case id when 3 then -9223372036854775807-1 else id end) from users order by id", [])?
 	var got = 0
-	for _ in third {
-		assert sqlite.err(third)==""
-		got += 1
+	// by hand: a `for` would fail at the error (see "a loop fails at an error")
+	while true {
+		if let _ = sqlite.next(third) {
+			assert sqlite.err(third)==""
+			got += 1
+		} else {
+			break
+		}
 	}
 	assert got==2
 	assert contains(sqlite.err(third), "integer overflow")
@@ -129,7 +134,7 @@ test "query reads rows one by one" {
 	// a long message of a trigger ends in "...", and never in half a letter
 	sqlite.run(db, "create table t(x); create trigger no before insert on t begin select raise(abort, '"+join(array(200, "é"), "")+"'); end", [])?
 	let long_text = sqlite.query(db, "insert into t values(1) returning x", [])?
-	for _ in long_text { assert false }
+	if let _ = sqlite.next(long_text) { assert false }
 	assert sqlite.err(long_text)=="sqlite: "+join(array(126, "é"), "")+"... in: insert into t values(1) returning x"
 	// left early: no error
 	let early = sqlite.query(db, "select id from users", [])?
@@ -169,4 +174,17 @@ test "after close" {
 }
 
 fn main() {
+}
+
+fn count_abs(db: sqlite.Db, sql: str) -> int! {
+	var n = 0
+	for _ in sqlite.query(db, sql, [])? { n += 1 }
+	return n
+}
+
+test "a loop fails at an error" {
+	let db = sqlite.open(":memory:")?
+	assert count_abs(db, "select abs(x) from (select 1 as x union all select 2)")?==2
+	if let n = count_abs(db, "select abs(x) from (select 1 as x union all select -9223372036854775807-1)") { assert false } else e { assert e=="sqlite: integer overflow in: select abs(x) from (select 1 as x union all select -9223372036854775807-1)" }
+	sqlite.close(db)
 }

@@ -245,8 +245,24 @@ echo 'ran: 9. look-alike names and dependency confusion'
 fresh; export FLEDGE_INDEX=$I
 for n in js0n json_ j_son; do small $n x; app a9; no "add $n" FDG0027 "looks like \`json\`" "$fledge" add $n; ok "add $n --as" "$fledge" add $n --as own; done
 small vectors x; small vect0rs x; app a9; ok "add vectors" "$fledge" add vectors; no "like one that is there" FDG0027 "looks like \`vectors\`" "$fledge" add vect0rs
+pkg js0n 1.0.0; app a9; no "a git package that looks like json" FDG0027 "looks like \`json\`" "$fledge" add "$dir/src/js0n"; ok "the same --as" "$fledge" add "$dir/src/js0n" --as own
 small corp x; pkg usescorp 1.0.0 $'\n[dependencies]\ncorp = "1.0.0"\n\n[registry]\nindex = "https://private.invalid/"\n'
 app a9; no "a package of a private index" FDG0027 "may be another package" "$fledge" add "$dir/src/usescorp"
+pkg usescorp2 1.0.0 $'\n[dependencies]\ncorp = "1.0.0"\n'
+app a9; no "a package that does not say its index" FDG0027 "does not say which" "$fledge" add "$dir/src/usescorp2"
+# letter case and Unicode: a name is a-z, 0-9 and _ only, so `Json`, Cyrillic `јson`, full-width `ｊｓｏｎ` and `jsön` are
+# never the package json; the message names the character, or the name in lower case
+small json x; app a9
+for n in Json JSON $'\xd1\x98son' $'\xef\xbd\x8a\xef\xbd\x93\xef\xbd\x8f\xef\xbd\x8e' $'js\xc3\xb6n' $'jso\xcc\x88n'; do no "add $n" FDG0027 "neither a git URL nor a package name" "$fledge" add "$n"; done
+case $out in *"U+0308"*) ;; *) fail "the message of a combining mark names it: $out" ;; esac
+case $("$fledge" add Json 2>&1) in *'lower case: `json`'*) ;; *) fail "add Json: no hint of json: $("$fledge" add Json 2>&1)" ;; esac
+case $("$fledge" add $'\xd1\x98son' 2>&1) in *"U+0458"*) ;; *) fail "add with a Cyrillic letter: the message does not name it" ;; esac
+pkg upper 1.0.0 "" Upper; app a9; no "a package named in upper case" FDG0027 'lower case: `upper`' "$fledge" add "$dir/src/upper"
+pkg plain 1.0.0; app a9; no "--as in upper case" FDG0025 'lower case: `plain`' "$fledge" add "$dir/src/plain" --as Plain
+no "--as with a Greek letter" FDG0025 "U+03BF" "$fledge" add "$dir/src/plain" --as $'pl\xce\xbfin'
+toml 'Json = "1.0.0"'; out=$("$fledge" fetch 2>&1) && fail "a dependency named Json in fledge.toml: $out"
+case $out in *FDG0025*'lower case: `json`'*) ;; *) fail "a dependency named Json in fledge.toml: $out" ;; esac
+[ -d deps ] && fail "a refused name wrote deps/"
 # a project that names its index never looks elsewhere
 unset FLEDGE_INDEX; app a9; printf '[package]\nname = "app"\n\n[dependencies]\ncorp = "1.0.0"\n\n[registry]\nindex = "%s"\n' "$file/empty/" > fledge.toml
 no "a name the index lacks" FDG0025 "no package \`corp\`" "$fledge" fetch
@@ -305,6 +321,10 @@ fresh; for i in 1 2 3 4 5 6 7 8; do mkdir -p "$dir/par$i"; (cd "$dir/par$i" && "
 for i in 1 2 3 4 5 6 7 8; do (cd "$dir/par1" && "$fledge" add "$dir/src/lib" --as "l$i" > "out$i" 2>&1 || echo "FAILED $(cat "out$i")" > "bad$i") & done; wait
 out=$(cat "$dir"/par*/bad* 2> /dev/null); [ -z "$out" ] || fail "at the same time: $out"
 cd "$dir/par1" || exit 1; ok "the lock after that is whole" "$fledge" fetch
+# they took turns: none of the eight was lost, in fledge.toml and in fledge.lock
+for i in 1 2 3 4 5 6 7 8; do grep -q "^l$i = " fledge.toml && grep -q "l$i" fledge.lock || fail "add --as l$i at the same time was lost: $(cat fledge.toml)"; done
+for i in 1 2 3 4 5 6 7 8; do "$fledge" remove "l$i" > "rm$i" 2>&1 & done; wait
+grep -q "^l[0-9] = " fledge.toml && fail "remove at the same time left: $(cat fledge.toml)"
 ls -A "$FLEDGE_HOME/pkg" | grep -q '^\.fledge' && fail "left over: $(ls -A "$FLEDGE_HOME/pkg")"
 
 # 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects
@@ -367,6 +387,9 @@ fi
 echo 'ran: 16. publish sends only what git has: no ignored files'
 pkg secretive 1.0.0; echo .env > .gitignore; git add -A; git commit -qm i; git tag -f v1.0.0 > /dev/null; h1=$("$fledge" publish --dry-run); echo KEY=1 > .env; h2=$("$fledge" publish --dry-run)
 [ -n "$h1" ] && [ "$h1" = "$h2" ] || fail "publish sees an ignored file"
+# without git nothing tells what is meant to go: nothing goes
+mkdir -p "$dir/nogit" && cd "$dir/nogit" && printf '[package]\nname = "nogit"\nversion = "1.0.0"\n' > fledge.toml && printf 'fn v() -> int {\n\treturn 1\n}\n' > nogit.fdg && echo KEY=1 > .env
+no "publish outside git" FDG0025 "git tracks" "$fledge" publish --dry-run
 
 # 17. a package that cannot be used is no standard module of its name; its C files are its own; fix leaves it alone
 echo 'ran: 17. a package that cannot be used is no standard module of its name; its C files are its own; fix leaves it alone'
@@ -396,6 +419,48 @@ fresh; app a17; mkdir -p "$FLEDGE_HOME/no-hooks"; echo x > "$FLEDGE_HOME/no-hook
 fresh
 pkg broken 1.0.0; printf 'fn v() -> int {\n\tlet x = lenght("ab")\n\treturn x\n}\n' > broken.fdg; git commit -qam b; git tag -f v1.0.0 > /dev/null; app a17; ok "add broken" "$fledge" add "$dir/src/broken"
 printf 'use broken\n\nfn main() {\n\tprint(broken.v())\n}\n' > main.fdg; "$fledge" fix main.fdg > /dev/null 2>&1; grep -q lenght "$FLEDGE_HOME"/pkg/*/broken.fdg || fail "fledge fix changed a fetched package"
+
+# packages in folders of one repository (`fledge add URL --path DIR`): the folder is the package; it cannot lead out
+rm -rf "$dir/src/mono"; mkdir -p "$dir/src/mono/packages/a" "$dir/src/mono/packages/b" "$dir/src/mono/packages/c" "$dir/src/mono/packages/d"; cd "$dir/src/mono" || exit 1; git init -q
+printf 'fn v() -> int {\n\treturn 9\n}\n' > top.fdg; git add -A; git commit -qm zero; git tag v0.1.0
+for n in a b c d; do printf 'fn v() -> int {\n\treturn 1\n}\n' > "packages/$n/$n.fdg"; done
+printf '[package]\nname = "a"\nversion = "1.0.0"\n' > packages/a/fledge.toml
+printf '[package]\nname = "b"\nversion = "1.0.0"\n\n[dependencies]\na = { path = "../a" }\n' > packages/b/fledge.toml
+printf '[package]\nname = "c"\nversion = "1.0.0"\n\n[dependencies]\nx = { path = "../../../src/lib" }\n' > packages/c/fledge.toml
+printf '[package]\nname = "d"\nversion = "1.0.0"\n\n[dependencies]\na = { path = "../a" }\n' > packages/d/fledge.toml
+printf 'top\n' > packages/file
+git add -A; git commit -qm one
+# a folder that is a link in the commit
+{ git ls-tree HEAD; printf '120000 blob %s\tlink\n' "$(printf 'packages/a' | git hash-object -w --stdin)"; } | git mktree | { read -r t; c=$(git commit-tree -p HEAD -m link "$t"); git update-ref refs/heads/main "$c"; }
+r1=$(git rev-parse HEAD)
+fresh; app a30; printf '[package]\nname = "app"\n' > fledge.toml
+out=$("$fledge" add "$dir/src/mono" --path packages/a 2>&1); case $out in *'"ok":true'*"$r1"*) ;; *) fail "add --path: $out" ;; esac
+case $out in *"v0.1.0"*"packages/a"*"$r1"*) ;; *) fail "add --path: the newest tag has no such folder, HEAD was taken without a word: $out" ;; esac
+grep -q 'path = "packages/a"' fledge.toml && grep -q 'path = "packages/a"' fledge.lock || fail "--path: fledge.toml or fledge.lock: $(cat fledge.toml fledge.lock)"
+[ "$(sed -n 's/^hash = "\(.*\)"/\1/p' fledge.lock)" = "$("$fledge" hash "$dir/src/mono/packages/a" | sed 's/.*"hash":"\([^"]*\)".*/\1/')" ] || fail "--path: the hash is not that of the folder: $(cat fledge.lock)"
+printf 'use a\n\nfn main() {\n\tprint(a.v())\n}\n' > main.fdg; [ "$("$fledge" run main.fdg 2>&1)" = 1 ] || fail "--path: run: $("$fledge" run main.fdg 2>&1)"
+# a folder next to it, from the same commit
+app a31; printf '[package]\nname = "app"\n' > fledge.toml; ok "add --path packages/b" "$fledge" add "$dir/src/mono" --path packages/b
+[ "$(grep -c "rev = \"$r1\"" fledge.lock)" = 2 ] && grep -q 'path = "packages/a"' fledge.lock || fail "a dependency in the same repository: $(cat fledge.lock)"
+ok "fetch --locked with folders" "$fledge" fetch --locked
+ok "update with folders" "$fledge" update
+# the path of fledge.toml changed, the lock not: refused until fetch
+sed -i.bak 's|packages/b|packages/d|' fledge.toml; out=$("$fledge" fetch --locked 2>&1) && fail "a changed path with the old lock: $out"
+for d in ../src packages/../.. /etc .git packages/.git 'packages\a' C:/x; do
+    no "--path $d" FDG0027 "no folder in the repository" "$fledge" add "$dir/src/mono" --path "$d"
+done
+no "--path to a link" FDG0027 "not a folder" "$fledge" add "$dir/src/mono" --path link
+no "--path to a file" FDG0027 "not a folder" "$fledge" add "$dir/src/mono" --path packages/file
+out=$("$fledge" add "$dir/src/mono" --path packages/none 2>&1) && fail "--path to no folder: $out"
+case $out in *"has no folder packages/none"*) ;; *) fail "--path to no folder: $out" ;; esac
+no "a dependency path out of the repository" FDG0027 "leads out of the repository" "$fledge" add "$dir/src/mono" --path packages/c
+app a32; toml 'x = { path = "../x" }'; no "a path without git in a project" FDG0027 "only for packages of one git repository" "$fledge" fetch
+# two folders of one repository at two commits, which both need a third: one commit, or an error that says so
+cd "$dir/src/mono" || exit 1; printf 'fn v() -> int {\n\treturn 2\n}\n' > packages/a/a.fdg; git commit -qam two; r2=$(git rev-parse HEAD)
+app a33; toml "b = { git = \"$dir/src/mono\", path = \"packages/b\", rev = \"$r1\" }
+d = { git = \"$dir/src/mono\", path = \"packages/d\", rev = \"$r2\" }"
+out=$("$fledge" fetch 2>&1) && fail "two commits of one folder: $out"
+case $out in *"asked at different commits"*) ;; *) fail "two commits of one folder: $out" ;; esac
 
 [ -e "$dir/pwned" ] && fail "a file was written outside"
 [ "$(ls "$dir/victim")" = keep ] || fail "a folder outside was changed"

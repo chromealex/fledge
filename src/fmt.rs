@@ -242,8 +242,29 @@ fn tight(line: &str) -> String {
                 && near(k, 1).is_some_and(|n| n.0 != Kind::Rest)
         })
         .collect();
+    // `a; b`: no blank before a `;` that separates statements, one after it, and none at the end of a line
+    let semi = |k: usize| t.get(k).is_some_and(|x| *x == (Kind::Punct, ";"));
+    let last = |k: usize| t[k + 1..].iter().all(|x| matches!(x.0, Kind::Blank | Kind::Rest));
     let mut out = String::with_capacity(line.len());
     for (k, tok) in t.iter().enumerate() {
+        if semi(k) && last(k) && k > 0 {
+            if t[k + 1..].iter().all(|x| x.0 == Kind::Blank) {
+                while out.ends_with([' ', '\t']) {
+                    out.pop();
+                }
+            }
+            continue;
+        }
+        if tok.0 == Kind::Blank && (semi(k + 1) || k > 0 && semi(k - 1) && !last(k - 1)) && k > 0 {
+            if semi(k - 1) {
+                out.push(' ');
+            }
+            continue;
+        }
+        if semi(k) && !semi(k + 1) && t.get(k + 1).is_some_and(|x| x.0 != Kind::Blank) {
+            out.push_str("; ");
+            continue;
+        }
         if tok.0 == Kind::Blank && k > 0 && k + 1 < t.len() {
             let (a, b) = (t[k - 1], t[k + 1]);
             let joined = (binary[k - 1] || binary[k + 1]) && b.0 != Kind::Rest && (a.0 != Kind::Punct || b.0 != Kind::Punct || joins(a.1, b.1));
@@ -387,6 +408,11 @@ mod tests {
             ("\t&& b", "\t&& b"),
             ("match x { 1 | 2 => a - b, _ => 0 }", "match x { 1|2 => a-b, _ => 0 }"),
             ("for i in 0 .. n {", "for i in 0..n {"),
+            ("var a = 0 ;var b = 1", "var a = 0; var b = 1"),
+            ("for 2 { a += 1;b += 2 }", "for 2 { a += 1; b += 2 }"),
+            ("print(a);", "print(a)"),
+            ("print(\"x;y\")   ;", "print(\"x;y\")"),
+            ("f(a);  // done", "f(a)  // done"),
             ("x = $\"{a + b}\" + 'c'", "x = $\"{a + b}\"+'c'"),
             ("y = a < -b", "y = a<-b"),
         ] {

@@ -1,4 +1,5 @@
-// Standard module `random`: xoshiro256** in std/random.c, one sequence for the program. Page: fledge spec random
+// Standard module `random`: xoshiro256** in std/random.c, one sequence for each thread. Page: fledge spec random
+use math
 
 extern fn seed(n: long) = "fdg_random_seed"
 extern fn bits() -> u64 = "fdg_random_bits"
@@ -18,4 +19,187 @@ fn shuffle(items: [int]) {
 }
 fn pick(items: [int]) -> int {
 	return items[0]
+}
+
+// `int` and `f64` are functions of this module, so numbers are converted with i32(x) and double(x).
+
+// ---- Generators as values: PCG32 (O'Neill's XSH RR 64/32). Its numbers and those of derive_seed never change. ----
+
+struct Pcg {
+	state, step: u64
+}
+
+// Generators of one seed and different streams are independent.
+fn pcg(seed, stream: u64) -> Pcg {
+	let g = Pcg { state: 0, step: (stream<<1)|1 }
+	draw(g)
+	g.state += seed
+	draw(g)
+	return g
+}
+
+// 32 random bits: 0 to 4294967295
+fn draw(g: Pcg) -> long {
+	let old = g.state
+	g.state = old*6364136223846793005+g.step
+	let x = (((old>>18)^old)>>27)&0xFFFFFFFF
+	let r = old>>59
+	return long(((x>>r)|(x<<(32-r)))&0xFFFFFFFF)
+}
+
+fn draw64(g: Pcg) -> u64 {
+	let high = u64(draw(g))
+	return (high<<32)|u64(draw(g))
+}
+
+// 0 to n-1, without bias
+fn below(g: Pcg, n: long) -> long {
+	assert n>0
+	let m = u64(n)
+	let skip = (0-m)%m
+	while true {
+		let r = draw64(g)
+		if r>=skip { return long(r%m) }
+	}
+	return 0
+}
+
+// The state after n more calls of draw, at once.
+fn advance(g: Pcg, n: u64) {
+	var by: u64 = 6364136223846793005
+	var add = g.step
+	var all_by: u64 = 1
+	var all_add: u64 = 0
+	var left = n
+	while left>0 {
+		if (left&1)==1 {
+			all_by *= by
+			all_add = all_add*by+add
+		}
+		add = (by+1)*add
+		by *= by
+		left >>= 1
+	}
+	g.state = all_by*g.state+all_add
+}
+
+fn _mix(x: u64) -> u64 {
+	let a = (x^(x>>30))*0xbf58476d1ce4e5b9
+	let b = (a^(a>>27))*0x94d049bb133111eb
+	return b^(b>>31)
+}
+
+fn derive_seed(root, domain, key: u64) -> u64 {
+	return _mix(_mix(root+0x9e3779b97f4a7c15)^_mix(domain)^_mix(key+0xd1b54a32d192ed03))
+}
+
+fn shuffle_with[T](g: Pcg, items: [T]) {
+	var i = len(items)
+	while i>1 {
+		let j = i32(below(g, i))
+		i--
+		let t = items[i]
+		items[i] = items[j]
+		items[j] = t
+	}
+}
+
+// The total of the weights, which must not be negative and have a sum from 1 to the largest long.
+fn _total(weights: [long]) -> long {
+	var total: long = 0
+	for w in weights {
+		assert w>=0
+		total += w
+		assert total>=0
+	}
+	assert total>0
+	return total
+}
+
+// An index, as likely as its weight
+fn weighted(g: Pcg, weights: [long]) -> int {
+	var r = below(g, _total(weights))
+	for i in 0..len(weights) {
+		if r<weights[i] { return i }
+		r -= weights[i]
+	}
+	return -1
+}
+
+struct Alias {
+	limits: [u64]
+	others: [int]
+	total: long
+}
+
+// Prepares weights for many draws with pick_alias, each in constant time.
+fn alias(weights: [long]) -> Alias {
+	let total = _total(weights)
+	let n = len(weights)
+	assert u64(total)<=u64(18446744073709551615)/u64(n)
+	let limits = array(n, u64(total))
+	let others = range(0, n)
+	let scaled = map(weights, w => u64(w)*u64(n))
+	let small: [int] = []
+	let large: [int] = []
+	for i in 0..n {
+		if scaled[i]<u64(total) { push(small, i) } else { push(large, i) }
+	}
+	while len(small)>0&&len(large)>0 {
+		let s = pop(small)
+		let l = pop(large)
+		limits[s] = scaled[s]
+		others[s] = l
+		scaled[l] -= u64(total)-scaled[s]
+		if scaled[l]<u64(total) { push(small, l) } else { push(large, l) }
+	}
+	return Alias { limits: limits, others: others, total: total }
+}
+
+fn pick_alias(g: Pcg, a: Alias) -> int {
+	let i = i32(below(g, len(a.limits)))
+	if u64(below(g, a.total))<a.limits[i] { return i }
+	return a.others[i]
+}
+
+// k different numbers from 0 to n-1, every set equally likely; their order is not random
+fn sample(g: Pcg, n, k: int) -> [int] {
+	assert k>=0&&k<=n
+	let out = range(0, k)
+	if k==0 { return out }
+	for i in k..n {
+		let j = below(g, long(i)+1)
+		if j<k { out[j] = i }
+	}
+	return out
+}
+
+fn _open(g: Pcg) -> f64 {
+	return (double(draw(g))+0.5)/4294967296.0
+}
+
+// Mean 0, standard deviation 1
+fn normal(g: Pcg) -> f64 {
+	let r = sqrt(-2.0*math.log(_open(g)))
+	return r*math.cos(6.2831853071795864769*_open(g))
+}
+
+// Mean 1/rate
+fn exponential(g: Pcg, rate: f64) -> f64 {
+	assert rate>0.0
+	return -math.log(_open(g))/rate
+}
+
+// How many events happen when `mean` are expected, 0.0 to 64.0
+fn poisson(g: Pcg, mean: f64) -> int {
+	assert mean>=0.0&&mean<=64.0
+	if mean==0.0 { return 0 }
+	var sum = 0.0
+	var k = 0
+	while true {
+		sum -= math.log(_open(g))
+		if sum>mean { return k }
+		k++
+	}
+	return k
 }

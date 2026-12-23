@@ -1,26 +1,19 @@
 // Binary min-heap: 2M pushes of random ints with a pop after every second, then all popped in order.
-use collections
 
-fn main() {
-	let h = collections.heap[int]()
-	var x: long = 1
-	var sum: long = 0
-	for i in 0..2_000_000 {
-		x = x*48271%2147483647
-		push(h, int(x%1_000_000_000))
-		if i%2==1 {
-			sum += pop(h)??0
-		}
-	}
-	var prev = -1
-	var sorted = true
-	while len(h)>0 {
-		let v = pop(h)??0
-		if v<prev {
-			sorted = false
-		}
-		prev = v
-		sum += v
-	}
-	print(str(sum)+" "+str(sorted))
+let h = collections.heap[int]()
+var x: long = 1
+var sum: long = 0
+for i in 0..2_000_000 {
+	x = x*48271%2147483647
+	push(h, int(x%1_000_000_000))
+	if i%2==1 { sum += pop(h)??0 }
 }
+var prev = -1
+var sorted = true
+while len(h)>0 {
+	let v = pop(h)??0
+	if v<prev { sorted = false }
+	prev = v
+	sum += v
+}
+print(sum, sorted)

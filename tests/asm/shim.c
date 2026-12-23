@@ -41,6 +41,11 @@ void sh_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
 #include "part_png.c"   // with the CRC instructions of the processor
 #undef __ARM_FEATURE_CRC32
 #include "part_png_c.c" // without
+// the PNG reader inflates with libdeflate (std/lib/deflate.c), which is not part of these tests: weak stand-ins,
+// which the runtime library's own replace where it is linked
+__attribute__((weak)) struct libdeflate_decompressor *libdeflate_alloc_decompressor(void) { return 0; }
+__attribute__((weak)) void libdeflate_free_decompressor(struct libdeflate_decompressor *d) { (void)d; }
+__attribute__((weak)) enum libdeflate_result libdeflate_zlib_decompress(struct libdeflate_decompressor *d, const void *in, size_t n, void *out, size_t avail, size_t *got) { (void)d; (void)in; (void)n; (void)out; (void)avail; (void)got; return LIBDEFLATE_BAD_DATA; }
 #define HAS_PNG 1
 #endif
 #if __has_include("part_inflate.c")

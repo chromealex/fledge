@@ -77,10 +77,12 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <poll.h>
 #include <ucontext.h>
 #endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#include <crt_externs.h>
 #endif
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -217,6 +219,7 @@ _Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
 // and those of threads (spec/concurrency.md): see also tn_thread and tn_own_thread
 #define pthread_cond_init(c, a) InitializeConditionVariable(c)
 #define pthread_cond_destroy(c) ((void)(c))
+#define pthread_mutex_destroy(m) ((void)(m))
 #define sched_yield() SwitchToThread()
 #define flockfile _lock_file
 #define funlockfile _unlock_file
@@ -248,9 +251,15 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 // - TN_UNIT_RT: as the runtime unit of a release build, which compiles generated C in several units;
 // - TN_UNIT: pasted in front of such a unit of generated C. The unit gets its own copies of the functions
 //   it uses, so clang can inline and specialise them; all state is in the runtime unit;
-// - TN_ONE: the whole program in one file of C.
+// - TN_ONE: the whole program in one file of C;
+// - TN_EXT: a unit of a program that calls the runtime library (`build --release --shared-runtime`): the
+//   functions are only declared (cgen::runtime_decls), the library is this file with TN_UNIT_RT and TN_SHARED.
 #if defined(TN_UNIT_RT)
+#ifdef TN_SHARED // the runtime library of --shared-runtime: programs call its functions
+#define TN __attribute__((visibility("default")))
+#else
 #define TN __attribute__((visibility("hidden")))
+#endif
 #define TN_INLINE TN
 #define TN_VAR
 #define TN_INIT(...) = __VA_ARGS__
@@ -259,6 +268,14 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_INLINE TN __attribute__((always_inline)) inline
 #define TN_VAR static
 #define TN_INIT(...) = __VA_ARGS__
+#elif defined(TN_EXT)
+#define TN extern
+#define TN_INLINE static __attribute__((unused, always_inline)) inline
+#define TN_VAR extern
+#define TN_INIT(...)
+#ifndef TN_UNIT
+#define TN_UNIT // otherwise as a unit
+#endif
 #elif defined(TN_UNIT)
 #define TN static __attribute__((unused))
 #define TN_INLINE TN __attribute__((always_inline)) inline
@@ -274,12 +291,21 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
+// Rare code (errors, slow paths, cleanup): a unit calls the one of the runtime unit instead of compiling a copy of
+// its own, which made most of the code of each unit and of the time to compile it (bench/big). Only declared in a
+// unit (gnu_inline: the body is not compiled there), whole in the runtime unit and in one file.
+#if defined(TN_UNIT)
+#define TN_FAR extern inline __attribute__((gnu_inline, noinline))
+#elif defined(TN_ONE)
+#define TN_FAR static __attribute__((unused, noinline))
+#else
+#define TN_FAR TN __attribute__((noinline))
+#endif
 // Thread-local state. On macOS each `__thread` variable needs a descriptor that dyld writes at the start, so a
-// program that has any gets a page of writable data of its own: 16 KB more on disk. Programs and libraries made
-// by `build` (not the runtime of `fledge run`) keep all of it in one block for each thread instead, made at the
-// first use and found through one pthread key: the same work as the lookup of a `__thread` variable. Each
+// program that has any gets a page of writable data of its own: 16 KB more on disk. So the runtime (of programs,
+// of libraries and of `fledge run`) keeps all of it in one block for each thread instead, made at the first use and found through one pthread key: the same work as the lookup of a `__thread` variable. Each
 // variable keeps its name (a macro); a new one needs its field in `struct tn_tlb` at the end of this file.
-#if defined(__APPLE__) && !defined(TN_LIB)
+#if defined(__APPLE__)
 #define TN_TLB 1
 #define TN_TLS(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d;
 #define TN_TLS_STATIC TN_TLS
@@ -541,7 +567,9 @@ TN_TLS(sigjmp_buf *, tn_guard, ) // without the signal mask: macOS restores it f
 // One piece of work: a call of a handler, a timer, a task, a part of `parallel`, a job; else main (or what a thread of
 // foreign code runs). The modules sqlite and postgres keep here which connection it has, so that its transactions are its
 // own; `end` gets that when the work is over, also after a runtime error.
-typedef struct { void *v[2]; void (*end[2])(void *); } tn_doing;
+// `own`: what the work opened and did not close or keep (a database, a stream), closed when it is over.
+typedef struct tn_owned { struct tn_owned *next; void (*close)(void *, int64_t); void *p; int64_t gen; } tn_owned;
+typedef struct { void *v[2]; void (*end[2])(void *); tn_owned *own; } tn_doing;
 TN_TLS(tn_doing *, tn_doing_now, )
 #define tn_doing_now TN_TL(tn_doing_now)
 TN_TLS(tn_doing, tn_main_doing, )
@@ -553,7 +581,37 @@ TN void **tn_work_slot(int32_t which, void (*end)(void *)) {
 }
 // After a jump back, use it only through a volatile pointer set before sigsetjmp: a compiler that saw the record become
 // known to others only later takes it for still empty there, and the work would keep its connection.
-static void tn_work_end(tn_doing *w) { for (int i = 0; i < 2; i++) if (w->v[i]) w->end[i](w->v[i]); }
+// The running work opened p (with gen, which a module counts up when it closes p and uses it again): close(p, gen)
+// closes it when the work is over, unless the module looks and finds it closed or kept by then. Main and foreign
+// threads are not work that ends, so nothing is noted for them. 0: not noted (main, or no memory).
+TN int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) {
+    tn_doing *w = tn_doing_now;
+    tn_owned *o;
+    if (!w || !(o = malloc(sizeof *o))) return 0;
+    *o = (tn_owned){w->own, close, p, gen};
+    w->own = o;
+    return 1;
+}
+// the running work, to tell it from other work on the same thread; null: main
+TN void *tn_work_now(void) { return tn_doing_now; }
+// p (with gen) was closed: the running work forgets it, so that work that opens and closes many does not keep a list.
+TN void tn_work_closed(void *p, int64_t gen) {
+    tn_doing *w = tn_doing_now;
+    if (!w) return;
+    for (tn_owned **at = &w->own, *o; (o = *at); at = &o->next)
+        if (o->p == p && o->gen == gen) { *at = o->next; free(o); return; }
+}
+static void tn_work_end(tn_doing *w) {
+    if (w->own) { // with w as the running work, as closing may take the connection for it
+        tn_doing *now = tn_doing_now;
+        tn_owned *o = w->own, *next;
+        w->own = 0; // so that tn_work_closed, which closing calls, finds nothing
+        tn_doing_now = w;
+        for (; o; o = next) { next = o->next; o->close(o->p, o->gen); free(o); }
+        tn_doing_now = now;
+    }
+    for (int i = 0; i < 2; i++) if (w->v[i]) w->end[i](w->v[i]);
+}
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -613,7 +671,7 @@ static long long tn_where(long long line, const char **name) {
 }
 // `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main
 // one; with `at_form`, as "at":"LINE"
-static void tn_place_key(const char *key, const char *fkey, int at_form) {
+TN_FAR void tn_place_key(const char *key, const char *fkey, int at_form) {
     char pat[24];
     snprintf(pat, sizeof pat, "\"%s\":", key);
     char *at = strstr(tn_err, pat), *end; // quotes inside of texts have a backslash
@@ -646,7 +704,11 @@ TN_TLS(int32_t, tn_tr_n, )
 typedef int64_t tn_tr_row[2];
 TN_TLS(tn_tr_row *, tn_tr, )
 #define tn_tr TN_TL(tn_tr)
-TN void tn_set_trace(const char *names) { tn_trace_names = names; }
+static void tn_add_trace(void);
+// tn_raise reaches tn_add_trace only through this, so that a program that keeps no calls does not have its code
+// (volatile: else clang sees the one value it is given and calls tn_add_trace directly)
+TN_VAR void (*volatile tn_trace_add)(void);
+TN void tn_set_trace(const char *names) { tn_trace_names = names; tn_trace_add = tn_add_trace; }
 // at the start of a function: gives the depth to go back to when it returns
 TN int64_t tn_tr_enter(int64_t f) {
     int32_t n = tn_tr_n;
@@ -700,7 +762,7 @@ struct tn_copy;
 TN_TLS(struct tn_copy *, tn_copies, )
 #define tn_copies TN_TL(tn_copies)
 static void tn_copies_end(int frees);
-__attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
+__attribute__((noreturn, cold)) TN_FAR void tn_raise_placed(void) {
     if (tn_copies) tn_copies_end(1);
     tn_cb_unwind();
     if (tn_guard) siglongjmp(*tn_guard, 1);
@@ -710,12 +772,13 @@ __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
     exit(101);
 }
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
-    tn_add_trace();
+    void (*add)(void) = tn_trace_add;
+    if (add) add();
     tn_place();
     tn_raise_placed();
 }
 
-__attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b) {
+__attribute__((noreturn, cold)) TN_FAR void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b) {
     TN_IN_PART();
     char m[256];
     switch (code) {
@@ -743,6 +806,10 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
     case 24: snprintf(m, sizeof m, "step limit: the call may take %lld steps", (long long)a); break;
     case 25: snprintf(m, sizeof m, "time limit: the call may run %lld microseconds", (long long)a); break;
     case 26: snprintf(m, sizeof m, "stopped by the host"); break;
+    case 35: // spec/delete.md
+        snprintf(m, sizeof m, a == 0 ? "this object was deleted" : a == 1 ? "delete: this object was deleted before"
+            : "delete: this object belongs to another thread or task, or is frozen; only the code that made it can delete it");
+        break;
     case 27: // what an embedded program may not do (caps.rs, embed_denies); other refusals: tn_cap_deny
         if (a) snprintf(m, sizeof m, "`spawn` and `parallel` do not run in an embedded program");
         else snprintf(m, sizeof m, "capability `process` is not granted: the host allows it with fledge_allow");
@@ -1163,6 +1230,7 @@ TN void tn_init(void) {
 #endif
 
 static void tn_unlock_to(int n);
+static int tn_held_now(void);
 static void *tn_sides_now(void);
 static void tn_sides_back(void *s);
 // Set while `fledge test` runs the many cases of a property test (src/prop.rs): their output goes nowhere.
@@ -1306,8 +1374,31 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
 }
 static void tn_unmap(void *p, size_t n) { (void)n; free(p); }
 #else
-static void tn_unmap(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+// A few freed blocks of one TN_BIG each stay mapped for the next tn_big of that size: a loop that makes and drops
+// a text of 1 to 2 MB in each round (a piece of a file, its encryption) then touches no new pages. Any thread takes
+// them; at most TN_BIG_KEPT, so they hold 8 MB at most.
+#define TN_BIG_KEPT 4
+TN_VAR void *tn_big_kept[TN_BIG_KEPT];
+static void tn_unmap_now(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+static void tn_unmap(void *p, size_t n) {
+#ifndef TN_ASAN
+    if (n == TN_BIG)
+        for (int i = 0; i < TN_BIG_KEPT; i++) {
+            void *none = 0;
+            if (__atomic_compare_exchange_n(&tn_big_kept[i], &none, p, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) return;
+        }
+#endif
+    TN_UNROOT(p, n);
+    munmap(p, n);
+}
 __attribute__((malloc)) static void *tn_big(size_t n) {
+#ifndef TN_ASAN
+    if (tn_round(n) == TN_BIG)
+        for (int i = 0; i < TN_BIG_KEPT; i++) {
+            void *k = __atomic_exchange_n(&tn_big_kept[i], 0, __ATOMIC_ACQUIRE);
+            if (k) return memset(k, 0, n); // zeroed as from mmap, as far as asked
+        }
+#endif
     n = tn_round(n);
     char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return 0;
@@ -1348,12 +1439,14 @@ enum {
     TN_CODE_OBJC, // an Objective-C object (see tn_objc_take)
     TN_CODE_POOL, // an autorelease pool
     TN_CODE_GONE, // a block that was freed before its region (tn_drop_text)
+    TN_CODE_HANDLE, // a task, channel, mutex, ring or atomics (see tn_handle)
     TN_CODES
 };
 #define TN_LOAN (INT64_MIN + TN_CODE_LOAN)
 #define TN_OBJC (INT64_MIN + TN_CODE_OBJC)
 #define TN_POOL (INT64_MIN + TN_CODE_POOL)
 #define TN_GONE (INT64_MIN + TN_CODE_GONE)
+#define TN_HANDLE (INT64_MIN + TN_CODE_HANDLE)
 // is it the record of a block of its own, with its size?
 #define TN_OWN_BLOCK(r) ((r)->size < 0 && (r)->size >= INT64_MIN + TN_CODES)
 // The arena of this thread. One thread-local struct, not a variable each: on macOS finding a thread-local variable
@@ -1363,7 +1456,7 @@ enum {
 // cur and end are not next to each other: clang would load both with one ldp, which on Apple cores waits for the
 // store of cur by the allocation before (trees 8% slower).
 // text_lo, text_span: see tn_text_put.
-typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; struct tn_lent *loans; uintptr_t text_lo, text_span; } tn_arena_state;
+typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; struct tn_lent *loans; uintptr_t text_lo, text_span; struct tn_dels *dels; } tn_arena_state;
 TN_TLS(tn_arena_state, tn_ar, )
 #define tn_ar TN_TL(tn_ar)
 #define tn_cur (tn_ar.cur)
@@ -1373,16 +1466,18 @@ TN_TLS(tn_arena_state, tn_ar, )
 #define tn_bigs (tn_ar.bigs)
 #define tn_loaning (tn_ar.loaning)
 #define tn_loans (tn_ar.loans)
-// Chunks of 1 MB that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena.
+// Chunks that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena and for
+// loans: [0] of 1 MB, [1] of 256 KB, [2] of 64 KB (the sizes a loan grows by, see tn_alloc_slow).
 TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
-TN_VAR tn_chunk *tn_gspare;
-TN_VAR int tn_gspare_n;
+TN_VAR tn_chunk *tn_gspare[3];
+TN_VAR int tn_gspare_n[3];
 TN_VAR int tn_all_threads; // see tn_cores
-static tn_chunk *tn_gspare_take(void) {
-    if (!__atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED)) return 0;
+#define TN_LOAN_FIRST ((size_t)64 << 10)
+static tn_chunk *tn_gspare_take(int k) {
+    if (!__atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED)) return 0;
     pthread_mutex_lock(&tn_gspare_mu);
-    tn_chunk *c = tn_gspare;
-    if (c) { tn_gspare = c->before; __atomic_sub_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); } // read without the lock
+    tn_chunk *c = tn_gspare[k];
+    if (c) { tn_gspare[k] = c->before; __atomic_sub_fetch(&tn_gspare_n[k], 1, __ATOMIC_RELAXED); } // read without the lock
     pthread_mutex_unlock(&tn_gspare_mu);
     return c;
 }
@@ -1435,7 +1530,7 @@ TN_VAR int64_t tn_loose_n;
 TN_VAR uintptr_t tn_loose_hi;
 static void tn_loose_forget(const void *owner);
 static void tn_loose_since(const char *m);
-static void tn_loose_range(const char *from, const char *to);
+TN_FAR void tn_loose_range(const char *from, const char *to);
 #define TN_LOOSE(m) do { if (__builtin_expect(__atomic_load_n(&tn_loose_hi, __ATOMIC_RELAXED) >= (uintptr_t)(m), 0)) tn_loose_since(m); } while (0)
 #ifdef TN_ASAN
 static void tn_record_check(const tn_bigrec *r);
@@ -1451,7 +1546,7 @@ static void tn_region_fault(const char *when);
 #define TN_LENT(s, when) ((void)0)
 #define TN_LEAVES(r, m) ((void)0)
 #endif
-TN_COLD static void *tn_alloc_slow(int64_t n) {
+TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
     if (tn_lim_max) {
         tn_lim_settle();
         int64_t left = tn_now_chunk ? tn_now_chunk->end - tn_cur : 0; // what stays unused in this chunk if it is left
@@ -1471,19 +1566,34 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
         tn_text_made(record);
         return p;
     }
-    tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
-    if (c) tn_spare = c->before;
+    // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
+    // by 256 KB, and from 16 MB on by 1 MB: most loans keep a few hundred KB, and what is left of their last
+    // chunk is lost while they live (binary trees built in parallel took twice their size)
+    size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
+    int large = !tn_loaning && now >= (1 << 20), few = tn_loaning && now < (1 << 20);
+    if (few) {
+        int chunks = 0;
+        for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
+        few = chunks < 64;
+    }
+    size_t size = large ? (size_t)32 << 20 : few ? TN_LOAN_FIRST * 4 : (size_t)1 << 20;
+    // In a loan only a spare chunk with room for n that is no larger than the one it would get anew: what a loop in the
+    // same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
+    tn_chunk **at = &tn_spare;
+    if (tn_loaning)
+        while (*at && ((size_t)((*at)->end - (char *)*at) > size || (*at)->end - (char *)(*at + 1) < n)) at = &(*at)->before;
+    tn_chunk *c = *at;
+    if (c) *at = c->before;
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
-    else if ((!tn_now_chunk || tn_loaning) && (c = tn_gspare_take())) {}
     else {
-        // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB
-        int large = !tn_loaning && tn_now_chunk && tn_now_chunk->end - (char *)tn_now_chunk >= (1 << 20);
-        size_t size = large ? (size_t)32 << 20 : (size_t)1 << 20;
+        int k = size == (size_t)1 << 20 ? 0 : size == TN_LOAN_FIRST * 4 ? 1 : -1;
+        if ((!tn_now_chunk || tn_loaning) && k >= 0 && (c = tn_gspare_take(k))) goto got;
         c = large ? tn_big(size) : malloc(size);
         if (!c) c = malloc(size = (size_t)1 << 17);
         if (!c) tn_panic(10, 0, 0, 0);
         c->end = (char *)c + size;
     }
+got:
     c->before = tn_now_chunk;
     tn_now_chunk = c;
     char *p = (char *)(c + 1);
@@ -1505,10 +1615,10 @@ static int tn_after(const void *p, const char *m) {
     }
     return 0;
 }
-TN_COLD static void tn_drop_after(const char *m) {
+TN_COLD TN_FAR void tn_drop_after(const char *m) {
     while (tn_bigs && tn_after(tn_bigs, m)) { tn_bigrec *r = tn_bigs; TN_LEAVES(r, m); tn_bigs = r->next; tn_drop(r); }
 }
-TN_COLD static void tn_release_slow(char *m) {
+TN_COLD TN_FAR void tn_release_slow(char *m) {
     if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_since(m);
     if (tn_lim_max) tn_lim_settle();
     tn_drop_after(m);
@@ -1569,6 +1679,10 @@ TN_TLS(tn_side *, tn_sides, )
 // means the current arena: such a function called from elsewhere stores as usual.
 TN_TLS(tn_side *, tn_ks, )
 #define tn_ks TN_TL(tn_ks)
+// Set with tn_ks when the keep loop lets the function free what its stores replace in that arena (own::Keep::dcalls):
+// nothing in the loop can hold such a value any more. Taken with tn_ks.
+TN_TLS(int64_t, tn_ksd, )
+#define tn_ksd TN_TL(tn_ksd)
 // Texts in blocks of their own (records with a size below 0) that this thread made since its outermost keep loop began:
 // a hash table from block to record, for tn_young_big. It answers in the same time however many blocks a round makes.
 // A block that is missing would be taken for older data, so every place that makes or moves one calls tn_text_made;
@@ -1624,8 +1738,10 @@ static void *tn_sides_now(void) { return tn_sides; }
 // After an error that left keep loops: s was the innermost side arena before. The chunks of the others stay in the
 // list of the current arena, so the next release of an older mark frees them.
 static void tn_over_end(tn_side *ks);
+static void tn_dels_back(const char *frame);
 static void tn_sides_back(void *s) {
-    tn_sides = s; tn_ks = 0;
+    if (tn_ar.dels) tn_dels_back(__builtin_frame_address(0));
+    tn_sides = s; tn_ks = 0; tn_ksd = 0;
     for (tn_side *d = s; d; d = d->up) { // a loop that goes on (the error was in a part it ran) keeps what it borrowed
         tn_side *l = s;
         while (l && l != d->by) l = l->up;
@@ -1633,7 +1749,9 @@ static void tn_sides_back(void *s) {
     }
 }
 TN tn_side *tn_ks_take(void) { tn_side *s = tn_ks; tn_ks = 0; return s; }
-TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; }
+TN int64_t tn_ksd_take(void) { int64_t d = tn_ksd; tn_ksd = 0; return d; }
+TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; tn_ksd = 0; }
+TN void tn_ks_set_d(tn_side *s) { tn_ks_set(s); tn_ksd = s != 0; }
 TN void tn_side_enter(tn_side *s) {
     if (!tn_sides && tn_ar.text_lo) tn_text_none();
     s->up = tn_sides; tn_sides = s;
@@ -1643,12 +1761,14 @@ TN void tn_side_enter(tn_side *s) {
     if (c) tn_spare = c->before;
     else {
         size_t size = (size_t)1 << 20;
-        if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
-        c->end = (char *)c + size;
+        if (!(c = tn_gspare_take(0))) {
+            if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
+            c->end = (char *)c + size;
+        }
+        TN_POISON(c + 1, c->end - (char *)(c + 1)); // a spare chunk is poisoned already
     }
     c->before = tn_now_chunk;
     tn_now_chunk = s->bottom = c;
-    TN_POISON(c + 1, c->end - (char *)(c + 1));
     tn_cur = (char *)(c + 1);
     tn_end = c->end;
 }
@@ -1679,9 +1799,10 @@ TN void tn_side_exit(tn_side *s) {
     TN_LENT(s, "at the end of a loop");
     if (__builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0)) tn_loose_since((char *)(s->bottom + 1));
     if (tn_bigs) tn_drop_after((char *)(s->bottom + 1));
-    for (;;) {
+    // the last chunk is poisoned from tn_cur on: with 1 MB each time a call that has a region took 50 us (AddressSanitizer)
+    for (char *top = tn_cur;; top = tn_now_chunk->end) {
         tn_chunk *c = tn_now_chunk;
-        TN_POISON(c + 1, c->end - (char *)(c + 1));
+        TN_POISON(c + 1, top - (char *)(c + 1));
         tn_now_chunk = c->before;
         c->before = tn_spare;
         tn_spare = c;
@@ -1728,7 +1849,7 @@ TN_INLINE int tn_young(const void *p, tn_side *s) {
         if (c == s->bottom) return 0;
     }
 }
-TN_COLD static void *tn_alloc_in_slow(tn_side *s, int64_t n) {
+TN_COLD TN_FAR void *tn_alloc_in_slow(tn_side *s, int64_t n) {
     tn_use(s);
     void *p = tn_alloc(n);
     tn_unuse(s);
@@ -1760,9 +1881,12 @@ static tn_bigrec *tn_own_big_rs(void *owner, int64_t size, tn_side *rs) {
 static tn_bigrec *tn_own_big(void *owner, int64_t size) { return tn_own_big_rs(owner, size, 0); }
 // What parts of `parallel` made on other threads lies in arenas on loan (see tn_conc), in no chunk of this thread's
 // own: tn_loans, the newest first. Such a loan is as old as its record.
-typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; struct tn_lent *loans; } tn_arena;
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; struct tn_lent *loans; struct tn_dels *dels; } tn_arena;
 typedef struct tn_lent { tn_arena a; tn_bigrec *rec; struct tn_lent *up; } tn_lent;
-static void tn_arena_free(tn_arena *a);
+TN_FAR void tn_arena_free(tn_arena *a);
+static void tn_dels_free(struct tn_dels *d);
+TN int64_t tn_del_open(void);
+TN void tn_del_close(int64_t i);
 // whether p is in this arena, in a block of its own that the arena lists, or in a loan to it
 static int tn_arena_has(const tn_arena *a, const void *p) {
     for (tn_chunk *c = a->chunk; c; c = c->before) if ((const char *)p > (const char *)c && (const char *)p < c->end) return 1;
@@ -1772,10 +1896,49 @@ static int tn_arena_has(const tn_arena *a, const void *p) {
     return 0;
 }
 // whether p is in a loan that is younger than the side arena s
-TN_COLD static int tn_young_lent(const void *p, tn_side *s) {
+TN_COLD TN_FAR int tn_young_lent(const void *p, tn_side *s) {
     for (tn_lent *l = tn_loans; l && tn_young(l->rec, s); l = l->up) if (tn_arena_has(&l->a, p)) return 1;
     return 0;
 }
+// The last block of more than TN_SMALL bytes (from malloc) that this thread freed, kept for the next one of the same
+// size: a loop that makes a large temporary in each round then uses one block, as C that allocates once does.
+// macOS's malloc takes such blocks from regions of the processor that asks: when the thread has moved to another
+// one, the next block comes from another region while the freed one stays in memory, and such a loop held 2 to
+// 4 MB more than its C (bench/modules/audio, tones). Freed with the other buffers of the thread.
+#ifdef __APPLE__
+size_t malloc_size(const void *p);
+TN_TLS(void *, tn_kept, )
+#define tn_kept TN_TL(tn_kept)
+TN_TLS(size_t, tn_kept_n, )
+#define tn_kept_n TN_TL(tn_kept_n)
+static inline void *tn_mem(size_t n) {
+    if (tn_kept_n == n) { void *p = tn_kept; tn_kept = 0; tn_kept_n = 0; return p; }
+    return malloc(n);
+}
+static inline void *tn_mem0(size_t n) { // zeroed
+    if (tn_kept_n == n) { void *p = tn_kept; tn_kept = 0; tn_kept_n = 0; return memset(p, 0, n); }
+    return calloc(1, n);
+}
+// (not under AddressSanitizer, which must see the block freed: a use after it is then a report, tests/objc/ends.c)
+static void tn_mem_free(void *p, size_t n) {
+#ifdef TN_ASAN
+    const int asan = 1;
+#else
+    const int asan = 0;
+#endif
+    if (asan || n <= TN_SMALL || !p || malloc_size(p) < n) { free(p); return; }
+    void *old = tn_kept;
+    tn_kept = p;
+    tn_kept_n = n;
+    free(old);
+}
+static void tn_kept_free(void) { free(tn_kept); tn_kept = 0; tn_kept_n = 0; }
+#else
+#define tn_mem malloc
+#define tn_mem0(n) calloc(1, n)
+#define tn_mem_free(p, n) free(p)
+#define tn_kept_free() ((void)0)
+#endif
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
 static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t line, tn_side *rs) {
     if (n <= TN_SMALL) {
@@ -1783,7 +1946,7 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
         return tn_alloc((int64_t)n);
     }
     tn_lim_take((int64_t)n);
-    void *p = n < TN_MAP ? malloc(n) : tn_big(n);
+    void *p = n < TN_MAP ? tn_mem(n) : tn_big(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
 }
@@ -1814,7 +1977,7 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
         int cur, max;
         if (mach_vm_remap(mach_task_self_, &to, tn_round(old < n ? old : n), 0, TN_VM_FIXED_OVERWRITE, mach_task_self_, (uint64_t)(uintptr_t)p, 0, &cur, &max, 1) != 0)
             memcpy(q, p, old < n ? old : n);
-        tn_unmap(p, tn_round(old));
+        tn_unmap_now(p, tn_round(old)); // its pages may now be q's: never kept for another block
 #else // no mremap: copy the pages
         if (!q) tn_panic(10, 0, 0, 0);
         memcpy(q, p, old < n ? old : n);
@@ -1837,13 +2000,13 @@ static void *tn_resize(void *p, size_t old, size_t n) { return tn_resize_rs(p, o
 // memory for a while
 static void *tn_tmp(size_t n) {
     tn_lim_take((int64_t)n);
-    void *p = n < TN_MAP ? malloc(n) : tn_big(n);
+    void *p = n < TN_MAP ? tn_mem(n) : tn_big(n);
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
 }
 static void tn_tmp_free(void *p, size_t n) {
     if (tn_frozen(p)) tn_frozen_fault();
-    if (n < TN_MAP) free(p); else tn_unmap(p, tn_round(n));
+    if (n < TN_MAP) tn_mem_free(p, n); else tn_unmap(p, tn_round(n));
     tn_lim_give((int64_t)n);
 }
 
@@ -1877,7 +2040,7 @@ static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
     tn_str *r = tn_text(n); tn_cp(r->d, s, n); return r;
 }
-static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
+TN_FAR tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
     int64_t n = x->len;
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)x->d[0] : 256];
     tn_str *r = tn_alloc_in(s, 4 + n);
@@ -1892,7 +2055,7 @@ static int tn_text_young(const void *block, tn_side *s) {
     const tn_text_at *t = &tn_texts.at[tn_text_slot(block)];
     return t->block && tn_young(t->rec, s);
 }
-TN_COLD static int tn_young_big(const tn_str *x, tn_side *s) {
+TN_COLD TN_FAR int tn_young_big(const tn_str *x, tn_side *s) {
     if (tn_ar.text_span == UINTPTR_MAX) return 1; // there was no memory for the table: a copy is never wrong
     return tn_text_young(x, s) || tn_text_young((const char *)x - 16, s);
 }
@@ -1940,7 +2103,7 @@ TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
 }
 // s += x for a variable. With `own` nothing else refers to the text of s: it came from this function, and the
 // variable was not used as a value since. Such a text has free space behind it, and its capacity stands before it.
-TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
+TN_COLD TN_FAR tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
     int64_t n = s->len, k = x->len, need = n + k;
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
@@ -2073,7 +2236,7 @@ TN char *tn_cstr_in(tn_str *s, char *b) {
 }
 // The copy for parameter k of a call into b (64 bytes) when it fits, else as tn_cstr, but a large text goes to
 // buffer k, which needs no tn_cstr_reset: the next call reuses it.
-TN_COLD static char *tn_cstr_big(tn_str *s, int64_t k) {
+TN_COLD TN_FAR char *tn_cstr_big(tn_str *s, int64_t k) {
     if (s->len < TN_CSTR_BIG || k >= TN_CSTR_SLOTS) {
         char *p = tn_alloc((int64_t)s->len + 1);
         memcpy(p, s->d, (size_t)s->len);
@@ -2290,6 +2453,23 @@ TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 #endif
 // Set once the program has threads of its own (spec/concurrency.md): then each print writes its line at once.
 TN_VAR int tn_mt;
+// std/random.c keeps one sequence for the program while it has one thread. It gives f here: f runs when the program
+// gets threads, on the thread that starts the first one and before it starts (tn_mt_now), which keeps that sequence.
+// 1: it has them already, and f will not run for that.
+TN_VAR void (*tn_mt_hook)(void);
+TN_TLS(uint64_t, tn_rnd, [5])
+static void tn_mt_now(void) {
+    if (__atomic_load_n(&tn_mt, __ATOMIC_RELAXED) || __atomic_exchange_n(&tn_mt, 1, __ATOMIC_SEQ_CST)) return;
+    TN_TL(tn_rnd)[4] = 2; // this thread (that of main) goes on with the sequence of the program
+    void (*f)(void) = __atomic_load_n(&tn_mt_hook, __ATOMIC_SEQ_CST);
+    if (f) f();
+}
+TN int32_t tn_on_threads(void (*f)(void)) {
+    __atomic_store_n(&tn_mt_hook, f, __ATOMIC_SEQ_CST);
+    return __atomic_load_n(&tn_mt, __ATOMIC_SEQ_CST) != 0;
+}
+// and the sequence of this thread, once the program has threads: [4] tells what it is (std/random.c)
+TN uint64_t *tn_random_mine(void) { return TN_TL(tn_rnd); }
 TN void tn_print(tn_str *s) {
     FILE *o = tn_o();
     int mt = __atomic_load_n(&tn_mt, __ATOMIC_RELAXED);
@@ -2385,7 +2565,7 @@ TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
     }
     tn_use(s); tn_arr *a = tn_arr_new(n, size, line); tn_unuse(s); return a;
 }
-__attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
+TN_FAR tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
     if (n) memcpy(a->p, x, (size_t)size);
     // copies what is there, up to 4 KB at a time
@@ -2416,7 +2596,7 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     tn_lim_take((int64_t)all);
     a->p = 0;
     tn_own_big(a, size);
-    a->p = all < TN_MAP ? calloc(1, all) : tn_big(all); // the same source as in tn_data
+    a->p = all < TN_MAP ? tn_mem0(all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
     return a;
 }
@@ -2442,7 +2622,8 @@ __attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int
 static int tn_lib_is_foreign(const void *p);
 #ifdef TN_LIB
 static int tn_foreign(const void *p);
-TN_VAR __thread int tn_nviews; // items of the host that a call sees in place (embed.rs, tn_view_add)
+TN_TLS(int, tn_nviews, ) // items of the host that a call sees in place (embed.rs, tn_view_add)
+#define tn_nviews TN_TL(tn_nviews)
 #define TN_FOREIGN(p) ((tn_lib_nforeign && tn_lib_is_foreign(p)) || (tn_nviews && tn_foreign(p)))
 #else
 #define TN_FOREIGN(p) (tn_lib_nforeign && tn_lib_is_foreign(p))
@@ -2450,7 +2631,7 @@ TN_VAR __thread int tn_nviews; // items of the host that a call sees in place (e
 TN_TLS(int, tn_lib_nforeign, )
 #define tn_lib_nforeign TN_TL(tn_lib_nforeign)
 static int tn_outside(const void *p);
-static void tn_loose_add(void *owner, int64_t size);
+TN_FAR void tn_loose_add(void *owner, int64_t size);
 static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
@@ -2480,7 +2661,18 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
         TN_RECORD(record);
     } else if (outside) tn_loose_add(a, size);
 }
-__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
+// Set by the first `delete` of an array or map (tn_del_arr): from then on growth gives small data back and uses it again.
+// Addresses, so that a program without such a `delete` has none of that code.
+typedef struct { int (*arr)(tn_arr *a, int64_t size); int (*map)(void *m, int64_t kind); } tn_del_growth;
+TN_VAR tn_del_growth tn_del_grows;
+#define TN_DEL_GROW(f, ...) (__builtin_expect(__atomic_load_n(&tn_del_grows.f, __ATOMIC_RELAXED) != 0, 0) && tn_del_grows.f(__VA_ARGS__))
+#define TN_DEAD ((void *)(uintptr_t)64) // the data of a deleted array or map
+#define TN_NO_ROOM ((void *)(uintptr_t)192)
+#define TN_RECORDED ((void *)(uintptr_t)128) // of an empty map: it has a record already
+__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
+    if (TN_DEL_GROW(arr, a, size)) return;
+    tn_grow_rs(a, size, 0);
+}
 
 // push to an array older than the loop round
 static int tn_young_in(const void *p, tn_side *s);
@@ -2488,6 +2680,7 @@ static void tn_pend(tn_side *s, void *p, int64_t n);
 // In a loop that frees (s->f), new room comes from freed blocks, and the room left behind is freed.
 static tn_side *tn_home(const void *p, tn_side *or);
 TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) {
+    if (TN_DEL_GROW(arr, a, size)) return;
     void *p = a->p;
     int64_t b = (int64_t)a->cap * size;
     s = tn_home(a, s); // a may be younger than the arena below s: its items go where it is
@@ -2568,6 +2761,11 @@ TN void tn_set_args(int argc, char **argv) {
         if (u) { u[argc] = 0; argv = u; }
     }
 #endif
+#if defined(__APPLE__) && !defined(TN_LIB)
+    // the arguments of the process: tn_args takes them from the system when asked, so that a program that never
+    // asks writes no page of its own for them (16 KB of memory)
+    if (argv == *_NSGetArgv()) return;
+#endif
     if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; }
 }
 // The module-level variables of the program (spec/globals.md): one block of `size` bytes, zero at first, that
@@ -2584,6 +2782,9 @@ TN_INLINE void *tn_globals(int64_t size) {
     return TN_LIKELY(tn_gl != 0) ? tn_gl : tn_globals_new(size);
 }
 TN tn_arr *tn_args(void) {
+#if defined(__APPLE__) && !defined(TN_LIB)
+    if (!tn_argv && *_NSGetArgc() > 0) { tn_argc = *_NSGetArgc() - 1; tn_argv = *_NSGetArgv() + 1; }
+#endif
     tn_arr *a = tn_arr_new(tn_argc, sizeof(tn_str *), 0);
     for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));
     return a;
@@ -3159,6 +3360,13 @@ TN tn_arr *tn_split(tn_str *s, tn_str *sep, int64_t line) {
         i = k + sep->len;
     }
 }
+// `len(split(s, sep))` without the pieces: the number of separators plus one
+TN int64_t tn_split_count(tn_str *s, tn_str *sep, int64_t line) {
+    if (sep->len == 0) tn_panic(12, line, 0, 0);
+    int64_t n = 1;
+    for (int64_t i = 0, k; (k = tn_find_from(s, i, sep)) >= 0; i = k + sep->len) n++;
+    return n;
+}
 // `for x in split(s, sep)` without the array: the piece that starts at *at, or null after the last one
 // (then *at is -1). Each piece is made in the round that uses it, so a loop that frees per round keeps one.
 TN tn_str *tn_split_next(tn_str *s, tn_str *sep, int64_t *at, int64_t line) {
@@ -3252,14 +3460,17 @@ static int tn_threads(void) {
     int known = __atomic_load_n(&tn_pool.threads, __ATOMIC_ACQUIRE);
     if (!known) { // several threads may get here at once, all with the same numbers
         const char *e = getenv("FLEDGE_THREADS");
+        int every = 0; // threads of `parallel for` when they are more than n
 #ifdef __linux__
         cpu_set_t set;
         int n = e ? atoi(e) : sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : 1;
 #elif defined(__APPLE__)
-        // performance cores only: a loop split into equal parts waits for its slowest one
-        int p = 0; size_t sz = sizeof p;
-        if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = (int)sysconf(_SC_NPROCESSORS_ONLN);
+        // A loop that the compiler splits into equal parts waits for its slowest one: performance cores only. `parallel
+        // for` and `parallel { }` take their parts one after the other, so every core helps them: all cores (`every`)
+        int p = 0, all = (int)sysconf(_SC_NPROCESSORS_ONLN); size_t sz = sizeof p;
+        if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = all;
         int n = e ? atoi(e) : p > 0 ? p : 1;
+        if (!e && all > n) every = all;
 #elif defined(__wasi__) && !defined(_REENTRANT)
         int n = 1; // one thread (wasm32-wasip1 has no threads)
         (void)e;
@@ -3271,7 +3482,8 @@ static int tn_threads(void) {
         long c = sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : c > 0 ? (int)c : 1;
 #endif
-        __atomic_store_n(&tn_all_threads, n < 1 ? 1 : n > 256 ? 256 : n, __ATOMIC_RELAXED);
+        if (every < n) every = n;
+        __atomic_store_n(&tn_all_threads, every < 1 ? 1 : every > 256 ? 256 : every, __ATOMIC_RELAXED);
         known = n < 1 ? 1 : n > 16 ? 16 : n;
         __atomic_store_n(&tn_pool.threads, known, __ATOMIC_RELEASE); // last: who sees it uses tn_all_threads too
     }
@@ -3444,6 +3656,9 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     }
     if (at == n || (mode & TN_PAR_FIRST && acc)) { tn_pool.one = acc; tn_pool.done = &tn_pool.one; return 1; }
     if (rest < worth) return 0; // no more than 50 us are lost
+    // Before the first parallel loop there are no helpers: making them takes memory (their stacks and buffers, 0.1 to
+    // 0.2 MB) and about 30 us each, which a loop of under 2 ms does not win back
+    if (!tn_pool.helpers && rest < worth * 5) return 0;
     // helpers enough that each has about 200 us of the loop
     if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest / 200000)) return 0;
     int parts = 4 * tn_pool.threads, p = at > 0;
@@ -3729,6 +3944,177 @@ static void tn_sort_all(tn_sort_job *q) {
         tn_sort_step(q, tn_sort_rest);
     }
 }
+// Large arrays of numbers are sorted in place, so that they need no second array: a pass over the highest 8 bits that
+// differ puts the keys into 256 buckets, then each bucket is sorted on its own. In the pass each part takes a stripe of
+// every bucket and swaps keys among its own stripes; what finds no place there is gathered at the end of its bucket,
+// and the pass repeats for these (PARADIS, Cho et al., VLDB 2015).
+#define TN_LEAF 32768 // a bucket of up to this many keys is sorted through a buffer of the part
+typedef struct {
+    void *v;
+    int64_t n, big, *count, *from, *to, *head, *tail; // count, head, tail: 256 for each part; from, to: what is left of a bucket
+    uint64_t *lo, *hi, low;                            // the smallest and largest key of each part; the smallest of all
+    int64_t *cut, *next;                               // where the buckets start; the next bucket to take
+    char *leaf;
+    int tasks, shift, *down;                           // down: whether a part is not sorted
+} tn_place_job;
+#define TN_PLACE(NAME, T, SMALL) \
+static void NAME##_look(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    const T *v = q->v; \
+    int64_t i = q->n * p / q->tasks, end = q->n * (p + 1) / q->tasks; \
+    T lo = v[i], hi = lo, last = i ? v[i - 1] : 0; \
+    int down = 0; \
+    for (; i < end; i++) { T k = v[i]; lo = k < lo ? k : lo; hi = k > hi ? k : hi; down |= k < last; last = k; } \
+    q->lo[p] = lo; q->hi[p] = hi; q->down[p] = down; \
+} \
+static void NAME##_count(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    const T *v = q->v; \
+    T low = (T)q->low; \
+    int sh = q->shift; \
+    int64_t *c = q->count + 256 * p; \
+    memset(c, 0, 256 * sizeof *c); \
+    for (int64_t i = q->n * p / q->tasks, end = q->n * (p + 1) / q->tasks; i < end; i++) c[(T)(v[i] - low) >> sh]++; \
+} \
+static void NAME##_swap(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    T *v = q->v, low = (T)q->low; \
+    int sh = q->shift; \
+    int64_t *h = q->head + 256 * p, *t = q->tail + 256 * p; \
+    for (int k = 0; k < 256; k++) { \
+        int64_t left = q->to[k] - q->from[k]; \
+        h[k] = q->from[k] + left * p / q->tasks; \
+        t[k] = q->from[k] + left * (p + 1) / q->tasks; \
+    } \
+    for (int k = 0; k < 256; k++) \
+        for (int64_t i = h[k]; i < t[k]; i++) { \
+            T x = v[i]; \
+            int d = (int)((T)(x - low) >> sh); \
+            while (d != k && h[d] < t[d]) { T y = v[h[d]]; v[h[d]++] = x; x = y; d = (int)((T)(x - low) >> sh); } \
+            if (d == k) { v[i] = v[h[k]]; v[h[k]++] = x; } else v[i] = x; \
+        } \
+} \
+static void NAME##_mend(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)p; (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    T *v = q->v, low = (T)q->low; \
+    int sh = q->shift; \
+    for (int64_t k; (k = __atomic_fetch_add(q->next, 1, __ATOMIC_RELAXED)) < 256;) { \
+        int64_t t = q->to[k]; /* from t on nothing belongs into bucket k */ \
+        for (int j = 0; j < q->tasks; j++) \
+            for (int64_t i = q->head[256 * j + k], end = q->tail[256 * j + k]; i < end && i < t; i++) { \
+                T x = v[i]; \
+                if ((int64_t)((T)(x - low) >> sh) == k) continue; \
+                while (--t > i && (int64_t)((T)(v[t] - low) >> sh) != k) {} \
+                if (t > i) { v[i] = v[t]; v[t] = x; } \
+            } \
+        q->from[k] = t; \
+    } \
+} \
+/* one thread: the keys of v are the same above the low `bits` bits, counted from low */ \
+static void NAME##_one(T *v, int64_t n, T low, int bits, T *leaf) { \
+    if (n < 2 || !bits) return; \
+    if (n <= TN_LEAF) { SMALL(v, leaf, n); return; } \
+    int sh = bits > 8 ? bits - 8 : 0; \
+    const T mask = 255; \
+    int64_t at[256], cut[257], sum = 0; \
+    memset(at, 0, sizeof at); \
+    for (int64_t i = 0; i < n; i++) at[(T)(v[i] - low) >> sh & mask]++; \
+    for (int k = 0; k < 256; k++) { cut[k] = sum; sum += at[k]; at[k] = cut[k]; } \
+    cut[256] = n; \
+    for (int k = 0; k < 256; k++) \
+        while (at[k] < cut[k + 1]) { \
+            T x = v[at[k]]; \
+            for (int d; (d = (int)((T)(x - low) >> sh & mask)) != k;) { T y = v[at[d]]; v[at[d]++] = x; x = y; } \
+            v[at[k]++] = x; \
+        } \
+    for (int k = 0; k < 256; k++) NAME##_one(v + cut[k], cut[k + 1] - cut[k], low, sh, leaf); \
+} \
+static void NAME##_rest(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    for (int64_t k; (k = __atomic_fetch_add(q->next, 1, __ATOMIC_RELAXED)) < 256;) { \
+        int64_t n = q->cut[k + 1] - q->cut[k]; \
+        if (n <= q->big) NAME##_one((T *)q->v + q->cut[k], n, (T)q->low, q->shift, (T *)(q->leaf + (size_t)p * TN_LEAF * sizeof(T))); \
+    } \
+} \
+static void NAME(tn_place_job *q) { \
+    T *v = q->v; \
+    int64_t cut[257], sum = 0, left = q->n; \
+    int all = q->tasks, down = 0; \
+    tn_place_step(q, NAME##_look); \
+    uint64_t lo = q->lo[0], hi = q->hi[0]; \
+    for (int p = 0; p < all; p++) { lo = q->lo[p] < lo ? q->lo[p] : lo; hi = q->hi[p] > hi ? q->hi[p] : hi; down |= q->down[p]; } \
+    if (!down) return; \
+    int bits = 64 - __builtin_clzll(hi - lo); \
+    q->low = lo; \
+    q->shift = bits > 8 ? bits - 8 : 0; \
+    tn_place_step(q, NAME##_count); \
+    for (int k = 0; k < 256; k++) { \
+        cut[k] = q->from[k] = sum; \
+        for (int p = 0; p < all; p++) sum += q->count[256 * p + k]; \
+        q->to[k] = sum; \
+    } \
+    cut[256] = sum; \
+    for (int round = 0; left; round++) { \
+        if (left < 100000 || round > 8) q->tasks = 1; /* one part alone leaves nothing */ \
+        tn_place_step(q, NAME##_swap); \
+        *q->next = 0; \
+        tn_place_step(q, NAME##_mend); \
+        left = 0; \
+        for (int k = 0; k < 256; k++) left += q->to[k] - q->from[k]; \
+    } \
+    q->tasks = all; \
+    if (!q->shift) return; \
+    q->cut = cut; \
+    *q->next = 0; \
+    tn_place_step(q, NAME##_rest); \
+    /* buckets that would keep one thread busy while the others have nothing left: all threads take them together */ \
+    for (int k = 0; k < 256; k++) \
+        if (cut[k + 1] - cut[k] > q->big) { q->v = v + cut[k]; q->n = cut[k + 1] - cut[k]; NAME(q); } \
+}
+static void tn_place_step(tn_place_job *q, tn_work *f) {
+    if (q->tasks > 1 && tn_par_open(f, q, sizeof *q, TN_PAR_ALL, INT64_MAX)) {
+        tn_pool.parts = q->tasks;
+        for (int i = 0; i <= q->tasks; i++) tn_pool.lo[i] = i;
+        if (tn_par_go()) return;
+    }
+    for (int i = 0; i < q->tasks; i++) f(q, i, i + 1, 0, 0);
+}
+TN_PLACE(tn_place_k, uint64_t, tn_radix_k)
+TN_PLACE(tn_place_k32, uint32_t, tn_radix_k32)
+// sorts n keys of `width` bytes
+static void tn_sort_place(void *v, int64_t n, int64_t width, int tasks) {
+    size_t t = (size_t)tasks, leaf = t * TN_LEAF * (size_t)width, words = (3 * t + 2) * 256 + 3 * t + 1;
+    char *m = tn_tmp(leaf + words * 8);
+    int64_t *w = (int64_t *)(m + leaf);
+    tn_place_job q = { .v = v, .n = n, .big = tasks > 1 ? n / tasks : n, .leaf = m, .tasks = tasks,
+                       .count = w, .head = w + 256 * t, .tail = w + 512 * t, .from = w + 768 * t, .to = w + 768 * t + 256 };
+    w += 768 * t + 512;
+    q.lo = (uint64_t *)w; q.hi = (uint64_t *)w + t; q.down = (int *)(w + 2 * t); q.next = w + 3 * t;
+    if (width == 8) tn_place_k(&q); else tn_place_k32(&q);
+    tn_tmp_free(m, leaf + words * 8);
+}
+// step 0 of a sort in place: the numbers of a piece become keys
+static void tn_sort_turn(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) {
+    (void)acc; (void)base; (void)e;
+    tn_sort_job *q = ctx;
+    int64_t lo = q->n * p / q->tasks, hi = q->n * (p + 1) / q->tasks;
+    if (q->mode == TN_KEYS32) {
+        uint32_t *v = q->v;
+        switch (q->kind) {
+#define TN_X(K) case K: for (int64_t i = lo; i < hi; i++) v[i] = tn_order32(v, i, K); break;
+        TN_EACH_KIND(TN_X)
+#undef TN_X
+        }
+    } else {
+        uint64_t *v = q->v;
+        for (int64_t i = lo; i < hi; i++) v[i] = tn_order(v, i, q->kind);
+    }
+}
 TN void tn_sort(tn_arr *a, int64_t kind) {
     int64_t n = a->len;
     if (n < 2) return;
@@ -3747,10 +4133,22 @@ TN void tn_sort(tn_arr *a, int64_t kind) {
 #undef TN_X
     }
     int64_t width = kind == TN_STR ? (int64_t)sizeof(tn_pair) : tn_size(kind) == 8 ? 8 : 4;
-    size_t size = (size_t)(n * 2 * width);
-    char *m = tn_tmp(size);
-    tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : width == 8 ? TN_KEYS : TN_KEYS32, .n = n, .v = m, .t = m + size / 2, .from = a->p, .kind = kind };
-    tn_sort_all(&q);
+    // numbers of 4 or 8 bytes become their keys in the array itself, so that only one more array is needed
+    int same = kind != TN_STR && tn_size(kind) == width;
+    int tasks = (int)tn_threads();
+    if (tasks > TN_PARTS) tasks = TN_PARTS;
+    if (tn_part || tn_guard) tasks = 1; // in parallel code already
+    // From 4 threads on sorting in place takes about as long as with a second array; with fewer up to twice the time,
+    // so there only arrays of 1 GB and more are sorted that way.
+    int place = same && n * width >= (tasks < 4 ? 1 << 30 : 4 << 20);
+    size_t size = place ? 0 : (size_t)(n * (same ? 1 : 2) * width);
+    char *m = place ? 0 : tn_tmp(size);
+    tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : width == 8 ? TN_KEYS : TN_KEYS32, .n = n, .v = same ? a->p : m, .t = same ? m : m + size / 2, .from = a->p, .kind = kind };
+    if (place) {
+        q.tasks = tasks;
+        tn_sort_step(&q, tn_sort_turn);
+        tn_sort_place(q.v, n, width, tasks);
+    } else tn_sort_all(&q);
     uint64_t *v = q.v;
     uint32_t *w = q.v;
     const uint32_t top = (uint32_t)1 << 31;
@@ -3763,7 +4161,7 @@ TN void tn_sort(tn_arr *a, int64_t kind) {
     case 9: for (int64_t i = 0; i < n; i++) { uint64_t k = v[i] & top8 ? v[i] ^ top8 : ~v[i]; memcpy((double *)a->p + i, &k, 8); } break;
     default: for (int64_t i = 0; i < n; i++) ((tn_str **)a->p)[i] = (tn_str *)((tn_pair *)q.v)[i].v;
     }
-    tn_tmp_free(m, size);
+    if (m) tn_tmp_free(m, size);
 }
 // Sorts a copy, because f is Fledge code that may change the array. Items have 4 or 8 bytes.
 TN void tn_sort_by(tn_arr *a, uint8_t (*f)(int64_t, int64_t), int64_t size) {
@@ -3778,25 +4176,29 @@ TN void tn_sort_by(tn_arr *a, uint8_t (*f)(int64_t, int64_t), int64_t size) {
     free(v);
 }
 
-// Maps: entries in insertion order plus an open-addressing index with linear probing.
+// Maps: an open-addressing table with linear probing whose slots hold the key and the value, so that a lookup
+// reads the slot and, for a str key, its text, and nothing else; plus the slots in insertion order.
 // Values are read and written only by generated code, with their own type.
 typedef struct { int64_t key, val; } tn_ent;
 typedef struct {
     tn_len len;    // live entries; first, like in arrays
-    int64_t n;     // used entries, including removed ones
-    int64_t cap;   // 0 or a power of two; the index has 2 * cap slots
-    tn_ent *e;
-    uint64_t *idx; // hash in the high half, entry number + 1 in the low half; 0 is free
-    uint8_t *dead; // marks removed entries; null until one is needed
+    uint32_t zs;   // 1 + the slot of the int key 0, or 0 (other free slots have the key 0)
+    int64_t n;     // used places of the order, including removed ones
+    int64_t cap;   // 0 or a power of two: places of the order; the table has 2 * cap slots
+    tn_ent *e;     // the slots, then the order (cap u32), in one block of tn_map_bytes(cap)
+    uint32_t *ord; // the slot of each entry in the order they were added; TN_ORD_GONE once removed
+    uint32_t *pos; // the place in ord of each slot; null until a key is removed
 } tn_map;
-
-// Small maps keep the index right after the entries in one arena block.
-// When a map grows, only the entries move. The old index remains readable until rehashing ends.
+#define TN_ORD_GONE UINT32_MAX
 #define TN_MAP_FIRST 4
-#define TN_MAP_PACKED (TN_MAP_FIRST * sizeof(tn_ent))
-static inline size_t tn_map_block(size_t bytes) { return bytes <= TN_MAP_PACKED ? 2 * bytes : bytes; }
+static inline size_t tn_map_bytes(int64_t cap) { return (size_t)cap * (2 * sizeof(tn_ent) + 4); }
+// entry t in the order added, or null when it was removed
+static inline tn_ent *tn_map_nth(const tn_map *m, int64_t t) {
+    uint32_t j = m->ord[t];
+    return j == TN_ORD_GONE ? 0 : &m->e[j];
+}
 
-__attribute__((noreturn, noinline, cold)) static void tn_no_key(int64_t k, int64_t s, int64_t line) {
+__attribute__((noreturn, cold)) TN_FAR void tn_no_key(int64_t k, int64_t s, int64_t line) {
     TN_IN_PART();
     char b[1200];
     if (s == 1) {
@@ -3833,76 +4235,85 @@ TN int64_t tn_hash64(int64_t k, int64_t s) {
     for (; n > 8; n -= 8, p += 8) { memcpy(&w, p, 8); h = tn_mix(h ^ w, c); }
     return (int64_t)tn_mix(h ^ tn_few(p, n), c);
 }
-// index slot of a key, or ~slot of the free place for it
+static inline int tn_map_free_at(const tn_map *m, uint64_t i) { return !m->e[i].key && i + 1 != m->zs; }
+// slot of a key, or ~slot of the free place for it
 static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
-    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask, x;
-    for (; (x = m->idx[i]); i = (i + 1) & mask)
-        if ((uint32_t)(x >> 32) == h) {
-            int64_t q = m->e[(uint32_t)x - 1].key;
-            if (q == k || (s == 1 && tn_streq((tn_str *)q, (tn_str *)k))) return (int64_t)i;
-        }
-    return ~(int64_t)i;
+    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask;
+    int64_t q;
+    if (s == 1) {
+        for (; (q = m->e[i].key); i = (i + 1) & mask)
+            if (q == k || tn_streq((tn_str *)q, (tn_str *)k)) return (int64_t)i;
+        return ~(int64_t)i;
+    }
+    for (uint64_t z = m->zs;; i = (i + 1) & mask) {
+        q = m->e[i].key;
+        if (q == k) return q || i + 1 == z ? (int64_t)i : ~(int64_t)i;
+        if (!q && i + 1 != z) return ~(int64_t)i;
+    }
 }
-__attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs) {
-    if (m->n - m->len > m->n / 4) { // many removed entries: close the gaps instead
-        uint32_t *to = malloc((size_t)m->n * 4);
-        if (!to) tn_panic(10, 0, 0, 0);
+// the free slot for a key that the table does not have
+static inline uint64_t tn_map_place(tn_map *m, uint32_t h) {
+    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask;
+    while (!tn_map_free_at(m, i)) i = (i + 1) & mask;
+    return i;
+}
+// The table grows to 2 * cap slots: a new block, with the live entries in their order (s: the kind of key).
+// With many removed entries the order closes its gaps instead.
+// room: null, or a block for the new table or TN_NO_ROOM (tn_del_map_grow).
+TN_FAR void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs, int64_t s, void *room) {
+    if (!room && TN_DEL_GROW(map, m, s)) return;
+    if (m->cap && tn_frozen(m->e)) tn_frozen_fault();
+    if (m->n - m->len > m->n / 4) {
         int64_t j = 0;
-        for (int64_t i = 0; i < m->n; i++)
-            if (!m->dead[i]) { to[i] = (uint32_t)j; memmove(&m->e[j++], &m->e[i], sizeof(tn_ent)); }
-        for (int64_t i = 0; i < m->cap * 2; i++)
-            if (m->idx[i]) m->idx[i] = (m->idx[i] >> 32 << 32) | (to[(uint32_t)m->idx[i] - 1] + 1u);
-        memset(m->dead, 0, (size_t)m->n);
+        for (int64_t t = 0; t < m->n; t++)
+            if (m->ord[t] != TN_ORD_GONE) { m->ord[j] = m->ord[t]; if (m->pos) m->pos[m->ord[j]] = (uint32_t)j; j++; }
         m->n = j;
-        free(to);
         return;
     }
     if (cap > (int64_t)1 << 30) tn_panic(10, 0, 0, 0);
-    size_t size = (size_t)cap * sizeof(tn_ent), old = (size_t)m->cap * sizeof(tn_ent); // of the entries, and of the index
-    size_t block = tn_map_block(size);
-    if (size > TN_MAP_PACKED) tn_lim_take((int64_t)size); // a separate index, before anything changes
-    m->e = old ? tn_resize_rs(m->e, old, block, rs) : tn_data_rs(block, 0, rs);
-    if (m->dead) {
-        m->dead = realloc(m->dead, (size_t)cap);
-        if (m->dead) memset(m->dead + m->cap, 0, (size_t)(cap - m->cap));
-        else tn_panic(10, 0, 0, 0);
-    }
-    uint64_t *idx, mask = (uint64_t)cap * 2 - 1;
-    if (size <= TN_MAP_PACKED) {
-        idx = (uint64_t *)(m->e + cap);
-        memset(idx, 0, size);
-    } else {
-        idx = size < TN_MAP ? calloc(1, size) : tn_big(size);
-        if (!idx) tn_panic(10, 0, 0, 0);
-    }
-    for (int64_t i = 0; i < m->cap * 2; i++) {
-        uint64_t x = m->idx[i], j = x >> 32 & mask;
-        if (!x) continue;
-        while (idx[j]) j = (j + 1) & mask;
-        idx[j] = x;
-    }
-    if (old) {
-        if (old > TN_MAP_PACKED) tn_tmp_free(m->idx, old);
-    } else if (tn_outside(m)) tn_loose_add(m, 0);
-    else TN_RECORD(tn_own_big_rs(m, 0, rs));
-    m->idx = idx;
+    tn_map o = *m;
+    size_t bytes = tn_map_bytes(cap), old = o.cap ? tn_map_bytes(o.cap) : 0;
+    m->e = room && room != TN_NO_ROOM ? room : tn_data_rs(bytes, 0, rs);
+    memset(m->e, 0, (size_t)cap * 2 * sizeof(tn_ent));
+    m->ord = (uint32_t *)(m->e + cap * 2);
     m->cap = cap;
+    m->zs = 0;
+    if (m->pos) {
+        m->pos = realloc(m->pos, (size_t)cap * 2 * 4);
+        if (!m->pos) tn_panic(10, 0, 0, 0);
+    }
+    int64_t j = 0;
+    for (int64_t t = 0; t < o.n; t++) {
+        tn_ent *x = tn_map_nth(&o, t);
+        if (!x) continue;
+        uint64_t i = tn_map_place(m, tn_hash(x->key, s));
+        m->e[i] = *x;
+        if (!x->key) m->zs = (uint32_t)i + 1;
+        m->ord[j] = (uint32_t)i;
+        if (m->pos) m->pos[i] = (uint32_t)j;
+        j++;
+    }
+    m->n = j;
+    if (old > TN_SMALL) tn_tmp_free(o.e, old);
+    else if (!old && o.e != TN_RECORDED) {
+        if (tn_outside(m)) tn_loose_add(m, 0);
+        else TN_RECORD(tn_own_big_rs(m, 0, rs));
+    }
 }
-static void tn_map_grow(tn_map *m, int64_t cap) { tn_map_grow_rs(m, cap, 0); }
 static void tn_map_free(tn_map *m) {
     if (!m->cap) return;
-    size_t size = (size_t)m->cap * sizeof(tn_ent);
-    if (size > TN_MAP_PACKED) tn_tmp_free(m->idx, size);
+    size_t size = tn_map_bytes(m->cap);
     if (size > TN_SMALL) tn_tmp_free(m->e, size);
-    free(m->dead);
+    free(m->pos);
     m->cap = m->len = 0;
     m->n = 0;
-    m->dead = 0;
+    m->zs = 0;
+    m->pos = 0;
 }
 // The arena that holds p, as the side arena above it (0: the current arena); `or` when no arena of this thread has p.
 // The record of the large data of an array or map goes into the arena of the array or map itself, not into the older
 // one that a keep loop stores into: there the record would outlive the array that it leads to.
-TN_COLD static tn_side *tn_home(const void *p, tn_side *or) {
+TN_COLD TN_FAR tn_side *tn_home(const void *p, tn_side *or) {
     tn_side *home = 0, *sd = tn_sides;
     for (tn_chunk *c = tn_now_chunk; c; c = c->before) {
         if ((const char *)p > (const char *)c && (const char *)p < c->end) return home;
@@ -3930,7 +4341,7 @@ static int tn_outside(const void *p) {
     return __builtin_expect(__atomic_load_n(&tn_cb_ran, __ATOMIC_RELAXED), 0) && tn_home(p, &none) == &none;
 }
 static tn_loose **tn_loose_list(uintptr_t page) { return &tn_loose_tab[(((uint64_t)page * 0x9E3779B97F4A7C15ull) >> 32) & (uint64_t)(tn_loose_cap - 1)]; }
-TN_COLD static void tn_loose_add(void *owner, int64_t size) {
+TN_COLD TN_FAR void tn_loose_add(void *owner, int64_t size) {
     tn_loose_forget(owner);
     tn_loose *e = malloc(sizeof *e);
     if (!e) return; // the data stays
@@ -3974,7 +4385,7 @@ static int tn_loose_take(const void *owner, int64_t size) {
     free(e);
     return is;
 }
-TN_COLD static void tn_loose_forget(const void *owner) { tn_loose_take(owner, 0); }
+TN_COLD TN_FAR void tn_loose_forget(const void *owner) { tn_loose_take(owner, 0); }
 // frees the data of owner, an array with items of this size or a map (0)
 static int tn_loose_free(void *owner, int64_t size) {
     if (!size) { tn_map_free(owner); return 1; }
@@ -3987,7 +4398,7 @@ static int tn_loose_free(void *owner, int64_t size) {
 static int tn_loose_drop(void *owner, int64_t size) { return tn_loose_take(owner, size) && tn_loose_free(owner, size); }
 // The memory from lo up to hi is about to be given back: so is the data of the owners in it. They are still what they
 // were when they were noted, as every way to give memory back comes through here or removes the entry.
-static void tn_loose_range(const char *from, const char *to) {
+TN_FAR void tn_loose_range(const char *from, const char *to) {
     uintptr_t lo = (uintptr_t)from, hi = (uintptr_t)to;
     tn_loose *got = 0;
     pthread_mutex_lock(&tn_loose_mu);
@@ -4004,7 +4415,7 @@ static void tn_loose_range(const char *from, const char *to) {
     while (got) { tn_loose *e = got; got = e->next; tn_loose_free(e->owner, e->size); free(e); }
 }
 // before the current arena gives back what was made since m
-TN_COLD static void tn_loose_since(const char *m) {
+TN_COLD TN_FAR void tn_loose_since(const char *m) {
     const char *to = tn_cur;
     for (tn_chunk *c = tn_now_chunk; c; c = c->before, to = c ? c->end : 0) {
         int has_m = m > (char *)c && m <= c->end;
@@ -4040,6 +4451,7 @@ static void tn_record_check(const tn_bigrec *r) {
 // An autorelease pool of a region has a record too: freeing it pops the pool. The objc runtime is found by name;
 // only programs that use the module `objc` make such records.
 static void tn_objc_drop(tn_bigrec *r);
+static void tn_handle_drop(void *h);
 static void tn_drop(tn_bigrec *r) {
     if (!r->owner) return; // reserved record, allocation did not complete
     switch (r->size) {
@@ -4052,6 +4464,7 @@ static void tn_drop(tn_bigrec *r) {
         return;
     }
     case TN_OBJC: case TN_POOL: tn_objc_drop(r); return;
+    case TN_HANDLE: tn_handle_drop(r->owner); return;
     }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_text_gone(r->owner, r); tn_tmp_free(r->owner, (size_t)-r->size); return; }
@@ -4074,20 +4487,81 @@ TN void tn_drop_text(tn_str *x) {
         }
 }
 TN void tn_drop_unless(tn_str *x, void *r) { if ((void *)x != r) tn_drop_text(x); }
+// Pages of a text's block from tn_big go back to the system while the block is still in use (tn_split_drop): the
+// first n bytes, then the rest from `from` on. A text holds no pointers, so its block stops being a root for
+// LeakSanitizer first.
+static void tn_give_head(char *p, size_t n) {
+#ifdef _WIN32
+    VirtualFree(p, n, MEM_DECOMMIT);
+#elif defined(__wasi__)
+    (void)p, (void)n;
+#else
+    munmap(p, n);
+#endif
+}
+static void tn_give_rest(char *p, size_t from, size_t n) {
+#if defined(_WIN32) || defined(__wasi__)
+    (void)from;
+    tn_unmap(p, n);
+#else
+    if (from < n) munmap(p + from, n - from);
+#endif
+}
+// split(s, sep) of a long text that only this call sees, such as `split(read_file(p), "\n")` (cgen.rs): the same as
+// tn_split then tn_drop_text, but the pages of s that the pieces have passed go back to the system on the way, so that
+// the text and all its pieces are never in memory at once. s is only read through d and len: its first page goes too.
+TN tn_arr *tn_split_drop(tn_str *s, tn_str *sep, int64_t line) {
+    tn_bigrec *r = 0;
+    if (s->len >= (int64_t)(4 * TN_BIG) && !tn_frozen(s)) {
+        int k = 0;
+        for (tn_bigrec *q = tn_bigs; q && k < 64; q = q->next, k++)
+            if (q->owner == (void *)s && TN_OWN_BLOCK(q)) { r = q; break; }
+    }
+    if (!r) {
+        tn_arr *a = tn_split(s, sep, line);
+        tn_drop_text(s);
+        return a;
+    }
+    if (sep->len == 0) tn_panic(12, line, 0, 0);
+    char *base = (char *)s;
+    const char *d = s->d;
+    int64_t len = s->len, size = -r->size;
+#if !defined(_WIN32) && !defined(__wasi__)
+    TN_UNROOT(base, tn_round((size_t)size));
+#endif
+    size_t gone = 0, step = 4 * TN_BIG;
+    tn_arr *a = tn_arr_new(0, sizeof(tn_str *), line);
+    for (int64_t i = 0;;) {
+        const char *p = sep->len == 1 ? memchr(d + i, sep->d[0], (size_t)(len - i)) : tn_memmem_fast(d + i, (size_t)(len - i), sep->d, (size_t)sep->len);
+        int64_t k = p ? p - d : -1, e = k < 0 ? len : k;
+        if (a->len == a->cap) tn_grow(a, sizeof(tn_str *));
+        ((tn_str **)a->p)[a->len++] = tn_mk(d + i, e - i);
+        if (k < 0) break;
+        i = k + sep->len;
+        size_t done = (size_t)(d + i - base) / step * step;
+        if (done > gone) { tn_give_head(base + gone, done - gone); gone = done; }
+    }
+    tn_text_gone(s, r);
+    tn_give_rest(base, gone, tn_round((size_t)size));
+    tn_lim_give(size);
+    r->size = TN_GONE;
+    r->owner = 0;
+    return a;
+}
 // s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
     tn_map *m = tn_alloc(sizeof(tn_map));
     memset(m, 0, sizeof *m);
     int64_t cap = TN_MAP_FIRST;
     while (cap < n) cap *= 2;
-    if (n) tn_map_grow(m, cap);
+    if (n) tn_map_grow_rs(m, cap, 0, 0, 0);
     return m;
 }
 // address of the value, or null
 TN void *tn_map_find(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return 0;
     int64_t i = tn_probe(m, k, s, tn_hash(k, s));
-    return i < 0 ? 0 : &m->e[(uint32_t)m->idx[i] - 1].val;
+    return i < 0 ? 0 : &m->e[i].val;
 }
 TN void *tn_map_at(tn_map *m, int64_t k, int64_t s, int64_t line) {
     void *p = tn_map_find(m, k, s);
@@ -4100,26 +4574,29 @@ static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int6
     int64_t i = -1;
     if (m->cap) {
         i = tn_probe(m, k, s, h);
-        if (i >= 0) return &m->e[(uint32_t)m->idx[i] - 1].val;
+        if (i >= 0) return &m->e[i].val;
     }
     if (m->n == m->cap) {
-        tn_map_grow_rs(m, m->cap ? m->cap * 2 : TN_MAP_FIRST, rs);
+        tn_map_grow_rs(m, m->cap ? m->cap * 2 : TN_MAP_FIRST, rs, s, 0);
         i = tn_probe(m, k, s, h);
     }
-    tn_ent *e = &m->e[m->n++];
-    m->idx[~i] = (uint64_t)h << 32 | (uint64_t)m->n;
+    uint64_t j = (uint64_t)~i;
+    if (m->pos) m->pos[j] = (uint32_t)m->n;
+    m->ord[m->n++] = (uint32_t)j;
     m->len++;
-    e->key = k;
-    return &e->val;
+    if (!k) m->zs = (uint32_t)j + 1; // s == 1 has no null key
+    m->e[j].key = k;
+    return &m->e[j].val;
 }
 TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k, s, 0); }
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
+TN tn_str *tn_keep_ks(tn_str *x, tn_side *s);
 TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
     if (s == 1) {
         void *p = tn_map_find(m, k, s);
         if (p) return p;
-        k = (int64_t)tn_keep_str((tn_str *)k, a);
+        k = (int64_t)tn_keep_ks((tn_str *)k, a);
     }
     if (m->n != m->cap) return tn_map_put(m, k, s);
     a = tn_home(m, a); // m may be younger than the arena below a: its entries go where it is
@@ -4149,6 +4626,12 @@ static int tn_young_in(const void *p, tn_side *s) {
         if (in) return 1;
     }
     return 0;
+}
+// the same since the loop began that has s, also while s is lent to a loop of a function it called (tn_side_enter_ks)
+static int tn_young_own(const void *p, tn_side *s) {
+    if (!s->by) return tn_young_in(p, s);
+    tn_side own = { .chunk = s->chunk, .cur0 = s->cur1, .chunk0 = s->chunk1 };
+    return tn_young_in(p, &own);
 }
 // Notes p for the start of the next round: a block of 4 * what bytes, or with bit 0 of `what` set a value whose shape
 // is at what - 1 (shapes are static int32_t data, so bit 0 of their address is free)
@@ -4187,7 +4670,7 @@ static void *tn_reuse(tn_side *s, int64_t n) {
     TN_UNPOISON(p, n);
     return p;
 }
-TN_COLD static void tn_side_round_slow(tn_side *s);
+TN_COLD TN_FAR void tn_side_round_slow(tn_side *s);
 TN_INLINE void tn_side_round(tn_side *s) { if (__builtin_expect(s->np != 0, 0)) tn_side_round_slow(s); }
 // tn_side_enter for a loop whose stores free what they replace
 TN void tn_side_enter_f(tn_side *s) { tn_side_enter(s); s->f = TN_FREES_ON; }
@@ -4203,7 +4686,7 @@ TN void tn_side_enter_ks(tn_side *s, tn_side *ks) {
     s->over = ks;
 }
 // at the start of each round: what earlier rounds freed can be used again
-TN_COLD static void tn_side_round_slow(tn_side *s) {
+TN_COLD TN_FAR void tn_side_round_slow(tn_side *s) {
     tn_frees *f = s->f;
     if (s->over && s->over->np) tn_side_round_slow(s->over);
     s->np = 0;
@@ -4238,8 +4721,10 @@ static int tn_unbig(tn_side *s, void *owner) {
 }
 // frees p, a value of shape d[i] (own::shape), with its parts, when this run of the loop made it
 static void tn_objc_unrec(tn_side *s, void *o);
+static void tn_handle_unrec(tn_side *s, void *h);
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
     if (i && p && d[i] == 7) { tn_objc_unrec(s, p); return; } // an objc.id: its record, not the object, is young
+    if (i && p && d[i] == 8) { tn_handle_unrec(s, p); return; } // the same for a task, channel, mutex...
     if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
     switch (d[i]) {
     case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
@@ -4266,17 +4751,18 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
         tn_map *m = p;
         int64_t box = d[i + 3];
         for (int64_t j = 0; j < m->n; j++) {
-            if (m->dead && m->dead[j]) continue;
-            if (d[i + 1]) tn_drop_v(s, (void *)m->e[j].key, (const int32_t[]){ 0, 1 }, 1, depth + 1);
-            void *v = (void *)m->e[j].val;
+            tn_ent *x = tn_map_nth(m, j);
+            if (!x) continue;
+            if (d[i + 1]) tn_drop_v(s, (void *)x->key, (const int32_t[]){ 0, 1 }, 1, depth + 1);
+            void *v = (void *)x->val;
             if (box) { if (tn_young_in(v, s)) tn_pend(s, v, box); }
             else tn_drop_v(s, v, d, d[i + 2], depth + 1);
         }
         if (m->cap) {
             tn_ent *e = m->e;
-            int64_t b = m->cap * (int64_t)sizeof(tn_ent);
+            int64_t b = (int64_t)tn_map_bytes(m->cap);
             if (!tn_unbig(s, m) && !tn_loose_drop(m, 0)) return;
-            if (b <= TN_SMALL && tn_young_in(e, s)) tn_pend(s, e, (int64_t)tn_map_block((size_t)b));
+            if (b <= TN_SMALL && tn_young_in(e, s)) tn_pend(s, e, b);
         } else if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_forget(m);
         tn_pend(s, m, sizeof(tn_map));
         return;
@@ -4291,6 +4777,358 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
     }
     case 6: tn_pend(s, p, d[i + 1]); return;
     }
+}
+// ---- delete x (spec/delete.md, src/delete.rs) ----
+// Only programs with a `delete` call these. A struct of a type that the program deletes has a tn_hd behind its fields
+// (`off` bytes from its start). Its tag and self are the box of a `T?` that holds the struct. The place of a deleted
+// struct is used again only for a struct of the same type (`kind`), so whoever still has the old address finds a
+// deleted struct or another one of its type, and never anything else.
+// The places are listed by region, as they end with it: `v[0]` is the whole arena, the others are the loops and
+// functions that free what they made (tn_del_in after their tn_mark, tn_del_round after each tn_release, tn_del_out at
+// the end). A struct made in a region takes only places of that region: one from outside would be lost when the round
+// ends, and with it the memory that delete gave back.
+// mark: TN_DELETED when it was deleted; else the lists it belongs to (tn_dels.id) and the number of the region it was made in,
+// so that tn_del need not look for its chunk. Only a hint: what it says is right while `self` is its address, or the
+// place is lost until a round ends.
+// Its tag and self stand where the box of any `T?` has them, 16 bytes in all.
+#if UINTPTR_MAX > UINT32_MAX
+typedef struct { int32_t tag; uint32_t mark; void *self; } tn_hd;
+#else // wasm32
+typedef struct { _Alignas(8) int32_t tag; void *self; uint32_t mark; } tn_hd;
+#endif
+_Static_assert(sizeof(tn_hd) == 16, "delete::MARK");
+#define TN_DELETED 0x80000000u
+#define TN_DEL_REGIONS 4095u // the last number stands for it and all above
+typedef struct { void **v; int64_t first, n, cap; } tn_dlist; // v[first..n]
+// kind: deleted structs, and the headers of deleted arrays and maps, by type; block: the small data of deleted arrays and maps, by size
+typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind, *block; int32_t nkinds, nblocks, used; } tn_dregion;
+typedef struct tn_dels { tn_dregion *v; int64_t n, cap; uint32_t id; } tn_dels; // id: in the bits of tn_hd.mark between the two
+TN_VAR uint32_t tn_dels_id;
+#define TN_HD(p, off) ((tn_hd *)((char *)(p) + (off)))
+// how many deleted structs of a type wait before the oldest is used again: `run` and `test` set it, so that a use after
+// delete meets a deleted struct and not a new one; 0 in release builds, which take the newest
+TN_VAR int64_t tn_del_wait;
+TN void tn_del_delay(int64_t n) { tn_del_wait = n; }
+static void tn_dregion_clear(tn_dregion *r) {
+    if (!r->used) return;
+    for (int32_t k = 0; k < r->nkinds; k++) r->kind[k].first = r->kind[k].n = 0;
+    for (int32_t k = 0; k < r->nblocks; k++) r->block[k].n = 0;
+    r->used = 0;
+}
+static void tn_dels_free(tn_dels *d) {
+    for (int64_t i = 0; i < d->cap; i++) {
+        for (int32_t k = 0; k < d->v[i].nkinds; k++) free(d->v[i].kind[k].v);
+        for (int32_t k = 0; k < d->v[i].nblocks; k++) free(d->v[i].block[k].v);
+        free(d->v[i].kind);
+        free(d->v[i].block);
+    }
+    free(d->v);
+    free(d);
+}
+static tn_dels *tn_dels_now(void) {
+    tn_dels *d = tn_ar.dels;
+    if (TN_LIKELY(d != 0)) return d;
+    if (!(d = calloc(1, sizeof *d)) || !(d->v = calloc(8, sizeof *d->v))) tn_panic(10, 0, 0, 0);
+    d->cap = 8; d->n = 1;
+    // no number is given twice: 0, for those after the last one, means that tn_del always looks for the chunk
+    uint32_t id = __atomic_load_n(&tn_dels_id, __ATOMIC_RELAXED);
+    while (id < TN_DELETED - (TN_DEL_REGIONS + 1) && !__atomic_compare_exchange_n(&tn_dels_id, &id, id + TN_DEL_REGIONS + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    d->id = id < TN_DELETED - (TN_DEL_REGIONS + 1) ? id + TN_DEL_REGIONS + 1 : 0;
+    return tn_ar.dels = d;
+}
+// after tn_mark: a region begins; gives its number for the functions below
+TN int64_t tn_del_in(void) {
+    tn_dels *d = tn_dels_now();
+    if (d->n == d->cap) {
+        tn_dregion *v = realloc(d->v, (size_t)d->cap * 2 * sizeof *v);
+        if (!v) tn_panic(10, 0, 0, 0);
+        memset(v + d->cap, 0, (size_t)d->cap * sizeof *v);
+        d->v = v; d->cap *= 2;
+    }
+    tn_dregion *r = &d->v[d->n];
+    r->mark = tn_cur; r->chunk = tn_now_chunk; r->side = tn_sides; r->frame = __builtin_frame_address(0);
+    return d->n++;
+}
+// region i and those in it end: their places are gone
+TN void tn_del_out(int64_t i) {
+    tn_dels *d = tn_ar.dels;
+    while (d->n > i) tn_dregion_clear(&d->v[--d->n]);
+}
+// how many regions there are, for tn_del_out
+TN int64_t tn_del_depth(void) { return tn_dels_now()->n; }
+TN void tn_del_round(int64_t i) { tn_del_out(i); tn_ar.dels->n = i + 1; }
+// The same for memory that the runtime itself frees, for programs with and without `delete`: gives -1 without, and
+// then all lists end that came since.
+TN int64_t tn_del_open(void) { return tn_ar.dels ? tn_del_in() : -1; }
+TN void tn_del_close(int64_t i) {
+    if (!tn_ar.dels) return;
+    tn_del_out(i < 0 ? 0 : i);
+    if (i < 0) tn_ar.dels->n = 1;
+}
+// after an error that was caught: the regions of the functions it left (their frames lie below)
+static void tn_dels_back(const char *frame) {
+    tn_dels *d = tn_ar.dels;
+    while (d->n > 1 && d->v[d->n - 1].frame < frame) tn_dregion_clear(&d->v[--d->n]);
+}
+// the region that p is in, or null: not in this arena
+static tn_dregion *tn_del_region(const void *p) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = d->n - 1;
+    for (tn_chunk *c = tn_now_chunk; c; c = c->before) {
+        int in = (const char *)p > (const char *)c && (const char *)p < c->end;
+        for (; i > 0 && d->v[i].chunk == c; i--) if (in && (const char *)p >= d->v[i].mark) return &d->v[i];
+        if (in) return &d->v[i];
+    }
+    return 0;
+}
+TN_COLD TN_FAR __attribute__((noreturn)) void tn_deleted(int64_t line) { tn_panic(35, line, 0, 0); }
+// each use of a struct of such a type
+TN_INLINE void *tn_live(void *p, int64_t off, int64_t line) {
+    if (__builtin_expect((int32_t)TN_HD(p, off)->mark < 0, 0)) tn_deleted(line);
+    return p;
+}
+TN void *tn_live_f(void *p, int64_t off, int64_t line) { return tn_live(p, off, line); }
+// `some(p)`: the box behind the fields. A copy of a struct (for another thread, or moved by a loop) has the box of
+// the original there, so it gets one of its own.
+TN void *tn_some(tn_side *s, void *p, int64_t off) {
+    tn_hd *h = TN_HD(p, off);
+    if (TN_LIKELY(h->self == p)) return h;
+    struct { int32_t tag; void *f0; } *b = tn_alloc_in(s, sizeof *b);
+    b->tag = 0; b->f0 = p;
+    return b;
+}
+// the number of the region that is current in the arena of s (null: the current one), or -1
+static int64_t tn_del_at(const tn_dels *d, const tn_side *s) {
+    int64_t i = d->n - 1;
+    if (s) { // the region around the loop of s
+        while (i >= 0 && d->v[i].side != s) i--;
+        while (i >= 0 && d->v[i].side == s) i--;
+    }
+    return i;
+}
+// a place of this kind in region i, or null
+static void *tn_del_place(tn_dels *d, int64_t i, int64_t kind) {
+    if (i < 0 || kind >= d->v[i].nkinds) return 0;
+    tn_dlist *l = &d->v[i].kind[kind];
+    if (l->n - l->first <= tn_del_wait) return 0;
+    return tn_del_wait ? l->v[l->first++] : l->v[--l->n];
+}
+// a new struct of `off` bytes and its tn_hd, in the arena of s (null: the current one)
+TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = tn_del_at(d, s);
+    void *p = tn_del_place(d, i, kind);
+    if (p) TN_UNPOISON(p, off);
+    else p = s ? tn_alloc_in(s, off + (int64_t)sizeof(tn_hd)) : tn_alloc(off + (int64_t)sizeof(tn_hd));
+    tn_hd *h = TN_HD(p, off);
+    h->tag = 0; h->self = p;
+    h->mark = d->id | (i >= 0 && i < TN_DEL_REGIONS ? (uint32_t)i : TN_DEL_REGIONS);
+    return p;
+}
+// adds p to list k of the n lists at *v
+static void tn_dlist_add(tn_dlist **v, int32_t *n, int64_t k, void *p) {
+    if (k >= *n) {
+        tn_dlist *q = realloc(*v, (size_t)(k + 1) * sizeof *q);
+        if (!q) return; // the place stays unused
+        memset(q + *n, 0, (size_t)(k + 1 - *n) * sizeof *q);
+        *v = q; *n = (int32_t)k + 1;
+    }
+    tn_dlist *l = &(*v)[k];
+    if (l->n == l->cap && l->first > l->n / 2) {
+        memmove(l->v, l->v + l->first, (size_t)(l->n - l->first) * sizeof(void *));
+        l->n -= l->first; l->first = 0;
+    } else if (l->n == l->cap) {
+        int64_t cap = l->cap ? l->cap * 2 : 16;
+        void **q = realloc(l->v, (size_t)cap * sizeof(void *));
+        if (!q) return;
+        l->v = q; l->cap = cap;
+    }
+    l->v[l->n++] = p;
+}
+static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
+    tn_dlist_add(&r->kind, &r->nkinds, kind, p);
+    r->used = 1;
+}
+// delete p, a struct with its tn_hd at `off`
+TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
+    tn_hd *h = TN_HD(p, off);
+    if (h->mark & TN_DELETED) tn_panic(35, line, 1, 0);
+    tn_dels *d = tn_dels_now();
+    int64_t i = h->mark & TN_DEL_REGIONS;
+    tn_dregion *r = d->id && h->self == p && (h->mark & ~TN_DEL_REGIONS) == d->id && i < TN_DEL_REGIONS && i < d->n ? &d->v[i] : tn_del_region(p);
+    if (!r) {
+        int lent = 0; // made by a part of `parallel` that ended: it stays with its loan, and only gets the mark
+        for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_arena_has(&l->a, p);
+        if (!lent) tn_panic(35, line, 2, 0);
+    }
+    h->mark = TN_DELETED;
+    if (!r) return;
+    tn_del_list(r, p, kind);
+    TN_POISON(p, off); // the tn_hd stays readable
+}
+// the same for a `T?`: nothing for none
+TN void tn_del_opt(void *b, int64_t off, int64_t kind, int64_t line) {
+    if (*(int32_t *)b) return; // the box of `none` is aligned as an int32_t
+    struct { int32_t tag; void *f0; } *o = b;
+    tn_del(o->f0, off, kind, line);
+}
+// `delete xs` of an array or a map gives its data back and leaves it empty, with TN_DEAD for its data: an old reference
+// finds nothing in it, and to add something stops with FDG1035. The header is used again for an array or map of the same
+// type only (`kind`), like the place of a struct. Nobody reaches small data (in the chunks) but through the header, so
+// it serves any later array or map in its region that needs as many bytes (tn_del_grow, tn_del_map_grow).
+// The side arena s of a tn_use(s) that is not over yet, or null. While the arena below a keep loop is current, the
+// regions cannot be told from the chunks.
+static tn_side *tn_used(void) {
+    if (!tn_sides || tn_since(tn_sides->bottom + 1, 0)) return 0;
+    for (tn_side *s = tn_sides; s; s = s->up)
+        for (tn_chunk *c = s->chunk; c; c = c->before) if (c == tn_sides->bottom) return s;
+    return 0;
+}
+// n bytes that were given back in region r, or null
+static void *tn_del_block(tn_dregion *r, int64_t n) {
+    int64_t k = (n + 7) / 8;
+    if (!r || k >= r->nblocks || !r->block[k].n) return 0;
+    void *p = r->block[k].v[--r->block[k].n];
+    TN_UNPOISON(p, k * 8);
+    return p;
+}
+static void tn_del_back(void *p, int64_t n) {
+    int64_t k = (n + 7) / 8;
+    if (!k || ((uintptr_t)p & 7)) return; // (in wasm32 the items of a small array begin 12 bytes after its start)
+    tn_dregion *r = tn_del_region(p);
+    if (!r) return;
+    tn_dlist_add(&r->block, &r->nblocks, k, p);
+    r->used = 1;
+    TN_POISON(p, k * 8);
+}
+static int tn_del_grow(tn_arr *a, int64_t size) {
+    if (a->p == TN_DEAD) tn_panic(35, 0, 0, 0);
+    int64_t old = a->cap * size, n = old ? old * 2 : 4 * size;
+    void *p = a->p;
+    if (old > TN_SMALL || (old && (TN_FOREIGN(p) || tn_frozen(p))) || tn_outside(a)) return 0;
+    tn_side *used = tn_used(), *s;
+    if (used) tn_unuse(used);
+    s = tn_home(a, 0);
+    if (n > TN_SMALL) { tn_use(s); tn_grow_rs(a, size, s && s->f > TN_FREES_ON ? s : 0); tn_unuse(s); }
+    else {
+        void *q = tn_del_block(tn_del_region(a), n);
+        if (!q) q = tn_alloc_in(s, n);
+        if (old) memcpy(q, p, (size_t)old);
+        a->p = q; a->cap = (int32_t)(n / size);
+    }
+    if (old) tn_del_back(p, old);
+    if (used) tn_use(used);
+    return 1;
+}
+static int tn_del_map_grow(void *p, int64_t kind) {
+    tn_map *m = p;
+    if (m->e == TN_DEAD) tn_panic(35, 0, 0, 0);
+    int64_t cap = m->cap ? m->cap * 2 : TN_MAP_FIRST, old = m->cap ? (int64_t)tn_map_bytes(m->cap) : 0;
+    void *e = m->e, *q = 0;
+    if (old > TN_SMALL || (old && tn_frozen(e)) || m->n - m->len > m->n / 4 || tn_outside(m)) return 0;
+    tn_side *used = tn_used(), *s;
+    if (used) tn_unuse(used);
+    s = tn_home(m, 0);
+    if ((int64_t)tn_map_bytes(cap) <= TN_SMALL) q = tn_del_block(tn_del_region(m), (int64_t)tn_map_bytes(cap));
+    tn_use(s);
+    tn_map_grow_rs(m, cap, s && s->f > TN_FREES_ON ? s : 0, kind, q ? q : TN_NO_ROOM);
+    tn_unuse(s);
+    if (old) tn_del_back(e, old);
+    if (used) tn_use(used);
+    return 1;
+}
+static void tn_del_grow_on(void) {
+    if (__atomic_load_n(&tn_del_grows.map, __ATOMIC_RELAXED)) return;
+    __atomic_store_n(&tn_del_grows.arr, tn_del_grow, __ATOMIC_RELEASE);
+    __atomic_store_n(&tn_del_grows.map, tn_del_map_grow, __ATOMIC_RELEASE);
+}
+// the region of the array or map p that is deleted; null: made by a part of `parallel` that ended
+static tn_dregion *tn_del_check(void *p, int dead, int64_t line) {
+    if (dead) tn_panic(35, line, 1, 0);
+    tn_dregion *r = tn_del_region(p);
+    if (r) return r;
+    for (tn_lent *l = tn_loans; l; l = l->up) if (tn_arena_has(&l->a, p)) return 0;
+    tn_panic(35, line, 2, 0);
+}
+// before something is added to an array or map of a type that the program deletes: growth stops too, but knows no line
+TN void tn_del_alive(void *x, int64_t map, int64_t line) {
+    if ((map ? (void *)((tn_map *)x)->e : ((tn_arr *)x)->p) == TN_DEAD) tn_deleted(line);
+}
+TN_FAR void tn_del_arr(tn_arr *a, int64_t size, int64_t kind, int64_t line) {
+    tn_dregion *r = tn_del_check(a, a->p == TN_DEAD, line);
+    int64_t n = a->cap * size;
+    void *p = a->p;
+    if (n && tn_frozen(p)) tn_frozen_fault();
+    tn_del_grow_on();
+    a->len = a->cap = 0; a->p = TN_DEAD;
+    if (n && TN_FOREIGN(p)) return;
+    if (n > TN_SMALL) { tn_tmp_free(p, (size_t)n); return; } // its record still leads here, so the header is not used again
+    if (n && r) tn_del_back(p, n);
+    if (r) tn_del_list(r, a, kind);
+}
+// A map has a record from its first entry on, for its whole region (see tn_map_grow_rs): zs keeps that for the next map
+// in this place. box: the size of the values, when each is in a box of its own (a value struct), else 0.
+TN_FAR void tn_del_map(tn_map *m, int64_t box, int64_t kind, int64_t line) {
+    tn_dregion *r = tn_del_check(m, m->e == TN_DEAD, line);
+    int64_t n = m->cap ? (int64_t)tn_map_bytes(m->cap) : 0;
+    void *e = m->e;
+    if (n && tn_frozen(e)) tn_frozen_fault();
+    tn_del_grow_on();
+    if (box && r) for (int64_t j = 0; j < m->n; j++) {
+        tn_ent *x = tn_map_nth(m, j);
+        if (!x) continue;
+        tn_dlist_add(&r->block, &r->nblocks, (box + 7) / 8, (void *)(intptr_t)x->val); // as old as the map or older
+        r->used = 1;
+        TN_POISON((void *)(intptr_t)x->val, box);
+    }
+    tn_map_free(m);
+    m->zs = n || e == TN_RECORDED;
+    m->e = TN_DEAD;
+    if (!r) return;
+    if (n && n <= TN_SMALL) tn_del_back(e, n);
+    tn_del_list(r, m, kind);
+}
+// a box for a value of such a map, in the arena of s (null: the current one)
+TN void *tn_del_box(tn_side *s, int64_t n) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = tn_del_at(d, s);
+    void *p = tn_del_block(i < 0 ? 0 : &d->v[i], n);
+    return p ? p : tn_alloc_in(s, n);
+}
+// a copy of such a map gets boxes of its own
+TN tn_map *tn_del_boxes(tn_map *m, int64_t box) {
+    for (int64_t j = 0; j < m->n; j++) {
+        tn_ent *x = tn_map_nth(m, j);
+        if (x) x->val = (int64_t)(intptr_t)memcpy(tn_del_box(0, box), (void *)(intptr_t)x->val, (size_t)box);
+    }
+    return m;
+}
+// a new array or map of a type that the program deletes, in the arena of s (null: the current one)
+TN_FAR tn_arr *tn_del_arr_new(tn_side *s, int64_t n, int64_t size, int64_t kind, int64_t line) {
+    int64_t b = n * size;
+    if (n < 0 || n > INT32_MAX || b > TN_SMALL) return tn_arr_new_in(s, n, size, line);
+    tn_dels *d = tn_dels_now();
+    int64_t i = tn_del_at(d, s);
+    tn_arr *a = tn_del_place(d, i, kind);
+    if (!a) a = tn_alloc_in(s, sizeof *a);
+    a->len = a->cap = (int32_t)n;
+    a->p = 0;
+    if (b && !(a->p = tn_del_block(i < 0 ? 0 : &d->v[i], b))) a->p = tn_alloc_in(s, b);
+    return a;
+}
+TN_FAR tn_map *tn_del_map_new(tn_side *s, int64_t n, int64_t kind) {
+    tn_dels *d = tn_dels_now();
+    tn_map *m = tn_del_place(d, tn_del_at(d, s), kind);
+    int recorded = m && m->zs;
+    if (!m) m = tn_alloc_in(s, sizeof *m);
+    memset(m, 0, sizeof *m);
+    if (recorded) m->e = TN_RECORDED;
+    if (n) {
+        int64_t cap = TN_MAP_FIRST;
+        while (cap < n) cap *= 2;
+        tn_use(s); tn_map_grow_rs(m, cap, 0, 0, TN_NO_ROOM); tn_unuse(s);
+    }
+    return m;
 }
 // ---- objc.id (see TN_OBJC) ----
 #if defined(__APPLE__)
@@ -4352,8 +5190,18 @@ TN void *tn_objc_take(void *o, int64_t own) {
 // the result of a callback while its region ends, see tn_cb_leave
 static void *tn_objc_hold(void *o) { tn_objc_find(); return o ? tn_objc.retain(o) : o; }
 static void tn_objc_unhold(void *o) { if (o) tn_objc.autorelease(o); }
+static void tn_objc_drop_one(void *o) { tn_objc.release(o); }
 // an autorelease pool that the current region pops when it ends (a function or a loop round that uses objc)
 TN void tn_objc_pool(void) { tn_own_big(tn_objc_push(), TN_POOL); }
+// the autorelease pool of a loop that takes objects (spec/modules/objc.md): pushed before the loop, in the region around
+// it, which pops it when it ends; tn_objc_round drains it every 64 rounds, a new pool in the same record
+TN void *tn_objc_loop(void) { return tn_own_big(tn_objc_push(), TN_POOL); }
+TN void tn_objc_round(void *rec, int64_t *n) {
+    if (++*n & 63) return;
+    tn_bigrec *r = rec;
+    tn_objc_pop(r->owner);
+    r->owner = tn_objc_push();
+}
 static void tn_objc_drop(tn_bigrec *r) {
     if (r->size == TN_OBJC) tn_objc.release(r->owner);
     else tn_objc_pop(r->owner);
@@ -4382,27 +5230,122 @@ static void tn_objc_unrec(tn_side *s, void *o) {
 #else
 static void *tn_objc_hold(void *o) { return o; }
 static void tn_objc_unhold(void *o) { (void)o; }
+static void tn_objc_drop_one(void *o) { (void)o; }
 TN void *tn_objc_push(void) { return 0; }
 TN void tn_objc_pop(void *t) { (void)t; }
 TN void *tn_objc_take(void *o, int64_t own) { (void)own; return o; }
 TN void tn_objc_pool(void) {}
+TN void *tn_objc_loop(void) { return 0; }
+TN void tn_objc_round(void *rec, int64_t *n) { (void)rec, (void)n; }
 static void tn_objc_drop(tn_bigrec *r) { (void)r; }
 TN void *tn_keep_obj(void *o, tn_side *s) { (void)s; return o; }
 static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
 #endif
 // a store into older data replaces p, a value of shape d (own::shape)
 TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
-    if (!p || (d[1] != 7 && !tn_young_in(p, s))) return;
+    if (!p || (d[1] < 7 && !tn_young_in(p, s))) return;
     if (d[1] == 1) tn_pend(s, p, 4 + ((tn_str *)p)->len); // a text never changes: no walk for its one block
     else tn_note(s, p, (intptr_t)d + TN_NOTE_VALUE);
+}
+// a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
+TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
+// ---- handles: tasks, channels, mutexes, atomics, rings (spec/concurrency.md, "Memory") ----
+// A handle is shared by all threads that have it, and counts its references. They are held by regions, as those of an
+// objc.id: the region that made it, and each region that a copy went to (tn_cp_val: arguments of a task, a message, the
+// value in a mutex), have a record in their arena, and freeing the record gives the reference back. Data of a region
+// points to a handle without counting: the region is there as long as its data. A task that runs holds itself.
+// A handle that reaches itself (a channel sent into itself) is never freed.
+enum { TN_H_ATOMIC, TN_H_CHAN, TN_H_MUTEX, TN_H_RING, TN_H_TASK };
+typedef struct tn_head { union { int64_t refs; struct tn_head *next; }; int64_t kind; } tn_head; // before the handle
+#define TN_HEAD(h) ((tn_head *)(h) - 1)
+static void tn_handle_end(void *h, int64_t kind);
+// a new one with one reference, which no region has yet
+static void *tn_handle_new(size_t n, int kind) {
+    tn_head *h = calloc(1, sizeof *h + n);
+    if (!h) tn_panic(10, 0, 0, 0);
+    h->refs = 1;
+    h->kind = kind;
+    return h + 1;
+}
+// a new one of the current region
+static void *tn_handle(size_t n, int kind) {
+    void *h = tn_handle_new(n, kind);
+    tn_own_big(h, TN_HANDLE);
+    return h;
+}
+static void tn_handle_more(void *h) { __atomic_add_fetch(&TN_HEAD(h)->refs, 1, __ATOMIC_RELAXED); }
+// Freeing a channel frees the messages in it, which may hold the last reference of the next channel: those wait in a
+// list until the first is done, so that a long chain needs no stack.
+TN_TLS(tn_head *, tn_dying, )
+#define tn_dying TN_TL(tn_dying)
+TN_TLS(int, tn_ending, )
+#define tn_ending TN_TL(tn_ending)
+static int tn_task_less(void *t);
+static void tn_handle_drop(void *h) {
+    if (TN_HEAD(h)->kind == TN_H_TASK) { if (tn_task_less(h)) return; }
+    else if (__atomic_sub_fetch(&TN_HEAD(h)->refs, 1, __ATOMIC_ACQ_REL)) return;
+    TN_HEAD(h)->next = tn_dying;
+    tn_dying = TN_HEAD(h);
+    if (tn_ending) return;
+    tn_ending = 1;
+    for (tn_head *x; (x = tn_dying);) {
+        tn_dying = x->next;
+        tn_handle_end(x + 1, x->kind);
+        free(x);
+    }
+    tn_ending = 0;
+}
+// a reference that is never given back: of a frozen value
+typedef struct tn_forever { struct tn_forever *next; void *h; } tn_forever;
+TN_VAR tn_forever *tn_forevers; // so that a leak checker sees them
+static void tn_handle_forever(void *h) {
+    tn_forever *f = malloc(sizeof *f);
+    if (!f) tn_panic(10, 0, 0, 0);
+    f->h = h;
+    f->next = __atomic_load_n(&tn_forevers, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&tn_forevers, &f->next, f, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+    tn_handle_more(h);
+}
+// one more reference, of the current region
+static void *tn_handle_take(void *h) {
+    if (!h) return h;
+    tn_own_big(h, TN_HANDLE); // first: without memory for the record nothing is counted
+    tn_handle_more(h);
+    return h;
+}
+// a handle stored into data of the arena below keep loop s: a reference of that arena
+TN void *tn_keep_handle(void *h, tn_side *s) {
+    if (!h) return h;
+    tn_use(s);
+    tn_own_big_rs(h, TN_HANDLE, s);
+    tn_unuse(s);
+    tn_handle_more(h);
+    return h;
+}
+// A store replaces h: the reference that this run of the loop kept is given back. Only the newest records are looked at,
+// so that a loop over many handles stays linear; the reference of an older one goes with its region.
+static void tn_handle_unrec(tn_side *s, void *h) {
+    int k = 0;
+    for (tn_bigrec **q = &s->bigs; *q && k < 256 && tn_young_in(*q, s); q = &(*q)->next, k++) {
+        tn_bigrec *r = *q;
+        if (r->owner != h || r->size != TN_HANDLE) continue;
+        *q = r->next;
+        tn_pend(s, r, sizeof *r);
+        tn_handle_drop(h);
+        return;
+    }
 }
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
 // (a text made before the loop began is never freed by it, so it needs no copy; one that the loop stored into the arena of
 // the caller is, see tn_side_enter_ks)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
-    if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_in(x, s->over))) return tn_keep_str_slow(x, s);
+    if (!s) return x; // a function that takes the arena of its caller, called from elsewhere
+    if (x->len <= 1 || tn_young(x, s) || tn_young_own(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_own(x, s->over))) return tn_keep_str_slow(x, s);
     return TN_OLD(x);
 }
+// a str that a function keeps in the arena s of its caller (or, called from elsewhere, below its own loop). When that loop
+// frees what is replaced, another function that it calls may free the text x, so the copy is needed here too.
+TN tn_str *tn_keep_ks(tn_str *x, tn_side *s) { return s && s->f ? tn_keep_new(x, s) : tn_keep_str(x, s); }
 // m[k] = ... for a map older than the round, in a loop that frees: the old value is freed (d its shape, or 0), a
 // new str key is a copy of its own, and data that the map outgrows is freed
 TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
@@ -4413,20 +5356,38 @@ TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int3
     }
     if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
     tn_ent *e = m->e;
-    int64_t b = m->cap * (int64_t)sizeof(tn_ent);
+    int64_t b = m->cap ? (int64_t)tn_map_bytes(m->cap) : 0;
     if (m->n == m->cap) a = tn_home(m, a); // m may be younger than the arena below a: its entries go where it is
     tn_use(a);
     p = tn_map_put_rs(m, k, s, a && a->f > TN_FREES_ON ? a : 0);
     tn_unuse(a);
-    if (a && e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, (int64_t)tn_map_block((size_t)b));
+    if (a && e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, b);
     return p;
+}
+TN void tn_map_del(tn_map *m, int64_t k, int64_t s);
+TN void tn_map_del_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d);
+// The same in a function that took the arena ks of its caller: the value it replaces is freed only when the caller
+// lets it (tn_ksd, as tn_drop_ks); ks is 0 when the function was called from elsewhere
+TN void *tn_map_put_ks(tn_map *m, int64_t k, int64_t s, tn_side *ks, int64_t ksd, const int32_t *d) {
+    if (ksd && ks && d) {
+        void *p = tn_map_find(m, k, s);
+        if (p) tn_drop_in(ks, *(void **)p, d);
+    }
+    return ks ? tn_map_put_in(m, k, s, ks) : tn_map_put(m, k, s);
+}
+// remove(m, k) there: what it takes out is freed only when the caller lets it
+TN void tn_map_del_ks(tn_map *m, int64_t k, int64_t s, tn_side *ks, int64_t ksd, const int32_t *d) {
+    if (ksd && ks) tn_map_del_drop(m, k, s, ks, d);
+    else tn_map_del(m, k, s);
 }
 // A value of shape d (own::shape) that a call made in this round, with nothing else that refers to it or a part of it:
 // it moves to the arena below the side arena s. Small blocks are copied, the data of a large array changes hands.
+// Its texts are copied without asking where they are: a copy is always safe, and with many loans of `parallel for`
+// (tn_young_lent) asking cost more than copying.
 static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     if (!i || !p || tn_frozen(p)) return p; // a frozen value, or a frozen part of a new one, is shared as it is
     switch (d[i]) {
-    case 1: return tn_keep_new(p, s);
+    case 1: return tn_keep_str_slow(p, s);
     case 2: {
         tn_arr *a = p, *r = 0;
         int64_t size = d[i + 1];
@@ -4461,8 +5422,14 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     case 4: {
         tn_map *m = p, *r = tn_map_new_in(s);
         for (int64_t j = 0; j < m->n; j++) {
-            if (m->dead && m->dead[j]) continue;
-            *(void **)tn_map_put_drop(r, m->e[j].key, d[i + 1], s, 0) = tn_made_v(s, (void *)m->e[j].val, d, d[i + 2]);
+            tn_ent *x = tn_map_nth(m, j);
+            if (!x) continue;
+            int64_t k = x->key;
+            if (d[i + 1] == 1) k = (int64_t)tn_keep_str_slow((tn_str *)k, s);
+            tn_use(s);
+            void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
+            tn_unuse(s);
+            *(void **)q = tn_made_v(s, (void *)x->val, d, d[i + 2]);
         }
         return r;
     }
@@ -4481,34 +5448,42 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     }
     return p;
 }
-TN void *tn_keep_made(void *p, tn_side *s, const int32_t *d) { return tn_made_v(s, p, d, 1); }
+// s is 0 in a function that takes the arena of its caller (tn_ks) when it was called from elsewhere: the value stays
+TN void *tn_keep_made(void *p, tn_side *s, const int32_t *d) { return s ? tn_made_v(s, p, d, 1) : p; }
 
 TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return;
     int64_t at = tn_probe(m, k, s, tn_hash(k, s));
     if (at < 0) return;
-    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = (uint64_t)at, x;
-    int64_t e = (int64_t)(uint32_t)m->idx[i] - 1;
-    // move later entries of the probe chain back, so that no marker is needed
-    for (uint64_t j = (i + 1) & mask; (x = m->idx[j]); j = (j + 1) & mask)
-        if (((j - (x >> 32)) & mask) >= ((j - i) & mask)) { m->idx[i] = x; i = j; }
-    m->idx[i] = 0;
-    m->len--;
-    if (e < m->n - 1) {
-        if (!m->dead) m->dead = calloc((size_t)m->cap, 1);
-        if (!m->dead) tn_panic(10, 0, 0, 0);
-        m->dead[e] = 1;
-        return;
+    if (!m->pos) { // the first removal: where each slot is in the order
+        m->pos = malloc((size_t)m->cap * 2 * 4);
+        if (!m->pos) tn_panic(10, 0, 0, 0);
+        for (int64_t t = 0; t < m->n; t++) if (m->ord[t] != TN_ORD_GONE) m->pos[m->ord[t]] = (uint32_t)t;
     }
-    m->n--;
-    while (m->dead && m->n && m->dead[m->n - 1]) m->dead[--m->n] = 0;
+    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = (uint64_t)at;
+    int64_t t = m->pos[i];
+    m->ord[t] = TN_ORD_GONE;
+    if (!m->e[i].key) m->zs = 0;
+    // move later slots of the probe chain back, so that no marker is needed
+    for (uint64_t j = (i + 1) & mask; !tn_map_free_at(m, j); j = (j + 1) & mask) {
+        uint64_t home = tn_hash(m->e[j].key, s) & mask;
+        if (((j - home) & mask) < ((j - i) & mask)) continue;
+        m->e[i] = m->e[j];
+        m->pos[i] = m->pos[j];
+        m->ord[m->pos[i]] = (uint32_t)i;
+        if (j + 1 == m->zs) m->zs = (uint32_t)i + 1;
+        i = j;
+    }
+    m->e[i].key = m->e[i].val = 0;
+    m->len--;
+    if (t == m->n - 1) while (m->n && m->ord[m->n - 1] == TN_ORD_GONE) m->n--;
 }
 // remove(m, k) for a map older than the round, in a loop that frees: the value (of shape d, or 0) and the str key of the
 // entry are freed
 TN void tn_map_del_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
     int64_t at = m->len ? tn_probe(m, k, s, tn_hash(k, s)) : -1;
     if (at < 0) return;
-    tn_ent e = m->e[(uint32_t)m->idx[at] - 1];
+    tn_ent e = m->e[at];
     tn_map_del(m, k, s);
     if (d) tn_drop_in(a, (void *)e.val, d);
     if (s == 1 && tn_young_in((void *)e.key, a)) tn_pend(a, (void *)e.key, 4 + ((tn_str *)e.key)->len);
@@ -4517,8 +5492,9 @@ TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
     int64_t j = 0;
     tn_arr *a = tn_arr_new(m->len, tn_size(kind), line);
     for (int64_t i = 0; i < m->n; i++) {
-        if (m->dead && m->dead[i]) continue;
-        int64_t k = m->e[i].key;
+        tn_ent *x = tn_map_nth(m, i);
+        if (!x) continue;
+        int64_t k = x->key;
         switch (kind) {
 #define TN_X(N, T, K) case K: ((T *)a->p)[j++] = (T)k; break;
         TN_INTS(TN_X)
@@ -4718,11 +5694,28 @@ TN tn_arr *tn_arr_copy(tn_arr *a, int64_t size, int64_t line) {
 }
 TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
     tn_map *r = tn_map_new(m->len);
-    for (int64_t i = 0; i < m->n; i++)
-        if (!m->dead || !m->dead[i]) { void *p = tn_map_put(r, m->e[i].key, s); memcpy(p, &m->e[i].val, 8); }
+    for (int64_t i = 0; i < m->n; i++) {
+        tn_ent *x = tn_map_nth(m, i);
+        if (x) { void *p = tn_map_put(r, x->key, s); memcpy(p, &x->val, 8); }
+    }
     return r;
 }
 
+// The keys of sort_by are an array that only the compiler made for it: once sorted, its items go back now, not
+// with its region (the next sort_by of the same data would hold both).
+static void tn_drop_keys(tn_arr *keys) {
+    if (!keys->p || keys->p == (void *)(keys + 1)) return; // small: in its chunk
+    int k = 0;
+    for (tn_bigrec *r = tn_bigs; r && k < 64; r = r->next, k++)
+        if (r->owner == (void *)keys && r->size > 0) {
+            tn_drop(r);
+            r->size = TN_GONE;
+            r->owner = 0;
+            keys->p = 0;
+            keys->len = keys->cap = 0;
+            return;
+        }
+}
 // sort_by with keys[i] as the key of a[i]: int, long, u64, float or str, stored as `kind`. An item has `size` bytes.
 TN void tn_sort_keys(tn_arr *a, int64_t size, tn_arr *keys, int64_t kind) {
     int64_t n = a->len < keys->len ? a->len : keys->len; // the key function may have changed the array
@@ -4733,6 +5726,7 @@ TN void tn_sort_keys(tn_arr *a, int64_t size, tn_arr *keys, int64_t kind) {
     tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : TN_PAIRS, .n = n, .v = m, .t = m + space / 2, .from = keys->p, .kind = kind,
                       .vals = far ? 0 : p, .size = size, .keys = kind == TN_STR ? keys->p : 0 };
     tn_sort_all(&q);
+    tn_drop_keys(keys);
     tn_pair *v = q.v;
     if (far) {
         // a place for the items in their old order; value structs (spec/values.md) may need more
@@ -4847,7 +5841,7 @@ TN_VAR int64_t tn_awake;
 // wait for what it will send.
 TN void tn_thread_new(void) {
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    tn_mt_now();
 }
 static void tn_awake_less(void);
 TN void tn_thread_lost(void) { tn_awake_less(); }
@@ -4879,10 +5873,13 @@ TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
     void *volatile sides = tn_sides_now();
     tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
+    volatile int held = tn_held_now();
+    volatile int64_t dels = tn_del_open(); // the caller frees what the call makes: no `delete` after it finds places there
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_unlock_to(held); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); tn_del_close(dels); return tn_err; }
     tn_guard = &j;
     tn_doing_now = &w;
     f(arg);
+    tn_del_close(dels);
     tn_guard = before;
     tn_doing_now = outer;
     tn_work_end(&w);
@@ -4905,8 +5902,8 @@ TN void tn_module_map_set(void *m, void *k, void *v) { *(void **)tn_map_put(m, (
 TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {
     tn_map *m = mp;
     for (int64_t at = 0; at < m->n; at++) {
-        if (m->dead && m->dead[at]) continue;
-        if (i-- == 0) { *k = (void *)m->e[at].key; *v = (void *)m->e[at].val; return 1; }
+        tn_ent *x = tn_map_nth(m, at);
+        if (x && i-- == 0) { *k = (void *)x->key; *v = (void *)x->val; return 1; }
     }
     return 0;
 }
@@ -5289,15 +6286,16 @@ TN int32_t tn_cap_take_llm(void) {
 // so a value is copied into an arena of its own on one thread and out of it on another. A descriptor of the
 // type (a str made by src/conc.rs) says what to copy:
 //   entries split by '|', the first is the type itself; others are named by their number. Each is a letter and
-//   numbers: `n S` S plain bytes, `h` a handle (shared), `s` str, `b` a box of 16 bytes (i128 in a map),
+//   numbers: `n S` S plain bytes, `h` a C pointer or a job graph (shared), `s` str, `b` a box of 16 bytes (i128 in a map),
 //   `a S T` array of items of S bytes, `m K T` map (K as in tn_map_put), `r Z N (o t)*` struct of Z bytes with
 //   N fields to copy, `e V (Z N (o t)*)*` enum with V variants (Z 0: a variant without values, which is static),
 //   `q` an objc.id: the same object, owned by the region that the copy is in,
+//   `k` a task, channel, mutex, atomic, atomics or ring: the same one, with a reference of the region of the copy,
 //   `f` a function value: its own descriptor lies behind the address of its code (`describe` in src/conc.rs),
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
 // in its own arena (tn_own_big with size TN_LOAN), so that a release there frees it like a big block.
-static void tn_arena_get(tn_arena *a) { a->cur = tn_cur; a->end = tn_end; a->chunk = tn_now_chunk; a->bigs = tn_bigs; a->loans = tn_loans; }
+static void tn_arena_get(tn_arena *a) { a->cur = tn_cur; a->end = tn_end; a->chunk = tn_now_chunk; a->bigs = tn_bigs; a->loans = tn_loans; a->dels = tn_ar.dels; }
 // a = the current arena, which another thread may free from now on: a loop of this thread has no use for the entries of
 // its blocks (down to the record `until`), and they would stay for as long as the loop runs
 static void tn_arena_give(tn_arena *a, const tn_bigrec *until) {
@@ -5305,20 +6303,24 @@ static void tn_arena_give(tn_arena *a, const tn_bigrec *until) {
     for (tn_bigrec *r = a->bigs; tn_texts.n && r && r != until; r = r->next)
         if (r->owner && TN_OWN_BLOCK(r)) tn_text_gone(r->owner, r);
 }
-static void tn_arena_set(const tn_arena *a) { tn_cur = a->cur; tn_end = a->end; tn_now_chunk = a->chunk; tn_bigs = a->bigs; tn_loans = a->loans; }
+static void tn_arena_set(const tn_arena *a) { tn_cur = a->cur; tn_end = a->end; tn_now_chunk = a->chunk; tn_bigs = a->bigs; tn_loans = a->loans; tn_ar.dels = a->dels; }
 static void tn_chunk_free(tn_chunk *c) {
     size_t n = (size_t)(c->end - (char *)c);
     TN_UNPOISON(c, n);
-    if (n == (size_t)1 << 20) {
+    int k = n == (size_t)1 << 20 ? 0 : n == TN_LOAN_FIRST * 4 ? 1 : n == TN_LOAN_FIRST ? 2 : -1;
+    if (k >= 0) {
         pthread_mutex_lock(&tn_gspare_mu);
-        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED); // the loans of the next parallel code
-        if (keep) { c->before = tn_gspare; tn_gspare = c; __atomic_add_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); }
+        // for the loans of the next parallel code: as many bytes of each size, since macOS keeps what free() gets of
+        // these sizes in memory and the next loans would come on top of it
+        int most = (64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED)) * (int)(((size_t)1 << 20) / n);
+        int keep = __atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED) < most;
+        if (keep) { c->before = tn_gspare[k]; tn_gspare[k] = c; __atomic_add_fetch(&tn_gspare_n[k], 1, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;
     }
     if (n >= TN_BIG) tn_unmap(c, tn_round(n)); else free(c);
 }
-static void tn_arena_free(tn_arena *a) {
+TN_FAR void tn_arena_free(tn_arena *a) {
 #ifdef TN_ASAN
     for (tn_bigrec *r = a->bigs; r; r = r->next) {
         if (r->owner && r->size >= 0 && !tn_arena_has(a, r->owner)) tn_region_fault("at the end of a task, part or message");
@@ -5330,6 +6332,7 @@ static void tn_arena_free(tn_arena *a) {
         if (r->size == TN_LOAN) { tn_arena_free(&((tn_lent *)r->owner)->a); free(r->owner); } else tn_drop(r);
     }
     for (tn_chunk *c = a->chunk, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    if (a->dels) tn_dels_free(a->dels);
     memset(a, 0, sizeof *a);
 }
 // What copies left that a stack overflow ended: their memory, and blocks of malloc, each with the address of the next.
@@ -5355,6 +6358,7 @@ static void tn_thread_buffers(void) {
         free(f);
     }
     tn_fspare = 0;
+    tn_kept_free();
     free(tn_texts.at); tn_texts = (tn_text_table){ 0, 0, 0 }; tn_ar.text_lo = tn_ar.text_span = 0;
     tn_cstr_clear(tn_cstr_ring);
     tn_cstr_next = 0;
@@ -5375,7 +6379,7 @@ static void tn_arena_sized(tn_arena *a, size_t size) {
     tn_chunk *c = malloc(size);
     if (!c) tn_panic(10, 0, 0, 0);
     c->before = 0; c->end = (char *)c + size;
-    a->chunk = c; a->cur = (char *)(c + 1); a->end = c->end; a->bigs = 0; a->loans = 0;
+    a->chunk = c; a->cur = (char *)(c + 1); a->end = c->end; a->bigs = 0; a->loans = 0; a->dels = 0;
 }
 static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 
@@ -5383,7 +6387,7 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 // what it keeps outlives the region of the code below it. Tidy functions and loops free in it as anywhere. An arena
 // is used again by later callbacks, of any thread; nested ones take another. The keep loops of the code below (sides)
 // are not those of the callback. Large data that it makes for older arrays and maps: see tn_loose_add.
-typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees; } tn_cb;
+typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees, nheld, held_cap; void **held; int64_t dels; } tn_cb;
 TN_VAR pthread_mutex_t tn_cb_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_cb *tn_cb_spare;
 TN_TLS(tn_cb *, tn_cb_top, )
@@ -5404,6 +6408,7 @@ TN void tn_cb_enter(void *fn, void *ret) {
     c->sides = tn_sides; tn_sides = 0;
     __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
     c->mark = tn_mark();
+    c->dels = tn_del_open();
 }
 #ifdef TN_ASAN
 // whether p lies in an arena of the code that the callbacks of this thread interrupted
@@ -5422,13 +6427,32 @@ TN void tn_cb_frees(void *fn) {
     tn_cb *c = tn_cb_top;
     if (c && c->fn == fn) { c->frees = 1; c->fn = 0; }
 }
+// The callback is inline function fn, which keeps nothing: a reference to object o, which C gave it, until it returns, as
+// ARC has, since the callback may make the owner of o let it go. Not when Fledge code calls fn, whose caller has the
+// object: tn_cb_began ends the start of the call that C made.
+TN void tn_cb_hold(void *fn, void *o) {
+    tn_cb *c = tn_cb_top;
+    if (!o || !c || c->fn != fn) return;
+    if (c->nheld == c->held_cap) {
+        void **h = realloc(c->held, (size_t)(c->held_cap * 2 + 4) * sizeof *h);
+        if (!h) tn_panic(10, 0, 0, 0);
+        c->held = h; c->held_cap = c->held_cap * 2 + 4;
+    }
+    c->held[c->nheld++] = tn_objc_hold(o);
+}
+TN void tn_cb_began(void *fn) {
+    tn_cb *c = tn_cb_top;
+    if (c && c->fn == fn) c->fn = 0;
+}
 TN void *tn_cb_leave(void *result) {
     tn_cb *c = tn_cb_top;
     if (c->frees) {
         result = tn_objc_hold(result);
         tn_release(c->mark);
+        tn_del_close(c->dels);
         tn_objc_unhold(result);
     }
+    while (c->nheld) tn_objc_drop_one(c->held[--c->nheld]); // a dealloc may call back, with a tn_cb of its own
     if (tn_lim_max) { tn_lim_settle(); tn_end = tn_now_chunk ? tn_now_chunk->end : 0; } // the next callback may have no limit
     tn_arena_get(&c->own);
     tn_arena_set(&c->before);
@@ -5549,6 +6573,7 @@ static void tn_copies_end(int frees) {
     }
     tn_copies = 0;
 }
+static void *tn_handle_take(void *h);
 static int tn_plain(const tn_desc *d, int t) { return d->ent[t][0] == 'n' || d->ent[t][0] == 'h'; }
 // The interpreter and compiled code both store pointers in fields and arrays at their native width.
 // The runtime carries them in int64_t slots. Copy only the pointer bytes, even on wasm32.
@@ -5618,14 +6643,16 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
         tn_map *r = tn_map_new(m->len);
         if (d->memo) tn_memo_put(d->memo, v, (int64_t)r);
         for (int64_t i = 0; i < m->n; i++) {
-            if (m->dead && m->dead[i]) continue;
-            int64_t key = m->e[i].key, val = tn_plain(d, it) ? m->e[i].val : tn_cp_val(d, it, m->e[i].val);
+            tn_ent *e = tn_map_nth(m, i);
+            if (!e) continue;
+            int64_t key = e->key, val = tn_plain(d, it) ? e->val : tn_cp_val(d, it, e->val);
             if (k == 1) key = (int64_t)tn_mk(((tn_str *)key)->d, ((tn_str *)key)->len);
             *(int64_t *)tn_map_put(r, key, k) = val;
         }
         return (int64_t)r;
     }
     case 'q': return (int64_t)tn_objc_take((void *)v, 0);
+    case 'k': return (int64_t)tn_handle_take((void *)v);
     case 'r': return tn_cp_fields(d, x + 1, v);
     case 'e': {
         const int *y = x + 2;
@@ -5729,19 +6756,6 @@ static void tn_call_cl(void *cl, int n, int64_t a, int64_t b, int64_t c) {
 // What threads wait for, and finding deadlocks. tn_awake counts the threads that can go on: main, tasks that
 // do not wait, and threads of modules. A thread that sleeps takes one away, a thread that wakes another adds
 // one for it first. Who takes it to 0 found a deadlock: the main thread gets the error.
-// Channels, mutexes and atomics live until the program ends (they are small, and any thread may still use
-// one): all are in this list.
-TN_VAR pthread_mutex_t tn_handles_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
-TN_VAR void *tn_handles;
-static void *tn_handle(size_t n) {
-    void **h = calloc(1, 16 + n);
-    if (!h) tn_panic(10, 0, 0, 0);
-    pthread_mutex_lock(&tn_handles_mu);
-    *h = tn_handles;
-    tn_handles = h;
-    pthread_mutex_unlock(&tn_handles_mu);
-    return (char *)h + 16;
-}
 typedef struct tn_waiter {
     struct tn_waiter *next, *all;
     pthread_cond_t cv;
@@ -5867,7 +6881,7 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     tn_start *s = malloc(sizeof *s);
     if (!s) return 0;
     s->f = f; s->arg = arg;
-    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    tn_mt_now();
     HANDLE h = CreateThread(0, tn_stack_size(), tn_thread_start, s, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
     if (!h) { free(s); return 0; }
     CloseHandle(h);
@@ -5887,7 +6901,7 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, tn_stack_size());
-    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    tn_mt_now();
     int r = pthread_create(&t, &at, f, arg);
     pthread_attr_destroy(&at);
     return r == 0;
@@ -5923,6 +6937,7 @@ static void tn_mx_free(tn_mx *m) {
     tn_wake(&m->w, 0);
     pthread_mutex_unlock(&m->mu);
 }
+static int tn_held_now(void) { return tn_held_n; }
 static void tn_unlock_to(int n) {
     while (tn_held_n > n) { tn_held_n--; if (tn_held_n < 64) tn_mx_free(tn_held[tn_held_n]); }
 }
@@ -5988,6 +7003,8 @@ static void tn_mutex_init(pthread_mutex_t *mu) {
 // Save and restore it when a waiting thread helps an unrelated group.
 TN_TLS(int *, tn_stop_request, )
 #define tn_stop_request TN_TL(tn_stop_request)
+TN_TLS(int, tn_fnest, ) // parallel for loops around this code that became groups
+#define tn_fnest TN_TL(tn_fnest)
 typedef struct tn_group {
     int *stop_request;
     struct tn_group *next;
@@ -5998,8 +7015,10 @@ typedef struct tn_group {
     void **each;     // closures of the lines
     int64_t take, done, stop; // atomic: next part, parts done, first part that failed (or parts)
     int users;       // atomic: threads that may still take parts
-    int nest;        // of `parallel { }` blocks around the lines
+    int nest;        // of `parallel { }` blocks around the lines, or of parallel for loops around the loop
     int64_t spread;  // parts of a loop are taken spread over the range: the first `spread` ones lie that far apart
+    struct tn_stretch { int64_t next; char pad[56]; } *stretches; // with spread: the next part of each stretch, atomic
+    int arrived;     // atomic: threads that took a part, which gives each its own stretch
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
     void *graph;     // a job graph: each part runs a job that is ready (tn_job_part)
@@ -6052,7 +7071,11 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
         return e;
     }
     int64_t a = tn_part_bound(g, p), b = tn_part_bound(g, p + 1);
-    return tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
+    int before = tn_fnest;
+    tn_fnest = g->nest + 1;
+    char *e = tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
+    tn_fnest = before;
+    return e;
 }
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
 // in a loan arena; parts that keep nothing give their memory back at once. A thread other than the owner is a
@@ -6068,15 +7091,33 @@ static void tn_work_on(tn_group *g) {
     int *previous_request = tn_stop_request;
     tn_stop_request = g->stop_request;
     tn_in_part++;
+    int at = -1; // the stretch this thread takes from
     for (;;) {
-        int64_t p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
-        if (p >= g->parts) break;
-        if (g->spread) p = p % g->spread * (g->parts / g->spread) + p / g->spread;
+        int64_t p = -1;
+        if (g->stretches) {
+            // the parts of its own stretch in order, then those of the others: a thread stays in its own pages
+            int64_t per = g->parts / g->spread;
+            if (at < 0) at = __atomic_fetch_add(&g->arrived, 1, __ATOMIC_RELAXED) % (int)g->spread;
+            for (int64_t k = 0; k < g->spread && p < 0; k++) {
+                int64_t q = __atomic_load_n(&g->stretches[at].next, __ATOMIC_RELAXED) < per ? __atomic_fetch_add(&g->stretches[at].next, 1, __ATOMIC_RELAXED) : per;
+                if (q < per) p = at * per + q;
+                else at = (int)((at + 1) % g->spread);
+            }
+            if (p < 0) break;
+            __atomic_add_fetch(&g->take, 1, __ATOMIC_RELAXED); // for tn_take
+        } else {
+            p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
+            if (p >= g->parts) break;
+        }
         char *err = 0;
         if (p < __atomic_load_n(&g->stop, __ATOMIC_RELAXED)) {
             if (g->keeps && !own) {
                 // small at first: many parts of deep recursion keep little, and malloc keeps small blocks for reuse
-                if (!loan.chunk) tn_arena_sized(&loan, 64 << 10);
+                if (!loan.chunk) {
+                    tn_chunk *c = tn_gspare_take(2);
+                    if (c) { c->before = 0; loan.chunk = c; loan.cur = (char *)(c + 1); loan.end = c->end; loan.bigs = 0; loan.loans = 0; loan.dels = 0; }
+                    else tn_arena_sized(&loan, TN_LOAN_FIRST);
+                }
                 tn_arena_get(&mine);
                 tn_bigrec *before = loan.bigs;
                 tn_arena_set(&loan);
@@ -6088,8 +7129,10 @@ static void tn_work_on(tn_group *g) {
                 loaned = 1;
             } else if (!g->keeps) {
                 char *m = tn_mark();
+                int64_t dels = tn_del_open();
                 err = tn_part_guarded(g, p);
                 tn_release(m);
+                tn_del_close(dels);
             } else err = tn_part_guarded(g, p);
         }
         if (err) {
@@ -6221,6 +7264,13 @@ static void tn_group_run(tn_group *g) {
     if (g->accs) { free(g->accs[0].p); free(g->accs); } // the sums of tn_par_for: what catches the error goes on
     tn_reraise(g->err, 0);
 }
+// items lo to hi-1 of a parallel for on this thread; their sums go to acc, or are added to it when `add`
+static void tn_par_more(void *cl, int64_t lo, int64_t hi, tn_arr *acc, tn_arr *more, int add) {
+    if (!add || !acc) { tn_call_cl(cl, 3, lo, hi, (int64_t)acc); return; }
+    memset(more->p, 0, (size_t)more->len * 8);
+    tn_call_cl(cl, 3, lo, hi, (int64_t)more);
+    for (int64_t k = 0; k < acc->len; k++) ((int64_t *)acc->p)[k] = (int64_t)((uint64_t)((int64_t *)acc->p)[k] + (uint64_t)((int64_t *)more->p)[k]);
+}
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     __int128 n = (__int128)hi - lo;
@@ -6230,24 +7280,61 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     int serial = keeps >> 2;
     keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
     // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
-    int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
-    if (one) {
-        tn_arr *acc = nred ? tn_arr_new(nred, 8, 0) : 0;
+    // In a part while no thread is idle, a loop runs here whole, unless it is one of the first log2(threads) + 6
+    // levels of nested loops: those become groups all the same, which threads take as they end their parts (an
+    // irregular tree of nested loops, bench/parallel utree, was 13% slower on 4 threads when they ran here whole;
+    // with 3 levels more than parallel { } has, as good as C++ with oneTBB)
+    int split = 6;
+    for (int64_t t = threads - 1; t > 0; t >>= 1) split++;
+    int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && tn_fnest >= split && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
+    tn_arr *acc = 0;
+    int64_t probe_t = 0, probe_done = 0;
+    if (one || n >= 64) {
+        acc = nred ? tn_arr_new(nred, 8, 0) : 0;
         if (acc) memset(acc->p, 0, (size_t)nred * 8);
         if (n <= 0) return acc;
-        tn_call_cl(cl, 3, lo, hi, (int64_t)acc);
-        return acc;
+        if (one) { tn_call_cl(cl, 3, lo, hi, (int64_t)acc); return acc; }
+        // The first items, on this thread and timed (8, 16, ... until 10 us went by): the rest of a loop that takes
+        // less than 50 us is not worth waking other threads for (bench/jobs ecs, a frame of 64 systems of 100k cheap
+        // items each, was 3 times slower split)
+        // A call stores its sums in acc, so each call after the first gets `more` and adds them.
+        tn_arr *more = nred ? tn_arr_new(nred, 8, 0) : 0;
+        int64_t start = tn_monotonic(), t = 0, done = 0;
+        for (int64_t step = 8; done < n && t < 10000; step *= 2) {
+            int64_t to = n - done < step ? (int64_t)n : done + step;
+            tn_par_more(cl, lo + done, lo + to, acc, more, done > 0);
+            done = to;
+            t = tn_monotonic() - start;
+        }
+        lo += done; n -= done; probe_t = t; probe_done = done;
+        if (n > 0 && (unsigned __int128)t * (unsigned __int128)n < (unsigned __int128)50000 * (unsigned __int128)done) { tn_par_more(cl, lo, hi, acc, more, 1); n = 0; }
+        if (n == 0) return acc;
     }
     tn_group g;
     memset(&g, 0, sizeof g);
-    g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps;
+    g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps; g.nest = tn_fnest;
     // 8 parts a thread, 32 for a long loop: its items may differ much in cost, and the parts that are left at the end
-    // are shorter then
-    g.parts = n < threads * 8 ? n : n >= threads * 32 * 64 ? threads * 32 : threads * 8;
+    // are shorter then. A part of a short loop needs a thousand items or so to be worth taking (bench/jobs ecs: 64 loops
+    // of 100k cheap items each at a time, 3 times slower with 32 parts a thread)
+    g.parts = n < threads * 8 ? n : n >= threads * 32 * 1024 ? threads * 32 : threads * 8;
+    // Items that cost much each (mandelbrot: 150 us a row) get parts of about 100 us, so that the end of the loop
+    // waits for one short part rather than for one 8th of a thread's share (16000 rows on 4 threads: 0.63 -> 0.59 s)
+    if (probe_done && probe_t / probe_done >= 1000) {
+        int64_t want = (int64_t)((unsigned __int128)probe_t * (unsigned __int128)n / (unsigned __int128)probe_done / 100000);
+        if (want > n) want = n;
+        if (want > threads * 256) want = threads * 256;
+        want -= want % threads;
+        if (want > g.parts) g.parts = want;
+    }
     // Threads that start side by side in fresh memory wait for each other in the kernel, which gives them its
-    // pages (macOS: 4 times slower with 28 threads). So the first parts taken are the first ones of `threads`
-    // stretches of the range, the next ones the second ones of them, and so on: each thread goes on where it was
-    if (g.parts % threads == 0 && g.parts > threads) g.spread = threads;
+    // pages (macOS: 4 times slower with 28 threads). So each thread takes the parts of a stretch of its own in order,
+    // then helps with those of others (bench/parallel pmap, 100M items in fresh memory: 0.047 -> 0.031 s on 28 threads)
+    struct tn_stretch stretches[TN_PARTS];
+    if (g.parts % threads == 0 && g.parts > threads && threads <= TN_PARTS) {
+        g.spread = threads;
+        g.stretches = stretches;
+        for (int64_t k = 0; k < threads; k++) stretches[k].next = 0;
+    }
     int64_t *sums = 0;
     if (nred) {
         sums = calloc((size_t)(g.parts * nred), 8);
@@ -6260,7 +7347,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     if (nred) {
         r = tn_arr_new(nred, 8, 0);
         for (int64_t k = 0; k < nred; k++) {
-            uint64_t s = 0;
+            uint64_t s = acc ? (uint64_t)((int64_t *)acc->p)[k] : 0;
             for (int64_t p = 0; p < g.parts; p++) s += (uint64_t)sums[p * nred + k];
             ((int64_t *)r->p)[k] = (int64_t)s;
         }
@@ -6308,7 +7395,9 @@ typedef struct tn_task {
     tn_str *res_desc;
     int64_t line;
     int state;        // 0 runs, 1 done, 2 failed
-    int waited, told;
+    int waited, told, held; // held: failed, and the error is still to be told at the end
+    int64_t seq;
+    struct tn_task **at; // what points to it in the list of all
     int stop_request; // atomic, only the task decides how to finish
     tn_arr *res;
     char *err;
@@ -6317,6 +7406,8 @@ typedef struct tn_task {
 TN_VAR pthread_mutex_t tn_tk_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER); // of all tasks
 TN_VAR pthread_cond_t tn_tk_cv TN_INIT_SYNC(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
+TN_VAR tn_task *tn_lone; // the oldest that failed and that nothing refers to any more: only its error can be the first
+TN_VAR int64_t tn_task_seq;
 TN_VAR int tn_tk_idle;
 // Keeps the result of t, in `out`, in an arena of its own. Gives 0 or the error, as tn_run_guarded; the current arena is
 // then the one before.
@@ -6344,6 +7435,24 @@ static char *tn_task_keeps(tn_task *t, tn_desc *d, const tn_arr *out) {
     tn_arena_set(&task);
     return 0;
 }
+// The failed task t is held only for its error. Of all such tasks the oldest is told at the end; gives the one that is not
+// needed, whose reference the caller gives back. Under tn_tk_mu.
+static tn_task *tn_task_alone(tn_task *t) {
+    tn_task *gone = tn_lone && tn_lone->seq < t->seq ? t : tn_lone;
+    if (gone != t) tn_lone = t;
+    if (gone) gone->held = 0;
+    return gone;
+}
+// Gives back a reference of task x; 0 when it was the last one. Under the lock, as the task may end at the same time.
+static int tn_task_less(void *x) {
+    tn_task *t = x, *gone = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    int64_t left = __atomic_sub_fetch(&TN_HEAD(t)->refs, 1, __ATOMIC_ACQ_REL);
+    if (left == 1 && t->held) gone = tn_task_alone(t);
+    pthread_mutex_unlock(&tn_tk_mu);
+    if (gone) tn_handle_drop(gone);
+    return left != 0;
+}
 static void tn_task_body(tn_task *t) {
     tn_arena own, task;
     tn_arena_get(&own);
@@ -6367,8 +7476,16 @@ static void tn_task_body(tn_task *t) {
     t->err = err;
     t->state = err ? 2 : 1;
     tn_wake(&t->waiters, 1);
+    tn_task *gone = t;
+    if (err && !t->told) {
+        // the error of a task that nobody waits for is told at the end, and only the first one: a program that runs for
+        // long does not collect the others
+        t->held = 1;
+        gone = __atomic_load_n(&TN_HEAD(t)->refs, __ATOMIC_RELAXED) == 1 ? tn_task_alone(t) : 0;
+    }
     pthread_mutex_unlock(&tn_tk_mu);
     tn_awake_less();
+    if (gone) tn_handle_drop(gone); // a running task holds itself
 }
 static void *tn_task_thread(void *x) {
     void *alt = tn_own_thread();
@@ -6394,9 +7511,39 @@ static void *tn_task_thread(void *x) {
         if (!t) { tn_own_thread_end(alt); return 0; }
     }
 }
+// in and out of the list of all tasks, under tn_tk_mu
+static void tn_task_link(tn_task *t) {
+    t->all = tn_tasks;
+    t->at = &tn_tasks;
+    if (t->all) t->all->at = &t->all;
+    tn_tasks = t;
+}
+static void tn_task_end(tn_task *t) {
+    pthread_mutex_lock(&tn_tk_mu);
+    if (t->at) {
+        *t->at = t->all;
+        if (t->all) t->all->at = t->at;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    tn_arena_free(&t->ra);
+    free(t->err);
+}
+// Gives back the references of failed tasks whose error is told or was seen; `but` stays, its error is still read.
+static void tn_tasks_told(const tn_task *but) {
+    tn_task *gone = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    if (tn_lone && tn_lone->told) tn_lone = 0;
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->held || !t->told || t == but) continue;
+        t->held = 0;
+        t->next = gone;
+        gone = t;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    for (tn_task *t = gone, *n; t; t = n) { n = t->next; tn_handle_drop(t); }
+}
 static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line) {
-    tn_task *t = calloc(1, sizeof *t);
-    if (!t) tn_panic(10, line, 0, 0);
+    tn_task *t = tn_handle(sizeof *t, TN_H_TASK);
     t->line = line; t->res_desc = res;
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
@@ -6405,16 +7552,17 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_arena_get(&own);
     memset(&t->a, 0, sizeof t->a);
     tn_arena_set(&t->a);
-    TN_COPY(.own = &own, .d = &d, .block = t);
+    TN_COPY(.own = &own, .d = &d);
     t->cl = (void *)tn_cp_val(&d, 0, (int64_t)cl);
     TN_COPIED();
     tn_arena_give(&t->a, 0);
     tn_arena_set(&own);
     tn_desc_done(&d);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
+    tn_handle_more(t); // the task's own, while it runs
     pthread_mutex_lock(&tn_tk_mu);
-    t->all = tn_tasks;
-    tn_tasks = t;
+    t->seq = ++tn_task_seq;
+    tn_task_link(t);
     int ok = 1;
     if (tn_tk_idle > 0) {
         tn_tk_idle--;
@@ -6423,12 +7571,11 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
         *p = t;
         pthread_cond_signal(&tn_tk_cv);
     } else ok = tn_thread(tn_task_thread, t);
-    if (!ok) tn_tasks = t->all;
     pthread_mutex_unlock(&tn_tk_mu);
     if (!ok) {
         __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         tn_arena_free(&t->a);
-        free(t);
+        tn_handle_drop(t);
         tn_conc_fail("FDG1021", "the system gives no more threads for spawn", line);
     }
     return t;
@@ -6455,7 +7602,11 @@ static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
         if (tn_sleep(&t->waiters, &tn_tk_mu, "wait", line)) { pthread_mutex_unlock(&tn_tk_mu); tn_dl_raise(line); }
     }
     t->waited = 1;
+    int held = t->held;
+    t->held = 0;
+    if (tn_lone == t) tn_lone = 0;
     pthread_mutex_unlock(&tn_tk_mu);
+    if (held) tn_handle_drop(t); // the caller has a reference too
     if (t->state == 2) tn_task_error(t);
     if (!desc->len || !t->res) return 0;
     tn_desc d;
@@ -6469,20 +7620,27 @@ static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
 // at the end of main and of each test: waits for all tasks, and reports an error that no `wait` saw
 static void tn_join_all(int64_t line) {
     pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all)
-        while (!t->state && !t->told) {
-            if (tn_sleep(&t->waiters, &tn_tk_mu, "the wait for all tasks at the end", line)) {
-                for (tn_task *u = tn_tasks; u; u = u->all) u->told = 1; // these never end
-                pthread_mutex_unlock(&tn_tk_mu);
-                tn_dl_raise(line);
-            }
-        }
+    tn_task *slept = 0; // held until the walk is over: a task leaves the list when its last reference goes
+    int dead = 0;
+    for (tn_task *t = tn_tasks; t && !dead; t = t->all) {
+        if (t->state || t->told) continue;
+        tn_handle_more(t);
+        while (!t->state && !t->told && !dead) dead = tn_sleep(&t->waiters, &tn_tk_mu, "the wait for all tasks at the end", line);
+        t->next = slept;
+        slept = t;
+    }
+    if (dead) for (tn_task *u = tn_tasks; u; u = u->all) u->told = 1; // these never end
+    pthread_mutex_unlock(&tn_tk_mu);
+    for (tn_task *t = slept, *n; t; t = n) { n = t->next; tn_handle_drop(t); }
+    if (dead) tn_dl_raise(line);
+    pthread_mutex_lock(&tn_tk_mu);
     tn_task *bad = 0;
     for (tn_task *t = tn_tasks; t; t = t->all) {
         if (t->state == 2 && !t->waited && !t->told) bad = t; // the list is newest first
         t->told = 1;
     }
     pthread_mutex_unlock(&tn_tk_mu);
+    tn_tasks_told(bad);
     if (bad) tn_task_error(bad);
 }
 
@@ -6497,6 +7655,7 @@ TN int tn_tasks_over(void) {
         int over = runs == __atomic_load_n(&tn_tasks_parked, __ATOMIC_SEQ_CST);
         if (over) for (tn_task *t = tn_tasks; t; t = t->all) t->told = 1;
         pthread_mutex_unlock(&tn_tk_mu);
+        if (over) tn_tasks_told(0);
         if (over || tn_monotonic() > until) return over;
     }
 }
@@ -6542,7 +7701,7 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
         snprintf(m, sizeof m, "a channel holds 1 or more values, got %lld", (long long)n);
         tn_conc_fail("FDG1005", m, line);
     }
-    tn_chan *c = tn_handle(sizeof *c);
+    tn_chan *c = tn_handle(sizeof *c, TN_H_CHAN);
     c->ring = calloc((size_t)n, sizeof(tn_cell));
     if (!c->ring) tn_panic(10, line, 0, 0);
     tn_mutex_init(&c->mu);
@@ -6904,7 +8063,7 @@ static void tn_close(tn_chan *c, int64_t line) {
 
 // Mutexes hold a copy of their value; `lock` gives a copy to the block, the end of the block puts a copy back.
 static tn_mx *tn_mutex(tn_arr *x, const tn_str *desc) {
-    tn_mx *m = tn_handle(sizeof *m);
+    tn_mx *m = tn_handle(sizeof *m, TN_H_MUTEX);
     tn_mutex_init(&m->mu);
     tn_desc d;
     tn_desc_of(&d, desc);
@@ -7049,22 +8208,21 @@ static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
         return (int64_t)r;
     }
     case 'm': {
-        // the same entries and index: keys hash the same
+        // the same slots and order: keys hash the same. Nothing removes from it, so it needs no pos.
         tn_map *m = (tn_map *)v;
         int k = x[1], it = x[2];
         tn_map *r = tn_fz_alloc(sizeof(tn_map));
         *r = *m;
+        r->pos = 0;
         if (m->cap) {
-            r->e = tn_fz_alloc(m->cap * (int64_t)sizeof(tn_ent));
-            r->idx = tn_fz_alloc(m->cap * 16);
-            memcpy(r->idx, m->idx, (size_t)m->cap * 16);
-            r->dead = m->dead ? tn_fz_alloc(m->n) : 0;
-            if (m->dead) memcpy(r->dead, m->dead, (size_t)m->n);
+            r->e = tn_fz_alloc((int64_t)tn_map_bytes(m->cap));
+            memcpy(r->e, m->e, tn_map_bytes(m->cap));
+            r->ord = (uint32_t *)(r->e + m->cap * 2);
             for (int64_t i = 0; i < m->n; i++) {
-                r->e[i] = m->e[i];
-                if (m->dead && m->dead[i]) continue;
-                if (k == 1) r->e[i].key = (int64_t)tn_fz_str((tn_str *)m->e[i].key);
-                if (!tn_plain(d, it)) r->e[i].val = tn_fz_val(d, it, m->e[i].val);
+                if (m->ord[i] == TN_ORD_GONE) continue;
+                tn_ent *e = &r->e[m->ord[i]];
+                if (k == 1) e->key = (int64_t)tn_fz_str((tn_str *)e->key);
+                if (!tn_plain(d, it)) e->val = tn_fz_val(d, it, e->val);
             }
         }
         return (int64_t)r;
@@ -7075,6 +8233,7 @@ static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
         for (int32_t tag = *(int32_t *)v; tag > 0; tag--) y += 2 + 2 * y[1];
         return y[0] ? tn_fz_fields(d, y, v) : v;
     }
+    case 'k': tn_handle_forever((void *)v); return v;
     default: return v;
     }
 }
@@ -7128,7 +8287,7 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
 typedef struct { int64_t n; int64_t v[]; } tn_atomics;
 static tn_atomics *tn_atomics_new(int64_t n, int64_t line) {
     if (n < 0 || n > INT32_MAX) tn_panic(5, line, n, 0);
-    tn_atomics *a = tn_handle(8 + 8 * (size_t)n); // zeroed
+    tn_atomics *a = tn_handle(8 + 8 * (size_t)n, TN_H_ATOMIC); // zeroed
     a->n = n;
     return a;
 }
@@ -7162,7 +8321,7 @@ static tn_ring *tn_ring_new(int64_t n, const tn_str *desc, int64_t line) {
     }
     tn_desc d;
     tn_desc_of(&d, desc);
-    tn_ring *r = tn_handle(sizeof *r);
+    tn_ring *r = tn_handle(sizeof *r, TN_H_RING);
     r->boxed = d.ent[0][0] == 'r';
     r->size = r->boxed ? d.ent[0][1] : tn_desc_size(&d, 0);
     tn_desc_done(&d);
@@ -7172,6 +8331,27 @@ static tn_ring *tn_ring_new(int64_t n, const tn_str *desc, int64_t line) {
     if (!r->seq || !r->data) tn_panic(10, line, 0, 0);
     for (int64_t i = 0; i < n; i++) r->seq[i] = 2 * i;
     return r;
+}
+// the last reference of a handle is gone: frees what it holds; tn_handle_drop frees the block itself
+static void tn_handle_end(void *h, int64_t kind) {
+    switch (kind) {
+    case TN_H_CHAN: {
+        tn_chan *c = h;
+        tn_slot s;
+        if (c->ring && c->cap) while (tn_chan_take(c, &s, 0) > 0) tn_slot_drop(&s); // nobody else has it: these are the messages left
+        free(c->ring);
+        pthread_mutex_destroy(&c->mu);
+        return;
+    }
+    case TN_H_MUTEX: {
+        tn_mx *m = h;
+        if (m->a) { tn_arena_free(m->a); free(m->a); }
+        pthread_mutex_destroy(&m->mu);
+        return;
+    }
+    case TN_H_RING: free(((tn_ring *)h)->seq); free(((tn_ring *)h)->data); return;
+    case TN_H_TASK: tn_task_end(h); return;
+    }
 }
 // puts the item at p in; 0 when the ring is full
 static int tn_ring_put(tn_ring *r, const void *p) {
@@ -7306,7 +8486,11 @@ static void tn_g_lock(tn_graph *g) {
         while (__atomic_load_n(&g->spin, __ATOMIC_RELAXED)) tn_pause();
 }
 static void tn_g_unlock(tn_graph *g) { __atomic_store_n(&g->spin, 0, __ATOMIC_RELEASE); }
-static tn_graph *tn_graph_new(void) { return tn_handle(sizeof(tn_graph)); }
+static tn_graph *tn_graph_new(void) { // lives until the program ends
+    tn_graph *g = tn_handle_new(sizeof *g, TN_H_ATOMIC);
+    tn_handle_forever(g);
+    return g;
+}
 static int64_t tn_job_add(tn_graph *g, void *cl, const tn_str *info, tn_arr *after) {
     const char *s = info->d, *e = info->d + info->len, *semi = memchr(s, ';', (size_t)info->len);
     char *q;
@@ -7409,7 +8593,7 @@ static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int jo
         tn_reach_add(r, (void *)v, job, w);
         tn_map *m = (tn_map *)v;
         if (!tn_plain(d, x[2]))
-            for (int64_t i = 0; i < m->n; i++) if (!(m->dead && m->dead[i])) tn_reach_val(r, d, x[2], m->e[i].val, job, w);
+            for (int64_t i = 0; i < m->n; i++) { tn_ent *e = tn_map_nth(m, i); if (e) tn_reach_val(r, d, x[2], e->val, job, w); }
         return;
     }
     case 'r':
@@ -7545,8 +8729,10 @@ static void tn_job_part(tn_group *grp) {
         if (j->keeps) err = tn_run_guarded(j->cl, 0, 0, 0, 0);
         else {
             char *m = tn_mark();
+            int64_t dels = tn_del_open();
             err = tn_run_guarded(j->cl, 0, 0, 0, 0);
             tn_release(m);
+            tn_del_close(dels);
         }
     }
     if (err) {
@@ -7749,7 +8935,7 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
         return r;
     }
     case 10: tn_close((tn_chan *)a, b); return 0;
-    case 11: { int64_t *p = tn_handle(8); __atomic_store_n(p, a, __ATOMIC_SEQ_CST); return (int64_t)p; }
+    case 11: { int64_t *p = tn_handle(8, TN_H_ATOMIC); __atomic_store_n(p, a, __ATOMIC_SEQ_CST); return (int64_t)p; }
     case 12: return (int64_t)((uint64_t)__atomic_add_fetch((int64_t *)a, b, __ATOMIC_SEQ_CST));
     case 13: return __atomic_load_n((int64_t *)a, __ATOMIC_SEQ_CST);
     case 14: __atomic_store_n((int64_t *)a, b, __ATOMIC_SEQ_CST); return 0;
@@ -7817,14 +9003,14 @@ TN_TLS(const char *, tn_lib_by, ) // the exported function whose call made the c
 TN_TLS(const char *, tn_lib_fn, ) // the exported function being entered (set by its wrapper)
 #define tn_lib_fn TN_TL(tn_lib_fn)
 TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "geo_"
-typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; } tn_lib_arena;
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; struct tn_dels *dels; } tn_lib_arena;
 TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
 #define tn_lib_other TN_TL(tn_lib_other)
 static void tn_lib_swap(void) {
     tn_lib_arena a = tn_lib_other;
-    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans };
+    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans, tn_ar.dels };
     tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
-    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans;
+    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans; tn_ar.dels = a.dels;
 }
 #ifdef TN_ASAN
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
@@ -7898,6 +9084,7 @@ static void tn_lib_unbury(void) {
     if (g->kind == 0) {
         tn_chunk *c = (tn_chunk *)g->p;
         c->end = g->p + g->n;
+        TN_POISON(c + 1, c->end - (char *)(c + 1)); // as every spare chunk is
         c->before = tn_spare;
         tn_spare = c;
     } else if (g->kind == 2) tn_tmp_free(g->p, g->n);
@@ -7980,7 +9167,7 @@ TN void tn_lib_init(void) {
         tn_bytes_init();
         if (tn_lib_files) tn_set_files(tn_lib_files);
         if (tn_lib_caps) tn_caps_set(tn_lib_caps);
-        __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
+        tn_mt_now(); // host threads may print at the same time
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
 }
@@ -8041,6 +9228,7 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
             tn_lib_by = tn_lib_fn;
             tn_lib_by_gen = ++tn_lib_gen;
         } else tn_release(tn_lib_base);
+        tn_del_close(-1);
     }
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
@@ -8103,8 +9291,10 @@ TN void tn_lib_thread_end(void) {
     tn_lib_graves = 0;
     tn_lib_grave0 = 0;
     tn_release(0);
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
     tn_lib_swap();
     tn_release(0);
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
     memset(&tn_lib_other, 0, sizeof tn_lib_other);
     tn_thread_buffers();
     tn_lib_ready = 0;
@@ -8216,8 +9406,10 @@ __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { retu
 // Items of host arrays that a call sees in place (fledge_array). tn_grow copies them instead of freeing or moving
 // them. Listed per thread, from tn_views_mark until tn_views_release.
 typedef struct { const char *a, *b; } tn_span;
-TN_VAR __thread tn_span *tn_views;
-TN_VAR __thread int tn_capviews;
+TN_TLS(tn_span *, tn_views, )
+#define tn_views TN_TL(tn_views)
+TN_TLS(int, tn_capviews, )
+#define tn_capviews TN_TL(tn_capviews)
 TN void tn_view_add(const void *p, int64_t n) {
     if (!p || n <= 0) return;
     if (tn_nviews == tn_capviews) {
@@ -8323,92 +9515,264 @@ TN void tn_embed_traps(void) {
 #endif
 TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
 
-// Coroutines of embedded programs (fledge_co_new): a call that runs on a stack of its own and can stop in a host
-// function (fledge_yield) and go on later. Each has its own arena, so that what the host and other coroutines make
-// and free in between does not touch its memory; the state of the arena, the memory limit, the views and the
-// place where errors land are swapped with those of the thread at each switch.
+#endif // __wasi__
+#endif
+
+#ifndef __wasi__
+// ---- coroutines: a call that runs on a stack of its own, can stop in the middle and go on later ----
+// Two users: embedded programs (fledge_co_new, a call that waits in a host function, fledge_yield) and the event loops of
+// modules (tn_loop_begin below: a request of http.serve that waits for a socket lets its thread go on with others).
+// Each has its own arena, so that what others make and free in between does not touch its memory. The state of the thread
+// that belongs to the code that runs, not to the thread, is swapped at each switch (tn_co_swap). What is not swapped must
+// not be in use when a coroutine stops: tn_loop_can looks at that for the ones of event loops.
+#if (defined(__aarch64__) || defined(__x86_64__)) && !defined(_WIN32)
+#define TN_CO_ASM 1 // a switch of our own: swapcontext saves the signal mask with calls of the system, 1 us on macOS
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define TN_CO_TSAN 1
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define TN_CO_ASAN 1
+#endif
+#ifdef __has_feature
+#if __has_feature(thread_sanitizer)
+#define TN_CO_TSAN 1
+#endif
+#if __has_feature(address_sanitizer)
+#define TN_CO_ASAN 1
+#endif
+#endif
+#ifdef TN_CO_TSAN
+void *__tsan_get_current_fiber(void);
+void *__tsan_create_fiber(unsigned flags);
+void __tsan_destroy_fiber(void *fiber);
+void __tsan_switch_to_fiber(void *fiber, unsigned flags);
+#endif
+#ifdef TN_CO_ASAN
+void __sanitizer_start_switch_fiber(void **fake, const void *low, size_t size);
+void __sanitizer_finish_switch_fiber(void *fake, const void **low, size_t *size);
+#endif
+#ifdef TN_CO_ASM
+typedef struct { void *sp, *fp, *pc, *bx; } tn_regset;
+#endif
+typedef struct tn_loop tn_loop;
 typedef struct tn_co {
-#ifdef _WIN32
+#if defined(_WIN32)
     void *fiber, *back;
+#elif defined(TN_CO_ASM)
+    tn_regset ctx, back; // ctx first: tn_co_first finds the coroutine by its address
 #else
     ucontext_t ctx, back;
+#endif
+#ifndef _WIN32
     char *stack;
     size_t size;
 #endif
     void (*f)(void *);
     void *arg;
-    int done;
+    int done, host; // host: of an embedded program
     char *cur, *end;
     tn_chunk *chunk;
     tn_bigrec *bigs;
+    struct tn_dels *dels;
     int64_t lim_max, lim_used;
     char *lim_base;
-    sigjmp_buf jmp;
-    int catching;
-    tn_span *views;
-    int nviews, capviews;
-    tn_side *sides;
+    tn_side *sides, *ks;
+    int64_t ksd;
     tn_lent *loans;
     tn_text_table texts;
     uintptr_t text_lo, text_span;
     sigjmp_buf *guard;
-    const char *traps;
+    struct tn_copy *copies;
+    tn_str *ctext;
+    tn_tr_row *tr;
+    int32_t tr_n;
     tn_doing work, *doing; // a piece of work of its own: its transactions go on on another thread
     int64_t pools;
+#ifdef TN_LIB // only of a host
+    sigjmp_buf jmp;
+    int catching;
+    tn_span *views;
+    int nviews, capviews;
+    const char *traps;
+#endif
+#if !defined(__APPLE__) && !defined(_WIN32)
+    uintptr_t stack_lo, stack_hi;
+#endif
+#ifdef TN_CO_TSAN
+    void *tsan, *tsan_back;
+#endif
+#ifdef TN_CO_ASAN
+    void *fake, *fake_back;
+    const void *back_low;
+    size_t back_size;
+#endif
+    // of an event loop
+    tn_loop *loop;
+    int waits, got, err;           // TN_CO_*: what it waits for; the answer, and errno with it
+    int held;                      // mutexes of the thread when it began
+    int32_t want;
+    int64_t fd, due;               // due: in ns of tn_monotonic
+    struct tn_co *prev, *next;     // in the list of those that sleep, are ready or idle
+    int woken, queued;             // atomic, see tn_sleeper_wake
+    struct tn_co *remote;
 } tn_co;
 #define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
 static void tn_co_swap(tn_co *c) {
-    TN_SWAP(c->cur, tn_cur); TN_SWAP(c->end, tn_end); TN_SWAP(c->chunk, tn_now_chunk); TN_SWAP(c->bigs, tn_bigs);
+    TN_SWAP(c->cur, tn_cur); TN_SWAP(c->end, tn_end); TN_SWAP(c->chunk, tn_now_chunk); TN_SWAP(c->bigs, tn_bigs); TN_SWAP(c->dels, tn_ar.dels);
     TN_SWAP(c->lim_max, tn_lim_max); TN_SWAP(c->lim_used, tn_lim_used); TN_SWAP(c->lim_base, tn_lim_base);
+    TN_SWAP(c->sides, tn_sides); TN_SWAP(c->ks, tn_ks); TN_SWAP(c->ksd, tn_ksd); TN_SWAP(c->loans, tn_loans);
+    TN_SWAP(c->texts, tn_texts); TN_SWAP(c->text_lo, tn_ar.text_lo); TN_SWAP(c->text_span, tn_ar.text_span);
+    TN_SWAP(c->guard, tn_guard); TN_SWAP(c->doing, tn_doing_now); TN_SWAP(c->copies, tn_copies); TN_SWAP(c->ctext, tn_ctext);
+    TN_SWAP(c->tr, tn_tr); TN_SWAP(c->tr_n, tn_tr_n);
+#if !defined(__APPLE__) && !defined(_WIN32)
+    TN_SWAP(c->stack_lo, tn_stack_lo); TN_SWAP(c->stack_hi, tn_stack_hi);
+#endif
+#ifdef TN_LIB
+    if (!c->host) return; // these are of the process, or only a host sets them
     TN_SWAP(c->catching, tn_catching);
     sigjmp_buf j; memcpy(j, c->jmp, sizeof j); memcpy(c->jmp, tn_jmp, sizeof j); memcpy(tn_jmp, j, sizeof j);
     TN_SWAP(c->views, tn_views); TN_SWAP(c->nviews, tn_nviews); TN_SWAP(c->capviews, tn_capviews);
-    TN_SWAP(c->sides, tn_sides); TN_SWAP(c->loans, tn_loans);
-    TN_SWAP(c->texts, tn_texts); TN_SWAP(c->text_lo, tn_ar.text_lo); TN_SWAP(c->text_span, tn_ar.text_span);
-    TN_SWAP(c->guard, tn_guard); TN_SWAP(c->doing, tn_doing_now);
     TN_SWAP(c->traps, tn_traps);
+#endif
 }
 #undef TN_SWAP
-static void tn_co_body(tn_co *c) {
-    c->f(c->arg);
-    tn_work_end(&c->work);
-    tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
-    c->done = 1;
-}
-#ifdef _WIN32
-static void CALLBACK tn_co_start(void *p) {
-    tn_co *c = p;
-    tn_co_body(c);
-    SwitchToFiber(c->back);
-}
+#ifdef TN_CO_ASM
+// Goes on at `to` and keeps this place in `from`. The compiler saves what the clobbers name around it, so only the stack,
+// the frame pointer and the place are kept here (and rbx, which code for a shared library may not name). The new place may
+// be the start of tn_co_first(from, to): both are where the first two parameters of a function are.
+static __attribute__((noinline)) void tn_co_jump(tn_regset *from, tn_regset *to) {
+#ifdef __aarch64__
+    register tn_regset *a __asm__("x0") = from, *b __asm__("x1") = to;
+    __asm__ volatile(
+        "mov x9, sp\n\t"
+        "adr x10, 1f\n\t"
+        "stp x9, x29, [x0]\n\t"
+        "str x10, [x0, #16]\n\t"
+        "ldp x9, x29, [x1]\n\t"
+        "ldr x16, [x1, #16]\n\t"
+        "mov sp, x9\n\t"
+        "mov x30, xzr\n\t" // tn_co_first has no caller: the end of a backtrace
+        "br x16\n"
+        "1:\n\t"
+        "hint #36\n" // bti j
+        : "+r"(a), "+r"(b) :
+        : "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20", "x21", "x22",
+          "x23", "x24", "x25", "x26", "x27", "x28", "x30", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31",
+          "cc", "memory");
 #else
-static void tn_co_start(unsigned hi, unsigned lo) {
-    tn_co *c = (tn_co *)(((uintptr_t)hi << 16 << 16) | (uintptr_t)lo);
-    tn_co_body(c); // then back to c->back through uc_link
+    __asm__ volatile(
+        "leaq 1f(%%rip), %%rax\n\t"
+        "movq %%rsp, (%%rdi)\n\t"
+        "movq %%rbp, 8(%%rdi)\n\t"
+        "movq %%rax, 16(%%rdi)\n\t"
+        "movq %%rbx, 24(%%rdi)\n\t"
+        "movq (%%rsi), %%rsp\n\t"
+        "movq 8(%%rsi), %%rbp\n\t"
+        "movq 24(%%rsi), %%rbx\n\t"
+        "jmpq *16(%%rsi)\n"
+        "1:\n\t"
+        ".byte 0xf3, 0x0f, 0x1e, 0xfa\n" // endbr64
+        : "+D"(from), "+S"(to) :
+        : "rax", "rcx", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+          "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15", "cc", "memory");
+#endif
 }
 #endif
+// From inside c back to the one who resumed it.
+static void tn_co_out(tn_co *c) {
+#ifdef TN_CO_ASAN
+    __sanitizer_start_switch_fiber(&c->fake, c->back_low, c->back_size);
+#endif
+#ifdef TN_CO_TSAN
+    __tsan_switch_to_fiber(c->tsan_back, 0);
+#endif
+#if defined(_WIN32)
+    SwitchToFiber(c->back);
+#elif defined(TN_CO_ASM)
+    tn_co_jump(&c->ctx, &c->back);
+#else
+    swapcontext(&c->ctx, &c->back);
+#endif
+#ifdef TN_CO_ASAN
+    __sanitizer_finish_switch_fiber(c->fake, &c->back_low, &c->back_size);
+#endif
+}
+// A coroutine that ended runs again when it gets another f (tn_loop_run).
+__attribute__((noreturn)) static void tn_co_body(tn_co *c) {
+#ifdef TN_CO_ASAN
+    __sanitizer_finish_switch_fiber(0, &c->back_low, &c->back_size);
+#endif
+#ifdef _WIN32
+    ULONG g = 65536; // room for the exception handler after a stack overflow: each fiber has its own
+    SetThreadStackGuarantee(&g);
+#endif
+    for (;;) {
+        c->f(c->arg);
+        tn_work_end(&c->work);
+        tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
+        if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
+        c->done = 1;
+        tn_co_out(c);
+    }
+}
+#if defined(_WIN32)
+static void CALLBACK tn_co_start(void *p) { tn_co_body(p); }
+#elif defined(TN_CO_ASM)
+__attribute__((noreturn)) static void tn_co_first(tn_regset *from, tn_regset *to) { (void)from; tn_co_body((tn_co *)to); }
+#else
+static void tn_co_start(unsigned hi, unsigned lo) { tn_co_body((tn_co *)(((uintptr_t)hi << 16 << 16) | (uintptr_t)lo)); }
+#endif
 // A coroutine that will run f(arg) on a stack of `stack` bytes; null if there is no memory for it.
-TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
+static tn_co *tn_co_make(void (*f)(void *), void *arg, int64_t stack) {
     tn_co *c = calloc(1, sizeof *c);
     if (!c) return 0;
     c->f = f; c->arg = arg; c->doing = &c->work;
 #ifdef _WIN32
-    c->fiber = CreateFiber((SIZE_T)stack, tn_co_start, c);
+    c->fiber = CreateFiberEx(65536, (SIZE_T)stack, 0, tn_co_start, c); // the rest is only reserved
     if (!c->fiber) { free(c); return 0; }
 #else
-    long page = sysconf(_SC_PAGESIZE);
-    size_t size = ((size_t)stack + (size_t)page - 1) / (size_t)page * (size_t)page + (size_t)page; // and a guard page
-    char *s = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    size_t guard = page > 65536 ? page : 65536; // more than a page: a frame larger than one must not step over it
+    size_t size = ((size_t)stack + page - 1) / page * page + guard;
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_NORESERVE
+    flags |= MAP_NORESERVE; // only pages that are used count
+#endif
+    char *s = mmap(0, size, PROT_READ | PROT_WRITE, flags, -1, 0);
     if (s == MAP_FAILED) { free(c); return 0; }
-    mprotect(s, (size_t)page, PROT_NONE);
+    if (mprotect(s, guard, PROT_NONE) != 0) { munmap(s, size); free(c); return 0; } // never a stack without its end
+#ifdef MADV_NOHUGEPAGE
+    madvise(s, size, MADV_NOHUGEPAGE); // else the first call takes 2 MB
+#endif
     c->stack = s; c->size = size;
+#ifndef __APPLE__
+    c->stack_lo = (uintptr_t)s + guard; c->stack_hi = (uintptr_t)s + size;
+#endif
+#ifdef TN_CO_ASM
+    c->ctx.sp = s + size - 16;
+#ifdef __x86_64__
+    c->ctx.sp = s + size - 24; // as after a call
+#endif
+    c->ctx.pc = (void *)tn_co_first;
+#else
     getcontext(&c->ctx);
-    c->ctx.uc_stack.ss_sp = s + page;
-    c->ctx.uc_stack.ss_size = size - (size_t)page;
-    c->ctx.uc_link = &c->back;
+    c->ctx.uc_stack.ss_sp = s + guard;
+    c->ctx.uc_stack.ss_size = size - guard;
+    c->ctx.uc_link = 0;
     uintptr_t a = (uintptr_t)c;
     makecontext(&c->ctx, (void (*)(void))tn_co_start, 2, (unsigned)(a >> 16 >> 16), (unsigned)(a & 0xffffffffu));
 #endif
+#endif
+#ifdef TN_CO_TSAN
+    c->tsan = __tsan_create_fiber(0);
+#endif
+    return c;
+}
+TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
+    tn_co *c = tn_co_make(f, arg, stack);
+    if (c) c->host = 1;
     return c;
 }
 // Run c until it yields or ends; gives 1 when it has ended.
@@ -8418,12 +9782,28 @@ TN int64_t tn_co_resume(tn_co *c) {
     c->pools = tn_npools;
 #endif
     tn_co_swap(c);
+#ifdef TN_CO_ASAN
 #ifdef _WIN32
+    __sanitizer_start_switch_fiber(&c->fake_back, 0, 0);
+#else
+    __sanitizer_start_switch_fiber(&c->fake_back, c->stack, c->size);
+#endif
+#endif
+#ifdef TN_CO_TSAN
+    c->tsan_back = __tsan_get_current_fiber();
+    __tsan_switch_to_fiber(c->tsan, 0);
+#endif
+#if defined(_WIN32)
     if (!IsThreadAFiber()) ConvertThreadToFiber(0);
     c->back = GetCurrentFiber();
     SwitchToFiber(c->fiber);
+#elif defined(TN_CO_ASM)
+    tn_co_jump(&c->back, &c->ctx);
 #else
     swapcontext(&c->back, &c->ctx);
+#endif
+#ifdef TN_CO_ASAN
+    __sanitizer_finish_switch_fiber(c->fake_back, 0, 0);
 #endif
     tn_co_swap(c);
     return c->done;
@@ -8435,30 +9815,316 @@ TN int32_t tn_co_pools(tn_co *c) { return tn_npools > c->pools; }
 TN int32_t tn_co_pools(tn_co *c) { (void)c; return 0; }
 #endif
 // Inside c: back to the one who resumed it.
-TN void tn_co_yield(tn_co *c) {
-#ifdef _WIN32
-    SwitchToFiber(c->back);
-#else
-    swapcontext(&c->ctx, &c->back);
-#endif
-}
+TN void tn_co_yield(tn_co *c) { tn_co_out(c); }
 // The memory of a coroutine that has ended or never started.
 TN void tn_co_free(tn_co *c) {
     if (!c) return;
+#ifdef TN_CO_TSAN
+    __tsan_destroy_fiber(c->tsan);
+#endif
 #ifdef _WIN32
     if (c->fiber) DeleteFiber(c->fiber);
 #else
     if (c->stack) munmap(c->stack, c->size);
 #endif
+#ifdef TN_LIB
     free(c->views);
+#endif
+    free(c->tr);
     free(c->texts.at);
     free(c);
 }
-#endif // __wasi__
+
+// ---- event loops of modules ----
+// A thread of a module that runs an event loop (h_work in std/http.c) starts each piece of work with tn_loop_run, in a
+// coroutine. When code below it waits (tn_wait_fd, tn_sleeper_sleep), the coroutine sleeps and tn_loop_run gives 0; the
+// loop goes on. tn_loop_event and tn_sleeper_wake make it ready, and tn_loop_turn lets the ready ones go on. A coroutine
+// stays on its thread.
+#define TN_LOOP_STACK ((int64_t)8 << 20) // as the threads of modules; only the pages it uses are memory
+#define TN_LOOP_IDLE 64                  // ended coroutines that are kept for the next work
+#define TN_LOOP_MOST 10000               // coroutines of one thread
+enum { TN_WAIT_READ = 1, TN_WAIT_WRITE = 2 };
+enum { TN_CO_RUNS, TN_CO_FD, TN_CO_TIME, TN_CO_WAKE }; // tn_co.waits
+struct tn_loop {
+    void *u;                                                    // of the module, for its functions:
+    int32_t (*watch)(void *u, void *co, int64_t fd, int32_t want);  // tell tn_loop_event once when fd is ready; 0 and errno: cannot
+    void (*unwatch)(void *u, void *co, int64_t fd, int32_t want);   // no more: these bits did not come
+    void (*wake)(void *u);                                      // from any thread: end the wait of the loop
+    tn_co *now;                    // runs
+    tn_co *asleep, *idle, *ready, *ready_last;
+    int64_t nasleep, nidle, n;
+    int64_t rest;                  // so many of `idle` were not needed since tn_loop_tidy, the last ones
+    int64_t due;                   // no coroutine that sleeps is due before this
+    tn_co *remote;                 // atomic: woken by tn_sleeper_wake, newest first
+};
+TN_TLS(tn_loop *, tn_loop_now, )
+#define tn_loop_now TN_TL(tn_loop_now)
+TN int64_t tn_monotonic(void);
+static void tn_loop_ready(tn_loop *l, tn_co *c, int got) {
+    if (c->prev) c->prev->next = c->next; else l->asleep = c->next;
+    if (c->next) c->next->prev = c->prev;
+    l->nasleep--;
+    c->waits = TN_CO_RUNS; c->got = got;
+    c->prev = c->next = 0;
+    if (l->ready_last) l->ready_last->next = c; else l->ready = c;
+    l->ready_last = c;
+}
+// Whether the code that runs now may sleep: it is in a coroutine of a loop, and holds nothing that is the thread's.
+static tn_co *tn_loop_can(void) {
+    tn_loop *l = tn_loop_now;
+    tn_co *c = l ? l->now : 0;
+    if (!c || tn_held_n != c->held || tn_part || tn_in_part || tn_nest || tn_fnest || tn_stop_request || tn_cb_top || tn_copies || tn_ending || tn_lib_depth || tn_co_pools(c)) return 0;
+    return c;
+}
+// Stops the coroutine that runs until tn_loop_ready: gives what that got. What C code of this thread shares is put aside:
+// the text of the last error, and large texts that a call to C has (tn_cstr).
+static int tn_loop_sleep(tn_co *c, int waits, int64_t ms) {
+    tn_loop *l = c->loop;
+    tn_cstr_slot ring[TN_CSTR_SLOTS];
+    unsigned next = tn_cstr_next;
+    int rings = 0;
+    for (int i = 0; i < TN_CSTR_SLOTS; i++) rings |= tn_cstr_ring[i].p != 0;
+    if (rings) { memcpy(ring, tn_cstr_ring, sizeof ring); memset(tn_cstr_ring, 0, sizeof ring); }
+    size_t n = strlen(tn_err);
+    char *err = n ? malloc(n + 1) : 0;
+    if (err) memcpy(err, tn_err, n + 1);
+    int64_t now = tn_monotonic();
+    c->waits = waits; c->got = 0; c->err = 0;
+    c->due = ms < 0 || ms > (INT64_MAX - now) / 1000000 ? INT64_MAX : now + ms * 1000000;
+    if (c->due < l->due) l->due = c->due;
+    c->prev = 0; c->next = l->asleep;
+    if (l->asleep) l->asleep->prev = c;
+    l->asleep = c;
+    l->nasleep++;
+    tn_co_out(c);
+    if (err) { memcpy(tn_err, err, n + 1); free(err); }
+    if (rings) { tn_cstr_clear(tn_cstr_ring); memcpy(tn_cstr_ring, ring, sizeof ring); }
+    tn_cstr_next = next;
+    return c->got;
+}
+static int32_t tn_loop_wait(int64_t fd, int32_t want, int64_t ms) {
+    tn_co *c = tn_loop_can();
+    if (!c) return -2;
+    tn_loop *l = c->loop;
+    c->fd = fd; c->want = want;
+    if (want && !l->watch(l->u, c, fd, want)) return -1;
+    int got = tn_loop_sleep(c, want ? TN_CO_FD : TN_CO_TIME, ms);
+    if (got < 0) { errno = c->err; return -1; }
+    if (want & ~got) l->unwatch(l->u, c, fd, want & ~got);
+    return got & want;
+}
+// so that programs without an event loop do not have its code
+TN_VAR int32_t (*tn_wait_hook)(int64_t fd, int32_t want, int64_t ms) TN_INIT(0);
+
+TN void *tn_loop_begin(void *u, int32_t (*watch)(void *, void *, int64_t, int32_t), void (*unwatch)(void *, void *, int64_t, int32_t), void (*wake)(void *)) {
+    tn_loop *l = calloc(1, sizeof *l);
+    if (!l) return 0;
+    l->u = u; l->watch = watch; l->unwatch = unwatch; l->wake = wake; l->due = INT64_MAX;
+    tn_loop_now = l;
+    __atomic_store_n(&tn_wait_hook, tn_loop_wait, __ATOMIC_RELEASE);
+    return l;
+}
+// when no coroutine sleeps
+TN void tn_loop_end(void) {
+    tn_loop *l = tn_loop_now;
+    if (!l) return;
+    for (tn_co *c = l->idle, *n; c; c = n) { n = c->next; tn_co_free(c); }
+    tn_loop_now = 0;
+    free(l);
+}
+// Whether the ended coroutine c once used more than 512 KB of its stack (as endless recursion does): such a one is not kept,
+// as the pages would stay in use.
+#ifndef _WIN32
+#if defined(__clang__)
+__attribute__((no_sanitize("address", "thread")))
 #endif
+static int tn_co_deep(tn_co *c) {
+    if (c->size < (2 << 20)) return 0;
+    const volatile int64_t *p = (const int64_t *)(c->stack + c->size - (512 << 10));
+    int64_t any = 0;
+    for (int i = 0; i < 16; i++) any |= p[i];
+    return any != 0;
+}
+#else
+static int tn_co_deep(tn_co *c) { (void)c; return 0; }
+#endif
+static int tn_loop_go(tn_loop *l, tn_co *c) {
+    l->now = c;
+    int64_t done = tn_co_resume(c);
+    l->now = 0;
+    if (!done) return 0;
+    if (tn_co_deep(c) && !__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { l->n--; tn_co_free(c); return 1; }
+    c->next = l->idle; l->idle = c;
+    l->nidle++;
+    return 1;
+}
+// Runs f(arg) in a coroutine: 1 when it ended, 0 when it sleeps, -1 when there is no room for one more now (nothing ran).
+TN int32_t tn_loop_run(void (*f)(void *), void *arg) {
+    tn_loop *l = tn_loop_now;
+    tn_co *c = l ? l->idle : 0;
+    if (c) {
+        l->idle = c->next; c->next = 0;
+        if (--l->nidle < l->rest) l->rest = l->nidle;
+    }
+    else {
+        if (l && l->n < TN_LOOP_MOST && (c = tn_co_make(f, arg, TN_LOOP_STACK))) { c->loop = l; l->n++; }
+        else if (l && l->nasleep) return -1;
+        else { f(arg); return 1; } // on this stack: then a wait holds the thread
+    }
+    c->f = f; c->arg = arg;
+    c->done = 0; c->tr_n = 0;
+    c->work = (tn_doing){0};
+    c->held = tn_held_n;
+    return tn_loop_go(l, c);
+}
+// The fd that `co` waits for (-1: not known) is ready (got: TN_WAIT_*), or cannot be waited for (got -1, err). An event that
+// comes too late is ignored.
+TN void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err) {
+    tn_co *c = co;
+    if (c->waits != TN_CO_FD || (fd >= 0 && c->fd != fd)) return;
+    c->err = err;
+    tn_loop_ready(c->loop, c, got);
+}
+static void tn_loop_remote(tn_loop *l) {
+    if (!__atomic_load_n(&l->remote, __ATOMIC_RELAXED)) return;
+    tn_co *c = __atomic_exchange_n(&l->remote, 0, __ATOMIC_SEQ_CST), *first = 0, *n;
+    for (; c; c = n) { n = c->remote; c->remote = first; first = c; } // the oldest first
+    for (c = first; c; c = n) {
+        n = c->remote;
+        __atomic_store_n(&c->queued, 0, __ATOMIC_SEQ_CST); // from here on it may be put in the list again
+        if (c->waits == TN_CO_WAKE && __atomic_load_n(&c->woken, __ATOMIC_SEQ_CST)) tn_loop_ready(l, c, 1);
+    }
+}
+// Keeps `most` of the ended coroutines, those that ended last, and the spare chunks of about as many.
+static void tn_loop_keep(tn_loop *l, int64_t most) {
+    tn_co **p = &l->idle;
+    for (int64_t i = 0; *p && i < most; i++) p = &(*p)->next;
+    while (*p) {
+        tn_co *c = *p;
+        if (__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { p = &c->next; continue; }
+        *p = c->next;
+        l->nidle--; l->n--;
+        tn_co_free(c);
+    }
+    tn_chunk **s = &tn_spare;
+    for (int64_t i = 0; *s && i < most; i++) s = &(*s)->before;
+    for (tn_chunk *c = *s, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    *s = 0;
+}
+// About once a second: gives back what was not needed since the last time. Else each thread would keep the stacks and
+// chunks of the most requests it ever had at once.
+TN void tn_loop_tidy(void) {
+    tn_loop *l = tn_loop_now;
+    if (!l) return;
+    int64_t most = l->nidle - l->rest;
+    tn_loop_keep(l, most < 2 ? 2 : most);
+    l->rest = l->nidle;
+}
+// Lets the coroutines go on that are ready or whose time is up. Gives how many ms the loop may wait for events, at most `most`.
+TN int64_t tn_loop_turn(int64_t most) {
+    tn_loop *l = tn_loop_now;
+    if (!l) return most;
+    tn_loop_remote(l);
+    int64_t now = 0;
+    if (l->due != INT64_MAX && (now = tn_monotonic()) >= l->due) {
+        int64_t due = INT64_MAX;
+        for (tn_co *c = l->asleep, *n; c; c = n) {
+            n = c->next;
+            if (c->due <= now) tn_loop_ready(l, c, 0);
+            else if (c->due < due) due = c->due;
+        }
+        l->due = due;
+    }
+    tn_co *last = l->ready_last; // those that get ready meanwhile: in the next turn, after new events
+    for (tn_co *c = 0; c != last;) {
+        c = l->ready;
+        if (!(l->ready = c->next)) l->ready_last = 0;
+        c->next = 0;
+        tn_loop_go(l, c);
+    }
+    if (l->nidle > TN_LOOP_IDLE) tn_loop_keep(l, TN_LOOP_IDLE); // after many at once
+    if (l->ready || __atomic_load_n(&l->remote, __ATOMIC_SEQ_CST)) return 0;
+    if (l->due == INT64_MAX) return most;
+    int64_t left = (l->due - tn_monotonic() + 999999) / 1000000;
+    return left < 0 ? 0 : left < most ? left : most;
+}
+TN int64_t tn_loop_asleep(void) { tn_loop *l = tn_loop_now; return l ? l->nasleep + (l->ready != 0) : 0; }
+// For WSAPoll: the coroutine after *at (0: the first) that waits for an fd; 0 when there is none.
+TN int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want) {
+    tn_loop *l = tn_loop_now;
+    tn_co *c = *at ? ((tn_co *)*at)->next : l ? l->asleep : 0;
+    while (c && c->waits != TN_CO_FD) c = c->next;
+    if (!c) return 0;
+    *at = c; *fd = c->fd; *want = c->want;
+    return 1;
+}
+
+// ---- waiting, for the C code of standard modules ----
+// tn_wait_fd: until the socket fd is ready to be read or written (want: TN_WAIT_READ, TN_WAIT_WRITE or both), at most ms
+// (below 0: for ever). Gives what is ready, 0 when the time is up, -1 and errno when it cannot be waited for. An error or
+// the end of the connection counts as ready: the next read tells it. It may be ready for nothing: try, wait again.
+// want 0 and fd -1: only the time. In a coroutine of an event loop other work of the thread runs meanwhile, so nothing of
+// the thread may be held across it (locks, static buffers); one coroutine waits for an fd at a time, and nobody closes
+// it meanwhile. Elsewhere, and where the thread's own state is in use, it holds the thread.
+TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) {
+    int32_t (*hook)(int64_t, int32_t, int64_t) = __atomic_load_n(&tn_wait_hook, __ATOMIC_ACQUIRE);
+    if (hook) { int32_t r = hook(fd, want, ms); if (r != -2) return r; }
+    int64_t end = ms < 0 ? 0 : tn_monotonic() + (ms > INT64_MAX / 4000000 ? INT64_MAX / 4 : ms * 1000000);
+    for (;;) {
+        int64_t left = ms < 0 ? 60000 : (end - tn_monotonic() + 999999) / 1000000;
+        if (left < 0) left = 0;
+        int t = left > 60000 ? 60000 : (int)left, k;
+#ifdef _WIN32
+        if (!want) { Sleep((DWORD)t); k = 0; }
+        else {
+            struct { uintptr_t fd; short events, revents; } p = { (uintptr_t)fd, (short)((want & 1 ? 0x100 : 0) | (want & 2 ? 0x10 : 0)), 0 }; // WSAPOLLFD
+            static int (WINAPI *poll_)(void *, ULONG, int);
+            if (!poll_) poll_ = (int (WINAPI *)(void *, ULONG, int))(uintptr_t)GetProcAddress(GetModuleHandleA("ws2_32.dll"), "WSAPoll");
+            if (!poll_ || (k = poll_(&p, 1, t)) < 0 || p.revents & 4) { errno = EBADF; return -1; }
+            if (k > 0) return p.revents & 3 ? want : (p.revents & 0x300 ? 1 : 0) | (p.revents & 0x10 ? 2 : 0);
+        }
+#else
+        struct pollfd p = { .fd = want ? (int)fd : -1, .events = (short)((want & TN_WAIT_READ ? POLLIN : 0) | (want & TN_WAIT_WRITE ? POLLOUT : 0)) };
+        k = poll(&p, 1, t);
+        if (k < 0 && errno != EINTR) return -1;
+        if (k > 0 && p.revents & POLLNVAL) { errno = EBADF; return -1; }
+        if (k > 0) return p.revents & (POLLERR | POLLHUP) ? want : (p.revents & POLLIN ? TN_WAIT_READ : 0) | (p.revents & POLLOUT ? TN_WAIT_WRITE : 0);
+#endif
+        if (ms >= 0 && tn_monotonic() >= end) return 0;
+    }
+}
+// Whether tn_wait_fd would let other work run now (1), or hold the thread (0).
+TN int32_t tn_can_wait(void) { return __atomic_load_n(&tn_wait_hook, __ATOMIC_ACQUIRE) && tn_loop_can() != 0; }
+// Waiting until other code says so, for a queue that a module keeps under its own lock: s = tn_sleeper_me(), put s in the
+// queue, unlock, tn_sleeper_sleep(s, ms), lock, take s out if it is still there. Whoever wakes takes s out of the
+// queue and calls tn_sleeper_wake before it unlocks: so s cannot end while it is used.
+typedef struct tn_co tn_sleeper;
+// who runs now; null where tn_can_wait gives 0. Forgets earlier wakes.
+TN tn_sleeper *tn_sleeper_me(void) {
+    tn_co *c = tn_can_wait() ? tn_loop_can() : 0;
+    if (c) __atomic_store_n(&c->woken, 0, __ATOMIC_SEQ_CST);
+    return c;
+}
+// 1: woken, also when that was before; 0: the time is up
+TN int32_t tn_sleeper_sleep(tn_sleeper *c, int64_t ms) {
+    if (__atomic_load_n(&c->woken, __ATOMIC_SEQ_CST)) return 1;
+    return tn_loop_sleep(c, TN_CO_WAKE, ms);
+}
+TN void tn_sleeper_wake(tn_sleeper *c) {
+    tn_loop *l = c->loop;
+    __atomic_store_n(&c->woken, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_exchange_n(&c->queued, 1, __ATOMIC_SEQ_CST)) return; // its loop has not looked yet
+    tn_co *old = __atomic_load_n(&l->remote, __ATOMIC_RELAXED);
+    do c->remote = old; while (!__atomic_compare_exchange_n(&l->remote, &old, c, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED));
+    if (!old && l != tn_loop_now) l->wake(l->u);
+}
+#else // __wasi__: no second stack
+TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { (void)fd; (void)want; (void)ms; errno = ENOSYS; return -1; }
+TN int32_t tn_can_wait(void) { return 0; }
+#endif // __wasi__
 
 #ifdef TN_TLB
-// The thread-local state of programs that `build` makes on macOS (see TN_TLB): one field for each variable.
+// The thread-local state of the runtime on macOS (see TN_TLB): one field for each variable.
 struct tn_tlb {
     char f_tn_err[4096];
     jmp_buf *f_tn_part;
@@ -8475,8 +10141,13 @@ struct tn_tlb {
     char *f_tn_lim_base;
     int f_tn_lim_soft;
     tn_frees *f_tn_fspare;
+#ifdef __APPLE__
+    void *f_tn_kept;
+    size_t f_tn_kept_n;
+#endif
     tn_side *f_tn_sides;
     tn_side *f_tn_ks;
+    int64_t f_tn_ksd;
     tn_text_table f_tn_texts;
     tn_cstr_slot f_tn_cstr_ring[TN_CSTR_SLOTS];
     unsigned f_tn_cstr_next;
@@ -8498,7 +10169,11 @@ struct tn_tlb {
     tn_waiter f_tn_task_waiter;
     tn_mx *f_tn_held[64];
     int f_tn_held_n;
+    tn_head *f_tn_dying;
+    int f_tn_ending;
+    struct tn_loop *f_tn_loop_now;
     int *f_tn_stop_request;
+    int f_tn_fnest;
     int f_tn_nest;
 #ifdef __aarch64__
     tn_chan_flow f_tn_chan_local;
@@ -8519,7 +10194,13 @@ struct tn_tlb {
     char f_tn_lib_msg[4096];
     void *f_tn_lib_foreign[64];
     int f_tn_lib_gmine;
+#ifdef TN_LIB
+    int f_tn_nviews;
+    tn_span *f_tn_views;
+    int f_tn_capviews;
+#endif
     int f_tn_bad_again;
+    uint64_t f_tn_rnd[5];
 };
 TN_VAR pthread_key_t tn_thkey;
 static __attribute__((noinline, cold)) struct tn_tlb *tn_tlb_new(void) {
@@ -8533,12 +10214,24 @@ static __attribute__((noinline, cold)) struct tn_tlb *tn_tlb_new(void) {
 }
 // The block of this thread. `const`: as with `__thread`, clang may keep its address within a function; not inlined,
 // so that it stays one call that clang can keep (a call, as for `__thread` on macOS).
+// The slot of a key is read where pthread_getspecific reads it: in the thread's table of keys, which on macOS is at
+// tpidrro_el0 (ARM64) or %gs (x86-64), as in the runtime of Go; that saves the call into libpthread.
 static __attribute__((noinline, const)) struct tn_tlb *tn_tlb(void) {
-    struct tn_tlb *t = pthread_getspecific(tn_thkey);
+    struct tn_tlb *t;
+#if defined(__aarch64__)
+    uintptr_t tsd;
+    __asm__("mrs %0, tpidrro_el0" : "=r"(tsd));
+    t = ((struct tn_tlb **)(tsd & ~(uintptr_t)7))[tn_thkey];
+#elif defined(__x86_64__)
+    __asm__("movq %%gs:(,%1,8), %0" : "=r"(t) : "r"((uintptr_t)tn_thkey));
+#else
+    t = pthread_getspecific(tn_thkey);
+#endif
     return TN_LIKELY(t != 0) ? t : tn_tlb_new();
 }
 #define TN_TLA(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d { return &tn_tlb()->f_##n; }
 TN_TLA(char, tn_err, [4096])
+TN_TLA(uint64_t, tn_rnd, [5])
 TN_TLA(jmp_buf *, tn_part, )
 TN_TLA(int, tn_in_part, )
 TN_TLA(sigjmp_buf *, tn_guard, )
@@ -8553,8 +10246,13 @@ TN_TLA(int64_t, tn_lim_used, )
 TN_TLA(char *, tn_lim_base, )
 TN_TLA(int, tn_lim_soft, )
 TN_TLA(tn_frees *, tn_fspare, )
+#ifdef __APPLE__
+TN_TLA(void *, tn_kept, )
+TN_TLA(size_t, tn_kept_n, )
+#endif
 TN_TLA(tn_side *, tn_sides, )
 TN_TLA(tn_side *, tn_ks, )
+TN_TLA(int64_t, tn_ksd, )
 TN_TLA(tn_text_table, tn_texts, )
 TN_TLA(tn_cstr_slot, tn_cstr_ring, [TN_CSTR_SLOTS])
 TN_TLA(unsigned, tn_cstr_next, )
@@ -8576,7 +10274,11 @@ TN_TLA(int64_t, tn_my_task, )
 TN_TLA(tn_waiter, tn_task_waiter, )
 TN_TLA(tn_mx *, tn_held, [64])
 TN_TLA(int, tn_held_n, )
+TN_TLA(tn_head *, tn_dying, )
+TN_TLA(int, tn_ending, )
+TN_TLA(tn_loop *, tn_loop_now, )
 TN_TLA(int *, tn_stop_request, )
+TN_TLA(int, tn_fnest, )
 TN_TLA(int, tn_nest, )
 #ifdef __aarch64__
 TN_TLA(tn_chan_flow, tn_chan_local, )
@@ -8597,6 +10299,11 @@ TN_TLA(int32_t, tn_lib_code, )
 TN_TLA(char, tn_lib_msg, [4096])
 TN_TLA(void *, tn_lib_foreign, [64])
 TN_TLA(int, tn_lib_gmine, )
+#ifdef TN_LIB
+TN_TLA(int, tn_nviews, )
+TN_TLA(tn_span *, tn_views, )
+TN_TLA(int, tn_capviews, )
+#endif
 static int *tn_bad_again(void) {
     struct tn_tlb *t = pthread_getspecific(tn_thkey);
     return t ? &t->f_tn_bad_again : 0;
@@ -8605,22 +10312,14 @@ static int *tn_bad_again(void) {
 // before main and before any thread: the key (the block of a thread ends with it), and the locks of the runtime
 __attribute__((constructor)) static void tn_tlb_start(void) {
     pthread_key_create(&tn_thkey, free);
-    tn_gspare_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_pool.lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_pool.go = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_pool.ended = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_loose_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_cb_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_handles_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_dl_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_q.mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_q.work = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_q.done = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_q_once = (pthread_once_t)PTHREAD_ONCE_INIT;
-    tn_tk_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_tk_cv = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_fz_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_fz_once = (pthread_once_t)PTHREAD_ONCE_INIT;
+    // from tables: one store loop each instead of a copy of the start value for each lock, which is code
+    static pthread_mutex_t *const mus[] = {&tn_gspare_mu, &tn_pool.lock, &tn_loose_mu, &tn_cb_mu, &tn_dl_mu, &tn_q.mu, &tn_tk_mu, &tn_fz_mu};
+    static pthread_cond_t *const cvs[] = {&tn_pool.go, &tn_pool.ended, &tn_q.work, &tn_q.done, &tn_tk_cv};
+    _Pragma("clang loop unroll(disable)")
+    for (size_t i = 0; i < sizeof mus / sizeof *mus; i++) *mus[i] = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    _Pragma("clang loop unroll(disable)")
+    for (size_t i = 0; i < sizeof cvs / sizeof *cvs; i++) *cvs[i] = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_q_once = tn_fz_once = (pthread_once_t)PTHREAD_ONCE_INIT;
 }
 #endif
 #endif // TN_TLB

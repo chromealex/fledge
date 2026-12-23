@@ -9,6 +9,9 @@
 #else
 #include <dlfcn.h>
 #include <pthread.h>
+#ifndef RTLD_DEFAULT
+#define RTLD_DEFAULT ((void *)0) // glibc defines it only with _GNU_SOURCE
+#endif
 #endif
 
 // Asks libpq 17 or newer for the rows of the query in chunks of up to 256 (fewer results to make and free than one
@@ -127,14 +130,17 @@ typedef struct { uint64_t hash; int64_t number; char *sql; } pg_statement;
 typedef struct { int64_t count, cap; pg_statement e[]; } pg_statements;
 // One connection: the statements prepared on it (0: none; in malloc'd memory, since calls run in request memory
 // that is released after each request); the thread whose query holds it until its last row, else 0; in use
-typedef struct { pg_statements *names; uint64_t holder; unsigned char busy; } pg_slot;
+// what libpq connects (in the Db as well: here for closing it when the work that opened the pool is over); the work
+// that took it (tn_work_now)
+typedef struct { pg_statements *names; uint64_t holder; unsigned char busy; void *conn, *work; } pg_slot;
 // A Db can outlive close. Its handle is a number that is never reused. Waiters
 // look it up again after waking, so they do not keep the pool alive.
 typedef struct pg_pool {
     struct pg_pool *next;
     uintptr_t id;
     int64_t n, last;
-    int closed;
+    int closed, kept;        // kept: by postgres.keep, so the work that opened it does not close it
+    struct pg_queued *first, **tail; // requests that sleep until a connection is free, in order (pg_take_asleep)
     pg_slot c[];
 } pg_pool;
 
@@ -145,24 +151,59 @@ static SRWLOCK pg_mutex = SRWLOCK_INIT;
 static CONDITION_VARIABLE pg_cond = CONDITION_VARIABLE_INIT;
 static void pg_lock(void) { AcquireSRWLockExclusive(&pg_mutex); }
 static void pg_unlock(void) { ReleaseSRWLockExclusive(&pg_mutex); }
-static void pg_wait(void) { SleepConditionVariableSRW(&pg_cond, &pg_mutex, INFINITE, 0); }
-static void pg_wake(void) { WakeAllConditionVariable(&pg_cond); }
+static void pg_cond_wait(void) { SleepConditionVariableSRW(&pg_cond, &pg_mutex, INFINITE, 0); }
+static void pg_cond_wake(void) { WakeAllConditionVariable(&pg_cond); }
 static uint64_t pg_thread(void) { return (uint64_t)GetCurrentThreadId(); }
 #else
 static pthread_mutex_t pg_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t pg_cond = PTHREAD_COND_INITIALIZER;
 static void pg_lock(void) { pthread_mutex_lock(&pg_mutex); }
 static void pg_unlock(void) { pthread_mutex_unlock(&pg_mutex); }
-static void pg_wait(void) { pthread_cond_wait(&pg_cond, &pg_mutex); }
-static void pg_wake(void) { pthread_cond_broadcast(&pg_cond); }
+static void pg_cond_wait(void) { pthread_cond_wait(&pg_cond, &pg_mutex); }
+static void pg_cond_wake(void) { pthread_cond_broadcast(&pg_cond); }
 static uint64_t pg_thread(void) { return (uint64_t)(uintptr_t)pthread_self(); }
 #endif
+// Work that waits for a connection: a request in a coroutine of the event loop of http sleeps and lets the other
+// requests of its thread go on (tn_sleeper); other work holds its thread on pg_cond. All wait under pg_mutex for any
+// change of a pool and look again.
+typedef struct tn_co tn_sleeper;
+tn_sleeper *tn_sleeper_me(void);
+int32_t tn_sleeper_sleep(tn_sleeper *s, int64_t timeout_ms);
+void tn_sleeper_wake(tn_sleeper *s);
+typedef struct pg_sleeping { struct pg_sleeping *next; tn_sleeper *s; } pg_sleeping;
+static pg_sleeping *pg_sleepers;
+static void pg_wait(void) {
+    tn_sleeper *s = tn_sleeper_me();
+    if (!s) { pg_cond_wait(); return; }
+    pg_sleeping me = {pg_sleepers, s};
+    pg_sleepers = &me;
+    pg_unlock();
+    tn_sleeper_sleep(s, -1);
+    pg_lock();
+    for (pg_sleeping **at = &pg_sleepers; *at; at = &(*at)->next)
+        if (*at == &me) { *at = me.next; break; }
+}
+static void pg_wake(void) {
+    pg_cond_wake();
+    for (pg_sleeping *n = pg_sleepers; n; n = n->next) tn_sleeper_wake(n->s);
+    pg_sleepers = NULL;
+}
+void *tn_work_now(void);
+// who holds a paused query: the work (several share a thread in the event loop of http), else the thread
+static uint64_t pg_me(void) {
+    void *w = tn_work_now();
+    return w ? (uint64_t)(uintptr_t)w : pg_thread();
+}
 
 static pg_pool *pg_lookup(void *id) {
     for (pg_pool *s = pg_pools; s; s = s->next)
         if (s->id == (uintptr_t)id) return s;
     return NULL;
 }
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
+static void pg_close_left(void *p, int64_t gen);
+static pg_pool *pg_taken(void *p);
 void *fdg_postgres_slots(int64_t n) {
     if (n <= 0 || (uint64_t)n > (SIZE_MAX - sizeof(pg_pool)) / sizeof(pg_slot)) return NULL;
     pg_pool *s = calloc(1, sizeof *s + (size_t)n * sizeof *s->c);
@@ -174,9 +215,53 @@ void *fdg_postgres_slots(int64_t n) {
     s->next = pg_pools;
     pg_pools = s;
     pg_unlock();
+    tn_work_own(pg_close_left, (void *)s->id, 0);
     return (void *)s->id;
 }
-// -2: closed. -1: this thread would wait for its own queries.
+void fdg_postgres_keep_pool(void *p) {
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (s) s->kept = 1;
+    pg_unlock();
+}
+// connection i of the pool is c now
+void fdg_postgres_conn_is(void *p, int64_t i, void *c) {
+    pg_pool *s = pg_taken(p);
+    if (s) s->c[i].conn = c;
+}
+// A request in the event loop of http waits for a connection in line: fdg_postgres_give hands its connection to the
+// first one, so newer requests cannot take it first, and wakes only that one. Under pg_mutex; gives the connection,
+// -1 when this work cannot sleep (then pg_cond), -3 when woken without one (closed): look again.
+typedef struct pg_queued { struct pg_queued *next; tn_sleeper *s; int64_t got; } pg_queued;
+static int64_t pg_take_asleep(pg_pool *s) {
+    tn_sleeper *me = tn_sleeper_me();
+    if (!me) return -1;
+    pg_queued q = {NULL, me, -1};
+    if (!s->first) s->tail = &s->first;
+    *s->tail = &q;
+    s->tail = &q.next;
+    uintptr_t id = s->id;
+    pg_unlock();
+    tn_sleeper_sleep(me, -1);
+    pg_lock();
+    if (q.got >= 0) { // pg_give took it out of the line; the pool is not freed while the connection is busy
+        s->c[q.got].work = tn_work_now();
+        return q.got;
+    }
+    if ((s = pg_lookup((void *)id))) { // still in line: take it out
+        pg_queued **at = &s->first;
+        while (*at && *at != &q) at = &(*at)->next;
+        if (*at) { *at = q.next; if (!q.next) s->tail = at; }
+    }
+    return -3;
+}
+// Under pg_mutex: wakes all that wait in line, without a connection (the pool closes).
+static void pg_line_wake(pg_pool *s) {
+    for (pg_queued *q = s->first, *n; q; q = n) { n = q->next; tn_sleeper_wake(q->s); }
+    s->first = NULL;
+    s->tail = &s->first;
+}
+// -2: closed. -1: this work would wait for its own queries.
 int64_t fdg_postgres_take(void *p) {
     pg_lock();
     for (;;) {
@@ -185,13 +270,16 @@ int64_t fdg_postgres_take(void *p) {
         for (int64_t i = 0; i < s->n; i++)
             if (!s->c[i].busy) {
                 s->c[i].busy = 1;
+                s->c[i].work = tn_work_now();
                 pg_unlock();
                 return i;
             }
         int64_t mine = 0;
-        while (mine < s->n && s->c[mine].holder == pg_thread()) mine++;
+        while (mine < s->n && s->c[mine].holder == pg_me()) mine++;
         if (mine == s->n) { pg_unlock(); return -1; }
-        pg_wait();
+        int64_t got = pg_take_asleep(s);
+        if (got >= 0) { pg_unlock(); return got; }
+        if (got == -1) pg_wait();
     }
 }
 // The caller has the connection. close waits for it before freeing the pool.
@@ -256,6 +344,7 @@ _Bool fdg_postgres_closed(void *p, int64_t tx) {
     pg_pool *s = pg_lookup(p);
     if (!s || s->closed) { pg_unlock(); return 0; }
     s->closed = 1;
+    pg_line_wake(s);
     pg_wake();
     for (;;) {
         int active = 0;
@@ -272,7 +361,58 @@ _Bool fdg_postgres_closed(void *p, int64_t tx) {
     *link = s->next;
     pg_unlock();
     free(s);
+    tn_work_closed(p, 0);
     return 1;
+}
+#ifdef _WIN32
+// A function of a library the process has loaded (as dlsym(RTLD_DEFAULT) elsewhere): native.rs loads the library by
+// its file name, which differs between builds of it (libsqlite3-0.dll, libpq.dll), so every loaded module is asked.
+__declspec(dllimport) BOOL WINAPI K32EnumProcessModules(HANDLE, HMODULE *, DWORD, DWORD *);
+static void *pg_any_fn(const char *name) {
+    HMODULE m[1024];
+    DWORD need = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &need)) return 0;
+    for (DWORD i = 0; i < need / sizeof *m && i < 1024; i++) {
+        FARPROC f = GetProcAddress(m[i], name);
+        if (f) return (void *)(uintptr_t)f;
+    }
+    return 0;
+}
+#define pg_fn(name) pg_any_fn(name)
+#else
+#define pg_fn(name) dlsym(RTLD_DEFAULT, name)
+#endif
+// The work that opened the pool is over and did not close or keep it: as postgres.close (std/postgres.fdg) does. What
+// that work itself still has (a transaction a runtime error ended) is not waited for: it is over.
+static void pg_close_left(void *p, int64_t gen) {
+    (void)gen;
+    void (*finish)(void *) = 0;
+    *(void **)&finish = pg_fn("PQfinish");
+    if (!finish) return; // left open: no libpq loaded
+    void *me = tn_work_now();
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (!s || s->closed || s->kept) { pg_unlock(); return; }
+    s->closed = 1;
+    pg_line_wake(s);
+    pg_wake();
+    for (;;) {
+        int active = 0;
+        for (int64_t i = 0; i < s->n; i++) {
+            pg_slot *c = &s->c[i];
+            if (c->busy && !c->holder && c->work != me) active = 1;
+            else pg_forget(c);
+        }
+        if (!active) break;
+        pg_wait();
+    }
+    pg_pool **link = &pg_pools;
+    while (*link != s) link = &(*link)->next;
+    *link = s->next;
+    pg_unlock();
+    for (int64_t i = 0; i < s->n; i++)
+        if (s->c[i].conn) finish(s->c[i].conn);
+    free(s);
 }
 // Claim a paused connection for next or stop. A transaction already owns it.
 _Bool fdg_postgres_resume(void *p, int64_t i) {
@@ -286,7 +426,7 @@ _Bool fdg_postgres_resume(void *p, int64_t i) {
 void fdg_postgres_hold(void *p, int64_t i) {
     pg_lock();
     pg_pool *s = pg_lookup(p);
-    s->c[i].holder = pg_thread();
+    s->c[i].holder = pg_me();
     if (s->closed) pg_wake();
     pg_unlock();
 }
@@ -294,9 +434,276 @@ void fdg_postgres_give(void *p, int64_t i) {
     pg_lock();
     pg_pool *s = pg_lookup(p);
     if (s) {
-        s->c[i].busy = 0;
         s->c[i].holder = 0;
-        pg_wake();
+        pg_queued *q = s->closed ? NULL : s->first;
+        if (q) { // straight to the first in line: it stays busy
+            if (!(s->first = q->next)) s->tail = &s->first;
+            q->got = i;
+            tn_sleeper_wake(q->s);
+        } else {
+            s->c[i].busy = 0;
+            pg_wake();
+        }
     }
     pg_unlock();
+}
+
+// Runs prepared statement name k times on connection c, with values [i*n, i*n+n) the i-th time, all sent at once
+// in pipeline mode (libpq 14 or newer; one wait for the server instead of k), each followed by a sync: the results go to out[0..k), NULL for
+// one the server did not answer, and out[k] is set when c had to be connected again (its prepared statements are
+// gone). 0 when pipeline mode is missing (an older libpq), and the caller runs them one by one.
+// libpq, looked up when first called: the runtime is also built without it (it is linked into the program)
+static struct {
+    int (*enter)(void *), (*leave)(void *), (*sync)(void *);
+    int (*send)(void *, const char *, int, const char *const *, const int *, const int *, int);
+    void *(*result)(void *);
+    int (*status)(const void *);
+    void (*clear)(void *);
+    void (*reset)(void *);
+    int (*send_sync)(void *), (*flush)(void *); // libpq 17: a sync without writing yet
+    // to join the parts of one answer (pq_join)
+    void *(*empty)(void *, int);
+    int (*set_attrs)(void *, int, void *), (*set_value)(void *, int, int, char *, int);
+    int (*nfields)(const void *), (*ntuples)(const void *), (*ftype)(const void *, int), (*fsize)(const void *, int),
+        (*fmod)(const void *, int), (*fformat)(const void *, int), (*ftablecol)(const void *, int),
+        (*getlength)(const void *, int, int), (*getisnull)(const void *, int, int);
+    char *(*fname)(const void *, int), *(*getvalue)(const void *, int, int);
+    unsigned (*ftable)(const void *, int);
+} pq;
+static int pq_looked, pq_all;
+static int pq_find(void) {
+    if (!__atomic_load_n(&pq_looked, __ATOMIC_ACQUIRE)) {
+        static const char *const names[] = {"PQenterPipelineMode", "PQexitPipelineMode", "PQpipelineSync",
+            "PQsendQueryPrepared", "PQgetResult", "PQresultStatus", "PQclear", "PQreset"};
+        void **f = (void **)&pq;
+        int all = 1;
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = pg_fn(names[i])) != NULL;
+        pq_all = all;
+        *(void **)&pq.send_sync = pg_fn("PQsendPipelineSync");
+        *(void **)&pq.flush = pg_fn("PQflush");
+        if (!pq.flush) pq.send_sync = NULL;
+        static const char *const more[] = {"PQmakeEmptyPGresult", "PQsetResultAttrs", "PQsetvalue", "PQnfields",
+            "PQntuples", "PQftype", "PQfsize", "PQfmod", "PQfformat", "PQftablecol", "PQgetlength", "PQgetisnull",
+            "PQfname", "PQgetvalue", "PQftable"};
+        void **g = (void **)&pq.empty;
+        for (size_t i = 0; i < sizeof more / sizeof *more; i++) all &= (g[i] = pg_fn(more[i])) != NULL;
+        pq_all = all;
+        __atomic_store_n(&pq_looked, 1, __ATOMIC_RELEASE);
+    }
+    return pq_all;
+}
+// Waiting for the server without the thread: in a coroutine of the event loop of http (tn_can_wait), a call sends with
+// the connection non-blocking and waits for its socket with tn_wait_fd, so that the other requests of the thread go on
+// meanwhile. Elsewhere libpq waits as before.
+enum { PA_READ = 1, PA_WRITE = 2 }; // TN_WAIT_READ, TN_WAIT_WRITE
+int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t timeout_ms);
+int32_t tn_can_wait(void);
+static struct {
+    int (*nonblocking)(void *, int), (*socket)(const void *), (*consume)(void *), (*busy)(void *);
+    int (*send_query)(void *, const char *), (*send_prepare)(void *, const char *, const char *, int, const void *);
+    void *(*connect_start)(const char *);
+    int (*connect_poll)(void *), (*reset_start)(void *), (*reset_poll)(void *), (*status_of)(const void *);
+    void *(*conninfo)(void *);
+    void (*conninfo_free)(void *);
+} pa;
+static int pa_looked, pa_all;
+static int pa_find(void) {
+    if (!__atomic_load_n(&pa_looked, __ATOMIC_ACQUIRE)) {
+        static const char *const names[] = {"PQsetnonblocking", "PQsocket", "PQconsumeInput", "PQisBusy", "PQsendQuery",
+            "PQsendPrepare", "PQconnectStart", "PQconnectPoll", "PQresetStart", "PQresetPoll", "PQstatus", "PQconninfo", "PQconninfoFree"};
+        void **f = (void **)&pa;
+        int all = pq_find() && pq.flush;
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = pg_fn(names[i])) != NULL;
+        pa_all = all;
+        __atomic_store_n(&pa_looked, 1, __ATOMIC_RELEASE);
+    }
+    return pa_all;
+}
+// whether calls on this connection should wait without the thread now
+_Bool fdg_postgres_can_wait(void) { return tn_can_wait() && pa_find(); }
+// Until all that was sent has gone out (the connection is non-blocking); 0 when the connection broke.
+static int pa_flush(void *c) {
+    for (;;) {
+        int r = pq.flush(c);
+        if (r <= 0) return r == 0;
+        int got = tn_wait_fd(pa.socket(c), PA_READ | PA_WRITE, -1);
+        if (got < 0) return 0;
+        if (got & PA_READ && !pa.consume(c)) return 0; // the server may answer before it read all (libpq's advice)
+    }
+}
+// PQgetResult, waiting without the thread where it can.
+static void *pq_res(void *c) {
+    if (tn_can_wait() && pa_find()) {
+        int fd = pa.socket(c);
+        while (pa.busy(c))
+            if (tn_wait_fd(fd, PA_READ, -1) < 0 || !pa.consume(c)) break; // PQgetResult then gives the error
+    }
+    return pq.result(c);
+}
+void *fdg_postgres_get_result(void *c) { return pq_res(c); }
+// As PQexec does after the query went: the last result (an error one stays), NULL when there is none.
+static void *pa_finish(void *c, int sent) {
+    void *last = NULL, *r;
+    if (sent) sent = pa_flush(c);
+    pa.nonblocking(c, 0);
+    if (!sent) return pq.empty(c, 7); // PGRES_FATAL_ERROR, with the message of the connection
+    while ((r = pq_res(c))) {
+        int st = pq.status(r);
+        if (last && pq.status(last) == 7) { pq.clear(r); continue; }
+        if (last) pq.clear(last);
+        last = r;
+        if (st == 3 || st == 4 || st == 8) break; // COPY: as PQexec, give it now
+    }
+    return last;
+}
+// PQconnectdb and PQreset that wait without the thread (a server that does not answer holds up only this request);
+// only where fdg_postgres_can_wait. The host name is still looked up with the thread held.
+// connect_timeout of the connection string, which PQconnectdb keeps (at least 2 s, as libpq), in ms; -1: none
+static int64_t pa_timeout(void *c) {
+    typedef struct { char *keyword, *envvar, *compiled, *val, *label, *dispchar; int dispsize; } opt;
+    opt *o = pa.conninfo(c), *all = o;
+    int64_t ms = -1;
+    for (; o && o->keyword; o++)
+        if (!strcmp(o->keyword, "connect_timeout") && o->val && atoi(o->val) > 0) ms = (atoi(o->val) < 2 ? 2 : atoi(o->val)) * 1000LL;
+    if (all) pa.conninfo_free(all);
+    return ms;
+}
+int64_t tn_monotonic(void);
+// 0 when the time of connect_timeout ran out (the connection is not made; PQstatus says CONNECTION_BAD)
+static int pa_connecting(void *c, int (*poll_)(void *)) {
+    int64_t ms = pa_timeout(c), end = ms < 0 ? 0 : tn_monotonic() + ms * 1000000;
+    int st = 2; // PGRES_POLLING_WRITING: how libpq says to start
+    while (st == 1 || st == 2) { // READING, WRITING; then FAILED (0) or OK (3)
+        int64_t left = ms < 0 ? -1 : (end - tn_monotonic()) / 1000000;
+        if (ms >= 0 && left <= 0) return 0;
+        int got = tn_wait_fd(pa.socket(c), st == 1 ? PA_READ : PA_WRITE, left);
+        if (got < 0) return 1; // PQstatus tells
+        if (got == 0) return 0;
+        st = poll_(c);
+    }
+    return 1;
+}
+
+void *fdg_postgres_connect(const char *info) {
+    void *c = pa.connect_start(info);
+    if (c && pa.status_of(c) != 1 && !pa_connecting(c, pa.connect_poll)) { // not CONNECTION_BAD; then the time ran out
+        void (*finish)(void *) = 0;
+        *(void **)&finish = pg_fn("PQfinish");
+        if (finish) finish(c);
+        return (void *)1; // see fdg_postgres_late
+    }
+    return c;
+}
+void fdg_postgres_reset(void *c) {
+    if (pa.reset_start(c)) pa_connecting(c, pa.reset_poll); // the time ran out: not CONNECTION_OK, so it fails
+}
+// whether fdg_postgres_connect gave up after connect_timeout
+_Bool fdg_postgres_late(void *c) { return c == (void *)1; }
+// PQexec, PQexecPrepared and PQprepare that wait without the thread; only where fdg_postgres_can_wait.
+void *fdg_postgres_exec(void *c, const char *sql) {
+    pa.nonblocking(c, 1);
+    return pa_finish(c, pa.send_query(c, sql));
+}
+void *fdg_postgres_exec_prepared(void *c, const char *name, int32_t n, const char *const *values) {
+    pa.nonblocking(c, 1);
+    return pa_finish(c, pq.send(c, name, n, values, NULL, NULL, 0));
+}
+void *fdg_postgres_prepare(void *c, const char *name, const char *sql) {
+    pa.nonblocking(c, 1);
+    return pa_finish(c, pa.send_prepare(c, name, sql, 0, NULL));
+}
+
+// libpq keeps the chunked-rows mode of a query of postgres.query (std/postgres.fdg) for the first statement of a
+// pipeline that follows on the connection (libpq 17): its rows then come in parts, PGRES_TUPLES_CHUNK (12) or
+// PGRES_SINGLE_TUPLE (9), and a last PGRES_TUPLES_OK without rows. pq_join reads the rest of the answer whose part
+// is first and gives one PGRES_TUPLES_OK (2) with all rows, or the answer's error; NULL when out of memory.
+#define PG_PART(st) ((st) == 12 || (st) == 9)
+typedef struct { char *name; unsigned tableid; int columnid, format; unsigned typid; int typlen, atttypmod; } pg_att;
+static void *pq_join(void *c, void *first) {
+    void *parts[64], *end = NULL, *r;
+    int n = 0, lost = 0;
+    parts[n++] = first;
+    while ((r = pq_res(c))) {
+        if (PG_PART(pq.status(r)) && n < 64) { parts[n++] = r; continue; }
+        if (PG_PART(pq.status(r))) { lost = 1; pq.clear(r); continue; }
+        if (end) pq.clear(end);
+        end = r;
+        break;
+    }
+    // the NULL after the answer is read by the caller
+    void *out = NULL;
+    if (end && pq.status(end) != 2) { out = end; end = NULL; } // an error after some rows: the error
+    else if (!lost) {
+        int nf = pq.nfields(first);
+        pg_att *a = calloc(nf > 0 ? (size_t)nf : 1, sizeof *a);
+        out = a ? pq.empty(c, 2) : NULL;
+        for (int j = 0; a && j < nf; j++)
+            a[j] = (pg_att){pq.fname(first, j), pq.ftable(first, j), pq.ftablecol(first, j), pq.fformat(first, j),
+                            (unsigned)pq.ftype(first, j), pq.fsize(first, j), pq.fmod(first, j)};
+        if (out && !pq.set_attrs(out, nf, a)) { pq.clear(out); out = NULL; }
+        int row = 0;
+        for (int k = 0; out && k < n; k++)
+            for (int i = 0; out && i < pq.ntuples(parts[k]); i++, row++)
+                for (int j = 0; j < nf; j++) {
+                    int null = pq.getisnull(parts[k], i, j);
+                    if (!pq.set_value(out, row, j, null ? NULL : pq.getvalue(parts[k], i, j),
+                                      null ? -1 : pq.getlength(parts[k], i, j))) { pq.clear(out); out = NULL; break; }
+                }
+        free(a);
+    }
+    for (int k = 0; k < n; k++) pq.clear(parts[k]);
+    if (end) pq.clear(end);
+    return out;
+}
+
+int32_t fdg_postgres_batch(void *c, const char *name, char **values, int64_t n, int64_t k, void **out) {
+#ifndef _WIN32
+    if (!pq_find() || pq.enter(c) != 1) return 0;
+    int nb = fdg_postgres_can_wait();
+    if (nb) pa.nonblocking(c, 1);
+    // a sync after each statement: each runs on its own on the server (its own implicit transaction outside BEGIN),
+    // as it would one wait at a time, so one that fails does not stop the others
+    int (*sync)(void *) = pq.send_sync ? pq.send_sync : pq.sync;
+    int64_t sent = 0;
+    while (sent < k && pq.send(c, name, (int)n, (const char *const *)values + sent * n, NULL, NULL, 0) && sync(c) == 1)
+        sent++;
+    int bad = sent < k || (nb ? !pa_flush(c) : pq.send_sync && pq.flush(c) != 0);
+    // each statement: its result, then NULL, then its sync
+    for (int64_t i = 0; !bad && i < sent; i++) {
+        void *r = pq_res(c);
+        if (r && PG_PART(pq.status(r))) r = pq_join(c, r);
+        if (!r) { bad = 1; break; }
+        out[i] = r;
+        while ((r = pq_res(c))) {
+            int sync = pq.status(r) == 10; // PGRES_PIPELINE_SYNC
+            pq.clear(r);
+            if (sync) break;
+        }
+        if (!r) { // NULL after the result: the sync comes next
+            r = pq_res(c);
+            bad = !r || pq.status(r) != 10;
+            if (r) pq.clear(r);
+        }
+    }
+    if (nb) pa.nonblocking(c, 0);
+    if (bad || pq.leave(c) != 1) {
+        pq.reset(c);
+        out[k] = (void *)1;
+    }
+    return 1;
+#else
+    (void)c; (void)name; (void)values; (void)n; (void)k; (void)out;
+    return 0;
+#endif
+}
+void *fdg_postgres_result(void **b, int64_t i) { return b[i]; }
+_Bool fdg_postgres_was_reset(void **b, int64_t k) { return b[k] != NULL; }
+// clears results [from, k) of a batch and frees its list
+void fdg_postgres_results_free(void **b, int64_t from, int64_t k) {
+#ifndef _WIN32
+    for (int64_t i = from; i < k; i++) if (b[i]) pq.clear(b[i]);
+#else
+    (void)from; (void)k; // no batches there
+#endif
+    free(b);
 }

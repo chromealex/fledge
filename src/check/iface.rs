@@ -250,7 +250,8 @@ impl<'a> Checker<'a> {
             let slots = f.members.iter().map(|m| match m.dispatch {
                 Some(d) => Slot::Fn(d),
                 None if is_op_name(&m.f.name) => Slot::No(format!("operator `{}` of {} needs both values of one type; it works on types that implement {}, not on a {} value", m.f.name, f.name, f.name, f.name)),
-                None => Slot::No(format!("`{}` takes Self in more places than the first, so it needs to know the type; it works on types that implement {}, not on a {} value", m.f.name, f.name, f.name)),
+                None if m.f.params.iter().skip(1).any(|x| crate::iface::has_self(&x.2)) => Slot::No(format!("`{}` takes Self in more places than the first, so it needs to know the type; it works on types that implement {}, not on a {} value", m.f.name, f.name, f.name)),
+                None => Slot::No(format!("`{}` returns Self inside another type, which a {} value cannot give; it works on types that implement {}, not on a {} value", m.f.name, f.name, f.name, f.name)),
             });
             ifs.table.push((i, Ty::Enum(en, 0), slots.collect(), 0));
         }

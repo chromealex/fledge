@@ -1,8 +1,9 @@
-// C side of the standard module `http` (std/http.fdg): a client on libcurl and an HTTP/1.1 server.
+// C side of the standard module `http` (std/http.fdg): an HTTP/1.1 client of its own (libcurl for proxies and the rest,
+// see "client: HTTP/1.1 of its own") and an HTTP/1.1 server.
 // How threads and memory work: spec/concurrency.md. The server keeps one event loop per thread (kqueue on macOS,
 // epoll on Linux, WSAPoll on Windows) and calls the handler on that thread; the request's memory is given back
-// after the answer. libcurl is opened with dlopen when the first request is made, so programs without one need no
-// libcurl.
+// after the answer. libcurl is opened with dlopen when the first request that needs it is made, so programs without
+// one need no libcurl.
 // ---- sockets, threads and libraries on POSIX and on Windows (Winsock 2, WSAPoll) ----
 // The same block is in std/http.c and std/websocket.c, which release builds paste into one file: hence the guard.
 #ifndef FDG_NET_COMPAT
@@ -214,6 +215,7 @@ static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
 #include <sys/sysctl.h>
 #elif !defined(_WIN32)
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 #endif
 
 // ---- the runtime, as std/*.c sees it (see the end of src/runtime.c) ----
@@ -225,6 +227,18 @@ void tn_thread_lost(void);
 void tn_thread_init(void);
 void tn_thread_end(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
+// coroutines and waiting, see "event loops of modules" there
+enum { H_READ = 1, H_WRITE = 2 }; // TN_WAIT_READ, TN_WAIT_WRITE
+int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms);
+int32_t tn_can_wait(void);
+void *tn_loop_begin(void *u, int32_t (*watch)(void *, void *, int64_t, int32_t), void (*unwatch)(void *, void *, int64_t, int32_t), void (*wake)(void *));
+void tn_loop_end(void);
+int32_t tn_loop_run(void (*f)(void *), void *arg);
+void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err);
+int64_t tn_loop_turn(int64_t most);
+void tn_loop_tidy(void);
+int64_t tn_loop_asleep(void);
+int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want);
 void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
 void *tn_module_map(void);
@@ -290,6 +304,12 @@ static int h_printf(h_buf *b, const char *f, ...) {
     return n >= 0 && (size_t)n < sizeof t && h_put(b, t, (size_t)n);
 }
 
+// On code that runs once per connection or message, where size counts more than speed (as FI_SMALL in std/inflate.c)
+#ifdef __clang__
+#define H_SMALL __attribute__((minsize))
+#else
+#define H_SMALL __attribute__((cold))
+#endif
 // ================================ client: libcurl ================================
 // Numbers from curl/curl.h; they are part of libcurl's ABI and do not change.
 enum {
@@ -343,8 +363,8 @@ static void h_curl_open(void) {
     };
     void *l = 0;
 #ifdef __APPLE__
-    // a program that links libcurl (std/mail.fdg and std/llm.fdg do on macOS) has it already: dlopen would also load
-    // the 260 libraries that the dynamic linker put off at start, 3 MB more
+    // a program that links libcurl has it already: dlopen would also load the 260 libraries that the dynamic linker
+    // put off at start, 3 MB more
     if (dlsym(RTLD_DEFAULT, "curl_easy_init")) l = RTLD_DEFAULT;
 #endif
     for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) l = nc_dlopen(names[i]);
@@ -389,7 +409,22 @@ typedef struct {
     char *denied;            // a redirect to a host that is not allowed, which stopped the transfer
     pthread_mutex_t lock;    // of a stream: one thread reads it at a time
     int closed;              // http.close came: what waits for data gives up
+    struct hc_own *own;      // the request is made without libcurl: its connection and body
 } h_call;
+// the client of its own, further below
+typedef struct hc_own hc_own;
+static int hc_mine(const char *url);
+static void *hc_send(void *r, int llm);
+static int hc_open(h_call *c, void *r);
+static int hc_pump(h_call *c);
+static void hc_end(h_call *c);
+// whether the request r goes to the client of its own
+static int hc_takes(void *r) {
+    char *u = h_dup(h_get(r, RQ_URL));
+    int mine = u && hc_mine(u);
+    free(u);
+    return mine;
+}
 static __thread CURL *h_easy; // kept, so that connections to the same host are used again
 
 #define H_PART (256 * 1024) // about the largest part of a stream that http.read gives
@@ -506,6 +541,11 @@ static int h_prepare(h_call *c, void *r, int stream) {
     int has_type = 0;
     for (int64_t i = 0; tn_module_map_entry(hm, i, &k, &v); i++) {
         h_buf line = {0};
+        if (memchr(h_data(k), '\r', (size_t)h_len(k)) || memchr(h_data(k), '\n', (size_t)h_len(k)) ||
+            memchr(h_data(v), '\r', (size_t)h_len(v)) || memchr(h_data(v), '\n', (size_t)h_len(v))) {
+            snprintf(c->err, sizeof c->err, "a header with a line break: %.40s", h_data(k));
+            return 0;
+        }
         if (h_len(k) == 12 && strncasecmp(h_data(k), "content-type", 12) == 0) has_type = 1;
         int ok = h_put(&line, h_data(k), (size_t)h_len(k)) && h_put(&line, h_len(v) ? ": " : ";", h_len(v) ? 2 : 1) &&
                  h_put(&line, h_data(v), (size_t)h_len(v)) && h_put(&line, "", 1);
@@ -566,6 +606,7 @@ static void *h_failed(const char *why) { return h_response(0, 0, 0, why && *why 
 // http.send(r): the whole answer
 void *fdg_http_send(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
+    if (hc_takes(r)) return hc_send(r, llm);
     const char *why;
     if (!h_curl(&why)) return h_failed(why);
     if (!h_easy && !(h_easy = curl.easy_init())) return h_failed("libcurl could not start");
@@ -604,9 +645,13 @@ void *fdg_http_send(void *r) {
 // one stream: each call counts as a user, and the last one frees a closed stream. The id of a stream is its place and
 // the number of its life (55 bits), so an old id never means a newer stream.
 #define H_STREAMS 256
-static struct { h_call *c; int64_t life; int users; } h_streams[H_STREAMS];
+// kept: by http.keep, so the work that opened it does not close it when it is over
+static struct { h_call *c; int64_t life; int users, kept; } h_streams[H_STREAMS];
 static pthread_mutex_t h_streams_lock = PTHREAD_MUTEX_INITIALIZER;
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
 static void h_multi_end(h_call *c) { // it may still write: the goodbye of TLS
+    if (c->own) { hc_end(c); return; }
     nc_quiet q;
     nc_quiet_on(&q);
     curl.multi_remove(c->multi, c->easy);
@@ -616,6 +661,7 @@ static void h_multi_end(h_call *c) { // it may still write: the goodbye of TLS
 }
 // Runs the transfer until there is body data, or it ended. 0 when it ended.
 static int h_pump(h_call *c) {
+    if (c->own) return hc_pump(c);
     nc_quiet q;
     nc_quiet_on(&q);
     if (c->paused && c->data.n == 0) { c->paused = 0; curl.pause(c->easy, 0); } // CURLPAUSE_CONT
@@ -667,13 +713,55 @@ static void h_stream_put(int64_t id) {
     free(c);
 }
 static void h_stream_end(int64_t id) {
+    tn_work_closed((void *)(intptr_t)id, 0);
     h_call *c = h_stream_take(id);
     if (!c) return;
     __atomic_store_n(&c->closed, 1, __ATOMIC_RELAXED);
     h_stream_put(id);
 }
+// The work that opened the stream is over and did not close or keep it.
+static void h_close_left(void *p, int64_t gen) {
+    (void)gen;
+    int64_t id = (int64_t)(intptr_t)p, i = id % H_STREAMS;
+    pthread_mutex_lock(&h_streams_lock);
+    int kept = h_streams[i].life == id / H_STREAMS && h_streams[i].kept;
+    pthread_mutex_unlock(&h_streams_lock);
+    if (!kept) h_stream_end(id);
+}
+void fdg_http_keep(int64_t id) {
+    int64_t i = id % H_STREAMS;
+    if (id <= 0) return;
+    pthread_mutex_lock(&h_streams_lock);
+    if (h_streams[i].life == id / H_STREAMS) h_streams[i].kept = 1;
+    pthread_mutex_unlock(&h_streams_lock);
+}
+// a place in h_streams for c: its id, or 0 when all are taken
+static int64_t h_stream_add(h_call *c) {
+    int64_t id = 0;
+    pthread_mutex_lock(&h_streams_lock);
+    for (int64_t i = 1; i < H_STREAMS && !id; i++)
+        if (!h_streams[i].c) { h_streams[i].c = c; h_streams[i].kept = 0; id = ++h_streams[i].life * H_STREAMS + i; }
+    pthread_mutex_unlock(&h_streams_lock);
+    if (id) tn_work_own(h_close_left, (void *)(intptr_t)id, 0);
+    return id;
+}
 void *fdg_http_open(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
+    if (hc_takes(r)) {
+        h_call *c = calloc(1, sizeof *c);
+        if (!c) return h_stream_struct(0, 0, 0, "out of memory");
+        c->llm = llm;
+        pthread_mutex_init(&c->lock, 0);
+        int64_t id = 0;
+        if (hc_open(c, r) && !(id = h_stream_add(c))) snprintf(c->err, sizeof c->err, "too many open streams: close them with http.close");
+        if (!id) {
+            h_check_denied(c);
+            void *s = h_stream_struct(0, 0, 0, c->err);
+            hc_end(c); pthread_mutex_destroy(&c->lock); h_call_free(c); free(c);
+            return s;
+        }
+        return h_stream_struct(id, c->status, h_header_map(&c->head), "");
+    }
     const char *why;
     if (!h_curl(&why)) return h_stream_struct(0, 0, 0, why);
     h_call *c = calloc(1, sizeof *c);
@@ -690,10 +778,7 @@ void *fdg_http_open(void *r) {
         return s;
     }
     curl.multi_add(c->multi, c->easy);
-    int64_t id = 0;
-    pthread_mutex_lock(&h_streams_lock);
-    for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i].c) { h_streams[i].c = c; id = ++h_streams[i].life * H_STREAMS + i; }
-    pthread_mutex_unlock(&h_streams_lock);
+    int64_t id = h_stream_add(c);
     if (!id) {
         h_multi_end(c); h_call_free(c); free(c);
         return h_stream_struct(0, 0, 0, "too many open streams: close them with http.close");
@@ -737,16 +822,19 @@ const char *fdg_http_stream_error(int64_t id) {
 }
 void fdg_http_close(int64_t id) { h_stream_end(id); }
 
-// ================================ mail: SMTP through libcurl ================================
-typedef struct { const char *p; size_t n, at; } h_src;
-static size_t h_on_read(char *to, size_t size, size_t n, void *u) {
-    h_src *s = u;
-    size_t k = size * n < s->n - s->at ? size * n : s->n - s->at;
-    memcpy(to, s->p + s->at, k);
-    s->at += k;
-    return k;
+// ================================ mail: SMTP of its own (RFC 5321), TLS of std/http.c below ================================
+H_SMALL static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
+                          int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn);
+// The buffers of a message (text, recipients, subject, commands) stay with the thread for the next one: no malloc
+// for each message, which on macOS dirties the pages of more and more of malloc's magazines as the thread moves.
+static __thread h_buf m_tl[4];
+H_SMALL static h_buf m_take(int i) { h_buf b = m_tl[i]; b.n = 0; m_tl[i] = (h_buf){0}; return b; }
+H_SMALL static void m_give(h_buf *b, int i) {
+    if (b->cap > (1 << 20)) { free(b->p); *b = (h_buf){0}; } // a large message does not stay
+    free(m_tl[i].p); // another request of this thread may have left one there while this one waited
+    m_tl[i] = *b;
 }
-static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
+H_SMALL static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
     static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     for (size_t i = 0; i < n; i += 3) {
         uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
@@ -764,14 +852,13 @@ static void h_mail_word(h_buf *o, const char *s) {
     h_puts(o, "?=");
 }
 // Sends a text message from `from` to the addresses in `to`, one per line. Gives "" or why it failed.
-const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
+H_SMALL const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
                                const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     static __thread char err[320];
-    const char *why;
     tn_cap_url(server, strncasecmp(server, "smtps:", 6) == 0 ? 465 : 25);
-    if (!h_curl(&why)) return why;
+    if (strncasecmp(server, "smtp://", 7) != 0 && strncasecmp(server, "smtps://", 8) != 0) return "the url must start with smtp:// or smtps://";
     for (const char *p = from; *p; p++) if (*p == '\r' || *p == '\n') return "the sender has a line break";
-    h_buf m = {0};
+    h_buf m = m_take(0);
     char date[64], id[96];
     time_t now = time(0);
     struct tm g;
@@ -784,63 +871,40 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     h_printf(&m, "Date: %s\r\nMessage-ID: %s\r\nFrom: ", date, id);
     h_puts(&m, from);
     h_puts(&m, "\r\nTo: ");
-    int first = 1;
-    struct curl_slist *rcpt = 0;
+    int first = 1, nrcpt = 0;
+    h_buf rcpt = m_take(1); // the addresses, each ended by a zero byte
     for (const char *p = to; *p;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
         if (n) {
             char a[512];
-            if (n >= sizeof a) { free(m.p); curl.slist_free_all(rcpt); return "an address is too long"; }
+            if (n >= sizeof a) { m_give(&m, 0); m_give(&rcpt, 1); return "an address is too long"; }
             memcpy(a, p, n); a[n] = 0;
-            if (strchr(a, '\r')) { free(m.p); curl.slist_free_all(rcpt); return "an address has a line break"; }
+            if (strchr(a, '\r')) { m_give(&m, 0); m_give(&rcpt, 1); return "an address has a line break"; }
             if (!first) h_puts(&m, ", ");
             h_puts(&m, a);
             first = 0;
-            rcpt = curl.slist_append(rcpt, a);
+            h_put(&rcpt, a, n + 1);
+            nrcpt++;
         }
         p += n + (e ? 1 : 0);
     }
-    if (first) { free(m.p); return "the message has no recipient"; }
+    if (first) { m_give(&m, 0); m_give(&rcpt, 1); return "the message has no recipient"; }
     h_puts(&m, "\r\nSubject: ");
-    char *subj = strdup(subject);
-    for (char *p = subj; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
-    h_mail_word(&m, subj ? subj : "");
-    free(subj);
+    h_buf subj = m_take(2);
+    h_put(&subj, subject, strlen(subject) + 1);
+    for (char *p = subj.p; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
+    h_mail_word(&m, subj.p ? subj.p : "");
+    m_give(&subj, 2);
     h_puts(&m, "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n");
     for (const char *p = body; *p; p++) { // lines end in \r\n
         if (*p == '\n' && (p == body || p[-1] != '\r')) h_put(&m, "\r", 1);
         h_put(&m, p, 1);
     }
     if (m.n < 2 || memcmp(m.p + m.n - 2, "\r\n", 2) != 0) h_puts(&m, "\r\n");
-    // a handle of its own, kept: libcurl then sends the next message over the same connection
-    static __thread CURL *mail_easy;
-    if (!mail_easy && !(mail_easy = curl.easy_init())) { free(m.p); curl.slist_free_all(rcpt); return "libcurl could not start"; }
-    CURL *e = mail_easy;
-    curl.reset(e);
-    char eb[256] = "";
-    h_src src = { m.p, m.n, 0 };
-    curl.setopt(e, C_URL, server);
-    if (tn_caps_limited()) curl.setopt(e, C_PROTOCOLS, (1L << 16) | (1L << 17)); // smtp and smtps only
-    curl.setopt(e, C_NOSIGNAL, 1L);
-    curl.setopt(e, C_ERRORBUFFER, eb);
-    if (*user) { curl.setopt(e, C_USERNAME, user); curl.setopt(e, C_PASSWORD, password); }
-    // smtps:// is TLS from the start; smtp:// uses STARTTLS when the server offers it
-    curl.setopt(e, C_USE_SSL, 1L);
-    curl.setopt(e, C_MAIL_FROM, from);
-    curl.setopt(e, C_MAIL_RCPT, rcpt);
-    curl.setopt(e, C_READFUNCTION, h_on_read);
-    curl.setopt(e, C_READDATA, &src);
-    curl.setopt(e, C_UPLOAD, 1L);
-    curl.setopt(e, C_INFILESIZE_LARGE, (int64_t)src.n);
-    curl.setopt(e, C_TIMEOUT_MS, (long)(timeout_ms > 0 ? timeout_ms : 30000));
-    nc_quiet q;
-    nc_quiet_on(&q);
-    int res = curl.perform(e);
-    nc_quiet_off(&q);
-    snprintf(err, sizeof err, "%s", res == 0 ? "" : eb[0] ? eb : curl.strerror(res));
-    curl.slist_free_all(rcpt);
-    free(m.p);
+    m_send(server, user, password, from, &rcpt, nrcpt, &m, timeout_ms > 0 ? timeout_ms : 30000, err, sizeof err);
+    m_give(&rcpt, 1);
+    m_give(&m, 0);
     return err;
 }
 
@@ -873,6 +937,7 @@ static struct {
     int (*set_fd)(SSL *, int);
     void (*set_accept_state)(SSL *);
     void (*set_connect_state)(SSL *);
+    int (*do_handshake)(SSL *);
     int (*read)(SSL *, void *, int);
     int (*write)(SSL *, const void *, int);
     int (*get_error)(const SSL *, int);
@@ -889,7 +954,7 @@ static struct {
     void (*err_clear)(void);
 } tls = { .once = PTHREAD_ONCE_INIT };
 
-static void h_tls_open(void) {
+H_SMALL static void h_tls_open(void) {
     static const char *const names[][2] = {
 #ifdef __APPLE__
         // not /usr/lib/libssl.dylib: that one is LibreSSL, and stops programs that open it
@@ -930,7 +995,7 @@ static void h_tls_open(void) {
     T_SYM(l, set_connect_state, "SSL_set_connect_state") T_SYM(l, read, "SSL_read") T_SYM(l, write, "SSL_write")
     T_SYM(l, get_error, "SSL_get_error") T_SYM(l, shutdown, "SSL_shutdown") T_SYM(l, ctrl, "SSL_ctrl") T_SYM(l, set1_host, "SSL_set1_host") T_SYM(l, get0_param, "SSL_get0_param")
     T_SYM(c, param_ip, "X509_VERIFY_PARAM_set1_ip_asc")
-    T_SYM(l, set_alpn_protos, "SSL_set_alpn_protos") T_SYM(l, verify_result, "SSL_get_verify_result")
+    T_SYM(l, set_alpn_protos, "SSL_set_alpn_protos") T_SYM(l, do_handshake, "SSL_do_handshake") T_SYM(l, verify_result, "SSL_get_verify_result")
     T_SYM(c, verify_string, "X509_verify_cert_error_string") T_SYM(c, err_get, "ERR_get_error") T_SYM(c, err_string, "ERR_error_string_n")
     T_SYM(c, err_clear, "ERR_clear_error")
 #undef T_SYM
@@ -959,7 +1024,7 @@ static int h_alpn_select(SSL *s, const unsigned char **out, unsigned char *outn,
 // A context for one side: TLS 1.2 or newer, forward-secret AEAD ciphers only, no compression or renegotiation.
 // Server: certificate chain and key from PEM files. Client: checks the server against the system's CAs
 // (SSL_CERT_FILE and SSL_CERT_DIR choose others). 0 and *err when it cannot be made.
-void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn) {
+H_SMALL void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn) {
     const char *e = h_tls_error();
     if (*e) { snprintf(err, errn, "%s", e); return 0; }
     if (server) { tn_cap_path(cert, 0); tn_cap_path(key, 0); }
@@ -1043,6 +1108,942 @@ void h_tls_free(void *s, int polite) {
     nc_quiet_off(&q);
 }
 
+// ================================ mail: the SMTP client ================================
+// One connection for each thread is kept after a message, for the next one to the same server and login (RSET first).
+typedef struct {
+    int fd;
+    void *ssl;
+    char key[1024];          // url, user and password of the connection
+    char *in;                // M_IN bytes: read but not used yet; 0 while the connection is only kept (m_rest)
+    size_t at, n;
+    int64_t deadline;        // in ms of tn_monotonic, for the present step
+} m_conn;
+#define M_IN 32768
+static __thread m_conn *m_kept;
+// the buffer of c, made for its first read; 0 and ENOMEM when there is no memory
+static char *m_in(m_conn *c) {
+    if (!c->in && !(c->in = malloc(M_IN))) errno = ENOMEM;
+    return c->in;
+}
+// Before c is kept for later: each thread keeps some, so a buffer for each would add up. What was read is used up.
+static void m_rest(m_conn *c) {
+    free(c->in);
+    c->in = 0;
+    c->at = c->n = 0;
+}
+static void *m_tls_ctx;
+static char m_tls_err[256];
+static pthread_once_t m_tls_once = PTHREAD_ONCE_INIT;
+static void m_tls_make(void) { m_tls_ctx = h_tls_context(0, 0, 0, m_tls_err, sizeof m_tls_err); }
+int64_t tn_monotonic(void);
+static int64_t m_ms(void) { return tn_monotonic() / 1000000; }
+H_SMALL static void m_close(m_conn *c, int polite) {
+    if (!c) return;
+    if (c->ssl) h_tls_free(c->ssl, polite);
+    if (c->fd >= 0) nc_close(c->fd);
+    free(c->in);
+    free(c);
+}
+// Waits until the socket can be read (-2) or written (-3); 0 when the time is up.
+static int m_wait(m_conn *c, int want) {
+    int64_t left = c->deadline - m_ms();
+    if (left <= 0) return 0;
+    return tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 60000 ? 60000 : left) > 0 || m_ms() < c->deadline;
+}
+static int m_write(m_conn *c, const char *p, size_t n) {
+    while (n) {
+        ssize_t k = c->ssl ? h_tls_write(c->ssl, p, n) : nc_send(c->fd, p, n);
+        if (k == -2 || k == -3 || (k < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+            if (!m_wait(c, k == -2 ? -2 : -3)) return 0;
+            continue;
+        }
+        if (k <= 0) return 0;
+        p += k; n -= (size_t)k;
+    }
+    return 1;
+}
+static int m_puts(m_conn *c, const char *s) { return m_write(c, s, strlen(s)); }
+// One line of the server without its \r\n, at most cap-1 bytes kept: 1, or 0 when it ended, failed or took too long.
+static int m_line(m_conn *c, char *out, size_t cap) {
+    size_t k = 0;
+    for (;;) {
+        while (c->at < c->n) {
+            char ch = c->in[c->at++];
+            if (ch == '\n') { if (k && out[k - 1] == '\r') k--; out[k] = 0; return 1; }
+            if (k + 1 < cap) out[k++] = ch;
+        }
+        if (!m_in(c)) return 0;
+        ssize_t r = c->ssl ? h_tls_read(c->ssl, c->in, M_IN) : nc_recv(c->fd, c->in, M_IN);
+        if (r > 0) { c->at = 0; c->n = (size_t)r; continue; }
+        if (r == -2 || r == -3 || (r < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+            if (!m_wait(c, r == -3 ? -3 : -2)) return 0;
+            continue;
+        }
+        return 0;
+    }
+}
+// The reply to a command (all its lines): its code, or 0 when there was none. last: its last line; all: every line
+// without the code, each ended by \n (the extensions of EHLO).
+H_SMALL static int m_reply(m_conn *c, char *last, size_t lastn, h_buf *all) {
+    char line[1024];
+    for (;;) {
+        if (!m_line(c, line, sizeof line)) { snprintf(last, lastn, "no answer from the server"); return 0; }
+        if (strlen(line) < 3 || !isdigit((unsigned char)line[0])) continue;
+        if (all) { h_puts(all, line + (strlen(line) > 4 ? 4 : 3)); h_put(all, "\n", 1); }
+        if (line[3] != '-') { snprintf(last, lastn, "%s", line); return atoi(line); }
+    }
+}
+// whether EHLO offered extension `name` (a word at the start of a line, case ignored); with args: the rest of the line
+H_SMALL static int m_has(h_buf *ext, const char *name, const char **args) {
+    size_t n = strlen(name);
+    for (const char *p = ext->p; p && p < ext->p + ext->n;) {
+        const char *e = memchr(p, '\n', (size_t)(ext->p + ext->n - p));
+        if (!e) break;
+        if ((size_t)(e - p) >= n && strncasecmp(p, name, n) == 0 && (p + n == e || p[n] == ' ' || p[n] == '=')) {
+            if (args) *args = p + n;
+            return 1;
+        }
+        p = e + 1;
+    }
+    return 0;
+}
+H_SMALL static int m_ehlo(m_conn *c, h_buf *ext, char *last, size_t lastn) {
+    char host[256] = "localhost", cmd[300];
+    if (gethostname(host, sizeof host) != 0 || !*host || strchr(host, ' ')) snprintf(host, sizeof host, "localhost");
+    host[sizeof host - 1] = 0;
+    snprintf(cmd, sizeof cmd, "EHLO %s\r\n", host);
+    ext->n = 0;
+    if (!m_puts(c, cmd)) { snprintf(last, lastn, "the connection ended"); return 0; }
+    return m_reply(c, last, lastn, ext) == 250;
+}
+H_SMALL static int m_tls(m_conn *c, const char *host, char *err, size_t errn) {
+    pthread_once(&m_tls_once, m_tls_make);
+    if (!m_tls_ctx) { snprintf(err, errn, "%s", m_tls_err); return 0; }
+    if (!(c->ssl = h_tls_new(m_tls_ctx, c->fd, host))) { snprintf(err, errn, "cannot start TLS"); return 0; }
+    tls.set_alpn_protos(c->ssl, (const unsigned char *)"", 0); // no ALPN: that of HTTP means nothing to SMTP
+    nc_nonblock(c->fd);
+    for (;;) { // the handshake
+        nc_quiet q;
+        nc_quiet_on(&q);
+        int k = h_tls_result(c->ssl, tls.do_handshake(c->ssl));
+        nc_quiet_off(&q);
+        if (k > 0) break;
+        if ((k == -2 || k == -3) && m_wait(c, k)) continue;
+        h_tls_failed(c->ssl, err, errn);
+        return 0;
+    }
+    return 1;
+}
+// A connected socket to host and port (blocking, with timeout_ms for sending), or -1 and err
+static int nc_dial(const char *host, const char *port, int timeout_ms, char *err, size_t errn) {
+    nc_startup();
+    struct addrinfo hints = { 0 }, *ai = 0;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    int g = getaddrinfo(host, port, &hints, &ai);
+    if (g != 0) { snprintf(err, errn, "cannot find the server %s: %s", host, gai_strerror(g)); return -1; }
+    int fd = -1;
+    char why[200] = "";
+    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
+        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (fd < 0) continue;
+        nc_timeout(fd, SO_SNDTIMEO, timeout_ms);
+        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
+    }
+    freeaddrinfo(ai);
+    if (fd < 0) { snprintf(err, errn, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return -1; }
+    nc_timeout(fd, SO_RCVTIMEO, timeout_ms);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
+#ifdef SO_NOSIGPIPE
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+    return fd;
+}
+// A new connection to the server of the url, greeted, with EHLO, TLS and login; 0 and err when it fails.
+H_SMALL static m_conn *m_open(const char *url, const char *user, const char *password, int timeout_ms, char *err, size_t errn) {
+    int tls_now = strncasecmp(url, "smtps://", 8) == 0;
+    const char *p = url + (tls_now ? 8 : 7);
+    char host[256], port[8];
+    snprintf(port, sizeof port, "%s", tls_now ? "465" : "25");
+    size_t hn;
+    const char *hp = p;
+    if (*p == '[') { const char *e = strchr(p, ']'); if (!e) { snprintf(err, errn, "a bad url: %s", url); return 0; } hp = p + 1; hn = (size_t)(e - hp); p = e + 1; }
+    else { hn = strcspn(p, ":/?"); p += hn; }
+    if (!hn || hn >= sizeof host) { snprintf(err, errn, "a bad url: %s", url); return 0; }
+    memcpy(host, hp, hn); host[hn] = 0;
+    if (*p == ':') { size_t k = strcspn(p + 1, "/?"); if (!k || k >= sizeof port) { snprintf(err, errn, "a bad url: %s", url); return 0; } memcpy(port, p + 1, k); port[k] = 0; }
+    int fd = nc_dial(host, port, timeout_ms, err, errn);
+    if (fd < 0) return 0;
+    m_conn *c = calloc(1, sizeof *c);
+    if (!c) { nc_close(fd); snprintf(err, errn, "out of memory"); return 0; }
+    c->fd = fd;
+    c->deadline = m_ms() + timeout_ms;
+    h_buf ext = {0};
+    char last[512];
+    int ok = (!tls_now || m_tls(c, host, err, errn));
+    if (ok && m_reply(c, last, sizeof last, 0) != 220) { snprintf(err, errn, "the server did not greet: %s", last); ok = 0; }
+    if (ok && !m_ehlo(c, &ext, last, sizeof last)) { snprintf(err, errn, "EHLO: %s", last); ok = 0; }
+    // smtp:// goes on in TLS when the server offers it (STARTTLS)
+    if (ok && !c->ssl && m_has(&ext, "STARTTLS", 0)) {
+        if (!m_puts(c, "STARTTLS\r\n") || m_reply(c, last, sizeof last, 0) != 220) { snprintf(err, errn, "STARTTLS: %s", last); ok = 0; }
+        else if (!m_tls(c, host, err, errn)) ok = 0;
+        else if (!m_ehlo(c, &ext, last, sizeof last)) { snprintf(err, errn, "EHLO: %s", last); ok = 0; }
+    }
+    if (ok && *user) {
+        const char *mech = "";
+        if (!m_has(&ext, "AUTH", &mech)) mech = "";
+        h_buf b = {0}, cmd = {0};
+        int plain = strstr(mech, "PLAIN") != 0 || strstr(mech, "plain") != 0, login = !plain && (strstr(mech, "LOGIN") || strstr(mech, "login"));
+        if (plain) {
+            h_put(&b, "", 1); h_puts(&b, user); h_put(&b, "", 1); h_puts(&b, password);
+            h_puts(&cmd, "AUTH PLAIN ");
+            h_b64(&cmd, (const unsigned char *)b.p, b.n);
+            h_puts(&cmd, "\r\n");
+            if (!m_write(c, cmd.p, cmd.n) || m_reply(c, last, sizeof last, 0) != 235) { snprintf(err, errn, "login failed: %s", last); ok = 0; }
+        } else if (login) {
+            h_puts(&cmd, "AUTH LOGIN\r\n");
+            int r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0;
+            if (r == 334) { cmd.n = 0; h_b64(&cmd, (const unsigned char *)user, strlen(user)); h_puts(&cmd, "\r\n"); r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0; }
+            if (r == 334) { cmd.n = 0; h_b64(&cmd, (const unsigned char *)password, strlen(password)); h_puts(&cmd, "\r\n"); r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0; }
+            if (r != 235) { snprintf(err, errn, "login failed: %s", last); ok = 0; }
+        } else { snprintf(err, errn, "login failed: the server offers neither AUTH PLAIN nor AUTH LOGIN"); ok = 0; }
+        if (b.p) { memset(b.p, 0, b.n); free(b.p); }
+        if (cmd.p) { memset(cmd.p, 0, cmd.n); free(cmd.p); }
+    }
+    free(ext.p);
+    if (!ok) { m_close(c, 0); return 0; }
+    return c;
+}
+// the key of a kept connection: the same server and login
+H_SMALL static void m_key(char *k, size_t n, const char *server, const char *user, const char *password) {
+    snprintf(k, n, "%s\n%s\n%s", server, user, password);
+}
+H_SMALL static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
+                          int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn) {
+    char key[1024], last[512];
+    m_key(key, sizeof key, server, user, password);
+    m_conn *c = m_kept;
+    m_kept = 0;
+    *err = 0;
+    if (c && strcmp(c->key, key) != 0) { c->deadline = m_ms() + 1000; m_puts(c, "QUIT\r\n"); m_close(c, 1); c = 0; }
+    if (c) { // a kept one may have been closed by the server meanwhile
+        c->deadline = m_ms() + timeout_ms;
+        if (!m_puts(c, "RSET\r\n") || m_reply(c, last, sizeof last, 0) != 250) { m_close(c, 0); c = 0; }
+    }
+    if (!c) {
+        nc_quiet q;
+        nc_quiet_on(&q);
+        c = m_open(server, user, password, timeout_ms, err, errn);
+        nc_quiet_off(&q);
+        if (!c) return err;
+        snprintf(c->key, sizeof c->key, "%s", key);
+    }
+    nc_quiet q;
+    nc_quiet_on(&q);
+    c->deadline = m_ms() + timeout_ms;
+    h_buf cmd = m_take(3);
+    int ok = 1;
+    h_puts(&cmd, "MAIL FROM:<"); h_puts(&cmd, from); h_puts(&cmd, ">\r\n");
+    if (!m_write(c, cmd.p, cmd.n) || m_reply(c, last, sizeof last, 0) != 250) { snprintf(err, errn, "the server refused the sender: %s", last); ok = 0; }
+    const char *a = rcpt->p;
+    for (int i = 0; ok && i < nrcpt; i++, a += strlen(a) + 1) {
+        cmd.n = 0;
+        h_puts(&cmd, "RCPT TO:<"); h_puts(&cmd, a); h_puts(&cmd, ">\r\n");
+        int r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0;
+        if (r != 250 && r != 251) { snprintf(err, errn, "the server refused the recipient %s: %s", a, last); ok = 0; }
+    }
+    if (ok && (!m_puts(c, "DATA\r\n") || m_reply(c, last, sizeof last, 0) != 354)) { snprintf(err, errn, "DATA: %s", last); ok = 0; }
+    if (ok) { // a line that starts with a dot gets one more (RFC 5321 4.5.2); the message ends in \r\n
+        cmd.n = 0;
+        const char *p = msg->p, *end = msg->p + msg->n;
+        while (p < end) {
+            const char *e = memchr(p, '\n', (size_t)(end - p));
+            size_t n = e ? (size_t)(e - p) + 1 : (size_t)(end - p);
+            if (*p == '.') h_put(&cmd, ".", 1);
+            h_put(&cmd, p, n);
+            p += n;
+        }
+        h_puts(&cmd, ".\r\n");
+        if (!m_write(c, cmd.p, cmd.n) || m_reply(c, last, sizeof last, 0) != 250) { snprintf(err, errn, "the server did not take the message: %s", last); ok = 0; }
+    }
+    m_give(&cmd, 3);
+    nc_quiet_off(&q);
+    // a refusal leaves the connection usable (RSET comes first next time); a broken one is closed
+    if (ok || strcmp(last, "no answer from the server") != 0) {
+        m_close(m_kept, 1); // of a handler that sent a message while this one waited
+        if (c->at == c->n) m_rest(c);
+        m_kept = c;
+    }
+    else m_close(c, 0);
+    return err;
+}
+
+// ================================ client: HTTP/1.1 of its own ================================
+// http.send and http.open speak HTTP/1.1 themselves to http:// URLs, and to https:// ones with OpenSSL: libcurl, which
+// on macOS brings 260 libraries (4.6 MB) with it, is left for what this does not do: proxies (http_proxy and the
+// others), other schemes, HTTPS without OpenSSL or on Windows (no store of certificates for it there), and every
+// request when FLEDGE_HTTP_LIBCURL is set. Kept connections: a few for each thread, by scheme, host and port.
+// Compressed answers (gzip, deflate) are unpacked with std/inflate.c.
+void *fdg_inflate_new(int32_t format, int64_t limit);
+void fdg_inflate_free(void *h);
+int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8_t *out, int64_t room, _Bool last);
+int64_t fdg_inflate_used(void *h);
+int32_t fdg_inflate_status(void *h);
+const char *fdg_inflate_what(int32_t status);
+
+typedef struct {
+    int tls;
+    char host[256], port[8];
+    h_buf path;              // path and query, as sent
+    h_buf auth;              // user:password of the URL in base64, or empty
+} hc_url;
+struct hc_own {
+    m_conn *conn;
+    int mode;                // of the body: 0 none, 1 Content-Length, 2 chunked, 3 up to the end of the connection
+    int64_t left;            // of the body (1) or of the chunk (2)
+    int chunk;               // 2: 0 a size line comes next, 1 in a chunk, 2 its \r\n comes next, 3 after the last
+    int ended;               // the whole body was read: the connection can be used again
+    int keep;                // the server keeps the connection
+    void *inf;               // the decompressor of a gzip or deflate body
+    char *raw;               // compressed bytes read and not decompressed yet: raw[raw_at..raw_n]
+    size_t raw_at, raw_n;
+    int raw_end;
+    int ms;                  // stream: the longest silence
+};
+
+static int hc_hex(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static int hc_scheme(const char *url) { return strncasecmp(url, "http://", 7) == 0 ? 0 : strncasecmp(url, "https://", 8) == 0 ? 1 : -1; }
+// 1 when the URL is http or https and well formed
+static int hc_parse(const char *url, hc_url *u) {
+    u->tls = hc_scheme(url);
+    if (u->tls < 0) return 0;
+    const char *a = url + (u->tls ? 8 : 7), *ae = a + strcspn(a, "/?#"), *at = 0;
+    for (const char *q = a; q < ae; q++) if (*q == '@') at = q;
+    u->auth.n = 0;
+    if (at) { // user:password, %-decoded, for Basic
+        h_buf raw = {0};
+        for (const char *q = a; q < at; q++) {
+            if (*q == '%' && at - q > 2 && hc_hex(q[1]) >= 0 && hc_hex(q[2]) >= 0) { char ch = (char)(hc_hex(q[1]) * 16 + hc_hex(q[2])); h_put(&raw, &ch, 1); q += 2; }
+            else h_put(&raw, q, 1);
+        }
+        if (!raw.p || !memchr(raw.p, ':', raw.n)) h_put(&raw, ":", 1);
+        h_b64(&u->auth, (const unsigned char *)raw.p, raw.n);
+        if (raw.p) { memset(raw.p, 0, raw.n); free(raw.p); }
+        a = at + 1;
+    }
+    const char *hp = a, *he, *rest;
+    if (*a == '[') {
+        if (!(he = memchr(a, ']', (size_t)(ae - a)))) return 0;
+        hp = a + 1;
+        rest = he + 1;
+    } else {
+        for (he = a; he < ae && *he != ':'; he++) {}
+        rest = he;
+    }
+    size_t hn = (size_t)(he - hp);
+    if (!hn || hn >= sizeof u->host) return 0;
+    memcpy(u->host, hp, hn);
+    u->host[hn] = 0;
+    snprintf(u->port, sizeof u->port, "%s", u->tls ? "443" : "80");
+    if (rest < ae) {
+        if (*rest != ':') return 0;
+        size_t k = (size_t)(ae - rest - 1);
+        if (k) {
+            if (k > 5) return 0;
+            for (size_t i = 0; i < k; i++) if (!isdigit((unsigned char)rest[1 + i])) return 0;
+            memcpy(u->port, rest + 1, k);
+            u->port[k] = 0;
+            if (atoi(u->port) < 1 || atoi(u->port) > 65535) return 0;
+        }
+    }
+    // path and query without the fragment; bytes that cannot be in a request line are %-encoded
+    u->path.n = 0;
+    const char *s = ae, *se = s + strcspn(s, "#");
+    if (s == se || *s != '/') h_put(&u->path, "/", 1);
+    for (; s < se; s++) {
+        unsigned char ch = (unsigned char)*s;
+        if (ch <= 0x20 || ch >= 0x7f) { char e[4]; snprintf(e, sizeof e, "%%%02X", ch); h_put(&u->path, e, 3); }
+        else h_put(&u->path, s, 1);
+    }
+    return 1;
+}
+static void hc_url_free(hc_url *u) {
+    free(u->path.p);
+    if (u->auth.p) { memset(u->auth.p, 0, u->auth.n); free(u->auth.p); }
+    u->path = u->auth = (h_buf){0};
+}
+// Whether this client takes the request, not libcurl
+static int hc_mine(const char *url) {
+    int tls = hc_scheme(url);
+    if (tls < 0) return 0;
+    static const char *const proxies[] = { "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "FLEDGE_HTTP_LIBCURL" };
+    for (size_t i = 0; i < sizeof proxies / sizeof *proxies; i++) {
+        const char *v = getenv(proxies[i]);
+        if (v && *v) return 0;
+    }
+    if (tls) {
+#ifdef _WIN32
+        return 0;
+#else
+        pthread_once(&m_tls_once, m_tls_make);
+        if (!m_tls_ctx) return 0;
+#endif
+    }
+    return 1;
+}
+
+// Kept connections of a thread, for the next request to the same scheme, host and port
+#define HC_KEPT 4
+static __thread m_conn *hc_kept[HC_KEPT];
+// whether a kept connection was closed by the server (or sent something unasked) while it waited
+static int hc_gone(m_conn *c) {
+    struct pollfd p = { 0 };
+    p.fd = c->fd;
+    p.events = POLLIN;
+    if (nc_poll(&p, 1, 0) == 0) return 0;
+    if (!c->ssl) return 1;
+    char b[1];
+    return h_tls_read(c->ssl, b, 1) != -2; // TLS 1.3 sends tickets after the handshake: those leave it waiting
+}
+static m_conn *hc_take(const char *key) {
+    for (int i = 0; i < HC_KEPT; i++) {
+        m_conn *c = hc_kept[i];
+        if (!c || strcmp(c->key, key) != 0) continue;
+        hc_kept[i] = 0;
+        if (hc_gone(c)) { m_close(c, 0); continue; }
+        return c;
+    }
+    return 0;
+}
+static void hc_give(m_conn *c) {
+    if (c->at < c->n) { m_close(c, 0); return; } // more than the answer came
+    m_rest(c); // empty: hc_read_head tells by it that a closed kept connection gave no byte of the next answer
+    int i = 0;
+    while (i < HC_KEPT && hc_kept[i]) i++;
+    if (i == HC_KEPT) { m_close(hc_kept[0], 1); memmove(hc_kept, hc_kept + 1, (HC_KEPT - 1) * sizeof *hc_kept); i = HC_KEPT - 1; }
+    hc_kept[i] = c;
+}
+// The end of the body of an answer: the connection is kept when all of it was read, else closed
+static void hc_done(hc_own *o) {
+    if (o->conn) {
+        if (o->ended && o->keep) hc_give(o->conn);
+        else m_close(o->conn, 0);
+    }
+    o->conn = 0;
+    if (o->inf) fdg_inflate_free(o->inf);
+    free(o->raw);
+    o->inf = 0;
+    o->raw = 0;
+}
+
+// Waits until the socket can be read (-2) or written (-3): 0 when the time is up or the stream was closed.
+static int hc_wait(m_conn *c, int want, volatile int *closed) {
+    for (;;) {
+        if (closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) return 0;
+        int64_t left = c->deadline - m_ms();
+        if (left <= 0) return 0;
+        if (tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 1000 ? 1000 : left) != 0) return 1; // also when it cannot be waited for: the next call tells why
+    }
+}
+// Up to n bytes: those read before, else from the socket, straight into p when n is large. >0, 0 at the end, -1 on
+// an error or when the time is up.
+static int64_t hc_get(m_conn *c, char *p, size_t n, volatile int *closed) {
+    if (c->at < c->n) {
+        size_t k = c->n - c->at;
+        if (k > n) k = n;
+        memcpy(p, c->in + c->at, k);
+        c->at += k;
+        return (int64_t)k;
+    }
+    int direct = n >= M_IN;
+    if (!direct && !m_in(c)) return -1;
+    for (;;) {
+        if (!c->ssl && !hc_wait(c, -2, closed)) return -1; // a plain socket blocks: it is read once it has bytes
+        char *to = direct ? p : c->in;
+        size_t cap = direct ? (n > (1u << 30) ? 1u << 30 : n) : M_IN;
+        ssize_t r = c->ssl ? h_tls_read(c->ssl, to, cap) : nc_recv(c->fd, to, cap);
+        if (r > 0) {
+            if (direct) return (int64_t)r;
+            c->at = 0;
+            c->n = (size_t)r;
+            return hc_get(c, p, n, closed);
+        }
+        if (r == 0) return 0;
+        if (r == -2 || r == -3 || (r < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+            if (!hc_wait(c, r == -3 ? -3 : -2, closed)) return -1;
+            continue;
+        }
+        return -1;
+    }
+}
+// One line without its \r\n into b: 1, or 0 when the connection ended or failed, or the line is over 64 KB
+static int hc_line(m_conn *c, h_buf *b, volatile int *closed) {
+    b->n = 0;
+    for (;;) {
+        if (c->at == c->n) {
+            char one;
+            int64_t k = hc_get(c, &one, 1, closed); // fills c->in
+            if (k <= 0) return 0;
+            c->at--;
+        }
+        char *s = c->in + c->at, *e = memchr(s, '\n', c->n - c->at);
+        size_t k = e ? (size_t)(e - s) : c->n - c->at;
+        if (b->n + k > 65536 || !h_put(b, s, k)) return 0;
+        c->at += k + (e ? 1 : 0);
+        if (e) {
+            if (b->n && b->p[b->n - 1] == '\r') b->n--;
+            return h_put(b, "", 1) && (b->n--, 1);
+        }
+    }
+}
+
+// The head of an answer: status and the header lines (into head, "name: value\r\n" each, as libcurl gives them).
+typedef struct { int status, close, chunked, has_length, enc; int64_t length; h_buf loc; } hc_head;
+// 1, or 0 with err; *nothing when the connection ended before the first byte (a kept one the server had closed)
+static int hc_read_head(m_conn *c, h_buf *head, hc_head *h, volatile int *closed, int *nothing, char *err, size_t errn) {
+    h_buf line = {0};
+    *nothing = 0;
+    for (int first = 1;; first = 0) {
+        head->n = 0;
+        h->status = h->close = h->chunked = h->has_length = h->enc = 0;
+        h->length = 0;
+        h->loc.n = 0;
+        int got;
+        while ((got = hc_line(c, &line, closed)) && line.n == 0) {} // empty lines before an answer are allowed
+        if (!got) {
+            *nothing = first && c->at == 0 && c->n == 0;
+            snprintf(err, errn, closed && *closed ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the server closed the connection without an answer");
+            free(line.p);
+            return 0;
+        }
+        if (line.n < 12 || strncmp(line.p, "HTTP/1.", 7) != 0 || line.p[8] != ' ' || !isdigit((unsigned char)line.p[9])) {
+            snprintf(err, errn, "not an HTTP/1 answer: %.60s", line.p);
+            free(line.p);
+            return 0;
+        }
+        int minor = line.p[7] - '0', keep_alive = 0;
+        h->status = atoi(line.p + 9);
+        for (;;) {
+            if (!hc_line(c, &line, closed)) { snprintf(err, errn, "the answer ended in its header"); free(line.p); return 0; }
+            if (line.n == 0) break;
+            if (head->n + line.n > (1 << 20)) { snprintf(err, errn, "the header of the answer is over 1 MB"); free(line.p); return 0; }
+            h_put(head, line.p, line.n);
+            h_put(head, "\r\n", 2);
+            char *colon = memchr(line.p, ':', line.n);
+            if (!colon) continue;
+            size_t kn = (size_t)(colon - line.p);
+            char *v = colon + 1;
+            while (*v == ' ' || *v == '\t') v++;
+#define HC_IS(name) (kn == sizeof name - 1 && strncasecmp(line.p, name, kn) == 0)
+            if (HC_IS("content-length")) {
+                char *e;
+                long long n = strtoll(v, &e, 10);
+                if (e == v || n < 0) { snprintf(err, errn, "a bad Content-Length: %.40s", v); free(line.p); return 0; }
+                h->length = n;
+                h->has_length = 1;
+            } else if (HC_IS("transfer-encoding")) {
+                for (char *q = v; *q; q++) if (strncasecmp(q, "chunked", 7) == 0) h->chunked = 1;
+            } else if (HC_IS("connection")) {
+                for (char *q = v; *q; q++) {
+                    if (strncasecmp(q, "close", 5) == 0) h->close = 1;
+                    if (strncasecmp(q, "keep-alive", 10) == 0) keep_alive = 1;
+                }
+            } else if (HC_IS("location")) {
+                h->loc.n = 0;
+                h_puts(&h->loc, v);
+                while (h->loc.n && (h->loc.p[h->loc.n - 1] == ' ' || h->loc.p[h->loc.n - 1] == '\t')) h->loc.n--;
+            } else if (HC_IS("content-encoding")) {
+                h->enc = strcasecmp(v, "gzip") == 0 || strcasecmp(v, "x-gzip") == 0 ? 1 : strcasecmp(v, "deflate") == 0 ? 2 : 0;
+            }
+#undef HC_IS
+        }
+        if (minor == 0 && !keep_alive) h->close = 1;
+        if (h->status >= 100 && h->status < 200 && h->status != 101) continue; // 100 Continue and the like
+        free(line.p);
+        return 1;
+    }
+}
+
+// Bytes of the body as they came (still compressed): >0, 0 at its end, -1 on an error (err)
+static int64_t hc_body_raw(hc_own *o, char *p, size_t n, volatile int *closed, char *err, size_t errn) {
+    m_conn *c = o->conn;
+    if (o->ended) return 0;
+    int64_t k;
+    switch (o->mode) {
+    case 1:
+        if (o->left == 0) break;
+        k = hc_get(c, p, (size_t)o->left < n ? (size_t)o->left : n, closed);
+        if (k <= 0) { snprintf(err, errn, k < 0 && !(closed && *closed) && m_ms() >= c->deadline ? "timed out" : "the connection ended %lld bytes before the end of the answer", (long long)o->left); return -1; }
+        o->left -= k;
+        return k;
+    case 2:
+        for (;;) {
+            h_buf line = {0};
+            if (o->chunk == 1) {
+                k = hc_get(c, p, (size_t)o->left < n ? (size_t)o->left : n, closed);
+                if (k <= 0) { snprintf(err, errn, k < 0 && m_ms() >= c->deadline ? "timed out" : "the connection ended in a chunk of the answer"); return -1; }
+                if ((o->left -= k) == 0) o->chunk = 2;
+                return k;
+            }
+            int ok = hc_line(c, &line, closed);
+            if (ok && o->chunk == 2) { // the \r\n after a chunk
+                ok = line.n == 0;
+                o->chunk = 0;
+                free(line.p);
+                if (ok) continue;
+            } else if (ok && o->chunk == 0) {
+                char *e;
+                long long size = line.p ? strtoll(line.p, &e, 16) : -1;
+                ok = line.p && e != line.p && size >= 0;
+                free(line.p);
+                line = (h_buf){0};
+                if (ok && size > 0) { o->left = size; o->chunk = 1; continue; }
+                if (ok) { // the last chunk, then trailers up to an empty line
+                    while ((ok = hc_line(c, &line, closed)) && line.n) {}
+                    free(line.p);
+                    if (ok) { o->chunk = 3; break; }
+                }
+            } else free(line.p);
+            snprintf(err, errn, m_ms() >= c->deadline ? "timed out" : "a bad chunk in the answer");
+            return -1;
+        }
+        break;
+    case 3:
+        k = hc_get(c, p, n, closed);
+        if (k < 0) { snprintf(err, errn, closed && *closed ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the connection failed"); return -1; }
+        if (k > 0) return k;
+        break;
+    default:
+        break;
+    }
+    o->ended = 1;
+    return 0;
+}
+// Bytes of the body, unpacked: >0, 0 at its end, -1 on an error (err)
+#define HC_RAW (64 * 1024)
+static int64_t hc_body(hc_own *o, char *p, size_t n, volatile int *closed, char *err, size_t errn) {
+    if (!o->inf) return hc_body_raw(o, p, n, closed, err, errn);
+    if (!o->raw && !(o->raw = malloc(HC_RAW))) { snprintf(err, errn, "out of memory"); return -1; }
+    for (;;) {
+        if (o->raw_at < o->raw_n || o->raw_end) {
+            int64_t before = fdg_inflate_used(o->inf);
+            int64_t w = fdg_inflate_step(o->inf, o->raw, (int64_t)o->raw_n, (int64_t)o->raw_at, (uint8_t *)p, (int64_t)n, o->raw_end);
+            int64_t used = fdg_inflate_used(o->inf) - before;
+            o->raw_at += (size_t)used;
+            if (w > 0) return w;
+            int st = fdg_inflate_status(o->inf);
+            if (st > 2) { snprintf(err, errn, "the compressed answer is damaged: %s", fdg_inflate_what(st)); return -1; }
+            if (o->raw_end) {
+                if (st != 2) { snprintf(err, errn, "the compressed answer ended early"); return -1; }
+                return 0;
+            }
+            if (o->raw_at < o->raw_n && !used) { snprintf(err, errn, "data after the end of the compressed answer"); return -1; }
+        }
+        if (o->raw_at == o->raw_n) o->raw_at = o->raw_n = 0;
+        int64_t k = hc_body_raw(o, o->raw + o->raw_n, HC_RAW - o->raw_n, closed, err, errn);
+        if (k < 0) return -1;
+        if (k == 0) o->raw_end = 1;
+        o->raw_n += (size_t)k;
+    }
+}
+
+// The request line and header for one try; user's headers from the map hm, Authorization and Cookie left out when
+// a redirect went to another host (libcurl does the same).
+// *chunked: the program asked for Transfer-Encoding: chunked, so the body goes in a chunk, without Content-Length.
+static int hc_request(h_buf *b, const char *method, const hc_url *u, void *hm, int64_t body_n, int other_host, int *chunked, char *err, size_t errn) {
+    int has_host = 0, has_ua = 0, has_accept = 0, has_type = 0, has_len = 0, has_auth = 0;
+    *chunked = 0;
+    h_puts(b, method); h_put(b, " ", 1); h_put(b, u->path.p, u->path.n); h_puts(b, " HTTP/1.1\r\n");
+    h_buf users = {0};
+    void *k, *v;
+    for (int64_t i = 0; hm && tn_module_map_entry(hm, i, &k, &v); i++) {
+        const char *kp = h_data(k), *vp = h_data(v);
+        size_t kn = (size_t)h_len(k), vn = (size_t)h_len(v);
+        if (memchr(kp, '\r', kn) || memchr(kp, '\n', kn) || memchr(vp, '\r', vn) || memchr(vp, '\n', vn) || memchr(kp, ':', kn) || !kn) {
+            snprintf(err, errn, "a header with a line break, a colon in its name or no name: %.40s", kp);
+            free(users.p);
+            return 0;
+        }
+#define HC_IS(name) (kn == sizeof name - 1 && strncasecmp(kp, name, kn) == 0)
+        if (other_host && (HC_IS("authorization") || HC_IS("cookie"))) continue;
+        has_host |= HC_IS("host"); has_ua |= HC_IS("user-agent"); has_accept |= HC_IS("accept");
+        has_type |= HC_IS("content-type"); has_len |= HC_IS("content-length"); has_auth |= HC_IS("authorization");
+        if (HC_IS("transfer-encoding")) for (size_t j = 0; j + 7 <= vn; j++) if (strncasecmp(vp + j, "chunked", 7) == 0) *chunked = 1;
+#undef HC_IS
+        h_put(&users, kp, kn); h_put(&users, vn ? ": " : ":", vn ? 2 : 1); h_put(&users, vp, vn); h_put(&users, "\r\n", 2);
+    }
+    if (!has_host) {
+        int v6 = strchr(u->host, ':') != 0, plain = strcmp(u->port, u->tls ? "443" : "80") == 0;
+        h_puts(b, "Host: "); if (v6) h_put(b, "[", 1);
+        h_puts(b, u->host); if (v6) h_put(b, "]", 1);
+        if (!plain) { h_put(b, ":", 1); h_puts(b, u->port); }
+        h_puts(b, "\r\n");
+    }
+    if (!has_ua) h_puts(b, "User-Agent: fledge-http/0.5\r\n");
+    if (!has_accept) h_puts(b, "Accept: */*\r\n");
+    h_puts(b, "Accept-Encoding: gzip, deflate\r\n");
+    if (u->auth.n && !has_auth && !other_host) { h_puts(b, "Authorization: Basic "); h_put(b, u->auth.p, u->auth.n); h_puts(b, "\r\n"); }
+    if (body_n && !has_type) h_puts(b, "Content-Type: application/octet-stream\r\n");
+    if ((body_n || strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 || strcmp(method, "PATCH") == 0) && !has_len && !*chunked) h_printf(b, "Content-Length: %lld\r\n", (long long)body_n);
+    h_put(b, users.p, users.n);
+    free(users.p);
+    return h_puts(b, "\r\n");
+}
+
+// The Location of a redirect as a whole URL, from the URL it answered
+static char *hc_resolve(const char *base, const char *loc) {
+    h_buf b = {0};
+    const char *s = loc;
+    while (isalnum((unsigned char)*s) || *s == '+' || *s == '-' || *s == '.') s++;
+    if (*s == ':' && s > loc) h_puts(&b, loc); // a scheme of its own
+    else {
+        const char *auth = strstr(base, "://");
+        auth = auth ? auth + 3 : base;
+        if (loc[0] == '/' && loc[1] == '/') { h_put(&b, base, (size_t)(auth - base - 2)); h_puts(&b, loc); }
+        else {
+            const char *path = auth + strcspn(auth, "/?#");
+            h_put(&b, base, (size_t)(path - base));
+            if (loc[0] == '/') h_puts(&b, loc);
+            else {
+                const char *end = path + strcspn(path, "?#"), *slash = end;
+                while (slash > path && slash[-1] != '/') slash--;
+                if (slash == path) h_put(&b, "/", 1);
+                else h_put(&b, path, (size_t)(slash - path));
+                if (loc[0] == '?') { h_put(&b, path, (size_t)(end - path)); }
+                h_puts(&b, loc);
+            }
+        }
+    }
+    h_put(&b, "", 1);
+    return b.p;
+}
+
+// Makes the request of c and reads the head of its answer, following redirects: o holds the connection and how the
+// body comes. 0 and c->err on failure (c->denied: a redirect that was not allowed).
+static int hc_exchange(h_call *c, void *r, hc_own *o, int stream, int ms) {
+    void *hm = h_get(r, RQ_HEADERS);
+    char *url = h_dup(h_get(r, RQ_URL)), *method = strdup(c->method);
+    const char *body = c->body;
+    int64_t body_n = c->body_n;
+    int other_host = 0, ok = 0;
+    char first_host[300] = "";
+    int64_t deadline = m_ms() + ms;
+    hc_url u = {0};
+    h_buf req = {0};
+    hc_head h = {0};
+    o->ms = ms;
+    for (int hops = 0; url && method; hops++) {
+        if (!hc_parse(url, &u)) { snprintf(c->err, sizeof c->err, hc_scheme(url) < 0 ? "a redirect to a scheme other than http and https: %.100s" : "a bad URL: %.100s", url); break; }
+        char key[sizeof ((m_conn *)0)->key];
+        snprintf(key, sizeof key, "%d %s %s", u.tls, u.host, u.port);
+        if (!*first_host) snprintf(first_host, sizeof first_host, "%s %s", u.host, u.port);
+        else if (strncmp(first_host, key + 2, sizeof first_host) != 0) other_host = 1;
+        req.n = 0;
+        int chunked;
+        if (!hc_request(&req, method, &u, hm, body_n, other_host, &chunked, c->err, sizeof c->err)) break;
+        if (chunked) { // the body as one chunk, then the last one
+            if (body_n) { h_printf(&req, "%llx\r\n", (long long)body_n); h_put(&req, body, (size_t)body_n); h_puts(&req, "\r\n"); }
+            h_puts(&req, "0\r\n\r\n");
+        }
+        size_t hlen = req.n;
+        int64_t send_n = chunked ? 0 : body_n;
+        int tries = 0, nothing = 0;
+        m_conn *k = 0;
+        for (;;) { // a kept connection that turns out closed is tried once more with a new one
+            k = tries ? 0 : hc_take(key);
+            int kept = k != 0;
+            if (!k) {
+                int left = (int)(deadline - m_ms());
+                if (left <= 0) { snprintf(c->err, sizeof c->err, "timed out"); break; }
+                char port[8];
+                snprintf(port, sizeof port, "%s", u.port);
+                int fd = nc_dial(u.host, port, left, c->err, sizeof c->err);
+                if (fd < 0) break;
+                if (!(k = calloc(1, sizeof *k))) { nc_close(fd); snprintf(c->err, sizeof c->err, "out of memory"); break; }
+                k->fd = fd;
+                snprintf(k->key, sizeof k->key, "%s", key);
+                k->deadline = deadline;
+                if (u.tls && !m_tls(k, u.host, c->err, sizeof c->err)) { m_close(k, 0); k = 0; break; }
+            }
+            k->deadline = stream ? m_ms() + ms : deadline;
+            // header and a small body in one write: two would wait for each other (delayed ACK)
+            if (send_n && send_n <= 65536 && req.n == hlen) h_put(&req, body, (size_t)send_n);
+            int sent = m_write(k, req.p, req.n) && (req.n > hlen || !send_n || m_write(k, body, (size_t)send_n));
+            if (sent && hc_read_head(k, &c->head, &h, &c->closed, &nothing, c->err, sizeof c->err)) break;
+            m_close(k, 0);
+            k = 0;
+            if (!kept || (sent && !nothing) || tries++) { if (!sent) snprintf(c->err, sizeof c->err, "the connection failed while sending the request"); break; }
+        }
+        if (!k) break;
+        o->conn = k;
+        o->keep = !h.close;
+        o->ended = 0;
+        o->chunk = 0;
+        int none = strcmp(method, "HEAD") == 0 || h.status == 204 || h.status == 304 || (h.status >= 100 && h.status < 200);
+        o->mode = none ? 0 : h.chunked ? 2 : h.has_length ? 1 : 3;
+        o->left = h.length;
+        if (o->mode == 3) o->keep = 0;
+        if (o->mode == 0 || (o->mode == 1 && o->left == 0)) o->ended = 1;
+        int redirect = (h.status == 301 || h.status == 302 || h.status == 303 || h.status == 307 || h.status == 308) && h.loc.n;
+        if (!redirect) { ok = 1; c->status = h.status; break; }
+        if (hops == 10) { snprintf(c->err, sizeof c->err, "more than 10 redirects"); break; }
+        h_put(&h.loc, "", 1);
+        char *to = hc_resolve(url, h.loc.p);
+        if (!to) { snprintf(c->err, sizeof c->err, "out of memory"); break; }
+        if (c->limited && !c->llm && !tn_cap_url_ok(to, h_port(to))) { free(c->denied); c->denied = to; snprintf(c->err, sizeof c->err, "a redirect that is not allowed"); break; }
+        // the body of the redirect is read when it is small, so the connection can be used again
+        if (o->mode == 1 && o->left > 65536) o->keep = 0;
+        else {
+            char sink[4096];
+            int64_t got;
+            int64_t most = 65536;
+            while (most > 0 && (got = hc_body_raw(o, sink, sizeof sink, &c->closed, c->err, sizeof c->err)) > 0) most -= got;
+            if (most <= 0) o->keep = 0;
+            c->err[0] = 0;
+        }
+        hc_done(o);
+        if (h.status == 303 ? strcmp(method, "HEAD") != 0 : (h.status == 301 || h.status == 302) && strcmp(method, "POST") == 0) {
+            free(method);
+            method = strdup("GET");
+            body = 0;
+            body_n = 0;
+        }
+        free(url);
+        url = to;
+        hc_url_free(&u);
+    }
+    if (ok && !o->ended && h.enc) {
+        o->inf = fdg_inflate_new(h.enc == 1 ? 2 : 3, 0);
+        if (!o->inf) { snprintf(c->err, sizeof c->err, "out of memory"); ok = 0; }
+    }
+    if (!ok) hc_done(o);
+    if (!url || !method) snprintf(c->err, sizeof c->err, "out of memory");
+    free(url); free(method); free(req.p); free(h.loc.p);
+    hc_url_free(&u);
+    return ok;
+}
+
+// room for n more bytes at the end of b
+static int hc_room(h_buf *b, size_t n) {
+    if (b->cap - b->n >= n) return 1;
+    size_t c = b->cap ? b->cap : 1024;
+    while (c - b->n < n) c *= 2;
+    char *q = realloc(b->p, c);
+    if (!q) return 0;
+    b->p = q;
+    b->cap = c;
+    return 1;
+}
+// The request of c as the module's (body, method in upper case, capability check), without libcurl
+static int hc_prepare(h_call *c, void *r) {
+    c->url = h_dup(h_get(r, RQ_URL));
+    c->method = h_dup(h_get(r, RQ_METHOD));
+    void *body = h_get(r, RQ_BODY);
+    c->body_n = h_len(body);
+    c->body = malloc((size_t)c->body_n + 1);
+    if (!c->url || !c->method || !c->body) { snprintf(c->err, sizeof c->err, "out of memory"); return 0; }
+    memcpy(c->body, h_data(body), (size_t)c->body_n);
+    for (char *m = c->method; *m; m++) *m = (char)toupper((unsigned char)*m);
+    c->limited = tn_caps_limited();
+    if (c->limited && !c->llm) tn_cap_url(c->url, h_port(c->url));
+    return 1;
+}
+static int hc_ms(void *r) {
+    double t;
+    memcpy(&t, (char *)r + RQ_TIMEOUT, 8);
+    long ms = t > 0 ? (long)(t * 1000) : 30000;
+    return ms < 1 ? 1 : ms > 2000000000 ? 2000000000 : (int)ms;
+}
+
+static void *hc_send(void *r, int llm) {
+    h_call c = {0};
+    hc_own o = {0};
+    c.llm = llm;
+    void *out = 0;
+    nc_quiet q;
+    nc_quiet_on(&q);
+    if (hc_prepare(&c, r) && hc_exchange(&c, r, &o, 0, hc_ms(r))) {
+        void *body = 0;
+        int64_t got = 0;
+        if (o.mode == 1 && !o.inf && o.left < ((int64_t)1 << 31)) {
+            // the body goes straight into the text that http.send gives back
+            char *t = tn_module_room_quiet(o.left);
+            int64_t want = o.left;
+            while (got < want) {
+                int64_t k = hc_body(&o, t + got, (size_t)(want - got), &c.closed, c.err, sizeof c.err);
+                if (k <= 0) break;
+                got += k;
+            }
+            o.ended = got == want;
+            tn_module_room_end(t, got);
+            body = got == want ? t - 4 : 0; // the text starts with its 32-bit length
+        } else {
+            for (;;) {
+                if (c.data.cap - c.data.n < HC_RAW && !hc_room(&c.data, HC_RAW)) { snprintf(c.err, sizeof c.err, "out of memory"); got = -1; break; }
+                int64_t k = hc_body(&o, c.data.p + c.data.n, c.data.cap - c.data.n, &c.closed, c.err, sizeof c.err);
+                if (k < 0) { got = -1; break; }
+                if (k == 0) break;
+                if (c.data.n + (size_t)k > ((size_t)1 << 31) - 1) { snprintf(c.err, sizeof c.err, "the answer is over 2 GB"); got = -1; break; }
+                c.data.n += (size_t)k;
+            }
+            if (got == 0) body = h_text(c.data.p ? c.data.p : "", c.data.n);
+        }
+        if (body) out = h_response(c.status, h_header_map(&c.head), body, "");
+    }
+    hc_done(&o);
+    nc_quiet_off(&q);
+    h_check_denied(&c);
+    if (!out) out = h_failed(c.err);
+    h_call_free(&c);
+    return out;
+}
+
+// http.open: the request and the head of its answer; the body comes with hc_pump
+static int hc_open(h_call *c, void *r) {
+    if (!(c->own = calloc(1, sizeof *c->own))) { snprintf(c->err, sizeof c->err, "out of memory"); return 0; }
+    nc_quiet q;
+    nc_quiet_on(&q);
+    int ok = hc_prepare(c, r) && hc_exchange(c, r, c->own, 1, hc_ms(r));
+    nc_quiet_off(&q);
+    return ok;
+}
+// Reads the body of a stream until there is some, or it ended: 0 when it ended. A part is what came at once, up to
+// H_PART bytes.
+static int hc_pump(h_call *c) {
+    hc_own *o = c->own;
+    nc_quiet q;
+    nc_quiet_on(&q);
+    while (!c->done && c->data.n < H_PART && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) {
+        int more = o->conn && (o->conn->at < o->conn->n || (o->inf && o->raw_at < o->raw_n));
+        if (c->data.n && !more) break;
+        if (!o->conn || !hc_room(&c->data, HC_RAW)) {
+            if (o->conn) { snprintf(c->err, sizeof c->err, "out of memory"); c->result = 1; }
+            c->done = 1;
+            break;
+        }
+        o->conn->deadline = m_ms() + o->ms; // the timeout of a stream is for silence
+        size_t room = c->data.cap - c->data.n;
+        if (room > H_PART) room = H_PART;
+        int64_t k = hc_body(o, c->data.p + c->data.n, room, &c->closed, c->err, sizeof c->err);
+        if (k > 0) { c->data.n += (size_t)k; continue; }
+        if (k < 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) c->result = 1;
+        c->done = 1;
+        hc_done(o);
+    }
+    nc_quiet_off(&q);
+    return c->data.n > 0;
+}
+static void hc_end(h_call *c) {
+    if (!c->own) return;
+    nc_quiet q;
+    nc_quiet_on(&q);
+    hc_done(c->own);
+    nc_quiet_off(&q);
+    free(c->own);
+    c->own = 0;
+}
+
 // ================================ server ================================
 #define H_MAX_HEAD (64 << 10)  // request line and headers
 #define H_MAX_HEADS 100        // header lines
@@ -1055,7 +2056,13 @@ void h_tls_free(void *s, int polite) {
 typedef void *h_handler;
 #define H_CALL(f, r) ((void *(*)(void *, void *)) * (void **)(f))((f), (r))
 enum { HC_IDLE, HC_HEAD, HC_BODY }; // what a connection waits for
+typedef struct h_worker h_worker;
 typedef struct h_conn {
+    h_worker *w;
+    int busy;               // a request of it runs, in a coroutine that may sleep: nobody else touches it
+    int held;               // something came meanwhile, or no coroutine was free: not watched until it is served again
+    int later;              // no coroutine was free
+    int unlisted;           // held as h_watch saw it last: then it is not in epoll
     int fd, closing, lingering, eof, paused, want_write, tls_write, watched_write, watched_read; // eof: no TLS close_notify
     int phase, continued;   // phase: HC_*; continued: 100 Continue was sent for this request
     int64_t since, seen;    // ms: when the phase began; when bytes last came or went
@@ -1065,11 +2072,11 @@ typedef struct h_conn {
     SSL *ssl;
     h_buf in, out;
     size_t out_at;
-    struct h_conn *prev, *next;
+    struct h_conn *prev, *next; // next also in h_worker.dead
     struct h_conn *late_prev, *late_next; // while lingering
 } h_conn;
 typedef struct h_server h_server;
-typedef struct {
+struct h_worker {
     h_server *srv;
     nc_thread t;
     int q;          // kqueue or epoll
@@ -1077,14 +2084,22 @@ typedef struct {
     struct pollfd *pf; // what WSAPoll waits for: the listening socket, the wake-up and the connections
     void **who;        // and for whom
     size_t pf_cap;
+    int nudge[2];      // ends the wait of the loop from another thread (h_nudge)
+#elif defined(__APPLE__)
+    struct kevent chg[32]; // what coroutines wait for: told to kqueue with the next wait
+    int nchg;
+#else
+    int nudge;         // eventfd
 #endif
+    int stopping, later; // later: how many connections have h_conn.later
+    h_conn *dead;   // closed in this turn of the loop, freed at its end: events of it may still come
     h_conn *conns;  // all open connections of this thread
     h_conn *late, *late_last; // the lingering ones, the oldest first
     int late_n;
     char date[64];  // Date header, made once a second
     time_t date_at;
     int64_t now;    // ms, once per turn of the loop
-} h_worker;
+};
 struct h_server {
     int fd, port, threads, wake[2];
     int stop; // read and written with __atomic
@@ -1520,8 +2535,8 @@ static void h_eof(h_conn *c, h_worker *w) { (void)w; c->closing = 1; }
 static int h_nonblock(int fd) { return nc_nonblock(fd); }
 // Tells kqueue or epoll what c waits for (on Windows the loop reads watched_* before each WSAPoll): reading unless paused, writing while answers wait.
 static void h_watch(h_worker *w, h_conn *c, int add) {
-    int rd = (!c->paused && !c->closing) || c->lingering, wr = c->want_write || c->tls_write;
-    if (!add && rd == c->watched_read && wr == c->watched_write) return;
+    int rd = !c->held && ((!c->paused && !c->closing) || c->lingering), wr = !c->held && (c->want_write || c->tls_write);
+    if (!add && rd == c->watched_read && wr == c->watched_write && c->held == c->unlisted) return;
 #ifdef __APPLE__
     struct kevent ev[2];
     int n = 0;
@@ -1532,8 +2547,10 @@ static void h_watch(h_worker *w, h_conn *c, int add) {
     (void)w;
 #else
     struct epoll_event ev = { .events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0), .data.ptr = c };
-    epoll_ctl(w->q, add ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
+    // epoll tells the end of a connection also without EPOLLIN, so one that is held is taken out
+    epoll_ctl(w->q, c->held ? EPOLL_CTL_DEL : add || c->unlisted ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
 #endif
+    c->unlisted = c->held;
     c->watched_read = rd; c->watched_write = wr;
 }
 static void h_conn_free(h_conn *c) {
@@ -1551,7 +2568,14 @@ static void h_close(h_worker *w, h_conn *c) {
         if (c->late_next) c->late_next->late_prev = c->late_prev; else w->late_last = c->late_prev;
         w->late_n--;
     }
-    h_conn_free(c);
+    if (c->later) w->later--;
+    c->w = 0;
+    c->next = w->dead;
+    w->dead = c;
+}
+static void h_bury(h_worker *w) {
+    for (h_conn *c = w->dead, *n; c; c = n) { n = c->next; h_conn_free(c); }
+    w->dead = 0;
 }
 // Writes what is waiting. 0 when the connection is to be closed.
 static int h_flush(h_worker *w, h_conn *c) {
@@ -1656,6 +2680,98 @@ static int h_event(h_worker *w, h_conn *c) {
     c->paused = 0;
     return h_serve_conn(w, c);
 }
+// The work of one event, in a coroutine: a handler that waits lets the other connections go on.
+static void h_job(void *u) {
+    h_conn *c = u;
+    h_worker *w = c->w;
+    int ok = h_event(w, c);
+    c->busy = 0;
+    if (!ok) { h_close(w, c); return; }
+    if (c->held) { c->held = 0; h_watch(w, c, 0); } // level-triggered: what came meanwhile is told again
+}
+static void h_run(h_worker *w, h_conn *c) {
+    if (c->busy || c->later) { // busy: it is served when the handler is done
+        if (!c->held) { c->held = 1; h_watch(w, c, 0); }
+        return;
+    }
+    c->busy = 1;
+    if (tn_loop_run(h_job, c) >= 0) return;
+    c->busy = 0;
+    c->later = c->held = 1;
+    w->later++;
+    h_watch(w, c, 0);
+}
+// those that found no coroutine, once some have ended
+static void h_run_later(h_worker *w) {
+    for (h_conn *c = w->conns, *n; c && w->later; c = n) {
+        n = c->next; // h_run may close c, and no other one
+        if (!c->later) continue;
+        c->later = 0; w->later--;
+        c->busy = 1;
+        if (tn_loop_run(h_job, c) >= 0) continue;
+        c->busy = 0; c->later = 1; w->later++;
+        return;
+    }
+}
+// What a coroutine waits for (tn_loop_begin). Its events carry its address with the lowest bit set.
+#define H_CO(co) ((void *)((uintptr_t)(co) | 1))
+#ifdef __APPLE__
+static void h_tell(h_worker *w) {
+    struct timespec none = { 0, 0 };
+    struct kevent ev[32]; // errors come here
+    int n = w->nchg ? kevent(w->q, w->chg, w->nchg, ev, 32, &none) : 0;
+    w->nchg = 0;
+    for (int i = 0; i < n; i++) {
+        if (!((uintptr_t)ev[i].udata & 1)) continue; // comes again: the others are level-triggered
+        int err = ev[i].flags & EV_ERROR ? (int)ev[i].data : 0;
+        tn_loop_event((void *)((uintptr_t)ev[i].udata & ~(uintptr_t)1), (int64_t)ev[i].ident, err ? -1 : ev[i].filter == EVFILT_WRITE ? H_WRITE : H_READ, err);
+    }
+}
+static int32_t h_co_watch(void *u, void *co, int64_t fd, int32_t want) {
+    h_worker *w = u;
+    if (w->nchg + 2 > 32) h_tell(w);
+    if (want & H_READ) EV_SET(&w->chg[w->nchg++], fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, H_CO(co));
+    if (want & H_WRITE) EV_SET(&w->chg[w->nchg++], fd, EVFILT_WRITE, EV_ADD | EV_ONESHOT, 0, 0, H_CO(co));
+    return 1;
+}
+static void h_co_unwatch(void *u, void *co, int64_t fd, int32_t want) {
+    (void)co;
+    h_worker *w = u;
+    for (int i = 0; i < w->nchg; i++) if (w->chg[i].ident == (uintptr_t)fd) { h_tell(w); break; } // told first, then taken back
+    for (int bit = H_READ; bit <= H_WRITE; bit++) {
+        struct kevent ev;
+        if (!(want & bit)) continue;
+        EV_SET(&ev, fd, bit == H_READ ? EVFILT_READ : EVFILT_WRITE, EV_DELETE, 0, 0, 0);
+        kevent(w->q, &ev, 1, 0, 0, 0);
+    }
+}
+static void h_nudge(void *u) {
+    struct kevent ev;
+    EV_SET(&ev, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, ((h_worker *)u)->srv);
+    kevent(((h_worker *)u)->q, &ev, 1, 0, 0, 0);
+}
+#elif defined(_WIN32)
+static int32_t h_co_watch(void *u, void *co, int64_t fd, int32_t want) { (void)u; (void)co; (void)fd; (void)want; return 1; } // h_wsapoll asks for all of them
+static void h_co_unwatch(void *u, void *co, int64_t fd, int32_t want) { (void)u; (void)co; (void)fd; (void)want; }
+static void h_nudge(void *u) { nc_wake(((h_worker *)u)->nudge); }
+#else
+// An fd stays in epoll after its event, turned off by EPOLLONESHOT, so that the next wait needs one call; closing it
+// takes it out.
+static int32_t h_co_watch(void *u, void *co, int64_t fd, int32_t want) {
+    h_worker *w = u;
+    struct epoll_event ev = { .events = EPOLLONESHOT | (want & H_READ ? EPOLLIN | EPOLLRDHUP : 0) | (want & H_WRITE ? EPOLLOUT : 0), .data.ptr = H_CO(co) };
+    return epoll_ctl(w->q, EPOLL_CTL_MOD, (int)fd, &ev) == 0 || (errno == ENOENT && epoll_ctl(w->q, EPOLL_CTL_ADD, (int)fd, &ev) == 0);
+}
+static void h_co_unwatch(void *u, void *co, int64_t fd, int32_t want) {
+    (void)co; (void)want;
+    struct epoll_event ev = {0};
+    epoll_ctl(((h_worker *)u)->q, EPOLL_CTL_DEL, (int)fd, &ev);
+}
+static void h_nudge(void *u) {
+    uint64_t one = 1;
+    if (write(((h_worker *)u)->nudge, &one, sizeof one) < 0) {}
+}
+#endif
 // Takes one new connection: the listening socket stays ready while more wait, so the other threads take theirs,
 // and connections spread over the threads.
 static void h_accept(h_worker *w) {
@@ -1664,6 +2780,7 @@ static void h_accept(h_worker *w) {
     h_conn *c = calloc(1, sizeof *c);
     if (!c || !h_nonblock(fd)) { free(c); nc_close(fd); return; }
     h_conn_init(c);
+    c->w = w;
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
 #ifdef SO_NOSIGPIPE
@@ -1684,6 +2801,7 @@ static void h_sweep(h_worker *w) {
     h_server *s = w->srv;
     for (h_conn *c = w->conns, *n; c; c = n) {
         n = c->next;
+        if (c->busy || c->later) continue; // a handler has all the time it wants
         // a client that still sends, as an upload that got a 413, reads the answer only after that
         if (c->lingering) { if (w->now - c->seen > 2000 || w->now - c->since > 30000) { c->eof = 1; h_close(w, c); } continue; }
         int late = c->phase == HC_HEAD ? w->now - c->since > s->head_ms : c->phase == HC_BODY ? w->now - c->seen > s->body_ms : 0;
@@ -1698,9 +2816,9 @@ static void h_sweep(h_worker *w) {
 #ifdef _WIN32
 // One wait of WSAPoll (level-triggered, as the server only reads and writes until it would block). Puts the ones
 // that are ready in w->who: w for the listening socket, the server for the wake-up, else a connection.
-static int h_wsapoll(h_worker *w) {
+static int h_wsapoll(h_worker *w, int ms) {
     h_server *s = w->srv;
-    size_t need = 2;
+    size_t need = 3 + (size_t)tn_loop_asleep();
     for (h_conn *c = w->conns; c; c = c->next) need++;
     if (need > w->pf_cap) {
         size_t cap = need * 2;
@@ -1712,18 +2830,38 @@ static int h_wsapoll(h_worker *w) {
         w->pf_cap = cap;
     }
     size_t n = 0;
-    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->fd, POLLRDNORM, 0 }; w->who[n++] = w;
-    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->wake[0], POLLRDNORM, 0 }; w->who[n++] = s;
+    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)w->nudge[0], POLLRDNORM, 0 }; w->who[n++] = w->nudge;
+    if (!w->stopping) {
+        w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->fd, POLLRDNORM, 0 }; w->who[n++] = w;
+        w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->wake[0], POLLRDNORM, 0 }; w->who[n++] = s;
+    }
+    void *co = 0;
+    int64_t fd;
+    int32_t want;
+    size_t first = n;
+    while (tn_loop_fds(&co, &fd, &want)) {
+        w->pf[n] = (struct pollfd){ (SOCKET)fd, (short)((want & H_READ ? POLLRDNORM : 0) | (want & H_WRITE ? POLLWRNORM : 0)), 0 };
+        w->who[n++] = co;
+    }
+    size_t cos = n;
     for (h_conn *c = w->conns; c; c = c->next) {
         short ev = (short)((c->watched_read ? POLLRDNORM : 0) | (c->watched_write ? POLLWRNORM : 0));
         if (!ev) continue; // nothing to wait for, as with a filter that kqueue has turned off
         w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)c->fd, ev, 0 };
         w->who[n++] = c;
     }
-    int k = nc_poll(w->pf, n, H_SWEEP_MS);
+    int k = nc_poll(w->pf, n, ms);
     if (k < 0) { Sleep(10); return 0; }
     int m = 0;
-    for (size_t i = 0; i < n && k > 0; i++) if (w->pf[i].revents) { w->who[m++] = w->who[i]; k--; }
+    for (size_t i = 0; i < n && k > 0; i++) {
+        int e = w->pf[i].revents;
+        if (!e) continue;
+        k--;
+        if (i < first || i >= cos) { w->who[m++] = w->who[i]; continue; }
+        int asked = (w->pf[i].events & POLLRDNORM ? H_READ : 0) | (w->pf[i].events & POLLWRNORM ? H_WRITE : 0);
+        int got = e & (POLLERR | POLLHUP) ? asked : (e & POLLRDNORM ? H_READ : 0) | (e & POLLWRNORM ? H_WRITE : 0);
+        tn_loop_event(w->who[i], (int64_t)w->pf[i].fd, e & POLLNVAL ? -1 : got, EBADF);
+    }
     return m;
 }
 #endif
@@ -1733,10 +2871,27 @@ static void *h_work(void *u) {
     tn_thread_init();
     nc_block_signals();
     w->now = h_ms();
-    int64_t swept = w->now;
-    while (!__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) {
+    int64_t swept = w->now, wait = H_SWEEP_MS;
+    tn_loop_begin(w, h_co_watch, h_co_unwatch, h_nudge); // without memory for it, handlers run on this stack
+    for (;;) {
+        if (!w->stopping && __atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) { // requests that run finish first
+            w->stopping = 1;
+#ifdef __APPLE__
+            struct kevent off[2];
+            EV_SET(&off[0], s->fd, EVFILT_READ, EV_DELETE, 0, 0, 0);
+            EV_SET(&off[1], s->wake[0], EVFILT_READ, EV_DELETE, 0, 0, 0);
+            kevent(w->q, off, 2, 0, 0, 0);
+#elif !defined(_WIN32)
+            struct epoll_event off = {0};
+            epoll_ctl(w->q, EPOLL_CTL_DEL, s->fd, &off);
+            epoll_ctl(w->q, EPOLL_CTL_DEL, s->wake[0], &off);
+#endif
+            for (h_conn *c = w->conns, *n; c; c = n) { n = c->next; if (!c->busy) h_close(w, c); }
+            h_bury(w);
+        }
+        if (w->stopping && !tn_loop_asleep()) break;
 #ifdef _WIN32
-        int n = h_wsapoll(w);
+        int n = h_wsapoll(w, (int)wait);
         void **got = w->who; // after h_wsapoll, which may move it
 #else
         void *got[64];
@@ -1744,31 +2899,51 @@ static void *h_work(void *u) {
 #endif
 #ifdef __APPLE__
         struct kevent ev[64];
-        struct timespec t = { 0, H_SWEEP_MS * 1000000L };
-        n = kevent(w->q, 0, 0, ev, 64, &t);
-        for (int i = 0; i < n; i++) got[i] = ev[i].udata;
+        struct timespec t = { wait / 1000, wait % 1000 * 1000000L };
+        n = kevent(w->q, w->chg, w->nchg, ev, 64, &t);
+        w->nchg = 0;
+        for (int i = 0; i < n; i++) {
+            got[i] = ev[i].udata;
+            if (!((uintptr_t)got[i] & 1)) continue;
+            int err = ev[i].flags & EV_ERROR ? (int)ev[i].data : 0;
+            tn_loop_event((void *)((uintptr_t)got[i] & ~(uintptr_t)1), (int64_t)ev[i].ident, err ? -1 : ev[i].filter == EVFILT_WRITE ? H_WRITE : H_READ, err);
+            got[i] = 0;
+        }
 #elif defined(_WIN32)
 #else
         struct epoll_event ev[64];
-        n = epoll_wait(w->q, ev, 64, H_SWEEP_MS);
-        for (int i = 0; i < n; i++) got[i] = ev[i].data.ptr;
+        n = epoll_wait(w->q, ev, 64, (int)wait);
+        for (int i = 0; i < n; i++) {
+            got[i] = ev[i].data.ptr;
+            if (!((uintptr_t)got[i] & 1)) continue;
+            uint32_t e = ev[i].events;
+            tn_loop_event((void *)((uintptr_t)got[i] & ~(uintptr_t)1), -1, e & (EPOLLERR | EPOLLHUP) ? H_READ | H_WRITE : (e & (EPOLLIN | EPOLLRDHUP) ? H_READ : 0) | (e & EPOLLOUT ? H_WRITE : 0), 0);
+            got[i] = 0;
+        }
 #endif
         w->now = h_ms();
-        for (int i = 0; i < n && !__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE); i++) {
+        for (int i = 0; i < n && (w->stopping || !__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)); i++) {
             void *u2 = got[i];
             if (u2 == (void *)w) { h_accept(w); continue; }
-            if (u2 == (void *)s || !u2) continue; // woken to stop, or a connection closed before in this batch
+            if (u2 == (void *)s || !u2) continue; // woken
+#ifdef _WIN32
+            if (u2 == (void *)w->nudge) { char b[64]; if (nc_recv(w->nudge[0], b, sizeof b) < 0) {} continue; }
+#elif !defined(__APPLE__)
+            if (u2 == (void *)&w->nudge) { uint64_t k; if (read(w->nudge, &k, sizeof k) < 0) {} continue; }
+#endif
             h_conn *c = u2;
-            if (!h_event(w, c)) {
-                h_close(w, c);
-                for (int j = i + 1; j < n; j++) if (got[j] == u2) got[j] = 0; // kqueue gives each filter apart
-            }
+            if (c->w) h_run(w, c); // else closed before in this turn; kqueue gives each filter apart
         }
-        if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); swept = w->now; }
-        // The sweep can send more 408s. Trim after it and after the last use of got.
+        wait = tn_loop_turn(H_SWEEP_MS);
+        if (w->later) { h_run_later(w); wait = tn_loop_turn(H_SWEEP_MS); }
+        if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); tn_loop_tidy(); swept = w->now; }
+        // The sweep can send more 408s.
         while (w->late_n > H_LATE_MAX) { h_conn *c = w->late; c->eof = 1; h_close(w, c); }
+        h_bury(w);
     }
     while (w->conns) h_close(w, w->conns);
+    h_bury(w);
+    tn_loop_end();
 #ifdef _WIN32
     free(w->pf); free(w->who);
 #endif
@@ -1793,6 +2968,11 @@ static void h_free_server(h_server *s) {
     nc_wake_close(s->wake);
 #ifndef _WIN32
     for (int i = 0; s->w && i < s->threads; i++) if (s->w[i].q >= 0) close(s->w[i].q);
+#endif
+#ifdef _WIN32
+    for (int i = 0; s->w && i < s->threads; i++) nc_wake_close(s->w[i].nudge);
+#elif !defined(__APPLE__)
+    for (int i = 0; s->w && i < s->threads; i++) if (s->w[i].nudge >= 0) close(s->w[i].nudge);
 #endif
     h_tls_context_free(s->tls);
     free(s->w);
@@ -1850,7 +3030,14 @@ static int64_t h_start(int32_t port, h_handler handler, void *o) {
     s->port = ntohs(a.sin_port);
     s->w = calloc((size_t)s->threads, sizeof *s->w);
     if (!s->w) { h_free_server(s); return 0; }
-    for (int i = 0; i < s->threads; i++) s->w[i].q = -1;
+    for (int i = 0; i < s->threads; i++) {
+        s->w[i].q = -1;
+#ifdef _WIN32
+        s->w[i].nudge[0] = s->w[i].nudge[1] = -1;
+#elif !defined(__APPLE__)
+        s->w[i].nudge = -1;
+#endif
+    }
     int64_t id = 0;
     pthread_mutex_lock(&h_servers_lock);
     for (int64_t i = 1; i < H_SERVERS && !id; i++) if (!h_servers[i]) { h_servers[i] = s; id = i; }
@@ -1862,14 +3049,19 @@ static int64_t h_start(int32_t port, h_handler handler, void *o) {
         w->srv = s;
 #ifdef __APPLE__
         w->q = kqueue();
-        struct kevent ev[2];
+        struct kevent ev[3];
         EV_SET(&ev[0], s->fd, EVFILT_READ, EV_ADD, 0, 0, w);
         EV_SET(&ev[1], s->wake[0], EVFILT_READ, EV_ADD, 0, 0, s);
-        if (w->q < 0 || kevent(w->q, ev, 2, 0, 0, 0) != 0) break;
+        EV_SET(&ev[2], 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, s);
+        if (w->q < 0 || kevent(w->q, ev, 3, 0, 0, 0) != 0) break;
 #elif !defined(_WIN32)
         w->q = epoll_create1(0);
         struct epoll_event e1 = { .events = EPOLLIN | EPOLLEXCLUSIVE, .data.ptr = w }, e2 = { .events = EPOLLIN, .data.ptr = s };
         if (w->q < 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->fd, &e1) != 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->wake[0], &e2) != 0) break;
+        struct epoll_event e3 = { .events = EPOLLIN, .data.ptr = &w->nudge };
+        if ((w->nudge = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) < 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, w->nudge, &e3) != 0) break;
+#else
+        if (!nc_wake_open(w->nudge)) break;
 #endif
         tn_thread_new();
         if (!nc_spawn(&w->t, h_work, w)) { tn_thread_lost(); break; }

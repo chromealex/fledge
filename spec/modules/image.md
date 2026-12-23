@@ -1,10 +1,17 @@
 # image: PNG and JPEG pictures
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored); PNG files are
 written by Fledge's own encoder, which looks for repeated parts only where a short trial finds them: 4 to 10 times as
 fast as zlib at level 2 on photos, about 2 times on text and user interfaces. Files were at most 1.15 times as
 large in our tests, often smaller. A picture without transparency is written as RGB, without alpha; reading it gives
 the same RGBA pixels.
+
+PNG files without transparency are inflated by libdeflate (vendored, MIT). A program that reads pictures
+(`read`, `decode`) contains it, so when you give such a program to others, include libdeflate's MIT notice:
+part 1 of `THIRD-PARTY-NOTICES` (`fledge spec licenses` lists what each module needs). stb is public domain and
+asks for nothing.
 
 ```
 struct Image { width: int, height: int, pixels: [u8] }
@@ -19,6 +26,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 | `decode(data)` | `Image!` from the bytes of such a file |
 | `write(path, img)` | `!`: PNG, JPEG (quality 90), BMP or TGA, by the ending of path |
 | `encode(img, format, quality)` | `[u8]!`: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 for JPEG |
+| `encode_small(img)` | `[u8]!`: a PNG file at the smallest size: each row with its best filter, then libdeflate at level 12 on pieces of about 2 MB of rows, three at once (more for pictures over 168 MB; FLEDGE_THREADS sets how many), each thread with about 9 MB. The same file however many threads. Up to a fifth smaller than `encode(img, "png", 0)`, and smaller than Pillow with `optimize=True`; much slower than `encode` |
 | `new(width, height, rgba)` | a picture of one colour; 0 is transparent black |
 | `resize(img, width, height)` | scaled copy; shrinking averages every pixel it covers |
 | `crop(img, x, y, width, height)` | copy of a part, cut to the picture |

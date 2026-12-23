@@ -1,0 +1,14 @@
+// An old reference to a deleted array finds it empty
+//> 1
+//> FDG1001 5
+fn first(xs: [int], i: int) -> int {
+	return xs[i]
+}
+
+fn main() {
+	let all = map(range(0, 3), i => [i, i+1])
+	let old = all[1]
+	print(first(old, len(args())))
+	delete all[1]
+	print(first(old, len(args())))
+}

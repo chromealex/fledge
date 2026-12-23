@@ -1,0 +1,574 @@
+// Ways through very large spaces: `use navigation/volume_regions`. The search goes from brick to brick of 8 by 8 by 8
+// cells, over chosen cells at their sides, and only then finds the steps inside. A way may be a little dearer than the
+// cheapest one, but there is one exactly when `volume.path` finds one. Bricks are prepared when a search first needs
+// them; after a change of the space or its links nothing has to be called.
+use collections
+use volume
+
+struct Regions {
+	space: volume.Space
+	_known: {long: _Region} // of bricks that have something in or beside them
+	_plain: {long: _Region} // of others, for one search
+	_need: [int]
+	_back: [int]
+	_version: int
+	_links: int
+}
+
+enum _Kind {
+	Blocked
+	Free
+	Mixed
+}
+
+value struct _Out {
+	at: int
+	to: volume.Cell
+	cost: long
+}
+
+struct _Region {
+	free: bool // no blocked cell
+	doors: [int] // cells in the brick, sorted; also the ends of links
+	first: [int] // in `outs`, of each door
+	outs: [_Out]
+	walls: [int] // around each cell, if not free
+	costs: [u32] // from door to door, if not free
+}
+
+const _NONE: long = 4294967295
+
+fn regions(s: volume.Space) -> Regions {
+	return Regions { space: s, _known: {}, _plain: {}, _need: volume._needs(false), _back: volume._needs(true), _version: s.version, _links: 0 }
+}
+
+fn _local(c: volume.Cell) -> int {
+	return (c.z&7)*64+(c.y&7)*8+(c.x&7)
+}
+
+// The cell of a brick with a number from `_local`.
+fn _in(b: volume.Cell, i: int) -> volume.Cell {
+	return volume.cell(b.x*8+(i&7), b.y*8+(i>>3&7), b.z*8+(i>>6))
+}
+
+fn _brick(c: volume.Cell) -> volume.Cell {
+	return volume.cell(c.x>>3, c.y>>3, c.z>>3)
+}
+
+fn _plus(a, b: volume.Cell) -> volume.Cell {
+	return volume.cell(a.x+b.x, a.y+b.y, a.z+b.z)
+}
+
+fn _minus(a, b: volume.Cell) -> volume.Cell {
+	return volume.cell(a.x-b.x, a.y-b.y, a.z-b.z)
+}
+
+fn _same(a, b: volume.Cell) -> bool {
+	return a.x==b.x&&a.y==b.y&&a.z==b.z
+}
+
+fn _axes(d: volume.Cell) -> int {
+	return int(d.x!=0)+int(d.y!=0)+int(d.z!=0)
+}
+
+fn _kind(s: volume.Space, b: volume.Cell) -> _Kind {
+	if !volume.inside(s, volume.cell(b.x*8, b.y*8, b.z*8)) { return _Kind.Blocked }
+	let k = volume._key(b)
+	if !has(s._bricks, k) {
+		if s.filled { return _Kind.Blocked }
+		return _Kind.Free
+	}
+	let brick = s._bricks[k]
+	if brick.count==0 { return _Kind.Free }
+	if brick.count==512 { return _Kind.Blocked }
+	let w = min(s.width-b.x*8, 8)
+	let h = min(s.height-b.y*8, 8)
+	let d = min(s.depth-b.z*8, 8)
+	if w==8&&h==8&&d==8 { return _Kind.Mixed }
+	var blocks = 0
+	for i in 0..512 {
+		let c = _in(b, i)
+		if volume.inside(s, c)&&volume.blocked(s, c) { blocks += 1 }
+	}
+	if blocks==0 { return _Kind.Free }
+	if blocks==w*h*d { return _Kind.Blocked }
+	return _Kind.Mixed
+}
+
+fn _legal(s: volume.Space, a, d: volume.Cell) -> bool {
+	return !volume.blocked(s, a)&&volume.can_step(s, a, _plus(a, d))
+}
+
+// ---- Doors between two bricks ----
+
+// The cells next to i along the axes where `o` is 0 that stay in the brick.
+fn _beside(i: int, o: volume.Cell) -> [int] {
+	let out: [int] = []
+	if o.x==0&&i&7>0 { push(out, i-1) }
+	if o.x==0&&i&7<7 { push(out, i+1) }
+	if o.y==0&&i>>3&7>0 { push(out, i-8) }
+	if o.y==0&&i>>3&7<7 { push(out, i+8) }
+	if o.z==0&&i>>6>0 { push(out, i-64) }
+	if o.z==0&&i>>6<7 { push(out, i+64) }
+	return out
+}
+
+fn _from_middle(i: int, o: volume.Cell) -> int {
+	return abs(2*(i&7)-7)*int(o.x==0)+abs(2*(i>>3&7)-7)*int(o.y==0)+abs(2*(i>>6)-7)*int(o.z==0)
+}
+
+// The number of the group of free cells joined over sides, for each cell of a brick; 0 if blocked.
+fn _groups(s: volume.Space, b: volume.Cell) -> [int] {
+	let group = array(512, 0)
+	var n = 0
+	for i in 0..512 {
+		if group[i]!=0||volume.blocked(s, _in(b, i)) { continue }
+		n += 1
+		group[i] = n
+		let left = [i]
+		while len(left)>0 {
+			for j in _beside(pop(left), volume.cell(0, 0, 0)) {
+				if group[j]==0&&!volume.blocked(s, _in(b, j)) {
+					group[j] = n
+					push(left, j)
+				}
+			}
+		}
+	}
+	return group
+}
+
+fn _at_side(i, o: int) -> bool {
+	return o==0||o>0&&i==7||o<0&&i==0
+}
+
+value struct _Step {
+	from, to: volume.Cell
+}
+
+// Steps from brick a to its neighbour b: one from the middle of each opening.
+fn _openings(s: volume.Space, a, b: volume.Cell, out: [_Step]) {
+	let o = _minus(b, a)
+	var groups: [int] = []
+	let side = filter(range(0, 512), i => _at_side(i&7, o.x)&&_at_side(i>>3&7, o.y)&&_at_side(i>>6, o.z))
+	for k in 0..26 {
+		let d = volume._side(volume.cell(0, 0, 0), k)
+		if o.x!=0&&d.x!=o.x||o.y!=0&&d.y!=o.y||o.z!=0&&d.z!=o.z { continue }
+		let open = array(512, false)
+		for i in side {
+			let c = _in(a, i)
+			open[i] = _same(_brick(_plus(c, d)), b)&&_legal(s, c, d)
+		}
+		for i in side {
+			if !open[i] { continue }
+			open[i] = false
+			var middle = i
+			let left = [i]
+			while len(left)>0 {
+				let j = pop(left)
+				let x = _from_middle(j, o)-_from_middle(middle, o)
+				if x<0||x==0&&j<middle { middle = j }
+				for n in _beside(j, o) {
+					if open[n] {
+						open[n] = false
+						push(left, n)
+					}
+				}
+			}
+			let from = _in(a, middle)
+			let to = _plus(from, d)
+			if _axes(o)==1&&_axes(d)>1 {
+				// a step straight on leads to the same place
+				if len(groups)==0 { groups = _groups(s, b) }
+				if groups[_local(_plus(from, o))]==groups[_local(to)] { continue }
+			}
+			push(out, _Step { from: from, to: to })
+		}
+	}
+}
+
+fn _between(s: volume.Space, a, b: volume.Cell) -> [_Step] {
+	let out: [_Step] = []
+	_openings(s, a, b, out)
+	_openings(s, b, a, out)
+	for i in 0..len(out) {
+		if _legal(s, out[i].to, _minus(out[i].from, out[i].to)) { push(out, _Step { from: out[i].to, to: out[i].from }) }
+	}
+	return out
+}
+
+fn _middle(from, size, o: int) -> int {
+	if o>0 { return from+7 }
+	if o<0 { return from }
+	return (from+min(from+8, size)-1)>>1
+}
+
+// ---- Regions ----
+
+fn _alone(s: volume.Space, b: volume.Cell) -> bool {
+	for i in 0..27 {
+		let n = volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)
+		if n.x>=0&&n.y>=0&&n.z>=0&&has(s._bricks, volume._key(n)) { return false }
+	}
+	return true
+}
+
+fn _region(r: Regions, b: volume.Cell) -> _Region {
+	let key = volume._key(b)
+	if has(r._known, key) { return r._known[key] }
+	if has(r._plain, key) { return r._plain[key] }
+	let g = _made(r, b)
+	if _alone(r.space, b) {
+		r._plain[key] = g
+	} else {
+		r._known[key] = g
+	}
+	return g
+}
+
+fn _made(r: Regions, b: volume.Cell) -> _Region {
+	let s = r.space
+	let kinds = map(range(0, 27), i => _kind(s, volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)))
+	let g = _Region { free: kinds[13]==_Kind.Free, doors: [], first: [], outs: [], walls: [], costs: [] }
+	let doors: [long] = []
+	let outs: [u128] = []
+	for k in 0..26 {
+		let o = volume._side(volume.cell(0, 0, 0), k)
+		if kinds[k+int(k>=13)]==_Kind.Blocked { continue }
+		var free = true
+		for z in min(0, o.z)..max(0, o.z)+1 {
+			for y in min(0, o.y)..max(0, o.y)+1 {
+				for x in min(0, o.x)..max(0, o.x)+1 {
+					if kinds[x+1+3*(y+1)+9*(z+1)]!=_Kind.Free { free = false }
+				}
+			}
+		}
+		if free {
+			let c = volume.cell(_middle(b.x*8, s.width, o.x), _middle(b.y*8, s.height, o.y), _middle(b.z*8, s.depth, o.z))
+			push(doors, long(_local(c)))
+			push(outs, _packed(c, _plus(c, o)))
+			continue
+		}
+		for step in _between(s, b, _plus(b, o)) {
+			if _same(_brick(step.from), b) {
+				push(doors, long(_local(step.from)))
+				push(outs, _packed(step.from, step.to))
+			} else {
+				push(doors, long(_local(step.to)))
+			}
+		}
+	}
+	for e in s._edges {
+		for c in [e.from, e.to] {
+			if _same(_brick(c), b) { push(doors, long(_local(c))) }
+		}
+	}
+	sort(doors)
+	for i in 0..len(doors) {
+		if i==0||doors[i]!=doors[i-1] { push(g.doors, int(doors[i])) }
+	}
+	sort(outs)
+	var n = 0
+	for i in 0..len(outs) {
+		if i>0&&outs[i]==outs[i-1] { continue }
+		let at = int(u64(outs[i]>>64))
+		let to = volume._cell(long(u64(outs[i])))
+		while n<len(g.doors)&&g.doors[n]<=at {
+			push(g.first, len(g.outs))
+			n += 1
+		}
+		push(g.outs, _Out { at: at, to: to, cost: volume._step_cost(_in(b, at), to) })
+	}
+	while n<=len(g.doors) {
+		push(g.first, len(g.outs))
+		n += 1
+	}
+	if !g.free {
+		for i in 0..512 { push(g.walls, volume._around(s, _in(b, i))) }
+		for door in g.doors {
+			let far = _spread(g, r._need, door)
+			for to in g.doors { push(g.costs, far[to]) }
+		}
+	}
+	return g
+}
+
+fn _packed(from, to: volume.Cell) -> u128 {
+	return u128(u64(_local(from)))<<64|u128(u64(volume._key(to)))
+}
+
+// The costs inside a brick from a cell to all, or with `_back` from all to it.
+fn _spread(g: _Region, need: [int], from: int) -> [u32] {
+	let far: [u32] = array(512, 0xFFFFFFFF)
+	let open = collections.heap[long]()
+	far[from] = 0
+	push(open, long(from))
+	while len(open)>0 {
+		let e = pop(open)??0
+		let i = int(e&511)
+		let cost = e>>9
+		if cost!=long(far[i]) { continue }
+		for k in 0..26 {
+			if g.walls[i]&need[k]!=0 { continue }
+			let j = _inner(i, k)
+			if j<0 { continue }
+			let c = cost+_price(k)
+			if c<long(far[j]) {
+				far[j] = c
+				push(open, c<<9|j)
+			}
+		}
+	}
+	return far
+}
+
+fn _price(k: int) -> long {
+	return volume._step_cost(volume.cell(1, 1, 1), volume._side(volume.cell(1, 1, 1), k))
+}
+
+// The neighbour k of cell i if it is in the same brick, else -1.
+fn _inner(i, k: int) -> int {
+	let n = volume._side(volume.cell(i&7, i>>3&7, i>>6), k)
+	if (n.x|n.y|n.z)&-8!=0 { return -1 }
+	return _local(n)
+}
+
+fn _refresh(r: Regions) {
+	let s = r.space
+	r._plain = {}
+	if r._version!=s.version {
+		for k in keys(s._bricks) {
+			if s._bricks[k].version>r._version { _forget(r, volume._cell(k)) }
+		}
+		r._version = s.version
+	}
+	for i in r._links..len(s._edges) {
+		remove(r._known, volume._brick(s._edges[i].from))
+		remove(r._known, volume._brick(s._edges[i].to))
+	}
+	r._links = len(s._edges)
+}
+
+fn _forget(r: Regions, b: volume.Cell) {
+	for i in 0..27 {
+		let n = volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)
+		if n.x>=0&&n.y>=0&&n.z>=0 { remove(r._known, volume._key(n)) }
+	}
+}
+
+fn _door(g: _Region, c: volume.Cell) -> int {
+	let i = collections.lower_bound(g.doors, _local(c))
+	if i<len(g.doors)&&g.doors[i]==_local(c) { return i }
+	return -1
+}
+
+// ---- Search ----
+
+struct _Node {
+	cell: volume.Cell
+	cost: long
+	left: long
+	from: int
+	edge: int
+}
+
+struct _Search {
+	nodes: [_Node]
+	number: {long: int}
+	open: collections.Heap[u128]
+	shift: int
+	bound: volume._Bound
+}
+
+// The way from cell to cell. `exact` finds the cheapest one over the chosen cells, else it may be 1/64 dearer, which is
+// much faster in open spaces. If there is no way, or none after `most` chosen cells, `reached` is false and `cells` has
+// only the start. None if start or goal is blocked.
+fn path(r: Regions, start, goal: volume.Cell, most: int, exact: bool) -> volume.Path? {
+	let s = r.space
+	if volume.blocked(s, start)||volume.blocked(s, goal) { return none }
+	_refresh(r)
+	let q = _Search { nodes: [], number: {}, open: collections.heap[u128](), shift: 6+57*int(exact), bound: volume._bound(s, goal, false) }
+	let way = volume.Path { cells: [start], links: [-1], cost: 0, reached: _same(start, goal), looked: 0 }
+	if way.reached { return way }
+	let there = _brick(goal)
+	let first = _region(r, _brick(start))
+	let last = _region(r, there)
+	var ahead: [u32] = [] // from the start to the cells of its brick
+	var back: [u32] = [] // from the cells of the last brick to the goal
+	if !first.free { ahead = _spread(first, r._need, _local(start)) }
+	if !last.free { back = _spread(last, r._back, _local(goal)) }
+	let known = _door(last, goal)>=0
+	_reach(s, q, start, 0, -1, -1)
+	while len(q.open)>0 {
+		let e = pop(q.open)??0
+		let u = int(u64(e)&0xFFFFFFFF)
+		let n = q.nodes[u]
+		if long(u64(e>>64))!=n.cost+n.left+(n.left>>q.shift) { continue }
+		if _same(n.cell, goal) {
+			_unfold(r, q, u, way)
+			return way
+		}
+		way.looked += 1
+		if way.looked>most { break }
+		let b = _brick(n.cell)
+		let g = _region(r, b)
+		let i = _door(g, n.cell)
+		for j in 0..len(g.doors) {
+			if j==i { continue }
+			let to = _in(b, g.doors[j])
+			var cost = _NONE
+			if g.free {
+				cost = volume._open_cost(n.cell, to)
+			} else if u==0 {
+				cost = long(ahead[g.doors[j]])
+			} else {
+				cost = long(g.costs[i*len(g.doors)+j])
+			}
+			if cost!=_NONE { _reach(s, q, to, n.cost+cost, u, -1) }
+		}
+		if !known&&_same(b, there) {
+			var cost = volume._open_cost(n.cell, goal)
+			if !g.free { cost = long(back[_local(n.cell)]) }
+			if cost!=_NONE { _reach(s, q, goal, n.cost+cost, u, -1) }
+		}
+		if i<0 { continue }
+		for j in g.first[i]..g.first[i+1] { _reach(s, q, g.outs[j].to, n.cost+g.outs[j].cost, u, -1) }
+		for j in volume._leaving(s, volume._key(n.cell)) {
+			let x = s._edges[j]
+			if s.open[x.link]&&!volume.blocked(s, x.to) { _reach(s, q, x.to, n.cost+x.cost, u, j) }
+		}
+	}
+	return way
+}
+
+fn _reach(s: volume.Space, q: _Search, c: volume.Cell, cost: long, from, edge: int) {
+	let key = volume._key(c)
+	if !has(q.number, key) {
+		q.number[key] = len(q.nodes)
+		push(q.nodes, _Node { cell: c, cost: _NONE, left: volume._left(s, q.bound, c), from: -1, edge: -1 })
+	}
+	let i = q.number[key]
+	let n = q.nodes[i]
+	if cost>=n.cost { return }
+	n.cost = cost
+	n.from = from
+	n.edge = edge
+	push(q.open, u128(u64(cost+n.left+(n.left>>q.shift)))<<64|u128(u64(n.left<<32|i)))
+}
+
+fn _unfold(r: Regions, q: _Search, end: int, way: volume.Path) {
+	let s = r.space
+	way.reached = true
+	way.cost = q.nodes[end].cost
+	let chain = [end]
+	while q.nodes[chain[len(chain)-1]].from>=0 { push(chain, q.nodes[chain[len(chain)-1]].from) }
+	reverse(chain)
+	for i in 1..len(chain) {
+		let a = q.nodes[chain[i-1]].cell
+		let n = q.nodes[chain[i]]
+		if n.edge>=0 {
+			push(way.cells, n.cell)
+			push(way.links, s._edges[n.edge].link)
+			continue
+		}
+		let b = _brick(a)
+		if !_same(_brick(n.cell), b) {
+			push(way.cells, n.cell)
+		} else if _region(r, b).free {
+			var c = a
+			while !_same(c, n.cell) {
+				c = volume.cell(c.x+_sign(n.cell.x-c.x), c.y+_sign(n.cell.y-c.y), c.z+_sign(n.cell.z-c.z))
+				push(way.cells, c)
+			}
+		} else {
+			_steps(r, b, a, n.cell, way.cells)
+		}
+		while len(way.links)<len(way.cells) { push(way.links, -1) }
+	}
+}
+
+fn _sign(x: int) -> int {
+	return int(x>0)-int(x<0)
+}
+
+// The cells after a of the cheapest way to c inside of a brick.
+fn _steps(r: Regions, b, a, c: volume.Cell, out: [volume.Cell]) {
+	let g = _region(r, b)
+	let far = array(512, _NONE)
+	let from = array(512, -1)
+	let open = collections.heap[long]()
+	let end = _local(c)
+	far[_local(a)] = 0
+	push(open, volume._open_cost(a, c)<<32|volume._open_cost(a, c)<<9|_local(a))
+	while len(open)>0 {
+		let e = pop(open)??0
+		let i = int(e&511)
+		if e>>32!=far[i]+(e>>9&0x7FFFFF) { continue }
+		if i==end { break }
+		for k in 0..26 {
+			if g.walls[i]&r._need[k]!=0 { continue }
+			let j = _inner(i, k)
+			if j<0||far[i]+_price(k)>=far[j] { continue }
+			far[j] = far[i]+_price(k)
+			from[j] = i
+			let left = volume._open_cost(_in(b, j), c)
+			push(open, far[j]+left<<32|left<<9|j)
+		}
+	}
+	let cells: [volume.Cell] = []
+	var i = end
+	while i>=0&&i!=_local(a) {
+		push(cells, _in(b, i))
+		i = from[i]
+	}
+	reverse(cells)
+	for x in cells { push(out, x) }
+}
+
+// ---- Tests ----
+
+fn _valid(s: volume.Space, p: volume.Path) -> bool {
+	var sum: long = 0
+	for i in 1..len(p.cells) {
+		if p.links[i]>=0 {
+			sum += s.links[p.links[i]].cost
+		} else {
+			if !volume.can_step(s, p.cells[i-1], p.cells[i]) { return false }
+			sum += volume._step_cost(p.cells[i-1], p.cells[i])
+		}
+	}
+	return p.reached&&sum==p.cost
+}
+
+test "around walls" {
+	let s = volume.space(60, 50, 44, false)?
+	volume.set_box(s, volume.cell(20, 0, 0), volume.cell(21, 49, 40), true)
+	volume.set_box(s, volume.cell(40, 3, 0), volume.cell(40, 49, 43), true)
+	let r = regions(s)
+	let a = volume.cell(3, 20, 20)
+	let b = volume.cell(55, 30, 7)
+	let best = volume.path(s, a, b, 1000000)?
+	for exact in [false, true] {
+		let p = path(r, a, b, 100000, exact)?
+		assert _valid(s, p)&&p.cost>=best.cost&&p.cost*10<best.cost*13
+	}
+	assert !(path(r, a, b, 3, false)?).reached
+	volume.set_box(s, volume.cell(20, 0, 41), volume.cell(21, 49, 43), true)
+	assert !(path(r, a, b, 100000, false)?).reached
+	let n = volume.link(s, volume.Link { from: volume.cell(10, 11, 12), to: volume.cell(50, 11, 12), cost: 30, both_ways: false })?
+	let p = path(r, a, b, 100000, false)?
+	assert _valid(s, p)&&contains(p.links, n)&&len(p.cells)<40
+	assert !(path(r, b, a, 100000, false)?).reached
+	volume.set(s, volume.cell(20, 5, 5), false)
+	assert !(path(r, b, a, 100000, false)?).reached
+	volume.set(s, volume.cell(21, 5, 5), false)
+	assert _valid(s, path(r, b, a, 100000, false)?)
+}
+
+test "a very large space" {
+	let s = volume.space(1000000, 1000000, 1000, false)?
+	volume.set_box(s, volume.cell(500, 480, 0), volume.cell(500, 520, 200), true)
+	let r = regions(s)
+	let p = path(r, volume.cell(10, 500, 30), volume.cell(3000, 500, 30), 100000, false)?
+	assert _valid(s, p)&&p.cost==30107
+}

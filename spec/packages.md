@@ -34,11 +34,12 @@ fledge add https://github.com/ann/geom.git        # newest version tag; makes fl
 fledge add https://github.com/ann/geom.git@v1.2.0 # that version; @TAG or @COMMIT pins exactly
 fledge add geom                                   # from the index; geom@1.2.0 for a version
 fledge add URL --as shapes                        # another name in `use`
+fledge add https://github.com/chromealex/fledge --path packages/grid  # a package in a folder of a repository
 fledge remove geom
 fledge update [geom]                              # newest compatible versions, written to fledge.toml
 fledge fetch [--locked] [--offline]               # get what fledge.lock names; check every hash
 fledge vendor                                     # copy all packages into deps/ (commit it for offline builds)
-fledge hash [DIR | URL@TAG]                       # content hash; for a tag also the index entry
+fledge hash [DIR | URL@TAG]                       # content hash; for a tag also the index entry; --path DIR
 fledge publish [--dry-run]                        # registry: upload; git index: print the entry for a PR
 fledge yank geom@1.2.0 [--undo]                   # registry only; for a git index it is a PR
 fledge search TEXT
@@ -65,6 +66,7 @@ geom = "1.2.0"                                                  # index package,
 vecs = { git = "https://github.com/ann/vecs.git", version = "1.0.0" }
 draw = { git = "https://github.com/bo/draw.git", tag = "nightly" }  # or rev = "40-hex commit"
 shapes = { package = "geom2", version = "2.0.0" }               # index package under another name
+grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "40-hex commit" }
 
 [registry]
 index = "https://raw.githubusercontent.com/chromealex/fledge-index/main/"
@@ -72,7 +74,21 @@ index = "https://raw.githubusercontent.com/chromealex/fledge-index/main/"
 
 `fledge add` refuses a name of a standard module (`json`, `http`, ...): give it another one with `--as`.
 In the program its own files come first, then packages, then standard modules. In a package its own files come
-first, then its dependencies, then standard modules; a package never sees the files of the program.
+first, then its dependencies, then standard modules; a package never sees the files of the program. A standard
+module that a file names without a `use` line is used all the same (spec/short.md).
+
+### Packages in folders of a repository
+
+`path` names the folder of a package in its git repository; without it the package is the top of the repository.
+The folder is the package: its fledge.toml, its capabilities and its content hash, with paths from the folder. It
+is a path inside the repository, such as `packages/grid`: `..`, a leading `/`, a drive, `\` and `.git` are refused,
+and in the commit it must be a folder, not a link or a file. `fledge add URL --path DIR` takes the newest version
+tag that has the folder; when that tag has none it takes the commit of HEAD and says so.
+
+In the fledge.toml of such a package, `noise = { path = "../noise" }` without `git` is the folder next to it in the
+same repository, at the same commit. It may not lead out of the repository, and a project's own fledge.toml cannot
+use it. Two folders of one repository at two commits that need the same third folder are an error that names both;
+pin one commit in fledge.toml.
 
 ## Versions: minimal version selection
 
@@ -106,7 +122,7 @@ hash = "sha256-5d1c..."
 deps = { vecs = "vecs" }
 ```
 
-`[root]` records what fledge.toml asked; when fledge.toml changes, `fetch` resolves again (`--locked` fails
+A package from a folder of its repository has `path = "packages/grid"` after `source`. `[root]` records what fledge.toml asked; when fledge.toml changes, `fetch` resolves again (`--locked` fails
 instead, for CI). `rev` is the full commit; `dl` says where the files are when that is not `source`: a git
 repository or the download URL of a registry. `id` is the folder name under deps/ and is unique in the lock.
 
@@ -176,6 +192,8 @@ and against the index. A tag moved to other files, a changed mirror or a changed
 files of each package by hash. Once fetched, everything works offline: `fledge fetch --offline` (or
 `FLEDGE_OFFLINE=1`) uses only the cache. `fledge vendor` copies the packages to `deps/ID/`; the compiler takes deps/
 before the cache, and fetch checks its hashes, so a project with deps/ committed builds with no network and no cache.
+Several fledge processes may share the cache: each package lands in it whole, by renaming a finished folder. In one
+project, `add`, `remove`, `update`, `fetch` and `vendor` take turns (a lock in `locks/`), so none loses the change of another.
 
 ### Trying a new compiler offline
 
@@ -249,11 +267,11 @@ fledge.lock as before.
 | Who | Trusted for | Not trusted for |
 |---|---|---|
 | your fledge.toml, fledge.lock, deps/ and program | what the project asks for | well-formed values: each is checked again when read. A change to fledge.lock in a pull request needs the same review as code: whoever can change both lock and hash chooses the code |
-| the index | which repository and hash a name and version has, the first time | changing a version that some fledge.lock or the cache of this index knows; addresses on this machine; names other than its own |
+| the index | which repository and hash a name and version has, the first time | changing a version that the fledge.lock of the project knows; addresses on this machine; names other than its own |
 | git hosts and download servers | nothing but being there | contents: the hash of the lock or index decides. Without an index entry the first fetch decides (trust on first use) |
-| the cache (`~/.fledge`) | nothing | its files are hashed again before every use. It belongs to your user: a program that runs as you can change it, and fledge as well |
+| the cache (`~/.fledge`) | nothing | the files of packages are hashed again before every use (the copies of indexes and the git mirrors are not: the hashes of fledge.lock decide what is used). It belongs to your user: a program that runs as you can change it, and fledge as well |
 | a package | its own code in your program | anything while it is fetched: nothing of it runs then |
-| environment of the command | `FLEDGE_*`, proxies, ssh and certificates of git | `GIT_DIR` and the like, which a git hook sets: they are cleared |
+| environment of the command | `FLEDGE_*`, proxies, ssh and certificates of git, your settings of git and curl (`.curlrc`) | `GIT_DIR` and the like, which a git hook sets: they are cleared |
 
 What is refused:
 
@@ -269,9 +287,9 @@ What is refused:
   an index file 16 MiB, 5,000 versions in one resolution.
 - Names: a package that comes from a host cannot name paths of this machine. A package of one index cannot bring
   in names of another: a private name is never looked up in the public index by accident. `fledge add` refuses
-  a name that looks like a standard module or a dependency you have (`js0n`, `vect0rs`); `--as NAME` says it is meant.
+  a name (of an index or a git package) that looks like a standard module or a dependency you have (`js0n`, `vect0rs`); `--as NAME` says it is meant.
 - Folders: fledge writes only in its cache and in deps/, never through a link, and `remove` deletes only folders that
-  the lock names. Files are made under another name and moved, so an interrupted or second command leaves no half.
+  the lock names. Files are made under another name and moved, so an interrupted or second command leaves no half. After a power cut a stored file may be empty: its hash shows that, and `fetch` (or `vendor` for deps/) makes it again.
 - git gets its repository by name, no prompts, hooks or templates; your own git settings apply (ssh, proxy, credentials). curl gets no redirect to another protocol. A
   registry token goes only to the host of the index, over https or to this machine, and follows no redirect.
 - `publish` takes only files that git tracks, so an ignored `.env` stays at home.

@@ -1,5 +1,7 @@
 # config: settings from TOML and .env files
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use config`. Reads a settings file straight into your struct.
 
 | Call | Result |

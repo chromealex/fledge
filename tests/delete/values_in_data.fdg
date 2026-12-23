@@ -1,0 +1,72 @@
+// A value struct read from an array or map keeps its value when that is deleted and its memory is used again
+//> 1 2 n1
+//> 1 2 n1
+//> 1 2 n1
+//> 1 2 n1
+//> 3 n1
+//> 77 77
+struct V {
+	a: int
+	b: int
+	s: str
+}
+
+struct H {
+	xs: [V]
+	m: {int: V}
+	big: {int: i128}
+}
+
+fn refill(h: H) {
+	delete h.xs
+	delete h.m
+	delete h.big
+	h.xs = []
+	h.m = {}
+	h.big = {}
+	for i in 0..4 {
+		push(h.xs, V { a: 77, b: 77, s: "z" })
+		h.m[i] = V { a: 77, b: 77, s: "z" }
+		h.big[i] = 77
+	}
+}
+
+fn show(h: H, v: V) {
+	refill(h)
+	print($"{v.a} {v.b} {v.s}")
+}
+
+fn make() -> H {
+	let h = H { xs: [], m: {}, big: {} }
+	for i in 1..5 {
+		push(h.xs, V { a: i, b: i+1, s: $"n{i}" })
+		h.m[i-1] = V { a: i, b: i+1, s: $"n{i}" }
+		h.big[i-1] = i
+	}
+	return h
+}
+
+fn next(h: H) -> int {
+	refill(h)
+	return 0
+}
+
+fn main() {
+	let h = make()
+	show(h, h.xs[0])
+	let g = make()
+	show(g, g.m[0])
+	let k = make()
+	for v in k.xs {
+		refill(k)
+		print($"{v.a} {v.b} {v.s}")
+		break
+	}
+	let l = make()
+	let w = l.m[0]
+	refill(l)
+	print($"{w.a} {w.b} {w.s}")
+	let n = make()
+	print($"{n.xs[0].a+n.xs[0].b+next(n)} {make().xs[0].s}")
+	print($"{n.xs[0].a} {n.big[0]}")
+}

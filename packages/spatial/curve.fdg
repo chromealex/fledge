@@ -1,0 +1,96 @@
+// Curves that visit every cell of a grid: `use spatial/curve`. Cells that are near on the curve are near in space.
+// `c` holds a coordinate per axis, 1 to 8 of them (2 to 8 for hilbert), each below 2^bits; axes*bits is at most 64.
+
+fn _fits(axes, bits, least: int) -> bool {
+	return axes>=least&&axes<=8&&bits>=1&&bits<=32&&axes*bits<=64
+}
+
+fn _ok(c: [long], bits, least: int) -> bool {
+	return _fits(len(c), bits, least)&&all(c, x => x>=0&&x>>bits==0)
+}
+
+fn _weave(c: [long], bits: int) -> u64 {
+	var key: u64 = 0
+	for i in 0..bits {
+		for x in c { key = key<<1|u64(x>>(bits-1-i)&1) }
+	}
+	return key
+}
+
+fn _unweave(key: u64, axes, bits: int) -> [long] {
+	let c = array(axes, long(0))
+	for i in 0..axes*bits {
+		let a = i%axes
+		c[a] = c[a]<<1|long(key>>(axes*bits-1-i)&1)
+	}
+	return c
+}
+
+// The place of a cell on the Z-order curve.
+fn morton(c: [long], bits: int) -> u64? {
+	if !_ok(c, bits, 1) { return none }
+	return _weave(c, bits)
+}
+
+// The cell at a place of the curve.
+fn morton_cell(key: u64, axes, bits: int) -> [long]? {
+	if !_fits(axes, bits, 1) { return none }
+	return _unweave(key, axes, bits)
+}
+
+fn _turn(x: [long], i: int, bit: long) {
+	if x[i]&bit!=0 {
+		x[0] ^= bit-1
+	} else {
+		let t = (x[0]^x[i])&(bit-1)
+		x[0] ^= t
+		x[i] ^= t
+	}
+}
+
+// The place of a cell on the Hilbert curve, which moves to a neighbour in every step (Skilling, 2004).
+fn hilbert(c: [long], bits: int) -> u64? {
+	if !_ok(c, bits, 2) { return none }
+	let x = copy(c)
+	let n = len(x)
+	for b in 1..bits {
+		for i in 0..n { _turn(x, i, long(1)<<(bits-b)) }
+	}
+	for i in 1..n { x[i] ^= x[i-1] }
+	var t: long = 0
+	for b in 1..bits {
+		if x[n-1]>>b&1!=0 { t ^= (long(1)<<b)-1 }
+	}
+	return _weave(map(x, v => v^t), bits)
+}
+
+fn hilbert_cell(key: u64, axes, bits: int) -> [long]? {
+	if !_fits(axes, bits, 2) { return none }
+	let x = _unweave(key, axes, bits)
+	let t = x[axes-1]>>1
+	for i in 1..axes { x[axes-i] ^= x[axes-i-1] }
+	x[0] ^= t
+	for b in 1..bits {
+		for i in 1..axes+1 { _turn(x, axes-i, long(1)<<b) }
+	}
+	return x
+}
+
+test "curves visit every cell once" {
+	var last: [long] = [0, 0]
+	for key in 0..256 {
+		let c = hilbert_cell(u64(key), 2, 4)??[]
+		assert hilbert(c, 4)??0==u64(key)
+		assert abs(c[0]-last[0])+abs(c[1]-last[1])==min(key, 1)
+		last = c
+		assert morton(morton_cell(u64(key), 2, 4)??[], 4)??0==u64(key)
+	}
+	assert morton([1, 0, 0], 1)??0==4
+}
+
+test "limits" {
+	let top: long = 4294967295
+	assert morton([top, top], 32)??0==~u64(0)
+	assert hilbert(hilbert_cell(12345678901234567, 2, 32)??[], 32)??0==12345678901234567
+	assert morton([2], 1)==none&&hilbert([0], 1)==none&&morton([0, 0, 0], 22)==none&&morton([-1], 5)==none
+}

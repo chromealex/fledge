@@ -1,64 +1,61 @@
-// N points {x, y, z, mass} in an array (default a million), moved K times (default 50): a new point for each, its center of mass and how
-// many are near it. Point is never changed in place, so the compilers keep it as a value (spec/values.md).
-struct Point {
-	x: f64
-	y: f64
-	z: f64
-	mass: f64
-}
+// N points (default a million) as four columns x, y, z and mass, moved K times (default 50): each point moves,
+// the weighted sums give the center of mass, then the points near it are counted. The sums are kept as four
+// partial sums (point i adds to sum i%4) and added at the end, in every language. Here the columns are read
+// four points at a time into vectors (spec/simd.md); n must be a multiple of 4.
+use simd
 
-fn moved(p: Point, dt: f64) -> Point {
-	return Point { x: p.x+dt*p.y, y: p.y-dt*p.x, z: p.z*0.999+dt, mass: p.mass }
+let a = args
+let n = len(a)>1 ? int(a[0]) : 1000000
+let k = len(a)>1 ? int(a[1]) : 50
+var x: [f64] = array(n, 0.0)
+var y: [f64] = array(n, 0.0)
+var z: [f64] = array(n, 0.0)
+var m: [f64] = array(n, 0.0)
+var s: long = 42
+for i in 0..n {
+	s = (s*1103515245+12345)%2147483648
+	x[i] = f64(s%20000)/100.0-100.0
+	s = (s*1103515245+12345)%2147483648
+	y[i] = f64(s%20000)/100.0-100.0
+	s = (s*1103515245+12345)%2147483648
+	z[i] = f64(s%1000)/100.0
+	m[i] = 1.0+f64(i%7)
 }
-
-fn weighted(p: Point) -> Point {
-	return Point { x: p.x*p.mass, y: p.y*p.mass, z: p.z*p.mass, mass: p.mass }
-}
-
-fn add(a: Point, b: Point) -> Point {
-	return Point { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z, mass: a.mass+b.mass }
-}
-
-fn dist2(a: Point, b: Point) -> f64 {
-	let dx = a.x-b.x
-	let dy = a.y-b.y
-	let dz = a.z-b.z
-	return dx*dx+dy*dy+dz*dz
-}
-
-fn main() {
-	let a = args()
-	var n = 1000000
-	var k = 50
-	if len(a)>1 {
-		n = int(a[0])
-		k = int(a[1])
+var near = 0
+var tx = 0.0
+var tz = 0.0
+var tm = 0.0
+for _ in 0..k {
+	var sx = simd.f64x4(0.0)
+	var sy = simd.f64x4(0.0)
+	var sz = simd.f64x4(0.0)
+	var sm = simd.f64x4(0.0)
+	for i in range(0, n/4) {
+		let x0 = simd.f64x4_load(x, i*4)
+		let y0 = simd.f64x4_load(y, i*4)
+		let ms = simd.f64x4_load(m, i*4)
+		let x2 = x0+y0*0.01
+		let y2 = y0-x0*0.01
+		let z2 = simd.f64x4_load(z, i*4)*0.999+0.01
+		store(x2, x, i*4)
+		store(y2, y, i*4)
+		store(z2, z, i*4)
+		sx = sx+x2*ms
+		sy = sy+y2*ms
+		sz = sz+z2*ms
+		sm = sm+ms
 	}
-	let pts: [Point] = []
-	var s: long = 42
-	for i in 0..n {
-		s = (s*1103515245+12345)%2147483648
-		let x = f64(s%20000)/100.0-100.0
-		s = (s*1103515245+12345)%2147483648
-		let y = f64(s%20000)/100.0-100.0
-		s = (s*1103515245+12345)%2147483648
-		push(pts, Point { x: x, y: y, z: f64(s%1000)/100.0, mass: 1.0+f64(i%7) })
+	tx = sum(sx)
+	tz = sum(sz)
+	tm = sum(sm)
+	let cx = simd.f64x4(tx/tm)
+	let cy = simd.f64x4(sum(sy)/tm)
+	let cz = simd.f64x4(tz/tm)
+	for i in range(0, n/4) {
+		let dx = simd.f64x4_load(x, i*4)-cx
+		let dy = simd.f64x4_load(y, i*4)-cy
+		let dz = simd.f64x4_load(z, i*4)-cz
+		near += count(lt(dx*dx+dy*dy+dz*dz, simd.f64x4(2500.0)))
 	}
-	var near = 0
-	var sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 }
-	for step in 0..k {
-		sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 }
-		for i in 0..n {
-			let p = moved(pts[i], 0.01)
-			pts[i] = p
-			sum = add(sum, weighted(p))
-		}
-		let c = Point { x: sum.x/sum.mass, y: sum.y/sum.mass, z: sum.z/sum.mass, mass: sum.mass }
-		for p in pts {
-			if dist2(p, c)<2500.0 {
-				near += 1
-			}
-		}
-	}
-	print(str(near)+" "+str(int(sum.x/sum.mass*1000000.0))+" "+str(int(sum.z/sum.mass*1000000.0)))
 }
+print(near, int(tx/tm*1000000.0), int(tz/tm*1000000.0))

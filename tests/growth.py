@@ -50,11 +50,16 @@ PLACES = {
     "local": ("var v: TYPE = none_KIND()", "v = V", "v"),
     "global": ("", "g_KIND = V", "g_KIND"),
     "field by a function": ("let w = W_KIND { v: none_KIND() }", "put_KIND(w, V)", "w.v"),
+    # a map that a function gets, and a map in a field of a struct that it gets (a cache): what the store replaces.
+    # The cache keeps what is not a text in every mode, and texts under --interpret: planned for 1.1 (spec/memory.md)
+    "map value by a function": ("let m: {str: TYPE} = {}\n\tm[\"k 1\"] = none_KIND()", "putm_KIND(m, \"k \"+str(i%50), V)", "m[\"k 1\"]"),
+    "map of a field by a function": ("let c = C_KIND { m: {}, n: 0 }\n\tc.m[1] = none_KIND()", "putc_KIND(c, V)", "c.m[1]"),
     "queue": ("let q: [TYPE] = []", "push(q, V)\n\t\tif len(q) > 50 { remove(q, 0) }", "q[0]"),
     "stack": ("let q: [TYPE] = []", "push(q, V)\n\t\tif len(q) > 50 { pop(q) }", "q[0]"),
 }
 # loops of their own: the body of a round, which adds to t
 BODIES = {
+    "a function links new nodes into a pile of the round": "let pile = LinkPile { top: none }\n\t\tfor k in 0..13 { link_push(pile, LinkNode { size: k+i, next: none }) }\n\t\tt += link_top(pile)-i",
     "a function: fresh rows replace a field with a computed value": "d.grid = array(2, [i+1])\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function: fresh rows replace a field with an inner array": "d.grid = array(2, array(1, i+1))\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function: fresh rows replace a field": "d.grid = array(2, [i])\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
@@ -69,9 +74,10 @@ BODIES = {
 # can't be called in a loop here
 VALUES = {
     "str": '"a=1"', "int": "2", "long": "2", "u64": "u64(2)", "f64": "0.5", "float": "0.5", "f32": "f32(0.5)", "bool": "true",
-    "i128": "i128(2)", "u128": "u128(2)", "[str]": '["a", "b"]', "[int]": "[3, 1, 2]", "[[str]]": '[["a", "b"], ["c"]]', "[u8]": "array(64, 0)",
+    "i128": "i128(2)", "u128": "u128(2)", "[str]": '["a", "b"]', "[int]": "[3, 1, 2]", "[[str]]": '[["a", "b"], ["c"]]', "[u8]": "array(64, 0)", "[long]": "[long(3), long(1)]",
     "{str: str}": '{"a": "1", "b": "2"}', "vec3": "vec3(0.0, 1.0, 0.5)", "vec4": "vec4(0.0, 0.0, 0.0, 1.0)", "mat4": "vector.identity()",
-    "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
+    "fixed.Q16": "fixed.q16(2)", "fixed.Q32": "fixed.ratio32(1, 3)", "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
+    "random.Pcg": "random.pcg(1, 2)", "random.Alias": "random.alias([long(3), long(1)])",
     "csv.Reader": 'csv.reader("a,b\\n1,2\\n")',
     "regex.Scan": 'regex.scan("a+", "baab")', "unicode.Scan": 'unicode.scan("aé")',
     "url.Url": 'url.parse("https://a.b/c?d=e#f")?', "image.Image": "image.new(8, 8, 0)",
@@ -87,6 +93,7 @@ VALUES = {
 }
 # whole calls, where arguments by type don't do
 CALLS = {
+    "unicode.count": 'unicode.count("aé1", unicode.is_letter)',
     **{f"collections.{f}": f"collections.{f}[str]()" for f in ["set", "deque", "heap", "max_heap", "counter"]},
     "collections.sorted_map": "collections.sorted_map[str, int]()", "collections.lru": "collections.lru[str, int](4)",
     "json.parse": 'json.parse("[1,{\\"a\\":[true,null]}]")', "collections.deque_get": 'collections.deque_get(collections.deque_of(["a", "b"]), 1)',
@@ -104,10 +111,13 @@ CALLS = {
 # whole rounds, for what must be closed again or needs a step before
 ROUND = {
     **{f"fs.{name}": 'let lines = fs.lines("lines.txt")?\n\t\t' + action + 'fs.stop(lines)' for name, action in {
-        "lines": "", "next": "let row = fs.next(lines)\n\t\t", "err": "let message = fs.err(lines)\n\t\t", "stop": ""}.items()},
+        "lines": "", "next": "let row = fs.next(lines)\n\t\t", "err": "let message = fs.err(lines)\n\t\t", "stop": "", "ended": "fs.ended(lines)?\n\t\t"}.items()},
     "csv.open": 'fs.write("a.csv", "a,b\\n1,2\\n")?\n\t\tlet r = csv.open("a.csv")?\n\t\tfor k in 0..3 { csv.next(r) }',
     "fs.info": 'fs.write("a", "b")?\n\t\tlet z = fs.info("a")?', "fs.remove": 'fs.write("a", "b")?\n\t\tfs.remove("a")?',
-    "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
+    "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.read": 'fs.write("a", "b")?\n\t\tfs.read("a", 0, 1)?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
+    "fs.files": 'for f in fs.files(".")? { }', "fs.files_next": 'let w = fs.files(".")?\n\t\tlet f = fs.files_next(w)\n\t\tfs.files_stop(w)',
+    "fs.files_err": 'let w = fs.files(".")?\n\t\tlet m = fs.files_err(w)\n\t\tfs.files_stop(w)', "fs.files_stop": 'let w = fs.files(".")?\n\t\tfs.files_stop(w)',
+    "fs.files_ended": 'let w = fs.files(".")?\n\t\tfs.files_ended(w)?\n\t\tfs.files_stop(w)',
     "fs.temp_file": "let z = fs.temp_file()?\n\t\tfs.remove(z)?", "fs.temp_dir": "let z = fs.temp_dir()?\n\t\tfs.remove(z)?",
     "inflate.open": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
     "inflate.close": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
@@ -123,6 +133,7 @@ ROUND = {
     "sqlite.next": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet r = sqlite.next(z)\n\t\tsqlite.stop(z)',
     "sqlite.err": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet message = sqlite.err(z)\n\t\tsqlite.stop(z)',
     "sqlite.stop": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.stop(z)',
+    "sqlite.ended": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.ended(z)?\n\t\tsqlite.stop(z)',
     "sqlite.commit": "sqlite.begin(d.db)?\n\t\tsqlite.commit(d.db)?",
     "sqlite.begin": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",
     "sqlite.rollback": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",
@@ -130,7 +141,7 @@ ROUND = {
 SKIP = {
     "audio": "needs a sound device", "c": "for code with pointers", "com": "Windows only", "js": "browser only",
     "llm": "asks a server", "mail": "needs a server", "objc": "macOS only", "postgres": "needs a server", "vk": "needs a GPU",
-    "webgl": "browser only", "webgpu": "browser only", "websocket": "needs a server", "window": "opens a window",
+    "simd": "values of numbers: nothing to keep", "webgl": "browser only", "webgpu": "browser only", "websocket": "needs a server", "window": "opens a window",
     **{f"sqlite.{f}": "only for the module, without the lock it crashes" for f in ["enter", "leave", "leave_after", "stop_now"]},
     "cli.parse": "reads the arguments of the program",
     "http": "needs a server", "jobs": "runs in the background", "prop": "only in tests",
@@ -171,9 +182,10 @@ fn recent() -> collections.LRU[str, int] {
 }
 # bytes by which the peak varies from run to run: hashes of passwords work in 64 MB, and some modules take memory from the
 # system, which keeps more or less of it when the machine is busy
-ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20, "fs.walk_info": 1 << 20}
-# Fewer rounds for slow calls. csv.open and fs.list need more rounds to get past allocator warmup.
-FEW = {"crypto": 2000, "crypto.hash_password": 12, "crypto.verify_password": 12, "process": 100, "zip.compress": 3000, "image": 600, "zip": 400, "fs": 1000, "csv.open": 16000, "fs.list": 16000, "sqlite.open": 1000, "sqlite.close": 1000,
+ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20, "fs.walk_info": 1 << 20, "fs.files": 1 << 20}
+# Fewer rounds for slow calls. csv.open, fs.list, the calls on open files and folders, and the processes need more
+# rounds to get past allocator warmup: their peak settles below 5 MB after 5000 to 40000 rounds, processes after 1000 to 4000.
+FEW = {"crypto": 2000, "crypto.hash_password": 12, "crypto.verify_password": 12, "process": 100, "process.run": 4000, "process.pipe": 4000, "process.shell": 4000, "zip.compress": 3000, "image": 600, "zip": 400, "fs": 1000, "csv.open": 16000, "fs.list": 16000, "fs.next": 40000, "fs.files_next": 40000, "fs.files_err": 40000, "fs.files_ended": 40000, "fs.files_stop": 40000, "sqlite.open": 1000, "sqlite.close": 1000,
        "log": 4000, "inflate": 4000}
 
 HEAD = """
@@ -229,13 +241,17 @@ fn count(m: {str: int}, k: str) { m[k] = 1 }
 def signatures(module):
     """(name, parameter types, result) of each public function of a standard module"""
     for m in re.finditer(r"^fn ([a-z]\w*)(?:\[[^\]]*\])?\((.*)\{$|^fn ([a-z]\w*)(?:\[[^\]]*\])?\((.*?)\{ .*\}$", open(f"{HERE}/../std/{module}.fdg", encoding="utf-8").read(), re.M):
-        types, depth, part = [], 0, ""
+        types, depth, part, untyped = [], 0, "", 0
         text = m[2] or m[4]
         for at, c in enumerate(text):
             end = c == ")" and not depth
             if end or c == "," and not depth:
-                if part.strip():
-                    types.append(part.split(":", 1)[1].strip())
+                # `a, b: f64`: the names before a type take it too
+                if ":" not in part:
+                    untyped += bool(part.strip())
+                elif part.strip():
+                    types += [part.split(":", 1)[1].strip()] * (untyped + 1)
+                    untyped = 0
                 part = ""
                 if end:
                     break
@@ -345,6 +361,30 @@ struct Panel {
 	rows: [Label]
 }
 
+struct LinkNode {
+	size: int
+	next: LinkNode?
+}
+
+struct LinkPile {
+	top: LinkNode?
+}
+
+// stores through a local name of the parameter: the next of the node it gets
+fn link_push(p: LinkPile, link: LinkNode?) {
+	if let n = link {
+		n.next = p.top
+		p.top = link
+	}
+}
+
+fn link_top(p: LinkPile) -> int {
+	if let n = p.top {
+		return n.size
+	}
+	return 0
+}
+
 fn label_width(p: Panel, i: int) -> int {
 	let row = p.rows[i%3]
 	row.text = str(i)+slice(row.text, len(row.text)-2, len(row.text))
@@ -352,7 +392,10 @@ fn label_width(p: Panel, i: int) -> int {
 }
 """)
         for k, (ty, empty, _, _) in TYPES.items():
-            own.append(f"struct W_{k} {{\n\tv: {ty}\n}}\n\nvar g_{k}: {ty} = {empty}\n\nfn none_{k}() -> {ty} {{\n\tlet e: {ty} = {empty}\n\treturn e\n}}\n\nfn put_{k}(w: W_{k}, v: {ty}) {{ w.v = v }}\n")
+            own.append(f"struct W_{k} {{\n\tv: {ty}\n}}\n\nvar g_{k}: {ty} = {empty}\n\nfn none_{k}() -> {ty} {{\n\tlet e: {ty} = {empty}\n\treturn e\n}}\n\nfn put_{k}(w: W_{k}, v: {ty}) {{ w.v = v }}\n"
+                       f"\nfn putm_{k}(m: {{str: {ty}}}, k: str, v: {ty}) {{ m[k] = v }}\n"
+                       f"\nstruct C_{k} {{\n\tm: {{int: {ty}}}\n\tn: int\n}}\n"
+                       f"\nfn putc_{k}(c: C_{k}, v: {ty}) {{\n\tif len(c.m)>=40 {{\n\t\tremove(c.m, c.n%50)\n\t}}\n\tc.m[c.n%50] = v\n\tc.n += 1\n}}\n")
         yield cases, source(["json"], HEAD + "\n" + "\n".join(own), cases,
                             'let text = "a banana and an ananas"\n\tlet d = Data { base: range(0, 10), text: text, words: split(text, " "), dict: {"one": 1, "two": 2}, grid: [[1, 2], [3]] }')
     by = {}

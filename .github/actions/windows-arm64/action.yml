@@ -1,8 +1,11 @@
 name: Windows ARM64 toolchain
-description: Native MinGW-w64 and optional Rust for the compiler and archive tests
+description: Native MinGW-w64, optional C libraries of std and optional Rust for the compiler and archive tests
 inputs:
   rust:
     description: Install the matching Rust toolchain
+    default: 'false'
+  libs:
+    description: Install the C libraries that std links (zip, sodium, pq) and the PostgreSQL server for the tests
     default: 'false'
 runs:
   using: composite
@@ -14,6 +17,12 @@ runs:
         install: >-
           mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat
           mingw-w64-clang-aarch64-openssl mingw-w64-clang-aarch64-sqlite3
+    # not for the archives and the clean installs: those must work without them
+    - if: inputs.libs == 'true'
+      shell: msys2 {0}
+      run: >-
+        pacman -S --noconfirm --needed mingw-w64-clang-aarch64-zlib mingw-w64-clang-aarch64-libzip
+        mingw-w64-clang-aarch64-libsodium mingw-w64-clang-aarch64-postgresql
     - shell: bash
       env:
         MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
@@ -29,8 +38,11 @@ runs:
     - if: inputs.rust == 'true'
       shell: bash
       run: |
-        rustup toolchain install stable-aarch64-pc-windows-gnullvm --profile minimal
-        rustup default stable-aarch64-pc-windows-gnullvm
+        # the version of rust-toolchain.toml with the gnullvm host; the file alone would choose MSVC
+        t=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-aarch64-pc-windows-gnullvm
+        rustup toolchain install "$t" --profile minimal
+        export RUSTUP_TOOLCHAIN=$t
+        echo "RUSTUP_TOOLCHAIN=$t" >> "$GITHUB_ENV"
         # Read all lines so rustc can finish writing after the host line.
         rustc -vV | grep '^host: aarch64-pc-windows-gnullvm'
         echo "CC_aarch64_pc_windows_gnullvm=aarch64-w64-mingw32-clang" >> "$GITHUB_ENV"

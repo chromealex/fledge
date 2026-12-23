@@ -1,0 +1,47 @@
+// A function that stores into its parameters' data replaces a value there in each round of the caller's loop: a
+// struct that a call made, an item of an array, and the items of a list that keeps the last eight. What it replaced
+// is freed, so memory stays flat (about 2 GB before). tests/ok/keep_callee.fdg checks that the values stay right.
+struct Node {
+	n: int
+	name: str
+	a: [int]
+}
+
+struct All {
+	cur: Node
+	rows: [[int]]
+	q: [Node]
+}
+
+fn parse(i: int) -> Node {
+	let a: [int] = []
+	for k in 0..40 {
+		push(a, i+k)
+	}
+	return Node { n: i, name: "node "+str(i), a: a }
+}
+
+fn put(all: All, i: int) {
+	all.cur = parse(i)
+}
+
+fn row(all: All, i: int) {
+	all.rows[i%3] = [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7, i+8, i+9]
+}
+
+fn queue(all: All, i: int) {
+	push(all.q, parse(i))
+	if len(all.q)>8 { remove(all.q, 0) }
+}
+
+fn main() {
+	let all = All { cur: parse(0), rows: [[], [], []], q: [] }
+	var s: long = 0
+	for i in 0..2000000 {
+		put(all, i)
+		row(all, i)
+		queue(all, i)
+		s += all.cur.a[39]+len(all.cur.name)+all.rows[i%3][9]+all.q[0].n
+	}
+	print(s)
+}

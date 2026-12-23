@@ -1,0 +1,76 @@
+// A cache that throws out its oldest entry: memory stays flat however long it runs
+//> 1000 748500
+// memory: 8
+struct Entry {
+	key: int
+	value: long
+	older: Entry?
+	newer: Entry?
+}
+
+struct Cache {
+	at: {int: Entry}
+	newest: Entry?
+	oldest: Entry?
+	room: int
+}
+
+fn unlink(c: Cache, e: Entry) {
+	if let n = e.newer {
+		n.older = e.older
+	} else {
+		c.newest = e.older
+	}
+	if let o = e.older {
+		o.newer = e.newer
+	} else {
+		c.oldest = e.newer
+	}
+}
+
+fn link(c: Cache, e: Entry) {
+	e.newer = none
+	e.older = c.newest
+	if let n = c.newest {
+		n.newer = e
+	} else {
+		c.oldest = e
+	}
+	c.newest = e
+}
+
+fn read(c: Cache, key: int) -> long {
+	if has(c.at, key) {
+		let e = c.at[key]
+		unlink(c, e)
+		link(c, e)
+		return e.value
+	}
+	if len(c.at)>=c.room {
+		if let e = c.oldest {
+			unlink(c, e)
+			remove(c.at, e.key)
+			delete e
+		}
+	}
+	let e = Entry { key: key, value: long(key)*3, older: none, newer: none }
+	c.at[key] = e
+	link(c, e)
+	return e.value
+}
+
+fn main() {
+	let c = Cache { at: {}, newest: none, oldest: none, room: 1000 }
+	var wrong = 0
+	for i in 0..3_000_000 {
+		let key = (i%1500)*7%5000
+		if read(c, key)!=long(key)*3 {
+			wrong += 1
+		}
+	}
+	var sum: long = 0
+	for k in 0..500 {
+		sum += read(c, k*2)
+	}
+	print(str(len(c.at)+wrong)+" "+str(sum))
+}

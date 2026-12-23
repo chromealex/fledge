@@ -166,7 +166,11 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             }
             let mem = &p.ifaces[i].members[m];
             let f = &mem.f;
-            let can = !is_op_name(&f.name) && !variants.is_empty() && f.params.first().is_some_and(|x| is_self(&x.2)) && !f.params[1..].iter().any(|x| has_self(&x.2));
+            // a result of Self is the value of the interface; Self? is that or none; Self deeper in it ([Self]) has no
+            // conversion: such a function works through generics only
+            let opt_self = matches!(&f.ret, Some(TyEx::Opt(x, _)) if is_self(x));
+            let can = !is_op_name(&f.name) && !variants.is_empty() && f.params.first().is_some_and(|x| is_self(&x.2)) && !f.params[1..].iter().any(|x| has_self(&x.2))
+                && (opt_self || !f.ret.as_ref().is_some_and(|r| has_self(r) && !is_self(r)));
             if !can {
                 continue;
             }
@@ -176,7 +180,17 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             let args = |first: Expr| -> Vec<Expr> { std::iter::once(first).chain(f.params[1..].iter().map(|q| var(&q.0, fsp))).collect() };
             let arms = variants.iter().map(|v| {
                 let call = ex(EK::Call(f.name.clone(), fsp, args(var(x, fsp)), Callee::Unresolved), fsp);
-                let body = if f.ret.is_some() { stmt(SK::Return(Some(call)), fsp) } else { stmt(SK::Expr(call), fsp) };
+                let body = if opt_self {
+                    // if let r = f(x, ...) { return r } else { return none }: the T inside becomes the interface
+                    let arm = |name: &str, names, body| Arm { pats: vec![Pat { k: PK::Name(None, name.into(), fsp, names), sp: fsp }], body, value: None, sp: fsp, keys: vec![], rest: false, binds: vec![] };
+                    let ok = arm("?ok", Some(vec![("__ret".to_string(), fsp)]), vec![stmt(SK::Return(Some(var("__ret", fsp))), fsp)]);
+                    let no = arm("?else", None, vec![stmt(SK::Return(Some(var("none", fsp))), fsp)]);
+                    stmt(SK::Match(Match { on: call, arms: vec![ok, no] }), fsp)
+                } else if f.ret.is_some() {
+                    stmt(SK::Return(Some(call)), fsp)
+                } else {
+                    stmt(SK::Expr(call), fsp)
+                };
                 let pat = Pat { k: PK::Name(None, v.name.clone(), fsp, Some(vec![(x.to_string(), fsp)])), sp: fsp };
                 Arm { pats: vec![pat], body: vec![body], value: None, sp: fsp, keys: vec![], rest: false, binds: vec![] }
             });

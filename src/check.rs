@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+mod delete;
 mod items;
 pub(crate) use conc::all_part_stores;
 mod shared;
@@ -51,6 +52,8 @@ pub struct Checker<'a> {
     unwrapped: Vec<usize>,
     /// the structs that Prog::is_shared names
     shared_types: Vec<usize>,
+    /// `@c` structs, which `delete` cannot free
+    c_structs: Vec<usize>,
     /// Empty tag structs declared beside a single explicitly thread-safe C library.
     shared_tags: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
@@ -80,8 +83,14 @@ pub struct Checker<'a> {
     pub needs: Vec<Need>,
     /// for each enum, what it holds if it was made for a `T?` or `T!E`
     wraps: Vec<Option<Wrap>>,
+    /// the function that is checked has a `delete`
+    deletes: bool,
     /// in `main` or a test, where an error that `?` finds stops the program
     in_main: bool,
+    /// in the `?` of `ended(q)` at the end of a loop over a stream: an error stops the program where it cannot return
+    stream_end: bool,
+    /// map, filter, sum, count, any or all over a stream, with the type of its items: src/check/stream.rs `fold`
+    fold: Option<(B, Ty)>,
     /// for Func::has of this function
     has: u8,
     /// the next expression is the whole value of a `let`, `=`, `return` or call statement
@@ -506,6 +515,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         errs: vec![],
         unwrapped: vec![],
         shared_types: vec![],
+        c_structs: vec![],
         shared_tags: vec![],
         structs: vec![],
         snames: Names::new(&links),
@@ -522,7 +532,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         loops: 0,
         needs: vec![],
         wraps: vec![None; p.enums.len()],
+        deletes: false,
         in_main: false,
+        stream_end: false,
+        fold: None,
         has: 0,
         top: false,
         funs: 0,
@@ -575,6 +588,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.structs.push((s.name.clone(), vec![], s.by_value));
         if p.is_shared(s) {
             c.shared_types.push(i);
+        }
+        if s.c {
+            c.c_structs.push(i);
         }
     }
     c.declare_globals(p);
@@ -667,6 +683,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             Some(x) => {
                 x.params = f.params.iter().map(|p| c.c_type(&p.2, false, p.1)).collect();
                 x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true, f.sp));
+                x.by_value = matches!(x.ret, Ty::Struct(_)) && !c.files.all[c.at].std && !crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed);
                 f.ret_ty = x.ret.val();
                 c.symbol(x, f.sp, &mut syms);
                 let ps = x.params.iter().map(|t| t.val()).collect();
@@ -810,16 +827,18 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
     }
-    // what parallel code changes, once all functions have types
-    if c.errs.is_empty() {
+    // what parallel code changes, once all functions have types. A program without parallel code, jobs or
+    // spawns (most of them) has nothing to look at: one walk says so, not one for each of the three
+    let conc = c.errs.is_empty() && shared::needed(p);
+    if conc {
         c.errs.extend(conc::races(p));
     }
     crate::modules::phase("races", &mut t);
     // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if c.errs.is_empty() {
+    if conc && c.errs.is_empty() {
         conc::jobs(p);
     }
-    if c.errs.is_empty() {
+    if conc && c.errs.is_empty() {
         c.errs.extend(shared::races(p));
     }
     // the last step: from here on no pass has to know about `checked` and `unchecked`. Not for the text of a shader:
@@ -1077,9 +1096,21 @@ impl<'a> Checker<'a> {
         args.push(made(EK::Str(at), sp, Ty::Str));
         Ty::Void
     }
-    /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
+    /// The type of a variable, or of fields and items of one, or of a call of a function that is not generic, or of
+    /// `a ?? b` (that of b), before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
+            EK::Call(n, _, a, Callee::Unresolved) if n == "??" && a.len() == 2 => self.peek(&a[1]),
+            EK::Call(n, _, a, Callee::Unresolved) => {
+                let n = match (n.contains('.'), a.first()) {
+                    (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
+                    _ => n.clone(),
+                };
+                if self.gfuncs.get(&n).is_some() {
+                    return None;
+                }
+                self.funcs.get(&n).map(|f| f.2.clone())
+            }
             EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()).or_else(|| self.globals.get(n).map(|i| self.gtys[*i].0.clone())),
             EK::Field(x, n, ..) => match self.peek(x)? {
                 Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
@@ -1094,9 +1125,12 @@ impl<'a> Checker<'a> {
         }
     }
     /// The file and name of the struct that `e` gives, if it is one of a standard module, before `e` is checked:
-    /// a variable, a field or item of one, or a call of a function that returns such a struct.
+    /// a variable, a field or item of one, a call of a function that returns such a struct, or `a ?? b` of one.
     fn peek_struct(&self, e: &Expr) -> Option<(usize, String)> {
         if let EK::Call(n, _, a, Callee::Unresolved) = &e.k {
+            if n == "??" && a.len() == 2 {
+                return self.peek_struct(&a[1]);
+            }
             let n = match (n.contains('.'), a.first()) {
                 (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
                 _ => n.clone(),
@@ -1109,6 +1143,13 @@ impl<'a> Checker<'a> {
             }
             let Ty::Struct(s) = self.funcs.get(&n)?.2 else { return None };
             return Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()));
+        }
+        // arithmetic and bit operators of a struct of a standard module with itself or a number give that struct (simd)
+        if let EK::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::BitAnd | Op::BitOr | Op::BitXor, a, b) = &e.k {
+            return self.peek_struct(a).or_else(|| self.peek_struct(b));
+        }
+        if let EK::Neg(x) | EK::Inv(x) = &e.k {
+            return self.peek_struct(x);
         }
         let Ty::Struct(s) = self.peek(e)? else { return None };
         Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()))
@@ -1208,6 +1249,21 @@ impl<'a> Checker<'a> {
         self.files.all[self.at].uses.iter().any(|u| u.name == m && u.path == "math" && u.file.is_some_and(|f| self.files.all[f].std)).then_some(b)
     }
 
+    /// Arguments of a call to `n` that do not fit (from error `before` on): two or more, such as two swapped, are
+    /// one error that names all of them.
+    fn one_args_error(&mut self, before: usize, n: &str, ps: &[Ty], args: &[Expr]) {
+        let of = format!(" of `{n}` must be ");
+        let bad = |d: &Diag| d.code == "FDG0006" && d.fix.is_none() && d.msg.starts_with("argument ") && d.msg.contains(&of);
+        let new = &self.errs[before..];
+        if new.len() < 2 || ps.len() != args.len() || !new.iter().all(bad) {
+            return;
+        }
+        let want: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
+        let got: Vec<String> = args.iter().map(|a| self.name(&a.ty)).collect();
+        let sp = args[0].sp.to(args[args.len() - 1].sp);
+        self.errs.truncate(before);
+        self.err("FDG0006", sp, format!("the arguments of `{n}` must be ({}), found ({})", want.join(", "), got.join(", ")));
+    }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -1566,6 +1622,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Struct `i` can come back from C by value: its fields are numbers, bool, ptr and such structs (spec/interop.md)
+    fn c_struct(&self, i: usize, seen: &mut Vec<usize>) -> bool {
+        if seen.contains(&i) || self.structs[i].1.is_empty() {
+            return false;
+        }
+        seen.push(i);
+        let ok = self.structs[i].1.iter().all(|(_, t)| match t {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 | Ty::Ptr => true,
+            Ty::Struct(j) => self.c_struct(*j, seen),
+            _ => false,
+        });
+        seen.pop();
+        ok
+    }
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Obj | Ty::Bool) || t.small();
@@ -1574,7 +1644,7 @@ impl<'a> Checker<'a> {
         let ok = match &ty {
             Ty::Err => true,
             // and so does the host of an embedded program (embed.rs: host structs, laid out as C does)
-            Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
+            Ty::Struct(i) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed) || (ret && self.c_struct(*i, &mut vec![])),
             Ty::Handle(SHARED_PTR, tag) => {
                 if !matches!(**tag, Ty::Struct(i) if self.homes.0[i] == self.at) {
                     self.err("FDG0012", at, "declare the C function beside the `shared_ptr` tag and its thread-safe library");
@@ -1603,7 +1673,7 @@ impl<'a> Checker<'a> {
                 TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
                 _ => at,
             };
-            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
+            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str, ptr, or a struct of numbers, bool and ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -1619,6 +1689,7 @@ impl<'a> Checker<'a> {
             Ty::Bool | Ty::I8 | Ty::U8 => "i8",
             Ty::I16 | Ty::U16 => "i16",
             Ty::Void => "void",
+            Ty::Struct(_) if x.by_value => "struct",
             _ => "ptr",
         };
         let sig: Vec<_> = x.params.iter().chain([&x.ret]).map(|t| {
@@ -1801,6 +1872,7 @@ impl<'a> Checker<'a> {
         self.locals.clear();
         self.unwrapped.clear();
         self.ranges.clear();
+        self.deletes = false;
         self.scopes.clear();
         self.scopes.push(vec![]);
         self.ret = f.ret_ty.clone();
@@ -1832,6 +1904,9 @@ impl<'a> Checker<'a> {
         }
         self.block(&mut f.body);
         sums::overflow(&f.body, &self.modes, &mut self.warns);
+        if self.deletes {
+            delete::uses(&f.body, &mut self.errs);
+        }
         // a function that returns `!` succeeds at its end
         if let (Some((en, Wrap { val: Ty::Void, .. })), false) = (self.wrap_of(&f.ret_ty), returns(&f.body)) {
             let sp = Span { s: f.sp.e, ..f.sp };
@@ -2881,6 +2956,12 @@ impl<'a> Checker<'a> {
             }
             match n.as_str() {
                 "?" if !method => return self.question(e),
+                "?end" if !method => {
+                    self.stream_end = true;
+                    let t = self.question(e);
+                    self.stream_end = false;
+                    return t;
+                }
                 "??" if !method => return self.otherwise(e, hint),
                 "fail" if !user => {
                     self.err("FDG0002", sp, "`fail(...)` is a statement: it returns the error from the function");
@@ -3074,6 +3155,11 @@ impl<'a> Checker<'a> {
                         return Ty::Err;
                     }
                     return self.named(e, &name, i, &ps, &ret);
+                }
+                if n == "args" && !self.funcs.contains_key("args") {
+                    // the arguments of the program are a value too: args[0] is args()[0] (spec/short.md)
+                    e.k = EK::Call("args".into(), sp, vec![], Callee::Unresolved);
+                    return self.infer_inner(e, hint);
                 }
                 let mut d = Diag::new("FDG0005", sp, format!("unknown name `{n}`"));
                 if self.funcs.contains_key(n) {
@@ -3390,6 +3476,13 @@ impl<'a> Checker<'a> {
                         *n = f;
                     }
                 }
+                // `simd.f64x4(x)`: a constructor of a module given one value for every lane is `f64x4_splat`
+                if matches!(callee, Callee::Unresolved) && n.contains('.') && args.len() == 1 {
+                    let one = format!("{n}_splat");
+                    if self.funcs.get(n.as_str()).is_some_and(|f| f.1.len() > 1) && self.funcs.get(one.as_str()).is_some() {
+                        *n = one;
+                    }
+                }
                 if let Some(t) = self.derived(n, args, callee, sp) {
                     return t;
                 }
@@ -3428,12 +3521,14 @@ impl<'a> Checker<'a> {
                         let sig: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
                         self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
                     }
+                    let before = self.errs.len();
                     for (k, a) in args.iter_mut().enumerate() {
                         match ps.get(k) {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
                     }
+                    self.one_args_error(before, n, &ps, args);
                     if self.takes.contains(&i) {
                         line_arg(args, sp);
                     }
@@ -3461,6 +3556,19 @@ impl<'a> Checker<'a> {
                         B::Sum => 2,
                         _ => cnt,
                     };
+                    if b == B::Print && argc >= 2 {
+                        // print(a, b) is print($"{a} {b}"), as in Python (spec/short.md)
+                        let mut parts = vec![];
+                        for (i, a) in std::mem::take(args).into_iter().enumerate() {
+                            let at = Span { e: a.sp.s, ..a.sp };
+                            parts.push(crate::parser::ex(EK::Str(if i == 0 { String::new() } else { " ".into() }), at));
+                            parts.push(a);
+                        }
+                        let end = Span { s: e.sp.e, ..e.sp };
+                        parts.push(crate::parser::ex(EK::Str(String::new()), end));
+                        args.push(crate::parser::ex(EK::Fmt(parts), e.sp));
+                        return self.infer_inner(e, hint);
+                    }
                     if cnt != argc && other != argc {
                         for a in args.iter_mut() {
                             self.expr(a, None);
@@ -3486,6 +3594,11 @@ impl<'a> Checker<'a> {
                         return self.snap(args, sp);
                     }
                     let ty = self.builtin(b, n, *nsp, args, hint);
+                    if let Some((b, item)) = self.fold.take() {
+                        let n = n.to_string();
+                        let a = std::mem::take(args);
+                        return self.fold(e, b, &n, item, a);
+                    }
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
                         // without the array in between: sum(map(a, f)) is sum(a, f), and len(filter(a, f)) is count(a, f)
                         // (a call with the wrong number of arguments is reported and left alone)
@@ -3642,7 +3755,7 @@ impl<'a> Checker<'a> {
                 let m = self.message(m, qsp);
                 SK::Return(Some(made(EK::Variant(r, 1, vec![m]), qsp, ret.clone())))
             }
-            _ if self.in_main => {
+            _ if self.in_main || self.stream_end => {
                 let m = err.map(|id| self.var(id, qsp));
                 let m = self.message(m, qsp);
                 SK::Expr(made(EK::Call("?".into(), qsp, vec![m], Callee::Builtin(B::Unhandled)), qsp, Ty::Void))
@@ -4387,6 +4500,9 @@ impl<'a> Checker<'a> {
 
     fn items(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         self.expr(&mut a[0], None);
+        self.items_checked(n, a)
+    }
+    fn items_checked(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         match &a[0].ty {
             Ty::Arr(t) => (**t).clone(),
             t => {
@@ -4589,6 +4705,11 @@ impl<'a> Checker<'a> {
             B::Snap => unreachable!("see snap"),
             B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
+            B::Delete => {
+                self.expr(&mut a[0], None);
+                self.delete(&a[0]);
+                Ty::Void
+            }
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
                 if let Ty::Param(..) = a[0].ty {
@@ -4873,7 +4994,15 @@ impl<'a> Checker<'a> {
                     self.errs.push(Diag::new("FDG0003", sp, format!("`{n}` takes the array first: {n}(items, x => ...)")).fix(sp.s, sp.e, fix));
                     a.swap(0, 1);
                 }
-                let t = self.items(n, a);
+                self.expr(&mut a[0], None);
+                if matches!(&a[1].k, EK::Fun(ps, _) if ps.len() == 1) {
+                    if let Some(item) = self.stream_item(&a[0].ty) {
+                        // one pass over a stream instead of an array: `fold` in src/check/stream.rs
+                        self.fold = Some((b, item));
+                        return Ty::Err;
+                    }
+                }
+                let t = self.items_checked(n, a);
                 let hint = match hint {
                     Some(Ty::Arr(h)) if b == B::Map => Some(&**h),
                     Some(h @ Ty::F32) if b == B::Sum => Some(h), // sum(a, x => 0.5) of f32

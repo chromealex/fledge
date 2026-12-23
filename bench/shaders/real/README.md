@@ -153,8 +153,10 @@ The ports were corrected on 2026-12-19 to take exactly their original's steps, a
 casts in all three languages. GPU and compile times of the earlier ports are not shown; the current ones are to be
 measured. Errors, tokens and lines are of the current sources.
 
-Source size: the Fledge port has fewer tokens than the Slang port in 7 of 14 shaders and more in 7; the largest
-gaps are 9% more (`bloom_down`) and 10% fewer (`bloom_up`). It has fewer than the Rust port in all 14, by 1% (`easu`) to 42% (`ssao`).
+Source size: the Fledge port has fewer lines than the Slang port in all 14 shaders, and fewer tokens in 8 of 14; in
+the other 6 it has at most 3% more (`gltf_pbr`), and up to 10% fewer (`bloom_up`). It has fewer tokens than the Rust
+port in all 14, by 2% (`taa`) to 42% (`ssao`). Fledge needs the padding of a uniform struct written out as fields
+(spec/shaders.md), which Slang adds by itself; the ports write those fields on the line of the field they follow.
 
 ## What Fledge lacked, and what was added
 
@@ -182,7 +184,7 @@ Still missing (the ports work around them; listed in QUEUE.md):
 
 <!-- results -->
 
-Measured on Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
+Measured on Apple M3 Ultra, macOS 15.6, 2026-12-21, load 11; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
 
 ### GPU time, ms
 
@@ -229,44 +231,44 @@ Not measured yet for the current ports.
 
 ### source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
+<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 11" -->
 ![source, tokens (o200k_base)](../../charts/real-shaders-tokens.svg)
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 423 | 513 | 533 | 🟢 **409** | 🔴 588 |
+| deferred | 🟢 **413** | 513 | 533 | 🟢 **409** | 🔴 588 |
 | ssao | 🟢 **409** | 565 | – | 445 | 🔴 706 |
-| shadow | 🟢 **508** | 636 | – | 🟢 **507** | 🔴 736 |
+| shadow | 🟢 **514** | 636 | – | 🟢 **507** | 🔴 736 |
 | gltf_pbr | 🟢 **1727** | 🔴 3319 | – | 🟢 **1681** | 2287 |
-| cas | 🟢 **615** | 🔴 4965 | 🔴 4873 | 636 | 751 |
-| easu | 🟢 **2221** | 🔴 3516 | – | 2294 | 🟢 **2245** |
+| cas | 🟢 **589** | 🔴 4965 | 🔴 4873 | 636 | 751 |
+| easu | 🟢 **2118** | 🔴 3516 | – | 2294 | 2245 |
 | rcas | 🟢 **624** | 🔴 2078 | – | 🟢 **629** | 756 |
-| bloom_down | 702 | 🔴 1072 | – | 🟢 **642** | 803 |
+| bloom_down | 🟢 **653** | 🔴 1072 | – | 🟢 **642** | 803 |
 | bloom_up | 🟢 **308** | 🔴 500 | – | 343 | 412 |
-| tonemap | 🟢 **978** | 🔴 1423 | – | 🟢 **954** | 1192 |
+| tonemap | 🟢 **970** | 🔴 1423 | – | 🟢 **954** | 1192 |
 | taa | 🟢 **1730** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1765** |
-| nbody | 🟢 **371** | 402 | 487 | 🟢 **363** | 🔴 522 |
-| cloth | 🟢 **1008** | 🔴 1238 | – | 🟢 **978** | 1179 |
+| nbody | 🟢 **340** | 402 | 487 | 363 | 🔴 522 |
+| cloth | 🟢 **996** | 🔴 1238 | – | 🟢 **978** | 1179 |
 | scan | 🟢 **989** | 🔴 1329 | – | 1069 | 1266 |
 
 ### source, lines
 
-<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
+<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 11" -->
 ![source, lines](../../charts/real-shaders-lines.svg)
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **44** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
+| deferred | 🟢 **42** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
 | ssao | 🟢 **27** | 🔴 44 | – | 35 | 🔴 45 |
 | shadow | 🟢 **39** | 🔴 66 | – | 47 | 53 |
-| gltf_pbr | 🟢 **140** | 🔴 286 | – | 145 | 168 |
-| cas | 49 | 🔴 245 | 🔴 241 | 🟢 **45** | 56 |
-| easu | 143 | 🔴 186 | – | 🟢 **128** | 🟢 **129** |
+| gltf_pbr | 🟢 **138** | 🔴 286 | – | 145 | 168 |
+| cas | 🟢 **40** | 🔴 245 | 🔴 241 | 45 | 56 |
+| easu | 🟢 **113** | 🔴 186 | – | 128 | 129 |
 | rcas | 🟢 **46** | 🔴 111 | – | 50 | 58 |
-| bloom_down | 47 | 🔴 72 | – | 🟢 **43** | 46 |
-| bloom_up | 🟢 **24** | 🔴 31 | – | 28 | 27 |
-| tonemap | 84 | 🔴 115 | – | 🟢 **77** | 90 |
+| bloom_down | 🟢 **40** | 🔴 72 | – | 43 | 46 |
+| bloom_up | 🟢 **23** | 🔴 31 | – | 28 | 27 |
+| tonemap | 🟢 **75** | 🔴 115 | – | 🟢 **77** | 90 |
 | taa | 🟢 **120** | 🔴 137 | – | 128 | 🟢 **121** |
-| nbody | 47 | 🔴 56 | 54 | 🟢 **41** | 🔴 56 |
-| cloth | 98 | 🔴 112 | – | 🟢 **80** | 108 |
-| scan | 🟢 **99** | 🔴 123 | – | 108 | 115 |
+| nbody | 🟢 **39** | 🔴 56 | 54 | 41 | 🔴 56 |
+| cloth | 🟢 **73** | 🔴 112 | – | 80 | 108 |
+| scan | 🟢 **98** | 🔴 123 | – | 108 | 115 |

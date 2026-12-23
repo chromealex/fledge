@@ -16,7 +16,7 @@ fail() { echo "FAIL $*"; bad=1; }
 # C function then gets a copy with the zero byte.
 python3 - "$here"/../std/*.fdg <<'EOF' || bad=1
 import re, sys
-zero = {"llm._piece openai", "objc._new_class extra", "webgpu.vertex_attribute offset",
+zero = {"llm._piece block", "objc._new_class extra", "webgpu.vertex_attribute offset",
         "webgpu.render_bundle_encoder_set_index_buffer_all offset", "webgpu.render_pass_encoder_set_index_buffer_all offset"}
 seen, bad = set(), 0
 for f in sys.argv[1:]:

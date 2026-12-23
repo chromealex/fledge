@@ -1,0 +1,99 @@
+// Arrays and maps that a program deletes: their memory is used again, in every size, and what is left stays right
+// memory: 12
+//> 499500
+//> 0 0
+//> 49995000
+//> 4962 12
+//> 3000
+//> 1 [2, 3]
+struct Node {
+	name: str
+	kids: [Node]
+	seen: {int: int}
+}
+
+fn tree(depth: int, n: int) -> Node {
+	let node = Node { name: "n", kids: [], seen: {} }
+	node.seen[n] = depth
+	if depth>0 {
+		for i in 0..6 {
+			push(node.kids, tree(depth-1, i))
+		}
+	}
+	return node
+}
+
+fn total(n: Node) -> int {
+	var sum = len(n.seen)
+	for k in n.kids {
+		sum += total(k)
+	}
+	return sum
+}
+
+fn drop(n: Node) {
+	for k in n.kids {
+		drop(k)
+	}
+	delete n.kids
+	delete n.seen
+	delete n
+}
+
+struct Holder {
+	xs: [int]
+	by: {str: int}
+}
+
+fn numbers(h: Holder, n: int) -> int {
+	delete h.xs
+	h.xs = []
+	for i in 0..n {
+		push(h.xs, i)
+	}
+	return int(sum(h.xs))
+}
+
+fn main() {
+	let h = Holder { xs: [1], by: {} }
+	print(numbers(h, 1000))
+	let old = h.xs
+	delete h.xs
+	print($"{len(old)} {len(h.xs)}")
+	h.xs = [4, 5]
+	print(numbers(h, 10000))
+	// a map that grows from small to large, many times
+	var all = 0
+	for round in 0..200 {
+		for i in 0..100 {
+			h.by[str(i)] = i
+		}
+		all = 0
+		for k in keys(h.by) {
+			all += h.by[k]
+		}
+		assert h.by["99"]==99
+		delete h.by
+		assert len(h.by)==0
+		h.by = {"a": 5, "b": 7}
+	}
+	print($"{all} {h.by["a"]+h.by["b"]}")
+	var root = tree(3, 0)
+	var seen = 0
+	for i in 0..3000 {
+		let next = tree(3, i)
+		if total(next)==259 { seen += 1 }
+		drop(root)
+		root = next
+	}
+	print(seen)
+	// deleted in the loop that goes over it
+	let xs = [1, 2, 3]
+	var rounds = 0
+	for x in xs {
+		rounds += 1
+		delete xs
+	}
+	let ys = [2, 3]
+	print($"{rounds} [{ys[0]}, {ys[1]}]")
+}

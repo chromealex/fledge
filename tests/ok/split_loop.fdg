@@ -104,6 +104,17 @@ test "long texts read from a file, trimmed and cased in their own buffer" {
 	assert upper(read_file(p))=="X"
 }
 
+test "len of split counts the separators" {
+	let t = "a,b,,c"
+	assert len(split(t, ","))==4
+	assert len(split("", ","))==1
+	assert len(split("xx", "x"))==3
+	assert len(split("aaaa", "aa"))==3
+	assert len(split(t+",", ",,"))==2
+	let pieces = split(t, ",")
+	assert len(pieces)==4
+}
+
 fn main() {
 	print("split loops")
 }

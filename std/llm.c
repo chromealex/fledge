@@ -36,6 +36,21 @@ void *fdg_llm_buf(void) { return calloc(1, sizeof(l_buf)); }
 void fdg_llm_add(void *b, const char *s) { if (b) l_put(b, s, strlen(s)); }
 const char *fdg_llm_whole(void *b) { return b && ((l_buf *)b)->p ? ((l_buf *)b)->p : ""; }
 void fdg_llm_drop(void *b) { if (b) free(((l_buf *)b)->p); free(b); }
+int64_t fdg_llm_size(void *b) { return b ? (int64_t)((l_buf *)b)->n : 0; }
+// bytes from..to of buffer src added to b: a text block that has to keep its own text
+void fdg_llm_add_range(void *b, void *src, int64_t from, int64_t to) {
+    l_buf *s = src;
+    if (b && s && s->p && 0 <= from && from <= to && (size_t)to <= s->n) l_put(b, s->p + from, (size_t)(to - from));
+}
+static void l_quote_into(l_buf *b, const char *p, const char *end);
+// bytes from..to of buffer src added to b as a JSON string
+void fdg_llm_add_quoted(void *b, void *src, int64_t from, int64_t to) {
+    if (!b) return;
+    l_buf *t = src;
+    if (!t) l_quote_into(b, "", "");
+    else if (t->p && 0 <= from && from <= to && (size_t)to <= t->n) l_quote_into(b, t->p + from, t->p + to);
+    else l_quote_into(b, "", "");
+}
 
 static const char *l_ws(const char *p) {
     while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
@@ -226,42 +241,50 @@ int64_t fdg_llm_valid(const char *json) {
 
 // the text as a JSON string with quotes
 const char *fdg_llm_quote(const char *s) {
-    static const char hex[] = "0123456789abcdef";
     l_out.n = 0;
-    l_put(&l_out, "\"", 1);
-    const char *p = s;
+    l_quote_into(&l_out, s, s + strlen(s));
+    return l_out.p ? l_out.p : "";
+}
+static void l_quote_into(l_buf *b, const char *p, const char *end) {
+    static const char hex[] = "0123456789abcdef";
+    l_put(b, "\"", 1);
     for (;;) {
         const char *r = p;
-        while (*p && *p != '"' && *p != '\\' && (unsigned char)*p >= 0x20) p++;
-        if (p > r) l_put(&l_out, r, (size_t)(p - r));
-        if (!*p) break;
+        while (p < end && *p != '"' && *p != '\\' && (unsigned char)*p >= 0x20) p++;
+        if (p > r) l_put(b, r, (size_t)(p - r));
+        if (p >= end) break;
         char e[6] = { '\\', 0 };
         switch (*p) {
-        case '"': e[1] = '"'; l_put(&l_out, e, 2); break;
-        case '\\': e[1] = '\\'; l_put(&l_out, e, 2); break;
-        case '\n': e[1] = 'n'; l_put(&l_out, e, 2); break;
-        case '\r': e[1] = 'r'; l_put(&l_out, e, 2); break;
-        case '\t': e[1] = 't'; l_put(&l_out, e, 2); break;
+        case '"': e[1] = '"'; l_put(b, e, 2); break;
+        case '\\': e[1] = '\\'; l_put(b, e, 2); break;
+        case '\n': e[1] = 'n'; l_put(b, e, 2); break;
+        case '\r': e[1] = 'r'; l_put(b, e, 2); break;
+        case '\t': e[1] = 't'; l_put(b, e, 2); break;
         default:
             e[1] = 'u'; e[2] = '0'; e[3] = '0'; e[4] = hex[(unsigned char)*p >> 4]; e[5] = hex[*p & 15];
-            l_put(&l_out, e, 6);
+            l_put(b, e, 6);
         }
         p++;
     }
-    l_put(&l_out, "\"", 1);
-    return l_out.p;
+    l_put(b, "\"", 1);
 }
 
 // The common event of a stream, a piece of text, in one call: for a line "data: {...}" that holds only a text
-// delta (Anthropic content_block_delta with text_delta; OpenAI choices.0.delta.content without tool calls, end or
-// usage) its text; "\x01" for any other line, which std/llm.fdg then reads field by field.
-const char *fdg_llm_piece(const char *line, int64_t openai) {
+// delta (Anthropic content_block_delta with text_delta to block, the open one; OpenAI, block -1:
+// choices.0.delta.content without tool calls, end or usage) its text; "\x01" for any other line, which
+// std/llm.fdg then reads field by field.
+const char *fdg_llm_piece(const char *line, int64_t block) {
     static const char other[] = "\x01";
     if (strncmp(line, "data:", 5)) return other;
     const char *json = line + 5, *v, *e;
-    if (!openai) {
+    if (block >= 0) {
         v = l_find(json, "type");
         if (!v || strncmp(v, "\"content_block_delta\"", 21)) return other;
+        v = l_find(json, "index");
+        if (!v || *v < '0' || *v > '9') return other;
+        char *end;
+        long long i = strtoll(v, &end, 10);
+        if (i != block || (*end != ',' && *end != '}' && *end != ' ')) return other;
         v = l_find(json, "delta.type");
         if (!v || strncmp(v, "\"text_delta\"", 12)) return other;
         v = l_find(json, "delta.text");

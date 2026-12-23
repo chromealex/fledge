@@ -180,6 +180,7 @@ typedef struct sq_db {
     int waiting, left;         // left: work ended in the middle of something, which must be rolled back
     int64_t row_of;            // number of the sq_use that the last rowid in SQLite belongs to
     struct sq_use *row_in;     // the sq_use with `ask` set, or 0; under mu
+    int64_t kept;              // the gen that sqlite.keep was given: not closed when the work that opened it is over
     struct sq_db *next;        // closed ones
 } sq_db;
 // what one piece of work has to do with one database
@@ -192,6 +193,8 @@ static sq_db *sq_closed;
 static int64_t sq_ids;
 // the place of this module in the record of the running work; `end` gets what is there when the work is over
 void **tn_work_slot(int32_t which, void (*end)(void *));
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
 
 // waits on cv until the time `until` (see sq_ms) at most; 0 when that time is over
 int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
@@ -219,14 +222,23 @@ static void sq_init(pthread_mutex_t *mu, pthread_cond_t *cv) {
 #endif
 }
 // a function of the library, to end what finished work left open; 0: not found, then the next user does it
-static void *sq_fn(const char *name) {
 #ifdef _WIN32
-    (void)name;
+// A function of a library the process has loaded (as dlsym(RTLD_DEFAULT) elsewhere): native.rs loads the library by
+// its file name, which differs between builds of it (libsqlite3-0.dll, libpq.dll), so every loaded module is asked.
+__declspec(dllimport) BOOL WINAPI K32EnumProcessModules(HANDLE, HMODULE *, DWORD, DWORD *);
+static void *sq_fn(const char *name) {
+    HMODULE m[1024];
+    DWORD need = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &need)) return 0;
+    for (DWORD i = 0; i < need / sizeof *m && i < 1024; i++) {
+        FARPROC f = GetProcAddress(m[i], name);
+        if (f) return (void *)(uintptr_t)f;
+    }
     return 0;
-#else
-    return dlsym(RTLD_DEFAULT, name);
-#endif
 }
+#else
+static void *sq_fn(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+#endif
 
 // who has it now; others may try to take it meanwhile
 static sq_use *sq_owner(sq_db *d) { return __atomic_load_n(&d->owner, __ATOMIC_RELAXED); }
@@ -284,6 +296,25 @@ static sq_use *sq_used(sq_db *d, int64_t gen, int make) {
     }
     return u;
 }
+int32_t fdg_sqlite_enter(void *p, int64_t gen, int64_t ms);
+void *fdg_sqlite_cache_pop(void *p);
+void fdg_sqlite_db_free(void *p);
+void fdg_sqlite_late(_Bool on);
+// The work that opened the database is over and did not close or keep it: as sqlite.close (std/sqlite.fdg) does.
+static void sq_close_left(void *p, int64_t gen) {
+    sq_db *d = p;
+    if (__atomic_load_n(&d->kept, __ATOMIC_ACQUIRE) == gen) return;
+    int (*finalize)(void *) = 0, (*close)(void *) = 0;
+    *(void **)&finalize = sq_fn("sqlite3_finalize");
+    *(void **)&close = sq_fn("sqlite3_close_v2");
+    if (!finalize || !close) return; // left open: no library loaded
+    if (fdg_sqlite_enter(d, gen, 1000000000000) == 2) return; // closed already, perhaps open again as another one
+    for (void *st; (st = fdg_sqlite_cache_pop(d->cache));) finalize(st);
+    fdg_sqlite_late(1);
+    close(d->h);
+    fdg_sqlite_late(0);
+    fdg_sqlite_db_free(d);
+}
 // Keeps the open connection h; 0 without memory.
 void *fdg_sqlite_db_new(void *h) {
     void *c = calloc(1, sizeof(sq_cache));
@@ -298,8 +329,12 @@ void *fdg_sqlite_db_new(void *h) {
         d->gen = 1;
     }
     d->next = 0; d->h = h; d->cache = c; d->left = 0; d->row_of = 0; // nobody has a Db with the present gen yet
+    d->kept = 0;
+    tn_work_own(sq_close_left, d, d->gen);
     return d;
 }
+// sqlite.keep: the work that opened it does not close it when it is over
+void fdg_sqlite_db_keep(void *p, int64_t gen) { __atomic_store_n(&((sq_db *)p)->kept, gen, __ATOMIC_RELEASE); }
 int64_t fdg_sqlite_db_gen(void *p) {
     return __atomic_load_n(&((sq_db *)p)->gen, __ATOMIC_ACQUIRE);
 }
@@ -410,6 +445,7 @@ int64_t fdg_sqlite_last(void *p, int64_t gen) {
 // Closes it, inside a call: no Db with the present `gen` can be used any more.
 void fdg_sqlite_db_free(void *p) {
     sq_db *d = p;
+    tn_work_closed(d, d->gen);
     free(d->cache);
     d->h = 0; d->cache = 0;
     pthread_mutex_lock(&d->mu);

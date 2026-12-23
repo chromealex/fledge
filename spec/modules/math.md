@@ -1,5 +1,7 @@
 # math
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Floating-point functions and constants: `use math`, which may also be left out. All take and give `f64`, as in C's `<math.h>`; with f32 arguments they call the f32 function of C (`math.sin(x)` is `sinf`), also written `math.sinf(x)`.
 `abs`, `min`, `max`, `sqrt` and `floor` are built in and work without the module; `math.sqrt(x)` and the like call the same built-ins.
 
@@ -22,6 +24,8 @@ Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowes
 - Results outside the domain give NaN (`sqrt(-1.0)`, `math.log(-1.0)`), never an error.
 - To get an int, convert the rounded f64: `int(math.round(x))`.
 - Results are those of the C library of the system, so the last bit may differ between Linux and macOS.
+- `math.sin(x)` and `math.cos(x)` of the same `x` in one function come from one call that gives both (on
+  macOS `__sincos_stret`): its last bit may differ from `sin` alone, by at most 1 ULP. Every mode does the same.
 
 ```
 use math

@@ -1,0 +1,11 @@
+// A deleted map is empty; to add to it stops the program
+//> 0 false
+//> FDG1035 10
+fn main() {
+	let all = [{"a": 1}]
+	let old = all[0]
+	delete all[0]
+	let has_a = has(old, "a")
+	print($"{len(old)} {has_a}")
+	old["b"] = 2
+}

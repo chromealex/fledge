@@ -3,37 +3,37 @@
   "HumanEval_0_has_close_elements": {
    "pass": true,
    "log": "",
-   "tokens": 53
+   "tokens": 52
   },
   "HumanEval_1_separate_paren_groups": {
    "pass": true,
    "log": "",
-   "tokens": 92
+   "tokens": 86
   },
   "HumanEval_2_truncate_number": {
    "pass": true,
    "log": "",
-   "tokens": 6
+   "tokens": 5
   },
   "HumanEval_3_below_zero": {
    "pass": true,
    "log": "",
-   "tokens": 38
+   "tokens": 37
   },
   "HumanEval_4_mean_absolute_deviation": {
    "pass": true,
    "log": "",
-   "tokens": 63
+   "tokens": 29
   },
   "HumanEval_5_intersperse": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 46
   },
   "HumanEval_6_parse_nested_parens": {
    "pass": true,
    "log": "",
-   "tokens": 112
+   "tokens": 105
   },
   "HumanEval_7_filter_by_substring": {
    "pass": true,
@@ -48,92 +48,92 @@
   "HumanEval_9_rolling_max": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 57
   },
   "HumanEval_10_make_palindrome": {
    "pass": true,
    "log": "",
-   "tokens": 135
+   "tokens": 125
   },
   "HumanEval_11_string_xor": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 48
   },
   "HumanEval_12_longest": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 46
   },
   "HumanEval_13_greatest_common_divisor": {
    "pass": true,
    "log": "",
-   "tokens": 41
+   "tokens": 39
   },
   "HumanEval_14_all_prefixes": {
    "pass": true,
    "log": "",
-   "tokens": 40
+   "tokens": 32
   },
   "HumanEval_15_string_sequence": {
    "pass": true,
    "log": "",
-   "tokens": 41
+   "tokens": 39
   },
   "HumanEval_16_count_distinct_characters": {
    "pass": true,
    "log": "",
-   "tokens": 32
+   "tokens": 33
   },
   "HumanEval_17_parse_music": {
    "pass": true,
    "log": "",
-   "tokens": 77
+   "tokens": 75
   },
   "HumanEval_18_how_many_times": {
    "pass": true,
    "log": "",
-   "tokens": 75
+   "tokens": 57
   },
   "HumanEval_19_sort_numbers": {
    "pass": true,
    "log": "",
-   "tokens": 108
+   "tokens": 91
   },
   "HumanEval_20_find_closest_elements": {
    "pass": true,
    "log": "",
-   "tokens": 77
+   "tokens": 116
   },
   "HumanEval_21_rescale_to_unit": {
    "pass": true,
    "log": "",
-   "tokens": 29
+   "tokens": 25
   },
   "HumanEval_23_strlen": {
    "pass": true,
    "log": "",
-   "tokens": 4
+   "tokens": 5
   },
   "HumanEval_24_largest_divisor": {
    "pass": true,
    "log": "",
-   "tokens": 42
+   "tokens": 35
   },
   "HumanEval_25_factorize": {
    "pass": true,
    "log": "",
-   "tokens": 78
+   "tokens": 70
   },
   "HumanEval_26_remove_duplicates": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 40
   },
   "HumanEval_27_flip_case": {
    "pass": true,
    "log": "",
-   "tokens": 77
+   "tokens": 75
   },
   "HumanEval_28_concatenate": {
    "pass": true,
@@ -148,42 +148,42 @@
   "HumanEval_30_get_positive": {
    "pass": true,
    "log": "",
-   "tokens": 11
+   "tokens": 10
   },
   "HumanEval_31_is_prime": {
    "pass": true,
    "log": "",
-   "tokens": 54
+   "tokens": 47
   },
   "HumanEval_33_sort_third": {
    "pass": true,
    "log": "",
-   "tokens": 88
+   "tokens": 75
   },
   "HumanEval_34_unique": {
    "pass": true,
    "log": "",
-   "tokens": 56
+   "tokens": 51
   },
   "HumanEval_35_max_element": {
    "pass": true,
    "log": "",
-   "tokens": 31
+   "tokens": 4
   },
   "HumanEval_36_fizz_buzz": {
    "pass": true,
    "log": "",
-   "tokens": 76
+   "tokens": 69
   },
   "HumanEval_37_sort_even": {
    "pass": true,
    "log": "",
-   "tokens": 88
+   "tokens": 77
   },
   "HumanEval_39_prime_fib": {
    "pass": true,
    "log": "",
-   "tokens": 130
+   "tokens": 119
   },
   "HumanEval_40_triples_sum_to_zero": {
    "pass": true,
@@ -193,47 +193,47 @@
   "HumanEval_41_car_race_collision": {
    "pass": true,
    "log": "",
-   "tokens": 5
+   "tokens": 4
   },
   "HumanEval_42_incr_list": {
    "pass": true,
    "log": "",
-   "tokens": 11
+   "tokens": 10
   },
   "HumanEval_43_pairs_sum_to_zero": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 47
   },
   "HumanEval_44_change_base": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 47
   },
   "HumanEval_45_triangle_area": {
    "pass": true,
    "log": "",
-   "tokens": 16
+   "tokens": 13
   },
   "HumanEval_46_fib4": {
    "pass": true,
    "log": "",
-   "tokens": 114
+   "tokens": 66
   },
   "HumanEval_47_median": {
    "pass": true,
    "log": "",
-   "tokens": 63
+   "tokens": 52
   },
   "HumanEval_48_is_palindrome": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 40
   },
   "HumanEval_49_modp": {
    "pass": true,
    "log": "",
-   "tokens": 75
+   "tokens": 69
   },
   "HumanEval_51_remove_vowels": {
    "pass": true,
@@ -243,12 +243,12 @@
   "HumanEval_52_below_threshold": {
    "pass": true,
    "log": "",
-   "tokens": 23
+   "tokens": 9
   },
   "HumanEval_53_add": {
    "pass": true,
    "log": "",
-   "tokens": 5
+   "tokens": 4
   },
   "HumanEval_54_same_chars": {
    "pass": true,
@@ -258,47 +258,47 @@
   "HumanEval_55_fib": {
    "pass": true,
    "log": "",
-   "tokens": 58
+   "tokens": 53
   },
   "HumanEval_56_correct_bracketing": {
    "pass": true,
    "log": "",
-   "tokens": 65
+   "tokens": 51
   },
   "HumanEval_57_monotonic": {
    "pass": true,
    "log": "",
-   "tokens": 71
+   "tokens": 67
   },
   "HumanEval_58_common": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 46
   },
   "HumanEval_59_largest_prime_factor": {
    "pass": true,
    "log": "",
-   "tokens": 76
+   "tokens": 68
   },
   "HumanEval_60_sum_to_n": {
    "pass": true,
    "log": "",
-   "tokens": 13
+   "tokens": 9
   },
   "HumanEval_61_correct_bracketing": {
    "pass": true,
    "log": "",
-   "tokens": 63
+   "tokens": 56
   },
   "HumanEval_62_derivative": {
    "pass": true,
    "log": "",
-   "tokens": 34
+   "tokens": 33
   },
   "HumanEval_63_fibfib": {
    "pass": true,
    "log": "",
-   "tokens": 86
+   "tokens": 79
   },
   "HumanEval_64_vowels_count": {
    "pass": true,
@@ -308,7 +308,7 @@
   "HumanEval_65_circular_shift": {
    "pass": true,
    "log": "",
-   "tokens": 79
+   "tokens": 73
   },
   "HumanEval_66_digitSum": {
    "pass": true,
@@ -318,37 +318,37 @@
   "HumanEval_67_fruit_distribution": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 44
   },
   "HumanEval_68_pluck": {
    "pass": true,
    "log": "",
-   "tokens": 94
+   "tokens": 78
   },
   "HumanEval_69_search": {
    "pass": true,
    "log": "",
-   "tokens": 79
+   "tokens": 49
   },
   "HumanEval_70_strange_sort_list": {
    "pass": true,
    "log": "",
-   "tokens": 97
+   "tokens": 89
   },
   "HumanEval_71_triangle_area": {
    "pass": true,
    "log": "",
-   "tokens": 94
+   "tokens": 77
   },
   "HumanEval_72_will_it_fly": {
    "pass": true,
    "log": "",
-   "tokens": 63
+   "tokens": 41
   },
   "HumanEval_73_smallest_change": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 47
   },
   "HumanEval_74_total_match": {
    "pass": true,
@@ -358,57 +358,57 @@
   "HumanEval_75_is_multiply_prime": {
    "pass": true,
    "log": "",
-   "tokens": 91
+   "tokens": 76
   },
   "HumanEval_76_is_simple_power": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 46
   },
   "HumanEval_77_iscube": {
    "pass": true,
    "log": "",
-   "tokens": 40
+   "tokens": 32
   },
   "HumanEval_78_hex_key": {
    "pass": true,
    "log": "",
-   "tokens": 39
+   "tokens": 36
   },
   "HumanEval_79_decimal_to_binary": {
    "pass": true,
    "log": "",
-   "tokens": 62
+   "tokens": 55
   },
   "HumanEval_80_is_happy": {
    "pass": true,
    "log": "",
-   "tokens": 84
+   "tokens": 66
   },
   "HumanEval_81_numerical_letter_grade": {
    "pass": true,
    "log": "",
-   "tokens": 255
+   "tokens": 243
   },
   "HumanEval_82_prime_length": {
    "pass": true,
    "log": "",
-   "tokens": 58
+   "tokens": 51
   },
   "HumanEval_83_starts_one_ends": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 46
   },
   "HumanEval_84_solve": {
    "pass": true,
    "log": "",
-   "tokens": 85
+   "tokens": 77
   },
   "HumanEval_85_add": {
    "pass": true,
    "log": "",
-   "tokens": 52
+   "tokens": 47
   },
   "HumanEval_86_anti_shuffle": {
    "pass": true,
@@ -418,357 +418,357 @@
   "HumanEval_87_get_row": {
    "pass": true,
    "log": "",
-   "tokens": 79
+   "tokens": 82
   },
   "HumanEval_88_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 55
+   "tokens": 51
   },
   "HumanEval_89_encrypt": {
    "pass": true,
    "log": "",
-   "tokens": 101
+   "tokens": 57
   },
   "HumanEval_90_next_smallest": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 42
   },
   "HumanEval_91_is_bored": {
    "pass": true,
    "log": "",
-   "tokens": 190
+   "tokens": 93
   },
   "HumanEval_93_encode": {
    "pass": true,
    "log": "",
-   "tokens": 101
+   "tokens": 98
   },
   "HumanEval_94_skjkasdkd": {
    "pass": true,
    "log": "",
-   "tokens": 146
+   "tokens": 123
   },
   "HumanEval_95_check_dict_case": {
    "pass": true,
    "log": "",
-   "tokens": 149
+   "tokens": 151
   },
   "HumanEval_96_count_up_to": {
    "pass": true,
    "log": "",
-   "tokens": 97
+   "tokens": 87
   },
   "HumanEval_97_multiply": {
    "pass": true,
    "log": "",
-   "tokens": 14
+   "tokens": 11
   },
   "HumanEval_98_count_upper": {
    "pass": true,
    "log": "",
-   "tokens": 54
+   "tokens": 50
   },
   "HumanEval_99_closest_integer": {
    "pass": true,
    "log": "",
-   "tokens": 58
+   "tokens": 55
   },
   "HumanEval_100_make_a_pile": {
    "pass": true,
    "log": "",
-   "tokens": 43
+   "tokens": 34
   },
   "HumanEval_101_words_string": {
    "pass": true,
    "log": "",
-   "tokens": 27
+   "tokens": 20
   },
   "HumanEval_102_choose_num": {
    "pass": true,
    "log": "",
-   "tokens": 45
+   "tokens": 42
   },
   "HumanEval_104_unique_digits": {
    "pass": true,
    "log": "",
-   "tokens": 82
+   "tokens": 83
   },
   "HumanEval_105_by_length": {
    "pass": true,
    "log": "",
-   "tokens": 83
+   "tokens": 65
   },
   "HumanEval_106_f": {
    "pass": true,
    "log": "",
-   "tokens": 110
+   "tokens": 98
   },
   "HumanEval_107_even_odd_palindrome": {
    "pass": true,
    "log": "",
-   "tokens": 147
+   "tokens": 117
   },
   "HumanEval_108_count_nums": {
    "pass": true,
    "log": "",
-   "tokens": 108
+   "tokens": 100
   },
   "HumanEval_109_move_one_ball": {
    "pass": true,
    "log": "",
-   "tokens": 73
+   "tokens": 59
   },
   "HumanEval_110_exchange": {
    "pass": true,
    "log": "",
-   "tokens": 84
+   "tokens": 46
   },
   "HumanEval_111_histogram": {
    "pass": true,
    "log": "",
-   "tokens": 127
+   "tokens": 143
   },
   "HumanEval_113_odd_count": {
    "pass": true,
    "log": "",
-   "tokens": 104
+   "tokens": 101
   },
   "HumanEval_114_minSubArraySum": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 42
   },
   "HumanEval_115_max_fill": {
    "pass": true,
    "log": "",
-   "tokens": 55
+   "tokens": 53
   },
   "HumanEval_116_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 180
+   "tokens": 83
   },
   "HumanEval_117_select_words": {
    "pass": true,
    "log": "",
-   "tokens": 105
+   "tokens": 99
   },
   "HumanEval_118_get_closest_vowel": {
    "pass": true,
    "log": "",
-   "tokens": 97
+   "tokens": 83
   },
   "HumanEval_119_match_parens": {
    "pass": true,
    "log": "",
-   "tokens": 115
+   "tokens": 106
   },
   "HumanEval_120_maximum": {
    "pass": true,
    "log": "",
-   "tokens": 25
+   "tokens": 23
   },
   "HumanEval_121_solution": {
    "pass": true,
    "log": "",
-   "tokens": 53
+   "tokens": 47
   },
   "HumanEval_122_add_elements": {
    "pass": true,
    "log": "",
-   "tokens": 43
+   "tokens": 41
   },
   "HumanEval_123_get_odd_collatz": {
    "pass": true,
    "log": "",
-   "tokens": 76
+   "tokens": 70
   },
   "HumanEval_124_valid_date": {
    "pass": true,
    "log": "",
-   "tokens": 179
+   "tokens": 177
   },
   "HumanEval_126_is_sorted": {
    "pass": true,
    "log": "",
-   "tokens": 85
+   "tokens": 72
   },
   "HumanEval_127_intersection": {
    "pass": true,
    "log": "",
-   "tokens": 92
+   "tokens": 84
   },
   "HumanEval_128_prod_signs": {
    "pass": true,
    "log": "",
-   "tokens": 80
+   "tokens": 84
   },
   "HumanEval_129_minPath": {
    "pass": true,
    "log": "",
-   "tokens": 223
+   "tokens": 201
   },
   "HumanEval_130_tri": {
    "pass": true,
    "log": "",
-   "tokens": 117
+   "tokens": 107
   },
   "HumanEval_131_digits": {
    "pass": true,
    "log": "",
-   "tokens": 80
+   "tokens": 74
   },
   "HumanEval_132_is_nested": {
    "pass": true,
    "log": "",
-   "tokens": 124
+   "tokens": 115
   },
   "HumanEval_133_sum_squares": {
    "pass": true,
    "log": "",
-   "tokens": 56
+   "tokens": 33
   },
   "HumanEval_134_check_if_last_char_is_a_letter": {
    "pass": true,
    "log": "",
-   "tokens": 83
+   "tokens": 67
   },
   "HumanEval_135_can_arrange": {
    "pass": true,
    "log": "",
-   "tokens": 46
+   "tokens": 43
   },
   "HumanEval_136_largest_smallest_integers": {
    "pass": true,
    "log": "",
-   "tokens": 129
+   "tokens": 131
   },
   "HumanEval_138_is_equal_to_sum_even": {
    "pass": true,
    "log": "",
-   "tokens": 14
+   "tokens": 11
   },
   "HumanEval_139_special_factorial": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 48
   },
   "HumanEval_140_fix_spaces": {
    "pass": true,
    "log": "",
-   "tokens": 122
+   "tokens": 96
   },
   "HumanEval_141_file_name_check": {
    "pass": true,
    "log": "",
-   "tokens": 175
+   "tokens": 164
   },
   "HumanEval_142_sum_squares": {
    "pass": true,
    "log": "",
-   "tokens": 82
+   "tokens": 75
   },
   "HumanEval_143_words_in_sentence": {
    "pass": true,
    "log": "",
-   "tokens": 97
+   "tokens": 90
   },
   "HumanEval_144_simplify": {
    "pass": true,
    "log": "",
-   "tokens": 52
+   "tokens": 49
   },
   "HumanEval_145_order_by_points": {
    "pass": true,
    "log": "",
-   "tokens": 209
+   "tokens": 112
   },
   "HumanEval_146_specialFilter": {
    "pass": true,
    "log": "",
-   "tokens": 82
+   "tokens": 78
   },
   "HumanEval_147_get_max_triples": {
    "pass": true,
    "log": "",
-   "tokens": 188
+   "tokens": 95
   },
   "HumanEval_149_sorted_list_sum": {
    "pass": true,
    "log": "",
-   "tokens": 33
+   "tokens": 30
   },
   "HumanEval_150_x_or_y": {
    "pass": true,
    "log": "",
-   "tokens": 54
+   "tokens": 47
   },
   "HumanEval_151_double_the_difference": {
    "pass": true,
    "log": "",
-   "tokens": 63
+   "tokens": 58
   },
   "HumanEval_152_compare": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 34
   },
   "HumanEval_153_Strongest_Extension": {
    "pass": true,
    "log": "",
-   "tokens": 121
+   "tokens": 112
   },
   "HumanEval_154_cycpattern_check": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 48
   },
   "HumanEval_155_even_odd_count": {
    "pass": true,
    "log": "",
-   "tokens": 67
+   "tokens": 58
   },
   "HumanEval_156_int_to_mini_roman": {
    "pass": true,
    "log": "",
-   "tokens": 134
+   "tokens": 138
   },
   "HumanEval_157_right_angle_triangle": {
    "pass": true,
    "log": "",
-   "tokens": 37
+   "tokens": 36
   },
   "HumanEval_158_find_max": {
    "pass": true,
    "log": "",
-   "tokens": 89
+   "tokens": 85
   },
   "HumanEval_159_eat": {
    "pass": true,
    "log": "",
-   "tokens": 46
+   "tokens": 27
   },
   "HumanEval_160_do_algebra": {
    "pass": true,
    "log": "",
-   "tokens": 457
+   "tokens": 308
   },
   "HumanEval_161_solve": {
    "pass": true,
    "log": "",
-   "tokens": 140
+   "tokens": 129
   },
   "HumanEval_162_string_to_md5": {
    "pass": true,
    "log": "",
-   "tokens": 1426
+   "tokens": 703
   },
   "HumanEval_163_generate_integers": {
    "pass": true,
    "log": "",
-   "tokens": 74
+   "tokens": 82
   }
  },
  "py": {
@@ -805,7 +805,7 @@
   "HumanEval_6_parse_nested_parens": {
    "pass": true,
    "log": "",
-   "tokens": 72
+   "tokens": 82
   },
   "HumanEval_7_filter_by_substring": {
    "pass": true,
@@ -820,12 +820,12 @@
   "HumanEval_9_rolling_max": {
    "pass": true,
    "log": "",
-   "tokens": 38
+   "tokens": 39
   },
   "HumanEval_10_make_palindrome": {
    "pass": true,
    "log": "",
-   "tokens": 45
+   "tokens": 37
   },
   "HumanEval_11_string_xor": {
    "pass": true,
@@ -860,7 +860,7 @@
   "HumanEval_17_parse_music": {
    "pass": true,
    "log": "",
-   "tokens": 40
+   "tokens": 39
   },
   "HumanEval_18_how_many_times": {
    "pass": true,
@@ -870,7 +870,7 @@
   "HumanEval_19_sort_numbers": {
    "pass": true,
    "log": "",
-   "tokens": 92
+   "tokens": 66
   },
   "HumanEval_20_find_closest_elements": {
    "pass": true,
@@ -980,7 +980,7 @@
   "HumanEval_44_change_base": {
    "pass": true,
    "log": "",
-   "tokens": 44
+   "tokens": 46
   },
   "HumanEval_45_triangle_area": {
    "pass": true,
@@ -1065,7 +1065,7 @@
   "HumanEval_62_derivative": {
    "pass": true,
    "log": "",
-   "tokens": 18
+   "tokens": 16
   },
   "HumanEval_63_fibfib": {
    "pass": true,
@@ -1080,7 +1080,7 @@
   "HumanEval_65_circular_shift": {
    "pass": true,
    "log": "",
-   "tokens": 57
+   "tokens": 37
   },
   "HumanEval_66_digitSum": {
    "pass": true,
@@ -1095,7 +1095,7 @@
   "HumanEval_68_pluck": {
    "pass": true,
    "log": "",
-   "tokens": 45
+   "tokens": 53
   },
   "HumanEval_69_search": {
    "pass": true,
@@ -1140,7 +1140,7 @@
   "HumanEval_77_iscube": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 60
   },
   "HumanEval_78_hex_key": {
    "pass": true,
@@ -1190,12 +1190,12 @@
   "HumanEval_87_get_row": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 57
   },
   "HumanEval_88_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 31
+   "tokens": 35
   },
   "HumanEval_89_encrypt": {
    "pass": true,
@@ -1210,7 +1210,7 @@
   "HumanEval_91_is_bored": {
    "pass": true,
    "log": "",
-   "tokens": 39
+   "tokens": 61
   },
   "HumanEval_93_encode": {
    "pass": true,
@@ -1220,12 +1220,12 @@
   "HumanEval_94_skjkasdkd": {
    "pass": true,
    "log": "",
-   "tokens": 92
+   "tokens": 91
   },
   "HumanEval_95_check_dict_case": {
    "pass": true,
    "log": "",
-   "tokens": 71
+   "tokens": 75
   },
   "HumanEval_96_count_up_to": {
    "pass": true,
@@ -1245,7 +1245,7 @@
   "HumanEval_99_closest_integer": {
    "pass": true,
    "log": "",
-   "tokens": 72
+   "tokens": 48
   },
   "HumanEval_100_make_a_pile": {
    "pass": true,
@@ -1270,7 +1270,7 @@
   "HumanEval_105_by_length": {
    "pass": true,
    "log": "",
-   "tokens": 66
+   "tokens": 90
   },
   "HumanEval_106_f": {
    "pass": true,
@@ -1285,12 +1285,12 @@
   "HumanEval_108_count_nums": {
    "pass": true,
    "log": "",
-   "tokens": 64
+   "tokens": 68
   },
   "HumanEval_109_move_one_ball": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 53
   },
   "HumanEval_110_exchange": {
    "pass": true,
@@ -1300,17 +1300,17 @@
   "HumanEval_111_histogram": {
    "pass": true,
    "log": "",
-   "tokens": 76
+   "tokens": 68
   },
   "HumanEval_113_odd_count": {
    "pass": true,
    "log": "",
-   "tokens": 77
+   "tokens": 81
   },
   "HumanEval_114_minSubArraySum": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 41
   },
   "HumanEval_115_max_fill": {
    "pass": true,
@@ -1330,7 +1330,7 @@
   "HumanEval_118_get_closest_vowel": {
    "pass": true,
    "log": "",
-   "tokens": 76
+   "tokens": 65
   },
   "HumanEval_119_match_parens": {
    "pass": true,
@@ -1350,22 +1350,22 @@
   "HumanEval_122_add_elements": {
    "pass": true,
    "log": "",
-   "tokens": 21
+   "tokens": 20
   },
   "HumanEval_123_get_odd_collatz": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 69
   },
   "HumanEval_124_valid_date": {
    "pass": true,
    "log": "",
-   "tokens": 188
+   "tokens": 193
   },
   "HumanEval_126_is_sorted": {
    "pass": true,
    "log": "",
-   "tokens": 67
+   "tokens": 71
   },
   "HumanEval_127_intersection": {
    "pass": true,
@@ -1375,12 +1375,12 @@
   "HumanEval_128_prod_signs": {
    "pass": true,
    "log": "",
-   "tokens": 60
+   "tokens": 63
   },
   "HumanEval_129_minPath": {
    "pass": true,
    "log": "",
-   "tokens": 133
+   "tokens": 143
   },
   "HumanEval_130_tri": {
    "pass": true,
@@ -1400,12 +1400,12 @@
   "HumanEval_133_sum_squares": {
    "pass": true,
    "log": "",
-   "tokens": 20
+   "tokens": 19
   },
   "HumanEval_134_check_if_last_char_is_a_letter": {
    "pass": true,
    "log": "",
-   "tokens": 39
+   "tokens": 23
   },
   "HumanEval_135_can_arrange": {
    "pass": true,
@@ -1450,12 +1450,12 @@
   "HumanEval_144_simplify": {
    "pass": true,
    "log": "",
-   "tokens": 45
+   "tokens": 39
   },
   "HumanEval_145_order_by_points": {
    "pass": true,
    "log": "",
-   "tokens": 54
+   "tokens": 51
   },
   "HumanEval_146_specialFilter": {
    "pass": true,
@@ -1465,12 +1465,12 @@
   "HumanEval_147_get_max_triples": {
    "pass": true,
    "log": "",
-   "tokens": 105
+   "tokens": 92
   },
   "HumanEval_149_sorted_list_sum": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 30
   },
   "HumanEval_150_x_or_y": {
    "pass": true,
@@ -1479,8 +1479,8 @@
   },
   "HumanEval_151_double_the_difference": {
    "pass": false,
-   "log": "Traceback (most recent call last):\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmpcpkgtd8c/p.py\", line 36, in <module>\n    test_check()\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmpcpkgtd8c/p.py\", line 34, in test_check\n    check(double_the_difference)\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmpcpkgtd8c/p.py\", line 26, in check\n    assert candidate([5.0, 4.0]) == 25\nAssertionError\n",
-   "tokens": 55
+   "log": "Traceback (most recent call last):\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmp_gqz4kis/p.py\", line 36, in <module>\n    test_check()\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmp_gqz4kis/p.py\", line 34, in test_check\n    check(double_the_difference)\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmp_gqz4kis/p.py\", line 26, in check\n    assert candidate([5.0, 4.0]) == 25\nAssertionError\n",
+   "tokens": 78
   },
   "HumanEval_152_compare": {
    "pass": true,
@@ -1490,7 +1490,7 @@
   "HumanEval_153_Strongest_Extension": {
    "pass": true,
    "log": "",
-   "tokens": 87
+   "tokens": 77
   },
   "HumanEval_154_cycpattern_check": {
    "pass": true,
@@ -1525,12 +1525,12 @@
   "HumanEval_160_do_algebra": {
    "pass": true,
    "log": "",
-   "tokens": 42
+   "tokens": 36
   },
   "HumanEval_161_solve": {
    "pass": true,
    "log": "",
-   "tokens": 39
+   "tokens": 38
   },
   "HumanEval_162_string_to_md5": {
    "pass": true,
@@ -1552,7 +1552,7 @@
   "HumanEval_1_separate_paren_groups": {
    "pass": true,
    "log": "",
-   "tokens": 99
+   "tokens": 102
   },
   "HumanEval_2_truncate_number": {
    "pass": true,
@@ -1562,7 +1562,7 @@
   "HumanEval_3_below_zero": {
    "pass": true,
    "log": "",
-   "tokens": 37
+   "tokens": 40
   },
   "HumanEval_4_mean_absolute_deviation": {
    "pass": true,
@@ -1577,7 +1577,7 @@
   "HumanEval_6_parse_nested_parens": {
    "pass": true,
    "log": "",
-   "tokens": 99
+   "tokens": 105
   },
   "HumanEval_7_filter_by_substring": {
    "pass": true,
@@ -1607,7 +1607,7 @@
   "HumanEval_12_longest": {
    "pass": true,
    "log": "",
-   "tokens": 69
+   "tokens": 63
   },
   "HumanEval_13_greatest_common_divisor": {
    "pass": true,
@@ -1617,7 +1617,7 @@
   "HumanEval_14_all_prefixes": {
    "pass": true,
    "log": "",
-   "tokens": 36
+   "tokens": 39
   },
   "HumanEval_15_string_sequence": {
    "pass": true,
@@ -1627,7 +1627,7 @@
   "HumanEval_16_count_distinct_characters": {
    "pass": true,
    "log": "",
-   "tokens": 39
+   "tokens": 30
   },
   "HumanEval_17_parse_music": {
    "pass": true,
@@ -1637,7 +1637,7 @@
   "HumanEval_18_how_many_times": {
    "pass": true,
    "log": "",
-   "tokens": 84
+   "tokens": 89
   },
   "HumanEval_19_sort_numbers": {
    "pass": true,
@@ -1667,17 +1667,17 @@
   "HumanEval_25_factorize": {
    "pass": true,
    "log": "",
-   "tokens": 78
+   "tokens": 81
   },
   "HumanEval_26_remove_duplicates": {
    "pass": true,
    "log": "",
-   "tokens": 57
+   "tokens": 58
   },
   "HumanEval_27_flip_case": {
    "pass": true,
    "log": "",
-   "tokens": 69
+   "tokens": 63
   },
   "HumanEval_28_concatenate": {
    "pass": true,
@@ -1702,7 +1702,7 @@
   "HumanEval_33_sort_third": {
    "pass": true,
    "log": "",
-   "tokens": 97
+   "tokens": 90
   },
   "HumanEval_34_unique": {
    "pass": true,
@@ -1717,17 +1717,17 @@
   "HumanEval_36_fizz_buzz": {
    "pass": true,
    "log": "",
-   "tokens": 67
+   "tokens": 70
   },
   "HumanEval_37_sort_even": {
    "pass": true,
    "log": "",
-   "tokens": 100
+   "tokens": 75
   },
   "HumanEval_39_prime_fib": {
    "pass": true,
    "log": "",
-   "tokens": 147
+   "tokens": 148
   },
   "HumanEval_40_triples_sum_to_zero": {
    "pass": true,
@@ -1752,7 +1752,7 @@
   "HumanEval_44_change_base": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 78
   },
   "HumanEval_45_triangle_area": {
    "pass": true,
@@ -1767,7 +1767,7 @@
   "HumanEval_47_median": {
    "pass": true,
    "log": "",
-   "tokens": 73
+   "tokens": 77
   },
   "HumanEval_48_is_palindrome": {
    "pass": true,
@@ -1777,7 +1777,7 @@
   "HumanEval_49_modp": {
    "pass": true,
    "log": "",
-   "tokens": 36
+   "tokens": 55
   },
   "HumanEval_51_remove_vowels": {
    "pass": true,
@@ -1802,12 +1802,12 @@
   "HumanEval_55_fib": {
    "pass": true,
    "log": "",
-   "tokens": 48
+   "tokens": 54
   },
   "HumanEval_56_correct_bracketing": {
    "pass": true,
    "log": "",
-   "tokens": 68
+   "tokens": 71
   },
   "HumanEval_57_monotonic": {
    "pass": true,
@@ -1822,7 +1822,7 @@
   "HumanEval_59_largest_prime_factor": {
    "pass": true,
    "log": "",
-   "tokens": 77
+   "tokens": 83
   },
   "HumanEval_60_sum_to_n": {
    "pass": true,
@@ -1837,22 +1837,22 @@
   "HumanEval_62_derivative": {
    "pass": true,
    "log": "",
-   "tokens": 27
+   "tokens": 30
   },
   "HumanEval_63_fibfib": {
    "pass": true,
    "log": "",
-   "tokens": 101
+   "tokens": 85
   },
   "HumanEval_64_vowels_count": {
    "pass": true,
    "log": "",
-   "tokens": 71
+   "tokens": 56
   },
   "HumanEval_65_circular_shift": {
    "pass": true,
    "log": "",
-   "tokens": 64
+   "tokens": 79
   },
   "HumanEval_66_digitSum": {
    "pass": true,
@@ -1867,17 +1867,17 @@
   "HumanEval_68_pluck": {
    "pass": true,
    "log": "",
-   "tokens": 106
+   "tokens": 105
   },
   "HumanEval_69_search": {
    "pass": true,
    "log": "",
-   "tokens": 89
+   "tokens": 90
   },
   "HumanEval_70_strange_sort_list": {
    "pass": true,
    "log": "",
-   "tokens": 96
+   "tokens": 102
   },
   "HumanEval_71_triangle_area": {
    "pass": true,
@@ -1887,12 +1887,12 @@
   "HumanEval_72_will_it_fly": {
    "pass": true,
    "log": "",
-   "tokens": 32
+   "tokens": 54
   },
   "HumanEval_73_smallest_change": {
    "pass": true,
    "log": "",
-   "tokens": 55
+   "tokens": 58
   },
   "HumanEval_74_total_match": {
    "pass": true,
@@ -1907,12 +1907,12 @@
   "HumanEval_76_is_simple_power": {
    "pass": true,
    "log": "",
-   "tokens": 71
+   "tokens": 119
   },
   "HumanEval_77_iscube": {
    "pass": true,
    "log": "",
-   "tokens": 71
+   "tokens": 55
   },
   "HumanEval_78_hex_key": {
    "pass": true,
@@ -1932,7 +1932,7 @@
   "HumanEval_81_numerical_letter_grade": {
    "pass": true,
    "log": "",
-   "tokens": 225
+   "tokens": 226
   },
   "HumanEval_82_prime_length": {
    "pass": true,
@@ -1947,12 +1947,12 @@
   "HumanEval_84_solve": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 46
   },
   "HumanEval_85_add": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 41
   },
   "HumanEval_86_anti_shuffle": {
    "pass": true,
@@ -1967,7 +1967,7 @@
   "HumanEval_88_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 58
+   "tokens": 71
   },
   "HumanEval_89_encrypt": {
    "pass": true,
@@ -1982,7 +1982,7 @@
   "HumanEval_91_is_bored": {
    "pass": true,
    "log": "",
-   "tokens": 41
+   "tokens": 56
   },
   "HumanEval_93_encode": {
    "pass": true,
@@ -1992,12 +1992,12 @@
   "HumanEval_94_skjkasdkd": {
    "pass": true,
    "log": "",
-   "tokens": 137
+   "tokens": 138
   },
   "HumanEval_95_check_dict_case": {
    "pass": true,
    "log": "",
-   "tokens": 115
+   "tokens": 84
   },
   "HumanEval_96_count_up_to": {
    "pass": true,
@@ -2032,7 +2032,7 @@
   "HumanEval_102_choose_num": {
    "pass": true,
    "log": "",
-   "tokens": 48
+   "tokens": 51
   },
   "HumanEval_104_unique_digits": {
    "pass": true,
@@ -2047,7 +2047,7 @@
   "HumanEval_106_f": {
    "pass": true,
    "log": "",
-   "tokens": 85
+   "tokens": 88
   },
   "HumanEval_107_even_odd_palindrome": {
    "pass": true,
@@ -2057,7 +2057,7 @@
   "HumanEval_108_count_nums": {
    "pass": true,
    "log": "",
-   "tokens": 113
+   "tokens": 110
   },
   "HumanEval_109_move_one_ball": {
    "pass": true,
@@ -2082,17 +2082,17 @@
   "HumanEval_114_minSubArraySum": {
    "pass": true,
    "log": "",
-   "tokens": 60
+   "tokens": 63
   },
   "HumanEval_115_max_fill": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 50
   },
   "HumanEval_116_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 30
+   "tokens": 58
   },
   "HumanEval_117_select_words": {
    "pass": true,
@@ -2102,12 +2102,12 @@
   "HumanEval_118_get_closest_vowel": {
    "pass": true,
    "log": "",
-   "tokens": 121
+   "tokens": 114
   },
   "HumanEval_119_match_parens": {
    "pass": true,
    "log": "",
-   "tokens": 139
+   "tokens": 141
   },
   "HumanEval_120_maximum": {
    "pass": true,
@@ -2122,7 +2122,7 @@
   "HumanEval_122_add_elements": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 23
   },
   "HumanEval_123_get_odd_collatz": {
    "pass": true,
@@ -2132,27 +2132,27 @@
   "HumanEval_124_valid_date": {
    "pass": true,
    "log": "",
-   "tokens": 244
+   "tokens": 241
   },
   "HumanEval_126_is_sorted": {
    "pass": true,
    "log": "",
-   "tokens": 75
+   "tokens": 97
   },
   "HumanEval_127_intersection": {
    "pass": true,
    "log": "",
-   "tokens": 103
+   "tokens": 113
   },
   "HumanEval_128_prod_signs": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 88
   },
   "HumanEval_129_minPath": {
    "pass": true,
    "log": "",
-   "tokens": 172
+   "tokens": 208
   },
   "HumanEval_130_tri": {
    "pass": true,
@@ -2162,17 +2162,17 @@
   "HumanEval_131_digits": {
    "pass": true,
    "log": "",
-   "tokens": 86
+   "tokens": 90
   },
   "HumanEval_132_is_nested": {
    "pass": true,
    "log": "",
-   "tokens": 147
+   "tokens": 133
   },
   "HumanEval_133_sum_squares": {
    "pass": true,
    "log": "",
-   "tokens": 33
+   "tokens": 30
   },
   "HumanEval_134_check_if_last_char_is_a_letter": {
    "pass": true,
@@ -2197,47 +2197,47 @@
   "HumanEval_139_special_factorial": {
    "pass": true,
    "log": "",
-   "tokens": 41
+   "tokens": 47
   },
   "HumanEval_140_fix_spaces": {
    "pass": true,
    "log": "",
-   "tokens": 148
+   "tokens": 129
   },
   "HumanEval_141_file_name_check": {
    "pass": true,
    "log": "",
-   "tokens": 140
+   "tokens": 157
   },
   "HumanEval_142_sum_squares": {
    "pass": true,
    "log": "",
-   "tokens": 78
+   "tokens": 81
   },
   "HumanEval_143_words_in_sentence": {
    "pass": true,
    "log": "",
-   "tokens": 105
+   "tokens": 107
   },
   "HumanEval_144_simplify": {
    "pass": true,
    "log": "",
-   "tokens": 93
+   "tokens": 86
   },
   "HumanEval_145_order_by_points": {
    "pass": true,
    "log": "",
-   "tokens": 118
+   "tokens": 120
   },
   "HumanEval_146_specialFilter": {
    "pass": true,
    "log": "",
-   "tokens": 103
+   "tokens": 98
   },
   "HumanEval_147_get_max_triples": {
    "pass": true,
    "log": "",
-   "tokens": 130
+   "tokens": 143
   },
   "HumanEval_149_sorted_list_sum": {
    "pass": true,
@@ -2262,7 +2262,7 @@
   "HumanEval_153_Strongest_Extension": {
    "pass": true,
    "log": "",
-   "tokens": 153
+   "tokens": 155
   },
   "HumanEval_154_cycpattern_check": {
    "pass": true,
@@ -2272,7 +2272,7 @@
   "HumanEval_155_even_odd_count": {
    "pass": true,
    "log": "",
-   "tokens": 77
+   "tokens": 80
   },
   "HumanEval_156_int_to_mini_roman": {
    "pass": true,
@@ -2282,12 +2282,12 @@
   "HumanEval_157_right_angle_triangle": {
    "pass": true,
    "log": "",
-   "tokens": 37
+   "tokens": 55
   },
   "HumanEval_158_find_max": {
    "pass": true,
    "log": "",
-   "tokens": 105
+   "tokens": 113
   },
   "HumanEval_159_eat": {
    "pass": true,
@@ -2297,7 +2297,7 @@
   "HumanEval_160_do_algebra": {
    "pass": true,
    "log": "",
-   "tokens": 321
+   "tokens": 367
   },
   "HumanEval_161_solve": {
    "pass": true,
@@ -2307,12 +2307,12 @@
   "HumanEval_162_string_to_md5": {
    "pass": true,
    "log": "",
-   "tokens": 828
+   "tokens": 814
   },
   "HumanEval_163_generate_integers": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 63
   }
  },
  "ts": {
@@ -2324,7 +2324,7 @@
   "HumanEval_1_separate_paren_groups": {
    "pass": true,
    "log": "",
-   "tokens": 84
+   "tokens": 93
   },
   "HumanEval_2_truncate_number": {
    "pass": true,
@@ -2334,7 +2334,7 @@
   "HumanEval_3_below_zero": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 38
   },
   "HumanEval_4_mean_absolute_deviation": {
    "pass": true,
@@ -2349,7 +2349,7 @@
   "HumanEval_6_parse_nested_parens": {
    "pass": true,
    "log": "",
-   "tokens": 82
+   "tokens": 93
   },
   "HumanEval_7_filter_by_substring": {
    "pass": true,
@@ -2359,7 +2359,7 @@
   "HumanEval_8_sum_product": {
    "pass": true,
    "log": "",
-   "tokens": 37
+   "tokens": 42
   },
   "HumanEval_9_rolling_max": {
    "pass": true,
@@ -2369,22 +2369,22 @@
   "HumanEval_10_make_palindrome": {
    "pass": true,
    "log": "",
-   "tokens": 73
+   "tokens": 74
   },
   "HumanEval_11_string_xor": {
    "pass": true,
    "log": "",
-   "tokens": 50
+   "tokens": 46
   },
   "HumanEval_12_longest": {
    "pass": true,
    "log": "",
-   "tokens": 44
+   "tokens": 42
   },
   "HumanEval_13_greatest_common_divisor": {
    "pass": true,
    "log": "",
-   "tokens": 42
+   "tokens": 47
   },
   "HumanEval_14_all_prefixes": {
    "pass": true,
@@ -2404,27 +2404,27 @@
   "HumanEval_17_parse_music": {
    "pass": true,
    "log": "",
-   "tokens": 58
+   "tokens": 63
   },
   "HumanEval_18_how_many_times": {
    "pass": true,
    "log": "",
-   "tokens": 50
+   "tokens": 63
   },
   "HumanEval_19_sort_numbers": {
    "pass": true,
    "log": "",
-   "tokens": 74
+   "tokens": 81
   },
   "HumanEval_20_find_closest_elements": {
    "pass": true,
    "log": "",
-   "tokens": 121
+   "tokens": 111
   },
   "HumanEval_21_rescale_to_unit": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 37
   },
   "HumanEval_23_strlen": {
    "pass": true,
@@ -2434,12 +2434,12 @@
   "HumanEval_24_largest_divisor": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 39
   },
   "HumanEval_25_factorize": {
    "pass": true,
    "log": "",
-   "tokens": 68
+   "tokens": 71
   },
   "HumanEval_26_remove_duplicates": {
    "pass": true,
@@ -2449,7 +2449,7 @@
   "HumanEval_27_flip_case": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 76
   },
   "HumanEval_28_concatenate": {
    "pass": true,
@@ -2484,7 +2484,7 @@
   "HumanEval_35_max_element": {
    "pass": true,
    "log": "",
-   "tokens": 7
+   "tokens": 30
   },
   "HumanEval_36_fizz_buzz": {
    "pass": true,
@@ -2519,12 +2519,12 @@
   "HumanEval_43_pairs_sum_to_zero": {
    "pass": true,
    "log": "",
-   "tokens": 55
+   "tokens": 61
   },
   "HumanEval_44_change_base": {
    "pass": true,
    "log": "",
-   "tokens": 37
+   "tokens": 52
   },
   "HumanEval_45_triangle_area": {
    "pass": true,
@@ -2534,7 +2534,7 @@
   "HumanEval_46_fib4": {
    "pass": true,
    "log": "",
-   "tokens": 104
+   "tokens": 84
   },
   "HumanEval_47_median": {
    "pass": true,
@@ -2554,7 +2554,7 @@
   "HumanEval_51_remove_vowels": {
    "pass": true,
    "log": "",
-   "tokens": 22
+   "tokens": 14
   },
   "HumanEval_52_below_threshold": {
    "pass": true,
@@ -2569,17 +2569,17 @@
   "HumanEval_54_same_chars": {
    "pass": true,
    "log": "",
-   "tokens": 52
+   "tokens": 53
   },
   "HumanEval_55_fib": {
    "pass": true,
    "log": "",
-   "tokens": 48
+   "tokens": 54
   },
   "HumanEval_56_correct_bracketing": {
    "pass": true,
    "log": "",
-   "tokens": 54
+   "tokens": 55
   },
   "HumanEval_57_monotonic": {
    "pass": true,
@@ -2594,7 +2594,7 @@
   "HumanEval_59_largest_prime_factor": {
    "pass": true,
    "log": "",
-   "tokens": 67
+   "tokens": 75
   },
   "HumanEval_60_sum_to_n": {
    "pass": true,
@@ -2604,17 +2604,17 @@
   "HumanEval_61_correct_bracketing": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 60
   },
   "HumanEval_62_derivative": {
    "pass": true,
    "log": "",
-   "tokens": 18
+   "tokens": 35
   },
   "HumanEval_63_fibfib": {
    "pass": true,
    "log": "",
-   "tokens": 88
+   "tokens": 97
   },
   "HumanEval_64_vowels_count": {
    "pass": true,
@@ -2624,22 +2624,22 @@
   "HumanEval_65_circular_shift": {
    "pass": true,
    "log": "",
-   "tokens": 43
+   "tokens": 46
   },
   "HumanEval_66_digitSum": {
    "pass": true,
    "log": "",
-   "tokens": 41
+   "tokens": 57
   },
   "HumanEval_67_fruit_distribution": {
    "pass": true,
    "log": "",
-   "tokens": 51
+   "tokens": 49
   },
   "HumanEval_68_pluck": {
    "pass": true,
    "log": "",
-   "tokens": 100
+   "tokens": 87
   },
   "HumanEval_69_search": {
    "pass": true,
@@ -2649,7 +2649,7 @@
   "HumanEval_70_strange_sort_list": {
    "pass": true,
    "log": "",
-   "tokens": 85
+   "tokens": 94
   },
   "HumanEval_71_triangle_area": {
    "pass": true,
@@ -2659,12 +2659,12 @@
   "HumanEval_72_will_it_fly": {
    "pass": true,
    "log": "",
-   "tokens": 74
+   "tokens": 57
   },
   "HumanEval_73_smallest_change": {
    "pass": true,
    "log": "",
-   "tokens": 49
+   "tokens": 53
   },
   "HumanEval_74_total_match": {
    "pass": true,
@@ -2674,12 +2674,12 @@
   "HumanEval_75_is_multiply_prime": {
    "pass": true,
    "log": "",
-   "tokens": 161
+   "tokens": 84
   },
   "HumanEval_76_is_simple_power": {
    "pass": true,
    "log": "",
-   "tokens": 70
+   "tokens": 77
   },
   "HumanEval_77_iscube": {
    "pass": true,
@@ -2719,7 +2719,7 @@
   "HumanEval_84_solve": {
    "pass": true,
    "log": "",
-   "tokens": 29
+   "tokens": 35
   },
   "HumanEval_85_add": {
    "pass": true,
@@ -2729,7 +2729,7 @@
   "HumanEval_86_anti_shuffle": {
    "pass": true,
    "log": "",
-   "tokens": 42
+   "tokens": 28
   },
   "HumanEval_87_get_row": {
    "pass": true,
@@ -2739,32 +2739,32 @@
   "HumanEval_88_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 70
+   "tokens": 67
   },
   "HumanEval_89_encrypt": {
    "pass": true,
    "log": "",
-   "tokens": 103
+   "tokens": 120
   },
   "HumanEval_90_next_smallest": {
    "pass": true,
    "log": "",
-   "tokens": 35
+   "tokens": 39
   },
   "HumanEval_91_is_bored": {
    "pass": true,
    "log": "",
-   "tokens": 48
+   "tokens": 52
   },
   "HumanEval_93_encode": {
    "pass": true,
    "log": "",
-   "tokens": 71
+   "tokens": 103
   },
   "HumanEval_94_skjkasdkd": {
    "pass": true,
    "log": "",
-   "tokens": 117
+   "tokens": 119
   },
   "HumanEval_95_check_dict_case": {
    "pass": true,
@@ -2789,7 +2789,7 @@
   "HumanEval_99_closest_integer": {
    "pass": true,
    "log": "",
-   "tokens": 47
+   "tokens": 67
   },
   "HumanEval_100_make_a_pile": {
    "pass": true,
@@ -2799,7 +2799,7 @@
   "HumanEval_101_words_string": {
    "pass": true,
    "log": "",
-   "tokens": 22
+   "tokens": 21
   },
   "HumanEval_102_choose_num": {
    "pass": true,
@@ -2809,12 +2809,12 @@
   "HumanEval_104_unique_digits": {
    "pass": true,
    "log": "",
-   "tokens": 43
+   "tokens": 48
   },
   "HumanEval_105_by_length": {
    "pass": true,
    "log": "",
-   "tokens": 75
+   "tokens": 83
   },
   "HumanEval_106_f": {
    "pass": true,
@@ -2834,7 +2834,7 @@
   "HumanEval_109_move_one_ball": {
    "pass": true,
    "log": "",
-   "tokens": 65
+   "tokens": 69
   },
   "HumanEval_110_exchange": {
    "pass": true,
@@ -2844,17 +2844,17 @@
   "HumanEval_111_histogram": {
    "pass": true,
    "log": "",
-   "tokens": 126
+   "tokens": 129
   },
   "HumanEval_113_odd_count": {
    "pass": true,
    "log": "",
-   "tokens": 69
+   "tokens": 81
   },
   "HumanEval_114_minSubArraySum": {
    "pass": true,
    "log": "",
-   "tokens": 50
+   "tokens": 67
   },
   "HumanEval_115_max_fill": {
    "pass": true,
@@ -2864,22 +2864,22 @@
   "HumanEval_116_sort_array": {
    "pass": true,
    "log": "",
-   "tokens": 73
+   "tokens": 86
   },
   "HumanEval_117_select_words": {
    "pass": true,
    "log": "",
-   "tokens": 85
+   "tokens": 92
   },
   "HumanEval_118_get_closest_vowel": {
    "pass": true,
    "log": "",
-   "tokens": 86
+   "tokens": 79
   },
   "HumanEval_119_match_parens": {
    "pass": true,
    "log": "",
-   "tokens": 94
+   "tokens": 95
   },
   "HumanEval_120_maximum": {
    "pass": true,
@@ -2899,17 +2899,17 @@
   "HumanEval_123_get_odd_collatz": {
    "pass": true,
    "log": "",
-   "tokens": 84
+   "tokens": 85
   },
   "HumanEval_124_valid_date": {
    "pass": true,
    "log": "",
-   "tokens": 172
+   "tokens": 186
   },
   "HumanEval_126_is_sorted": {
    "pass": true,
    "log": "",
-   "tokens": 86
+   "tokens": 92
   },
   "HumanEval_127_intersection": {
    "pass": true,
@@ -2919,7 +2919,7 @@
   "HumanEval_128_prod_signs": {
    "pass": true,
    "log": "",
-   "tokens": 74
+   "tokens": 77
   },
   "HumanEval_129_minPath": {
    "pass": true,
@@ -2934,12 +2934,12 @@
   "HumanEval_131_digits": {
    "pass": true,
    "log": "",
-   "tokens": 64
+   "tokens": 69
   },
   "HumanEval_132_is_nested": {
    "pass": true,
    "log": "",
-   "tokens": 106
+   "tokens": 112
   },
   "HumanEval_133_sum_squares": {
    "pass": true,
@@ -2949,7 +2949,7 @@
   "HumanEval_134_check_if_last_char_is_a_letter": {
    "pass": true,
    "log": "",
-   "tokens": 59
+   "tokens": 39
   },
   "HumanEval_135_can_arrange": {
    "pass": true,
@@ -2969,17 +2969,17 @@
   "HumanEval_139_special_factorial": {
    "pass": true,
    "log": "",
-   "tokens": 41
+   "tokens": 46
   },
   "HumanEval_140_fix_spaces": {
    "pass": true,
    "log": "",
-   "tokens": 28
+   "tokens": 20
   },
   "HumanEval_141_file_name_check": {
    "pass": true,
    "log": "",
-   "tokens": 121
+   "tokens": 126
   },
   "HumanEval_142_sum_squares": {
    "pass": true,
@@ -2989,7 +2989,7 @@
   "HumanEval_143_words_in_sentence": {
    "pass": true,
    "log": "",
-   "tokens": 78
+   "tokens": 91
   },
   "HumanEval_144_simplify": {
    "pass": true,
@@ -2999,22 +2999,22 @@
   "HumanEval_145_order_by_points": {
    "pass": true,
    "log": "",
-   "tokens": 131
+   "tokens": 127
   },
   "HumanEval_146_specialFilter": {
    "pass": true,
    "log": "",
-   "tokens": 66
+   "tokens": 90
   },
   "HumanEval_147_get_max_triples": {
    "pass": true,
    "log": "",
-   "tokens": 112
+   "tokens": 108
   },
   "HumanEval_149_sorted_list_sum": {
    "pass": true,
    "log": "",
-   "tokens": 62
+   "tokens": 53
   },
   "HumanEval_150_x_or_y": {
    "pass": true,
@@ -3024,7 +3024,7 @@
   "HumanEval_151_double_the_difference": {
    "pass": true,
    "log": "",
-   "tokens": 46
+   "tokens": 50
   },
   "HumanEval_152_compare": {
    "pass": true,
@@ -3034,32 +3034,32 @@
   "HumanEval_153_Strongest_Extension": {
    "pass": true,
    "log": "",
-   "tokens": 135
+   "tokens": 106
   },
   "HumanEval_154_cycpattern_check": {
    "pass": true,
    "log": "",
-   "tokens": 61
+   "tokens": 66
   },
   "HumanEval_155_even_odd_count": {
    "pass": true,
    "log": "",
-   "tokens": 55
+   "tokens": 58
   },
   "HumanEval_156_int_to_mini_roman": {
    "pass": true,
    "log": "",
-   "tokens": 143
+   "tokens": 146
   },
   "HumanEval_157_right_angle_triangle": {
    "pass": true,
    "log": "",
-   "tokens": 53
+   "tokens": 62
   },
   "HumanEval_158_find_max": {
    "pass": true,
    "log": "",
-   "tokens": 73
+   "tokens": 78
   },
   "HumanEval_159_eat": {
    "pass": true,
@@ -3069,17 +3069,17 @@
   "HumanEval_160_do_algebra": {
    "pass": true,
    "log": "",
-   "tokens": 226
+   "tokens": 237
   },
   "HumanEval_161_solve": {
    "pass": true,
    "log": "",
-   "tokens": 94
+   "tokens": 112
   },
   "HumanEval_162_string_to_md5": {
    "pass": true,
    "log": "",
-   "tokens": 995
+   "tokens": 1255
   },
   "HumanEval_163_generate_integers": {
    "pass": true,

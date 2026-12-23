@@ -3,11 +3,6 @@
 use http
 use time
 
-// linked on macOS, where it is part of the system: loading it later with dlopen costs 3 MB (std/http.c)
-if target.os=="macos" {
-	link "curl"
-}
-
 // One turn of a conversation.
 struct Message {
 	role: str            // "system", "user", "assistant" or "tool"
@@ -77,11 +72,14 @@ extern fn _text(json: str, path: str) -> str = "fdg_llm_text"
 extern fn _count_l(json: str, path: str) -> long = "fdg_llm_count"
 extern fn _valid(json: str) -> long = "fdg_llm_valid"
 extern fn _quote(s: str) -> str = "fdg_llm_quote"
-extern fn _piece(line: str, openai: long) -> str = "fdg_llm_piece"
+extern fn _piece(line: str, block: long) -> str = "fdg_llm_piece"
 extern fn _buf() -> ptr = "fdg_llm_buf"
 extern fn _add(b: ptr, s: str) = "fdg_llm_add"
 extern fn _whole(b: ptr) -> str = "fdg_llm_whole"
 extern fn _drop(b: ptr) = "fdg_llm_drop"
+extern fn _size(b: ptr) -> long = "fdg_llm_size"
+extern fn _add_range(b: ptr, src: ptr, from: long, to: long) = "fdg_llm_add_range"
+extern fn _add_quoted(b: ptr, src: ptr, from: long, to: long) = "fdg_llm_add_quoted"
 // the next connection is this module's, which `allow llm` permits without `net` (spec/permissions.md)
 extern fn _net() = "fdg_llm_net"
 
@@ -558,7 +556,10 @@ struct _Acc {
 	input_tokens: int
 	output_tokens: int
 	kinds: [str]       // per content block (Anthropic) or tool call (OpenAI)
-	parts: [ptr]       // per block: its text, thinking or input JSON so far, in such buffers
+	parts: [ptr]       // per block: its thinking or input JSON so far, in such buffers; text only when own
+	from: [long]       // per text block: where its text is in text, from..to, while it is the end of text
+	to: [long]
+	own: [bool]        // a text block that has its text in parts: another block's text came after it
 	ids: [str]
 	names: [str]
 	sigs: [str]
@@ -572,6 +573,9 @@ fn _slot(a: _Acc, i: int) {
 	while len(a.kinds)<=i {
 		push(a.kinds, "")
 		push(a.parts, _buf())
+		push(a.from, -1)
+		push(a.to, -1)
+		push(a.own, false)
 		push(a.ids, "")
 		push(a.names, "")
 		push(a.sigs, "")
@@ -579,10 +583,41 @@ fn _slot(a: _Acc, i: int) {
 	}
 }
 
+// A piece t of the text of block i (Anthropic): added to text, and to the block's own buffer only when its text
+// is no longer the end of text.
+fn _text_to(a: _Acc, i: int, t: str) {
+	_slot(a, i)
+	let n = _size(a.text)
+	if a.from[i]<0 {
+		a.from[i] = n
+		a.to[i] = n
+	}
+	if !a.own[i]&&a.to[i]!=n {
+		a.own[i] = true
+		_add_range(a.parts[i], a.text, a.from[i], a.to[i])
+	}
+	if a.own[i] { _add(a.parts[i], t) }
+	_add(a.text, t)
+	a.to[i] = _size(a.text)
+}
+
+// Block i's text as a JSON string, added to b.
+fn _quoted_text(a: _Acc, i: int, b: ptr) {
+	if a.own[i] {
+		_add_quoted(b, a.parts[i], 0, _size(a.parts[i]))
+	} else if a.from[i]>=0 {
+		_add_quoted(b, a.text, a.from[i], a.to[i])
+	} else {
+		_add(b, "\"\"")
+	}
+}
+
 fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
 	let e: [str] = []
 	let parts: [ptr] = []
-	let a = _Acc { text: _buf(), stop: "", model: "", input_tokens: 0, output_tokens: 0, kinds: e, parts: parts, ids: copy(e),
+	let at: [long] = []
+	let own: [bool] = []
+	let a = _Acc { text: _buf(), stop: "", model: "", input_tokens: 0, output_tokens: 0, kinds: e, parts: parts, from: at, to: copy(at), own: own, ids: copy(e),
 		names: copy(e), sigs: copy(e), starts: copy(e), open: 0, done: false, error: "" }
 	let r = _events(c, s, a, on_text)
 	_drop(a.text)
@@ -592,8 +627,6 @@ fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
 
 fn _events(c: _Conf, s: http.Stream, a: _Acc, on_text: fn(str)) -> Reply! {
 	let anthropic = c.provider=="anthropic"
-	var openai: long = 1
-	if anthropic { openai = 0 }
 	let other = chr(1)
 	var rest = ""
 	while !a.done {
@@ -603,14 +636,10 @@ fn _events(c: _Conf, s: http.Stream, a: _Acc, on_text: fn(str)) -> Reply! {
 		rest = lines[len(lines)-1]
 		for i in 0..len(lines)-1 {
 			let line = lines[i]
-			let t = _piece(line, openai)
+			let t = _piece(line, anthropic ? long(a.open) : -1)
 			if t!=other {
 				if t!="" {
-					_add(a.text, t)
-					if anthropic {
-						_slot(a, a.open)
-						_add(a.parts[a.open], t)
-					}
+					if anthropic { _text_to(a, a.open, t) } else { _add(a.text, t) }
 					on_text(t)
 				}
 			} else if starts_with(line, "data:") {
@@ -627,31 +656,50 @@ fn _events(c: _Conf, s: http.Stream, a: _Acc, on_text: fn(str)) -> Reply! {
 	}
 	if a.stop==""&&!a.done { fail(c.provider+": the stream ended early") }
 	let calls: [ToolCall] = []
-	var blocks: [str] = []
+	// raw: the blocks as JSON, made in one buffer, with the texts quoted straight from where they are
+	let b = _buf()
+	_add(b, "[")
+	var first = true
 	for i in 0..len(a.kinds) {
 		let k = a.kinds[i]
-		let body = _whole(a.parts[i])
-		var input = body
-		if trim(input)=="" { input = "{}" }
-		if k=="tool_use"||k=="function" {
-			push(calls, ToolCall { id: a.ids[i], name: a.names[i], input: input })
+		if !anthropic||k=="text"||k=="thinking"||k=="tool_use"||a.starts[i]!="" {
+			if anthropic&&!first { _add(b, ",") }
+			if anthropic { first = false }
 		}
-		if anthropic {
-			if k=="text" {
-				push(blocks, "{\"type\":\"text\",\"text\":"+_q(body)+"}")
-			} else if k=="tool_use" {
-				var v = input
-				if !is_json(v) { v = "{}" }
-				push(blocks, "{\"type\":\"tool_use\",\"id\":"+_q(a.ids[i])+",\"name\":"+_q(a.names[i])+",\"input\":"+v+"}")
-			} else if k=="thinking" {
-				push(blocks, "{\"type\":\"thinking\",\"thinking\":"+_q(body)+",\"signature\":"+_q(a.sigs[i])+"}")
-			} else if a.starts[i]!="" {
-				push(blocks, a.starts[i])
+		if k=="text" {
+			if anthropic {
+				_add(b, "{\"type\":\"text\",\"text\":")
+				_quoted_text(a, i, b)
+				_add(b, "}")
+			}
+		} else if k=="thinking" {
+			if anthropic {
+				_add(b, "{\"type\":\"thinking\",\"thinking\":")
+				_add_quoted(b, a.parts[i], 0, _size(a.parts[i]))
+				_add(b, ",\"signature\":"+_q(a.sigs[i])+"}")
+			}
+		} else {
+			var input = _whole(a.parts[i])
+			if trim(input)=="" { input = "{}" }
+			if k=="tool_use"||k=="function" {
+				push(calls, ToolCall { id: a.ids[i], name: a.names[i], input: input })
+			}
+			if anthropic {
+				if k=="tool_use" {
+					if !is_json(input) { input = "{}" }
+					_add(b, "{\"type\":\"tool_use\",\"id\":"+_q(a.ids[i])+",\"name\":"+_q(a.names[i])+",\"input\":"+input+"}")
+				} else if a.starts[i]!="" {
+					_add(b, a.starts[i])
+				}
 			}
 		}
 	}
 	var raw = ""
-	if anthropic { raw = "["+join(blocks, ",")+"]" }
+	if anthropic {
+		_add(b, "]")
+		raw = _whole(b)
+	}
+	_drop(b)
 	let u = Usage { input_tokens: a.input_tokens, output_tokens: a.output_tokens }
 	return Reply { text: _whole(a.text), calls: calls, stop: _stop(a.stop), usage: u, model: a.model, raw: raw }
 }
@@ -664,8 +712,7 @@ fn _anthropic_event(a: _Acc, d: str, on_text: fn(str)) {
 		let dk = _text(d, "delta.type")
 		if dk=="text_delta" {
 			let t = _text(d, "delta.text")
-			_add(a.parts[i], t)
-			_add(a.text, t)
+			_text_to(a, i, t)
 			on_text(t)
 		} else if dk=="input_json_delta" {
 			_add(a.parts[i], _text(d, "delta.partial_json"))
@@ -685,8 +732,7 @@ fn _anthropic_event(a: _Acc, d: str, on_text: fn(str)) {
 		if a.kinds[i]=="text" {
 			let t = _text(d, "content_block.text")
 			if t!="" {
-				_add(a.parts[i], t)
-				_add(a.text, t)
+				_text_to(a, i, t)
 				on_text(t)
 			}
 		}

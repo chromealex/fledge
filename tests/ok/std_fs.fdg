@@ -24,6 +24,30 @@ test "folders and files" {
 		assert f.info.size==i.size&&f.info.modified==i.modified&&f.info.is_file&&!f.info.is_dir&&f.info.mode==i.mode
 	}
 	assert sum(found, f => f.info.size)==7
+	// files: the same files one by one, also after a break and a stop
+	var one: [str] = []
+	for f in fs.files(d)? {
+		push(one, f.path)
+		assert f.info.size==fs.info(f.path)?.size
+	}
+	assert join(one, ",")==join(fs.walk(d)?, ",")
+	let w = fs.files(d)?
+	for f in w { break }
+	if let f = fs.files_next(w) { assert f.path==found[1].path } else { assert false }
+	assert fs.files_err(w)==""
+	fs.files_stop(w)
+	assert fs.files_next(w)==none
+	// deeper than the first room for folders
+	var deep = fs.join(d, "deep")
+	for k in 0..12 {
+		deep = fs.join(deep, "d"+str(k))
+		fs.make_dir(deep)?
+		write_file(fs.join(deep, "f"), "x")
+	}
+	var many = 0
+	for f in fs.files(fs.join(d, "deep"))? { many += 1 }
+	assert many==12&&len(fs.walk(fs.join(d, "deep"))?)==12
+	if let _ = fs.files(fs.join(d, "none")) { assert false } else e { assert contains(e, "cannot list") }
 	let i = fs.info(fs.join(d, "a/x.txt"))?
 	assert i.size==5&&i.is_file&&!i.is_dir&&i.modified>1.7e9
 	assert fs.info(d)?.is_dir
@@ -31,6 +55,17 @@ test "folders and files" {
 	fs.rename(fs.join(d, "copy/x.txt"), fs.join(d, "copy/z.txt"))?
 	assert read_file(fs.join(d, "copy/z.txt"))=="hello"&&!fs.exists(fs.join(d, "copy/x.txt"))
 	assert read_file(fs.join(d, "copy/b/c/y.txt"))=="hi"
+	// parts of a file
+	assert fs.read(fs.join(d, "a/x.txt"), 0, 3)?=="hel"&&fs.read(fs.join(d, "a/x.txt"), 3, 100)?=="lo"
+	assert fs.read(fs.join(d, "a/x.txt"), 5, 1)?==""&&fs.read(fs.join(d, "a/x.txt"), 99, 1)?==""
+	if let _ = fs.read(fs.join(d, "none.txt"), 0, 1) { assert false } else e { assert contains(e, "cannot read") }
+	if let _ = fs.read(fs.join(d, "a"), 0, 1) { assert false }
+	// a change to the copy leaves the original as it was (on macOS the copy may be a clone)
+	fs.write(fs.join(d, "copy/b/c/y.txt"), "changed")?
+	assert read_file(fs.join(d, "a/b/c/y.txt"))=="hi"
+	// into a folder that is there: its other files stay
+	fs.copy(fs.join(d, "a"), fs.join(d, "copy"))?
+	assert read_file(fs.join(d, "copy/b/c/y.txt"))=="hi"&&read_file(fs.join(d, "copy/z.txt"))=="hello"
 	fs.remove(d)?
 	assert !fs.exists(d)
 }
@@ -39,6 +74,12 @@ test "temporary file" {
 	let f = fs.temp_file()?
 	assert fs.exists(f)&&fs.info(f)?.size==0
 	fs.remove(f)?
+}
+
+fn count_lines(path: str) -> int! {
+	var n = 0
+	for _ in fs.lines(path)? { n += 1 }
+	return n
 }
 
 test "lines of a file one by one" {
@@ -78,18 +119,18 @@ test "lines of a file one by one" {
 	// an error is not the end
 	write_file(f, "a\nb"+chr(0)+"c\nd\n")
 	let z = fs.lines(f)?
-	for line in z {
-		assert line=="a"
-		assert fs.err(z)==""
-	}
+	assert fs.next(z)??""=="a"&&fs.err(z)==""
+	assert fs.next(z)==none
 	assert fs.err(z)=="fs: zero byte in a line of "+f
+	// a `for` gives the error of the loop
+	if let n = count_lines(f) { assert false } else e { assert e=="fs: zero byte in a line of "+f }
 	fs.stop(z)
 	assert fs.err(z)=="fs: zero byte in a line of "+f
 	fs.remove(f)?
 	if fs.is_dir("/private/tmp")||fs.is_dir("/proc/self") { // not on Windows, where a folder does not open
 		let dir = fs.temp_dir()? // Android has no /tmp
 		let d = fs.lines(dir)?
-		for _ in d { assert false }
+		assert fs.next(d)==none
 		assert fs.err(d)=="fs: cannot read "+dir+": Is a directory"
 		fs.remove(dir)?
 	}

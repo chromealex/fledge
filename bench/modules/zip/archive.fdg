@@ -1,8 +1,9 @@
 // Packs the first 8 MB of a log as 2,000 files of 4 KB into a zip archive, then reads all files back.
+use fs
 use zip
 
 let dir = args()[0]
-let text = read_file(dir+"/log.txt")
+let text = fs.read(dir+"/log.txt", 0, 2000*4096)?
 var files: [zip.File] = []
 for i in 0..2000 {
 	push(files, zip.File { name: "logs/part"+str(i)+".txt", data: slice(text, i*4096, (i+1)*4096) })

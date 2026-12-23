@@ -149,7 +149,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             _ => return Err(why("enum", &e.name, "removed, renamed or moved before another enum")),
         }
     }
-    if fingerprint(&old.native) != fingerprint(&new.native) {
+    // the C code of standard modules is in the runtime already: using one more or one less of them links nothing new
+    let link = |n: &crate::ast::Native| (n.libs.clone(), n.cfiles.clone(), n.js.clone(), n.js_syms.clone());
+    if link(&old.native) != link(&new.native) {
         return Err(why("link", "", "C libraries or C files changed"));
     }
     let (was, now) = (names(old), names(&new));
@@ -211,6 +213,10 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     // (the facts that the running code was made with)
     let facts = |p: &Prog| if strict { Facts::new(p) } else { Facts::heap(p) };
     let (fo, fnew) = (facts(old), facts(&new));
+    // running loops free their rounds around calls of function values of these types
+    if fo.quiet != fnew.quiet {
+        return Err(why("fn", "", "makes a function value that stores what it gets, of a type whose calls stored nothing before (or the reverse); loops of running code free memory by that (spec/memory.md)"));
+    }
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {

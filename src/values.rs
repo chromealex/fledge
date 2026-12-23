@@ -31,9 +31,13 @@ pub fn decide(p: &mut Prog) {
     // structs whose fields are assigned somewhere, or that C sees
     let mut changed = vec![false; n];
     let mut seen_enums = vec![false; p.enums.len()];
+    // an object that `delete` frees has an address
+    p.structs.iter().zip(&mut changed).for_each(|(s, c)| *c |= s.del);
     for f in p.funcs.iter().filter(|f| f.ext.is_some()) {
         let mut seen = vec![false; n];
-        for t in f.locals[..f.nparams].iter().chain([&f.ret_ty]) {
+        // a struct that C returns by value is a copy that C never sees again (src/cret.rs)
+        let by_value = f.ext.as_ref().is_some_and(|x| x.by_value);
+        for t in f.locals[..f.nparams].iter().chain((!by_value).then_some(&f.ret_ty)) {
             reach(p, t, &mut seen, &mut seen_enums);
         }
         for (i, s) in seen.into_iter().enumerate() {
@@ -109,7 +113,11 @@ pub fn decide(p: &mut Prog) {
     for i in 0..n {
         if !value[i] {
             let tys = p.structs[i].tys.clone();
+            let own = p.structs[i].del && tys.iter().any(|t| matches!(t, Ty::Struct(j) if value[*j]) || matches!(t, Ty::Enum(j, 0) if venums[*j]));
             p.structs[i].vat = place(p, &tys, &value, &venums, 0, &p.structs[i].at, p.structs[i].c);
+            if own {
+                crate::delete::room(&mut p.structs[i].vat); // `at` has it already
+            }
         }
     }
     for e in 0..p.enums.len() {

@@ -1,12 +1,6 @@
 // 50 million floats from 0 to 1; prints a hundred times their mean.
-use random
 
-fn main() {
-	random.seed(7)
-	let n = 50_000_000
-	var sum = 0.0
-	for i in 0..n {
-		sum += random.f64()
-	}
-	print(int(sum/f64(n)*100.0+0.5))
-}
+random.seed(7)
+var sum = 0.0
+for _ in 0..50_000_000 { sum += random.f64() }
+print(int(sum/50_000_000.0*100.0+0.5))

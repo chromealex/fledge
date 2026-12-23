@@ -1,0 +1,29 @@
+// `delete` of structs that C returned by value (spec/delete.md): each has a mark, and its place is used again
+use c
+link "vendor/structs.c"
+
+struct Size { w: f64, h: f64 }
+struct Point { x: f64, y: f64 }
+struct Rect { origin: Point, size: Size }
+
+extern fn rect_of(x: f64, y: f64, w: f64, h: f64) -> Rect
+
+fn main() {
+	var last: Rect? = none
+	var sum: f64 = 0.0
+	for i in 0..2000 {
+		let r = rect_of(f64(i), 2.0, 3.0, 4.0)
+		sum += r.origin.x+r.size.h
+		if let old = last {
+			sum += old.origin.x
+			delete old
+		}
+		last = r
+	}
+	print(sum)
+	if let r = last {
+		let again = r
+		delete r
+		print(again.size.h)
+	}
+}

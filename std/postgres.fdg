@@ -26,6 +26,14 @@ extern fn PQsendQueryPrepared(c: ptr, name: str, n: int, values: ptr, lengths: p
 extern fn PQsetSingleRowMode(c: ptr) -> int
 extern fn _chunks(c: ptr) -> int = "fdg_postgres_chunks"
 extern fn PQgetResult(c: ptr) -> ptr
+extern fn _can_wait() -> bool = "fdg_postgres_can_wait"
+extern fn _nb_exec(c: ptr, sql: str) -> ptr = "fdg_postgres_exec"
+extern fn _nb_exec_prepared(c: ptr, name: str, n: int, values: ptr) -> ptr = "fdg_postgres_exec_prepared"
+extern fn _nb_prepare(c: ptr, name: str, sql: str) -> ptr = "fdg_postgres_prepare"
+extern fn _nb_result(c: ptr) -> ptr = "fdg_postgres_get_result"
+extern fn _nb_connect(info: str) -> ptr = "fdg_postgres_connect"
+extern fn _nb_reset(c: ptr) = "fdg_postgres_reset"
+extern fn _late(c: ptr) -> bool = "fdg_postgres_late"
 extern fn _null() -> ptr = "fdg_postgres_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_postgres_is_null"
 extern fn _params(n: long) -> ptr = "fdg_postgres_params"
@@ -44,7 +52,13 @@ extern fn _number(s: ptr) -> long = "fdg_postgres_number"
 extern fn _mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
 extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
 extern fn _all_closed(s: ptr, tx: long) -> bool = "fdg_postgres_closed"
+extern fn _conn_is(s: ptr, i: long, c: ptr) = "fdg_postgres_conn_is"
+extern fn _keep_pool(s: ptr) = "fdg_postgres_keep_pool"
 extern fn _resume(s: ptr, i: long) -> bool = "fdg_postgres_resume"
+extern fn _batch(c: ptr, name: str, values: ptr, n: long, k: long, out: ptr) -> bool = "fdg_postgres_batch"
+extern fn _result(b: ptr, i: long) -> ptr = "fdg_postgres_result"
+extern fn _was_reset(b: ptr, k: long) -> bool = "fdg_postgres_was_reset"
+extern fn _results_free(b: ptr, from: long, k: long) = "fdg_postgres_results_free"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -89,13 +103,14 @@ fn _ready(db: Db, i: int) -> ! {
 	var c = db._conns[i]
 	if !_is_null(c) {
 		if PQstatus(c)==_OK { return }
-		PQreset(c)
+		if _can_wait() { _nb_reset(c) } else { PQreset(c) }
 		_forget(db._slots, long(i))
 		if PQstatus(c)==_OK { return }
 		fail("postgres: no connection to the server works: "+trim(PQerrorMessage(c)))
 	}
 	_allow(db.url)
-	c = PQconnectdb(db.url)
+	if _can_wait() { c = _nb_connect(db.url) } else { c = PQconnectdb(db.url) }
+	if _late(c) { fail("postgres: the server did not answer within connect_timeout") }
 	if _is_null(c) { fail("postgres: out of memory") }
 	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))
@@ -103,8 +118,17 @@ fn _ready(db: Db, i: int) -> ! {
 		fail("postgres: "+m)
 	}
 	// no NOTICE lines on standard error
-	PQclear(PQexec(c, "SET client_min_messages TO warning"))
+	PQclear(_exec_sql(c, "SET client_min_messages TO warning"))
 	db._conns[i] = c
+	_conn_is(db._slots, long(i), c)
+}
+
+const CLOSED = "closed (by close, or the handler or task that opened it is over: postgres.keep(db) keeps it)"
+
+// A pool that a handler, task or part of parallel opens is closed when that work is over; keep leaves it open
+// until close, for other work too.
+fn keep(db: Db) {
+	_keep_pool(db._slots)
 }
 
 // Closes all connections; db cannot be used after this.
@@ -146,7 +170,7 @@ fn _digit(c: int) -> int {
 // The connection of a call: the one of the open transaction, else a free one, which _release gives back.
 fn _conn(db: Db) -> int! {
 	if db._tx>=0 {
-		if !_resume(db._slots, long(db._tx)) { fail("postgres: the pool of "+db.url+" is closed") }
+		if !_resume(db._slots, long(db._tx)) { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
 		if db._reading { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
 		return db._tx
 	}
@@ -155,7 +179,7 @@ fn _conn(db: Db) -> int! {
 
 fn _free(db: Db) -> int! {
 	let i = int(_take(db._slots))
-	if i==-2 { fail("postgres: the pool of "+db.url+" is closed") }
+	if i==-2 { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
 	if i<0 { fail("postgres: all "+str(len(db._conns))+" connections still have rows to read for queries of this thread: read them or stop them") }
 	return i
 }
@@ -176,13 +200,25 @@ fn _exec_on(db: Db, i: int, sql: str, values: [Value]) -> ptr! {
 	_ready(db, i)?
 	let c = db._conns[i]
 	if len(values)==0&&!_one(sql) {
-		return _check(PQexec(c, sql), sql)?
+		return _check(_exec_sql(c, sql), sql)?
 	}
 	let name = _prepare(db, i, sql)?
 	let a = _values(values)
-	let r = PQexecPrepared(c, name, len(values), a, _null(), _null(), 0)
+	var r = _null()
+	if _can_wait() { r = _nb_exec_prepared(c, name, len(values), a) } else { r = PQexecPrepared(c, name, len(values), a, _null(), _null(), 0) }
 	_params_free(a, long(len(values)))
 	return _check(r, sql)?
+}
+
+// PQexec and PQgetResult; in a request of http.serve they wait for the server without the thread (std/postgres.c)
+fn _exec_sql(c: ptr, sql: str) -> ptr {
+	if _can_wait() { return _nb_exec(c, sql) }
+	return PQexec(c, sql)
+}
+
+fn _result_of(c: ptr) -> ptr {
+	if _can_wait() { return _nb_result(c) }
+	return PQgetResult(c)
 }
 
 // The name of sql prepared on connection i
@@ -190,7 +226,8 @@ fn _prepare(db: Db, i: int, sql: str) -> str! {
 	var number = _find(db._slots, long(i), sql)
 	if number==0 {
 		number = _number(db._slots)
-		let r = PQprepare(db._conns[i], "fdg"+str(number), sql, 0, _null())
+		var r = _null()
+		if _can_wait() { r = _nb_prepare(db._conns[i], "fdg"+str(number), sql) } else { r = PQprepare(db._conns[i], "fdg"+str(number), sql, 0, _null()) }
 		_check(r, sql)?
 		PQclear(r)
 		_mark(db._slots, long(i), number, sql)
@@ -200,16 +237,19 @@ fn _prepare(db: Db, i: int, sql: str) -> str! {
 
 fn _values(values: [Value]) -> ptr {
 	let a = _params(long(len(values)))
+	_values_at(a, 0, values)
+	return a
+}
+fn _values_at(a: ptr, at: int, values: [Value]) {
 	for k in 0..len(values) {
 		match values[k] {
 			Null => {}
-			Int(x) => _set(a, k, str(x))
-			Float(x) => _set(a, k, _float_text(x))
-			Text(s) => _set(a, k, s)
-			Blob(s) => _set(a, k, _hex(s))
+			Int(x) => _set(a, at+k, str(x))
+			Float(x) => _set(a, at+k, _float_text(x))
+			Text(s) => _set(a, at+k, s)
+			Blob(s) => _set(a, at+k, _hex(s))
 		}
 	}
-	return a
 }
 
 fn _set(a: ptr, k: int, s: str) {
@@ -238,7 +278,62 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 
 // The rows of a query, each a list of its column values in the order of the SELECT.
 fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
-	let r = _exec(db, sql, values)?
+	return _rows_of(_exec(db, sql, values)?)
+}
+// The rows of one statement run once for each list of values, all sent at once (one wait for the server instead
+// of one a list); each list has the same number of values
+fn rows_many(db: Db, sql: str, lists: [[Value]]) -> [[[Value]]]! {
+	var out: [[[Value]]] = []
+	if len(lists)==0 { return out }
+	let n = len(lists[0])
+	for l in lists {
+		if len(l)!=n { fail("postgres.rows_many: lists of "+str(n)+" and "+str(len(l))+" values, in: "+sql) }
+	}
+	if !_one(sql) { fail("postgres.rows_many: one statement, not a script, in: "+sql) }
+	let i = _conn(db)?
+	if let x = _many_on(db, i, sql, lists, n) { out = x } else e {
+		_release(db, i)
+		fail(e)
+	}
+	_release(db, i)
+	return out
+}
+fn _many_on(db: Db, i: int, sql: str, lists: [[Value]], n: int) -> [[[Value]]]! {
+	_ready(db, i)?
+	let name = _prepare(db, i, sql)?
+	let k = long(len(lists))
+	let a = _params(k*long(n))
+	for j in 0..len(lists) {
+		_values_at(a, j*n, lists[j])
+	}
+	let b = _params(k+1)
+	let piped = _batch(db._conns[i], name, a, long(n), k, b)
+	_params_free(a, k*long(n))
+	var out: [[[Value]]] = []
+	if !piped {
+		_results_free(b, k, k)
+		for l in lists {
+			push(out, _rows_of(_exec_on(db, i, sql, l)?))
+		}
+		return out
+	}
+	if _was_reset(b, k) { _forget(db._slots, long(i)) }
+	for j in 0..len(lists) {
+		let r = _result(b, long(j))
+		if _is_null(r) {
+			_results_free(b, long(j), k)
+			fail("postgres: "+trim(PQerrorMessage(db._conns[i]))+" in: "+sql)
+		}
+		if let ok = _check(r, sql) { push(out, _rows_of(ok)) } else e {
+			_results_free(b, long(j)+1, k)
+			fail(e)
+		}
+	}
+	_results_free(b, k, k)
+	return out
+}
+// the rows of result r, which this clears
+fn _rows_of(r: ptr) -> [[Value]] {
 	let n = PQntuples(r)
 	let m = PQnfields(r)
 	var kinds: [int] = []
@@ -317,7 +412,7 @@ fn next(q: Rows) -> [Value]? {
 		q._done = true
 		return none
 	}
-	let r = PQgetResult(q._db._conns[q._i])
+	let r = _result_of(q._db._conns[q._i])
 	if _is_null(r) {
 		_finish(q)
 		return none
@@ -365,7 +460,7 @@ fn err(q: Rows) -> str {
 	return match q._bad {
 		0 => ""
 		1 => "postgres: "+trim(str(slice(q._text, 0, int(q._len))))+" in: "+q._sql
-		_ => "postgres: the pool of "+q._db.url+" is closed"
+		_ => "postgres: the pool of "+q._db.url+" is "+CLOSED
 	}
 }
 
@@ -383,10 +478,10 @@ fn stop(q: Rows) {
 
 fn _drain(q: Rows) {
 	let c = q._db._conns[q._i]
-	var r = PQgetResult(c)
+	var r = _result_of(c)
 	while !_is_null(r) {
 		PQclear(r)
-		r = PQgetResult(c)
+		r = _result_of(c)
 	}
 	_finish(q)
 }

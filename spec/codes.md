@@ -68,7 +68,7 @@ fledge fix: no
 
 ## FDG0003 habit from another language
 
-Code written the way another language spells it: `;`, `let mut`, `null`, `s.trim()`, `Option<T>`. The message names the Fledge way.
+Code written the way another language spells it: `;` at the end of a line, `let mut`, `null`, `s.trim()`, `Option<T>`. The message names the Fledge way.
 
 ```wrong
 fn main() {
@@ -719,6 +719,57 @@ fn size(s: {str: int}) -> int {
 @verify
 fn size(s: [int]) -> int {
 	return len(s)
+}
+```
+
+fledge fix: no
+
+## FDG0035 delete of something else
+
+`delete` frees a struct, array or map (`fledge spec delete`). Numbers, texts, enums and value structs need none.
+
+```wrong
+fn main() {
+	let s = "text"
+	delete s
+}
+```
+
+```right
+struct P {
+	s: str
+}
+fn main() {
+	let p = P { s: "text" }
+	delete p
+}
+```
+
+fledge fix: no
+
+## FDG0036 variable used after delete
+
+The variable still names the deleted struct. Read what you need first, or give the variable a new value.
+
+```wrong
+struct P {
+	x: int
+}
+fn main() {
+	let p = P { x: 1 }
+	delete p
+	print(p.x)
+}
+```
+
+```right
+struct P {
+	x: int
+}
+fn main() {
+	let p = P { x: 1 }
+	print(p.x)
+	delete p
 }
 ```
 
@@ -1491,6 +1542,31 @@ struct P {
 }
 fn main() {
 	parallel for p in array(2, P { x: 0 }) { p.x++ }
+}
+```
+
+fledge fix: no
+
+## FDG1035 used after delete
+
+A struct was used after `delete`, deleted twice, or deleted by a part of `parallel` that did not make it.
+
+```wrong
+struct P { x: int }
+fn main() {
+	let p = P { x: 1 }
+	let q = p
+	delete p
+	print(q.x)
+}
+```
+
+```right
+struct P { x: int }
+fn main() {
+	let p = P { x: 1 }
+	print(p.x)
+	delete p
 }
 ```
 

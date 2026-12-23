@@ -97,6 +97,10 @@ class Row:
         target = self.best(self.others)
         if value == target:
             return "equal"
+        per_kb = self.kind == "Program size" and marks.size_table(self.table, self.task)
+        if per_kb:  # in pages (marks.PAGE)
+            a, b = marks.pages(value, per_kb), marks.pages(target, per_kb)
+            return "narrow win" if a == b and value < target else "narrow loss" if a == b else "win" if a < b else "loss"
         close = marks.ties(value, target, marks.TOL, self.higher)
         if (value > target) == self.higher:
             return "narrow win" if close else "win"
@@ -169,6 +173,25 @@ def scan(path):
                 kind, u = metric(table, task, sample_unit)
                 if "smallest" in cols:
                     kind, u = "Image size", "ratio"
+                # The owner's rules of 21 December: the speedup of many threads over one is shown, not ranked (a
+                # fast single thread makes it small); memory is compared at the same number of threads
+                if kind == "Speedup" and "over 1 thread" in table:
+                    continue
+                if kind == "Memory":
+                    one = lambda c: "1 thread" in c
+                    if not all(map(one, own)):
+                        own = {c: v for c, v in own.items() if not one(c)}
+                        others = {c: v for c, v in others.items() if not one(c)}
+                    if not own or not others:
+                        continue
+                # languages with their runtime against static Fledge, the rest with each other (marks.py)
+                byte = kind == "Program size" and marks.bytecode_split(cols)
+                if byte:
+                    pick = lambda d, inside: {c: v for c, v in d.items() if (cols.index(c) in byte) == inside}
+                    for inside in (False, True):
+                        if pick(own, inside) and pick(others, inside):
+                            yield Row(source, i, table, task, kind, u, score, load, pick(own, inside), pick(others, inside))
+                    continue
                 yield Row(source, i, table, task, kind, u, score, load, own, others)
 
 
@@ -273,12 +296,18 @@ Each row compares Fledge with the best other language in that table. The main co
 tables, the best available run or interpreter value for scripting, and direct Metal where both shader paths appear.
 See the separate counts below for each mode. A fast build can win while release loses.
 
-For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
+`python3 bench/losses.py --require-first --allow-ties` checks the goal that every comparison wins or ties. Since the owner's
+decision of 22 Dec it is no longer a condition of the 1.0 tag: rows still lost go to 1.1 and keep a reason here.
 A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
+Program sizes tie when they take as many pages of 16 KB (macOS on ARM64), as in `marks.py`. C#, C# AOT, Java and
+Kotlin are measured with their runtime and compared with the static Fledge build; the rest with Fledge built with
+`--shared-runtime` (bench/sizes.py).
 The tables keep the exact order. Run without `--allow-ties` to check for outright first place.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
+The speedup of 28 threads over 1 is not ranked, and memory is compared at the same number of threads (the
+owner's decision of 21 December).
 Data comes from the checked-in pages, including `public/*` and `shaders/real`. See each page for dates and
 conditions. Early runs used a clock that could jump. Small differences under load need a fresh run.
 The counts include local comparisons. The December 18 [merkletrees](public/hanabi/README.md#fledge-ports)

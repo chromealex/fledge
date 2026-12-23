@@ -82,6 +82,11 @@ fn err(r: Reader) -> str {
 	}
 }
 
+// A `for` over the rows calls this at their end: a bad row is the error of the loop (spec/streams.md).
+fn ended(r: Reader) -> ! {
+	if r._bad!=0 { fail(err(r)) }
+}
+
 // Ends the reading before the last row and closes the file; the end of the rows does this too.
 fn stop(r: Reader) {
 	if r._more {

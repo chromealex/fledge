@@ -66,6 +66,8 @@ def plan(body, raw, openai, beta=""):
         return 200, {}, "text", json.dumps({"name": "Ann", "age": 31})
     if text == "stream error":
         return 200, {}, "stream error", "Hi"
+    if text == "two texts":
+        return 200, {}, "two texts", ""
     return 200, {}, "text", "Hi there"
 
 
@@ -85,6 +87,8 @@ def anthropic_message(kind, payload, model):
         stop = "tool_use"
     elif kind == "refusal":
         stop = "refusal"
+    elif kind == "two texts":
+        content = [{"type": "text", "text": 'a "b\nd'}, {"type": "text", "text": "c"}]
     return {"id": "msg_01", "type": "message", "role": "assistant", "model": model, "content": content,
             "stop_reason": stop, "stop_sequence": None, "stop_details": None,
             "usage": {"input_tokens": 12, "output_tokens": 7, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
@@ -97,7 +101,12 @@ def anthropic_sse(msg, kind):
     start = dict(msg, content=[], stop_reason=None, usage=dict(msg["usage"], output_tokens=1))
     send("message_start", {"type": "message_start", "message": start})
     send("ping", {"type": "ping"})
-    for i, b in enumerate(msg["content"]):
+    if kind == "two texts":  # two text blocks, with a delta of the first after the second has begun
+        for i, t in ((0, 'a "b\n'), (1, "c"), (0, "d")):
+            if t != "d":
+                send("content_block_start", {"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": ""}})
+            send("content_block_delta", {"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": t}})
+    for i, b in enumerate(msg["content"] if kind != "two texts" else []):
         if b["type"] == "text":
             send("content_block_start", {"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": ""}})
             for c in chunks(b["text"]):

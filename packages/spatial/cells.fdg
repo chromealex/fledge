@@ -1,0 +1,305 @@
+// A grid of cells for boxes that come, move and go: `use spatial/cells`. Good when the boxes are of about the same
+// size; a cell should be about as large. Answers are ids in ascending order, unless the function says otherwise.
+use spatial
+
+const _MOST: long = 4096 // cells of one box; larger ones are kept apart
+
+struct Cells {
+	size: long
+	boxes: {long: spatial.Box}
+	cells: {u64: [long]} // by a hash of the cell; cells with the same hash share a list
+	large: [long]
+}
+
+// `size` is the length of a cell, from 1 to spatial.LIMIT.
+fn cells(size: long) -> Cells? {
+	if size<1||size>spatial.LIMIT { return none }
+	return Cells { size: size, boxes: {}, cells: {}, large: [] }
+}
+
+fn _floor(x, size: long) -> long {
+	let q = x/size
+	if x%size<0 { return q-1 }
+	return q
+}
+
+fn _cell(p: spatial.Point, size: long) -> spatial.Point {
+	return spatial.Point { x: _floor(p.x, size), y: _floor(p.y, size), z: _floor(p.z, size) }
+}
+
+fn _mix(h: u64, x: long) -> u64 {
+	var v = (h^u64(x))*0x9E3779B97F4A7C15
+	v ^= v>>32
+	return v
+}
+
+fn _key(x, y, z: long) -> u64 {
+	return _mix(_mix(_mix(0, x), y), z)
+}
+
+// The cells that a box touches.
+fn _range(c: Cells, b: spatial.Box) -> spatial.Box {
+	return spatial.Box { low: _cell(b.low, c.size), high: _cell(b.high, c.size) }
+}
+
+fn _few(r: spatial.Box) -> bool {
+	var n: long = 1
+	for a in 0..3 {
+		let d = spatial.extent(r, a)
+		if d>=u64(_MOST) { return false }
+		n *= long(d)+1
+		if n>_MOST { return false }
+	}
+	return true
+}
+
+fn _keys(r: spatial.Box) -> [u64] {
+	let out: [u64] = []
+	for z in r.low.z..r.high.z+1 {
+		for y in r.low.y..r.high.y+1 {
+			for x in r.low.x..r.high.x+1 { push(out, _key(x, y, z)) }
+		}
+	}
+	return out
+}
+
+fn _discard(ids: [long], id: long) {
+	let i = find(ids, id)
+	if i<0 { return }
+	ids[i] = ids[len(ids)-1]
+	pop(ids)
+}
+
+fn _enter(c: Cells, r: spatial.Box, id: long) {
+	if !_few(r) {
+		push(c.large, id)
+		return
+	}
+	for k in _keys(r) {
+		if has(c.cells, k) { push(c.cells[k], id) } else { c.cells[k] = [id] }
+	}
+}
+
+fn _leave(c: Cells, r: spatial.Box, id: long) {
+	if !_few(r) {
+		_discard(c.large, id)
+		return
+	}
+	for k in _keys(r) {
+		_discard(c.cells[k], id)
+		if len(c.cells[k])==0 { remove(c.cells, k) }
+	}
+}
+
+// Adds a box or moves the one with this id; false if the box is not valid.
+fn put(c: Cells, id: long, box: spatial.Box) -> bool {
+	if !spatial.valid(box) { return false }
+	let next = _range(c, box)
+	if has(c.boxes, id) {
+		let old = _range(c, c.boxes[id])
+		if spatial.inside(old, next)&&spatial.inside(next, old)||!_few(old)&&!_few(next) {
+			c.boxes[id] = box
+			return true
+		}
+		_leave(c, old, id)
+	}
+	c.boxes[id] = box
+	_enter(c, next, id)
+	return true
+}
+
+// False if there is no such id.
+fn erase(c: Cells, id: long) -> bool {
+	if !has(c.boxes, id) { return false }
+	_leave(c, _range(c, c.boxes[id]), id)
+	remove(c.boxes, id)
+	return true
+}
+
+fn _all(c: Cells, meets: fn(spatial.Box) -> bool) -> [long] {
+	let out = filter(keys(c.boxes), id => meets(c.boxes[id]))
+	sort(out)
+	return out
+}
+
+// The boxes that meet `box`.
+fn query(c: Cells, box: spatial.Box) -> [long] {
+	if !spatial.valid(box) { return [] }
+	let r = _range(c, box)
+	if !_few(r) { return _all(c, b => spatial.overlap(b, box)) }
+	let out: [long] = []
+	for id in c.large {
+		if spatial.overlap(c.boxes[id], box) { push(out, id) }
+	}
+	for k in _keys(r) {
+		if has(c.cells, k) {
+			for id in c.cells[k] {
+				if spatial.overlap(c.boxes[id], box) { push(out, id) }
+			}
+		}
+	}
+	return _distinct(out)
+}
+
+fn _distinct(ids: [long]) -> [long] {
+	sort(ids)
+	let out: [long] = []
+	for id in ids {
+		if len(out)==0||out[len(out)-1]!=id { push(out, id) }
+	}
+	return out
+}
+
+fn _around(p: spatial.Point, r: long) -> spatial.Box {
+	let l = spatial.LIMIT
+	return spatial.box(max(p.x-r, -l), max(p.y-r, -l), max(p.z-r, -l), min(p.x+r, l), min(p.y+r, l), min(p.z+r, l))
+}
+
+// The boxes at most `radius` away from a point.
+fn within(c: Cells, p: spatial.Point, radius: long) -> [long] {
+	if radius<0||radius>spatial.LIMIT||!spatial.valid(spatial.at(p)) { return [] }
+	let most = u128(u64(radius))*u128(u64(radius))
+	return filter(query(c, _around(p, radius)), id => spatial.distance(p, c.boxes[id])<=most)
+}
+
+// The `count` nearest boxes, by distance, then id.
+fn nearest(c: Cells, p: spatial.Point, count: int) -> [long] {
+	if count<=0||!spatial.valid(spatial.at(p)) { return [] }
+	let top = spatial.Nearest { most: count, distances: [], ids: [] }
+	let total = len(c.boxes)
+	if total>count&&_shells(c, p, top) { return top.ids }
+	let every = spatial.Nearest { most: count, distances: [], ids: [] }
+	for id in keys(c.boxes) { spatial.offer(every, spatial.distance(p, c.boxes[id]), id) }
+	return every.ids
+}
+
+// Looks at the cells around p, further and further out; false if a look at every box is cheaper.
+fn _shells(c: Cells, p: spatial.Point, top: spatial.Nearest) -> bool {
+	let seen: {long: bool} = {}
+	let m = _cell(p, c.size)
+	var left = long(len(c.boxes))*4+64
+	for id in c.large {
+		seen[id] = true
+		spatial.offer(top, spatial.distance(p, c.boxes[id]), id)
+	}
+	var r: long = 0
+	while true {
+		let side = 2*r+1
+		if side>1000||side*side*side>left||r>=spatial.LIMIT/c.size-2 { return false }
+		left -= side*side*side
+		for z in -r..r+1 {
+			for y in -r..r+1 {
+				var step = 2*r
+				if r==0||abs(z)==r||abs(y)==r { step = 1 }
+				var x = -r
+				while x<=r {
+					let k = _key(m.x+x, m.y+y, m.z+z)
+					x += step
+					if !has(c.cells, k) { continue }
+					for id in c.cells[k] {
+						if has(seen, id) { continue }
+						seen[id] = true
+						spatial.offer(top, spatial.distance(p, c.boxes[id]), id)
+					}
+				}
+			}
+		}
+		if len(seen)==len(c.boxes) { return true }
+		if spatial.full(top) {
+			// A box not seen yet lies outside of these cells.
+			var free: long = spatial.LIMIT
+			for a in 0..3 {
+				let q = spatial.along(p, a)
+				let n = spatial.along(m, a)
+				free = min(free, min(q-((n-r)*c.size-1), (n+r+1)*c.size-q))
+			}
+			if spatial.worst(top)<u128(u64(free))*u128(u64(free)) { return true }
+		}
+		r++
+	}
+	return false
+}
+
+// How far along a segment something is: n/d, n>=0, d>0.
+value struct _Part {
+	n: long
+	d: u64
+}
+
+fn _before(a, b: _Part) -> bool {
+	return u128(u64(a.n))*u128(b.d)<u128(u64(b.n))*u128(a.d)
+}
+
+value struct _Hit {
+	part: _Part
+	id: long
+}
+
+// The boxes that the segment meets, in the order in which it enters them, then by id.
+fn segment(c: Cells, from, to: spatial.Point) -> [long] {
+	if !spatial.valid(spatial.at(from))||!spatial.valid(spatial.at(to)) { return [] }
+	let hits: [_Hit] = []
+	for id in query(c, spatial.merge(spatial.at(from), spatial.at(to))) {
+		let b = c.boxes[id]
+		var enter = _Part { n: 0, d: 1 }
+		var leave = _Part { n: 1, d: 1 }
+		var hit = true
+		for a in 0..3 {
+			let p = spatial.along(from, a)
+			let q = spatial.along(to, a)
+			if p==q { continue } // query has compared this axis
+			var low = _Part { n: spatial.along(b.low, a)-p, d: u64(abs(q-p)) }
+			var high = _Part { n: spatial.along(b.high, a)-p, d: low.d }
+			if q<p {
+				let n = -low.n
+				low.n = -high.n
+				high.n = n
+			}
+			// The box meets the box around the segment, so high.n is never below 0.
+			if low.n>0&&_before(enter, low) { enter = low }
+			if _before(high, leave) { leave = high }
+			if _before(leave, enter) { hit = false }
+		}
+		if hit { push(hits, _Hit { part: enter, id: id }) }
+	}
+	sort_by(hits, (x, y) => _before(x.part, y.part)||!_before(y.part, x.part)&&x.id<y.id)
+	return map(hits, h => h.id)
+}
+
+fn _sample() -> Cells {
+	let c = cells(10)??Cells { size: 1, boxes: {}, cells: {}, large: [] }
+	for i in 0..100 { assert put(c, i, spatial.box(i*7-300, 0, 0, i*7-297, 3, 0)) }
+	return c
+}
+
+test "query, move and erase" {
+	let c = _sample()
+	assert len(query(c, spatial.box(-300, 0, 0, -290, 0, 0)))==2
+	assert put(c, 0, spatial.box(-5000, -5000, 0, 5000, 5000, 0))
+	assert query(c, spatial.box(4000, 4000, 0, 4001, 4001, 0))[0]==0
+	assert put(c, 0, spatial.box(0, 90, 0, 0, 90, 0))
+	assert len(query(c, spatial.box(4000, 4000, 0, 4001, 4001, 0)))==0
+	assert erase(c, 0)&&!erase(c, 0)
+	for i in 1..100 { assert erase(c, i) }
+	assert len(c.cells)==0&&len(c.large)==0
+}
+
+test "nearest, within and segment" {
+	let c = _sample()
+	let p = spatial.Point { x: 0, y: 0, z: 0 }
+	let near = nearest(c, p, 3)
+	assert near[0]==43&&near[1]==42&&near[2]==44
+	assert len(within(c, p, 1))==1
+	let way = segment(c, spatial.Point { x: 20, y: 1, z: 0 }, spatial.Point { x: -20, y: 1, z: 0 })
+	assert way[0]==45&&way[1]==44&&len(way)==6
+}
+
+test "limits" {
+	let l = spatial.LIMIT
+	assert cells(0)==none
+	let c = cells(1)??_sample()
+	assert !put(c, 1, spatial.box(1, 0, 0, 0, 0, 0))&&!put(c, 1, spatial.box(0, 0, 0, l+1, 0, 0))
+	assert put(c, 1, spatial.box(-l, -l, -l, l, l, l))&&put(c, 2, spatial.box(l, l, l, l, l, l))
+	assert len(within(c, spatial.Point { x: l, y: l, z: l }, 0))==2
+	assert nearest(c, spatial.Point { x: l, y: l, z: l }, 5)[1]==2
+}

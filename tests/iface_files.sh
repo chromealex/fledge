@@ -6,6 +6,8 @@ fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_INDEX FLEDGE_TOKEN FLEDGE_OFFLINE
 dir=$(mktemp -d)
 dir=$(cd "$dir" && pwd -P)
+# Windows: native programs and Git Bash name a folder the same way (C:/...), as in tests/packages.sh
+case $(uname -s) in MINGW* | MSYS*) dir=$(cygpath -m "$dir") ;; esac
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
@@ -167,9 +169,9 @@ out=$("$fledge" check b.fdg) && fail "an interface in lib/internal is accepted"
 has "$out" '"code":"FDG0029"' internal
 
 # --- an interface of a package
-if command -v git > /dev/null && command -v curl > /dev/null && case $(uname -s) in MINGW* | MSYS*) false;; esac; then
+if command -v git > /dev/null && command -v curl > /dev/null; then
     export FLEDGE_HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1
-    printf '[user]\n\temail = t@t\n\tname = t\n[init]\n\tdefaultBranch = main\n' > "$dir/gitconfig"
+    printf '[user]\n\temail = t@t\n\tname = t\n[core]\n\tautocrlf = false\n[init]\n\tdefaultBranch = main\n' > "$dir/gitconfig"
     mkdir -p "$dir/geom/internal" "$dir/app" && cd "$dir/geom" || exit 1
     printf '[package]\nname = "geom"\nversion = "1.0.0"\n' > fledge.toml
     cp "$dir/p/shapes.fdg" geom.fdg
@@ -183,7 +185,24 @@ if command -v git > /dev/null && command -v curl > /dev/null && case $(uname -s)
     out=$("$fledge" check b.fdg) && fail "an interface in internal/ of a package is accepted"
     has "$out" '"code":"FDG0029"' "internal of a package"
 else
-    echo "SKIP iface_files.sh: packages (no git or curl, or Windows)"
+    echo "SKIP iface_files.sh: packages (no git or curl)"
 fi
+# a function that returns Self inside another type than `?` works through generics only, and says so on a value
+cat > "$dir/self_arr.fdg" <<'FLEDGE'
+interface Twice {
+	fn twice(a: Self) -> [Self]
+}
+struct One {
+	n: int
+}
+impl Twice for One {
+	fn twice(a: One) -> [One] = [a, a]
+}
+fn main() {
+	let t: Twice = One { n: 1 }
+	print(len(twice(t)))
+}
+FLEDGE
+has "$("$fledge" check "$dir/self_arr.fdg")" 'returns Self inside another type, which a Twice value cannot give' "[Self] on a value"
 [ $bad = 0 ] && echo "iface_files: all passed"
 exit $bad

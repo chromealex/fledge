@@ -130,6 +130,8 @@ pub(crate) fn fresh(e: &Expr) -> bool {
 pub fn fresh_text(e: &Expr) -> bool {
     match &e.k {
         EK::Call(_, _, _, Callee::Builtin(B::ReadFile)) => true,
+        // the last use of a text that only its variable has (joins.rs, `last_texts`)
+        EK::Var(n, _) => n.ends_with(crate::joins::LAST),
         EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) => fresh_text(&a[0]),
         _ => false,
     }
@@ -142,31 +144,41 @@ pub(crate) fn var(e: &Expr) -> Option<usize> {
 pub(crate) type Ids = HashSet<usize, crate::names::Quickly>;
 /// Variables whose every value was made by this run of the function.
 pub(crate) fn own_vars(b: &[Stmt]) -> Ids {
+    own_vars_by(b, &fresh)
+}
+/// The same for a whole function, where a value that a call of a function of the program makes new
+/// (`own::new_value`: `let all = new_part()`) is made by this run too.
+fn own_vars_of(p: &Prog, values: &Vals, b: &[Stmt]) -> Ids {
+    own_vars_by(b, &|e| fresh(e) || matches!(e.k, EK::Call(_, _, _, Callee::User(_))) && crate::own::new_value(p, values, e, 0))
+}
+fn own_vars_by(b: &[Stmt], new: &dyn Fn(&Expr) -> bool) -> Ids {
     let (mut own, mut bad) = (Ids::default(), Ids::default());
-    own_data(b, &mut own, &mut bad);
+    own_data(b, &mut own, &mut bad, new);
     own.retain(|v| !bad.contains(v));
     own
 }
-fn own_data(b: &[Stmt], good: &mut Ids, bad: &mut Ids) {
+fn own_data(b: &[Stmt], good: &mut Ids, bad: &mut Ids, new: &dyn Fn(&Expr) -> bool) {
     for s in b {
         bad.extend(declares(s));
         match &s.k {
-            SK::Let(.., e, id) if fresh(e) => {
+            SK::Let(.., e, id) if new(e) => {
                 good.insert(*id);
                 bad.remove(id); // declared only once
             }
-            SK::Assign(l, None, r) if !fresh(r) => bad.extend(var(l)),
+            SK::Assign(l, None, r) if !new(r) => bad.extend(var(l)),
             _ => {}
         }
-        blocks(s).into_iter().for_each(|b| own_data(b, good, bad));
+        blocks(s).into_iter().for_each(|b| own_data(b, good, bad, new));
     }
 }
 pub fn scalar(t: &Ty) -> bool {
     t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::F32 | Ty::Bool | Ty::Ptr | Ty::Void)
 }
 
-/// Which structs and which enums are values (spec/values.md).
-pub struct Vals(pub Vec<bool>, pub Vec<bool>);
+/// Which structs and which enums are values (spec/values.md), and for each type of function value the functions that a value
+/// of it may run, with the types that they capture (`own::makers`).
+#[derive(Clone)]
+pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers, pub Vec<bool>);
 
 /// A scalar, or a value struct or enum (spec/values.md): nothing in it points into memory that a region frees.
 pub fn plain(t: &Ty, values: &Vals) -> bool {
@@ -190,15 +202,25 @@ pub struct Facts {
     /// what may be reached from what, for `keeps` of calls and stores
     pub links: Links,
     back: Vec<Back>,
+    /// types of function values whose calls keep nothing (see `Look::quiet`)
+    pub quiet: HashSet<Ty>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
-#[derive(Clone, PartialEq)]
-pub enum Back {
-    No,
-    /// it may keep what it gets: the region takes a reference to these parameters first (tn_objc_take)
-    Takes(Vec<usize>),
+/// What its code does first; the closure is the first parameter.
+#[derive(Clone, Default, PartialEq)]
+pub struct Back {
+    /// it may keep what it gets: its region takes a reference to these parameters (tn_objc_take)
+    pub takes: Vec<usize>,
+    /// it keeps nothing: when C made the call, these are held until it returns (tn_cb_hold)
+    pub holds: Vec<usize>,
     /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
-    Frees,
+    pub frees: bool,
+}
+impl Back {
+    /// an ordinary function: nothing to do when C calls it
+    pub fn none(&self) -> bool {
+        self.takes.is_empty() && self.holds.is_empty() && !self.frees
+    }
 }
 /// A callback can store a value without storing every object that Objective-C lent it.
 /// Follow direct arguments, including through recursive helpers. Only tests of the address
@@ -253,6 +275,8 @@ struct Look<'a> {
     young: &'a dyn Fn(&Expr) -> bool,
     /// which arguments the functions store into; none while that is not known yet
     links: Option<&'a Links>,
+    /// types of function values whose calls keep nothing: no function of that type that is made a value keeps
+    quiet: &'a HashSet<Ty>,
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -312,7 +336,8 @@ impl Look<'_> {
             }
             EK::Neg(x) => Info { fails: overflows(Op::Sub, &e.ty, (0, 0), x.rg), ..cost(1) },
             EK::Index(a, _) => Info { fails: true, ..cost(if matches!(a.ty, Ty::Map(..)) { 60 } else { 2 }) },
-            EK::Field(..) => cost(2),
+            // a struct that `delete` may have freed: a check first
+            EK::Field(x, ..) => Info { fails: matches!(x.ty, Ty::Struct(s) if self.values.3[s]), ..cost(2) },
             EK::Variant(_, _, a) if a.is_empty() => NOTHING,
             // storing in less than an int may fail
             EK::Struct(..) | EK::Variant(..) if plain(&e.ty, self.values) => Info { fails: true, ..cost(4) },
@@ -337,8 +362,9 @@ impl Look<'_> {
                 i.keeps = i.keeps && !(*b == B::Push && self.trusted(e));
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
-            // what a function value does is not known here
-            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
+            // what a function value does is not known here, only whether any function that can be one keeps
+            EK::CallFn(g, _) => Info { pure: false, fails: true, cost: None, makes: true, keeps: !self.quiet.contains(&g.ty), resizes: true, objc: false },
+            EK::Call(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
             EK::Closure(_, a) if a.is_empty() => NOTHING,
             EK::Closure(..) => made(20),
             EK::Cap(..) => cost(2),
@@ -390,6 +416,7 @@ impl Look<'_> {
             B::Push => (mine, matches!(&a[0].ty, Ty::Arr(t) if t.small()), Some(10)),
             B::Insert => (mine, true, None),
             B::Pop => (mine, true, Some(4)),
+            B::Delete => (false, true, Some(20)),
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Snap | B::Exit | B::Unhandled | B::Contract => (false, true, None),
@@ -401,7 +428,7 @@ impl Look<'_> {
         };
         let makes = !matches!(b, B::Globals | B::Wrap | B::Checked | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
             && !(b == B::F32 && a[0].ty != Ty::Str)
-            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
+            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove | B::Delete)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));
         // every built-in is named here: what stores into its first argument, and what stores nothing
@@ -411,10 +438,10 @@ impl Look<'_> {
             B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Exit | B::Snap => false,
             B::Abs | B::Min | B::Max | B::Sort | B::SortBy | B::Split | B::Join | B::Find | B::Has | B::Get | B::Remove | B::Keys => false,
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Reverse | B::Unique | B::Contains | B::Replace | B::Trim | B::Upper | B::Lower => false,
-            B::StartsWith | B::EndsWith | B::Copy | B::Hash | B::Unhandled | B::Globals | B::Contract | B::Line | B::CallLine => false,
+            B::StartsWith | B::EndsWith | B::Delete | B::Copy | B::Hash | B::Unhandled | B::Globals | B::Contract | B::Line | B::CallLine => false,
             B::Conc => true, // not here, see above
         };
-        Info { pure, fails, cost, makes, keeps, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
+        Info { pure, fails, cost, makes, keeps, resizes: b == B::Delete || matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
     }
 }
 impl Look<'_> {
@@ -450,6 +477,8 @@ impl Look<'_> {
                 i.pure = false;
             }
             op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT | op::FREEZE | op::RING_POP => i.makes = true,
+            // the region has a reference of the new handle
+            op::SPAWN | op::CHAN_NEW | op::ATOMIC_NEW | op::MUTEX_NEW | op::ATOMICS_NEW | op::RING_NEW => i.makes = true,
             // With a memory limit these still account for the original one-item array.
             op::SEND_INT | op::NEXT_INT => i.makes = true,
             op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP | op::LEN => i.fails = false,
@@ -458,9 +487,9 @@ impl Look<'_> {
             // ring_read writes the items of its array
             op::RING_READ => i.resizes = false,
             // these copy what they are given, or take no more than numbers and their own handles
-            op::SPAWN | op::JOIN_ALL | op::CHAN_NEW | op::SEND | op::SEND_MOVE | op::CLOSE | op::ATOMIC_NEW | op::MUTEX_NEW | op::UNLOCK | op::HAND => {}
-            op::ATOMICS_NEW | op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {}
-            op::RING_NEW | op::RING_PUSH | op::RING_WRITE | op::GRAPH_NEW | op::SAME => {}
+            op::JOIN_ALL | op::SEND | op::SEND_MOVE | op::CLOSE | op::UNLOCK | op::HAND => {}
+            op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {}
+            op::RING_PUSH | op::RING_WRITE | op::GRAPH_NEW | op::SAME => {}
             // an operation that is not named here may keep anything
             _ => i.keeps = true,
         }
@@ -517,12 +546,12 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
-        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect()))
+        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()))
     }
     /// For the interpreter and the VM, which keep every struct and enum with data on the heap (spec/values.md):
     /// there a struct made in a call or a round of a loop is in memory that the call or the round frees.
     pub fn heap(p: &Prog) -> Facts {
-        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
+        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()))
     }
     /// Native code can turn a final call into a jump if no cleanup follows.
     pub fn closed_calls(self, p: &Prog, fixed: bool) -> Self {
@@ -543,6 +572,10 @@ impl Facts {
         let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
         let globals_ok = p.globals.is_empty() || p.structs.iter().find(|s| s.name == GLOBALS)
             .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
+        if !fixed && !self.quiet.is_empty() {
+            // code that may still change (--hot, a library): a callback of later code may keep what it gets
+            self = Facts::with_quiet(p, self.values.clone(), HashSet::new());
+        }
         if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
             return self;
         }
@@ -607,18 +640,42 @@ impl Facts {
         }
         self
     }
+    /// A call of a function value keeps nothing when no function of its type that the program makes a value keeps.
+    /// Its type gives back a number, bool or nothing, or data that each such function makes anew (`own::fresh_fn`).
+    /// That is found from the most hopeful start: every type is quiet, then each round drops the types of which a
+    /// function keeps, until none is dropped. Then each function made a value of a quiet type keeps nothing, also
+    /// through the calls of function values in it.
     fn with(p: &Prog, values: Vals) -> Facts {
+        let (made, called) = made_values(p);
+        // function values that C or JavaScript make: of exported functions' parameters, of what C functions give
+        let mut foreign = HashSet::new();
+        for (i, _) in crate::export::exports(p) {
+            p.funcs[i].locals[..p.funcs[i].nparams].iter().for_each(|t| fn_types(t, &mut foreign));
+        }
+        p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fn_types(&f.ret_ty, &mut foreign));
+        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r) || crate::own::fresh_fn(p, &values, t)) && called.contains(t) && !foreign.contains(t)).collect();
+        loop {
+            let f = Facts::with_quiet(p, values.clone(), quiet.clone());
+            let loud: HashSet<Ty> = made.iter().filter(|(_, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty()).map(|(t, _)| t.clone()).collect();
+            if loud.iter().all(|t| !quiet.contains(t)) {
+                return f;
+            }
+            quiet.retain(|t| !loud.contains(t));
+        }
+    }
+    fn with_quiet(p: &Prog, values: Vals, quiet: HashSet<Ty>) -> Facts {
+        let quiet = &quiet;
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         let stores: Vec<Vec<usize>> = p.funcs.iter().map(|f| cap_stores(f, &values)).collect();
         let caps_mine: Vec<bool> = p.funcs.iter().zip(&stores).map(|(f, s)| !s.is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line")).collect();
-        let owns: Vec<Ids> = p.funcs.iter().map(|f| own_vars(&f.body)).collect();
+        let owns: Vec<Ids> = p.funcs.iter().map(|f| own_vars_of(p, &values, &f.body)).collect();
         for (i, f) in p.funcs.iter().enumerate() {
             let own = owns[i].clone();
             // what it keeps besides stores and calls, which src/links.rs looks at
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, trust: None, pkeep: &[], caps_mine: caps_mine[i], stores: &stores, values: &values, young: &|_| true, links: None };
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, trust: None, pkeep: &[], caps_mine: caps_mine[i], stores: &stores, values: &values, young: &|_| true, links: None, quiet };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
@@ -659,8 +716,9 @@ impl Facts {
             }
         }
         let wild: Vec<bool> = funcs.iter().map(|i| i.keeps).collect();
-        let links = Links::new(p, &wild, &caps_mine, &owns, &calls);
-        funcs.iter_mut().zip(&links.sums).for_each(|(i, s)| i.keeps = s.wild || s.writes.contains(&true));
+        let links = Links::new(p, &wild, &caps_mine, &owns, &calls, quiet);
+        // a function of parallel code that stores into what its captured values hold keeps that, whatever its caller knows
+        funcs.iter_mut().zip(&links.sums).for_each(|(i, s)| i.keeps = s.wild || s.writes.contains(&true) || s.cap_deep);
         let mut tidy = vec![false; n];
         for what in 0..6 {
             if what == 3 {
@@ -722,16 +780,18 @@ impl Facts {
         if p.funcs.iter().any(objs) {
             p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
         }
-        let mut back = vec![Back::No; n];
+        let mut back = vec![Back::default(); n];
         for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
             if funcs[i].keeps || !stores[i].is_empty() {
-                let args: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj && needs_object(p, i, k)).collect();
-                if !args.is_empty() { back[i] = Back::Takes(args); }
-            } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
-                back[i] = Back::Frees;
+                let takes: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj && needs_object(p, i, k)).collect();
+                back[i] = Back { takes, ..Back::default() };
+            } else if f.name.ends_with(" lambda") {
+                // (else made by conc.rs, for threads)
+                let holds: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj).collect();
+                back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone() };
         f.pkeep = f.param_keepers(p, owns);
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
@@ -744,7 +804,7 @@ impl Facts {
         let mut pk: Vec<bool> = (0..n)
             .map(|i| {
                 let f = &p.funcs[i];
-                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(f, &owns[i], &self.values, &|e| self.links.young(i, e))
+                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))
             })
             .collect();
         // look again at a function when one that it calls has left the set
@@ -757,7 +817,7 @@ impl Facts {
                 if !pk[i] {
                     continue;
                 }
-                let mut l = Look { own: owns[i].clone(), calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &pk, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young(i, e), links: Some(&self.links) };
+                let mut l = Look { own: owns[i].clone(), calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &pk, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young(i, e), links: Some(&self.links), quiet: &self.quiet };
                 let keeps = l.block(&p.funcs[i].body).keeps || first && !l.trust.is_some_and(|t| crate::own::seen(&p.funcs[i].body, &t));
                 if first {
                     l.calls.iter().for_each(|g| callers[*g].push(i));
@@ -793,21 +853,26 @@ impl Facts {
     }
     /// The same for a loop body that frees its rounds: a pool per round.
     pub fn objc_body(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
-        let mut l = Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None };
+        let mut l = Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None, quiet: &self.quiet };
         let i = l.block(body);
         cond.map_or(i, |c| i.and(l.expr(c))).objc
     }
     /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
     /// may still give such a thing back, because it ends the loop first.
     pub fn cleans(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
+        self.cleans_making(cond, body, false)
+    }
+    /// The same for a loop that makes something in each round outside its body too: `for w in split(s, sep)`, whose
+    /// pieces tn_split_next makes (own::lazy_split). Each round may then free its piece when the body keeps nothing.
+    pub fn cleans_making(&self, cond: Option<&Expr>, body: &[Stmt], made: bool) -> bool {
         let own = own_vars(body);
         if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links) };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links), quiet: &self.quiet };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
-        i.makes && !i.keeps
+        (i.makes || made) && !i.keeps
     }
     /// For a loop that does not clean: would it, if the stores into older data were made safe that this gives (their
     /// addresses, see `Look::trust`)? `older`: a variable of the body whose data counts as older than the loop (`born`
@@ -815,7 +880,7 @@ impl Facts {
     pub fn cleans_but_stores(&self, cond: Option<&Expr>, body: &[Stmt], older: Option<usize>) -> Option<Vec<usize>> {
         let mut own = own_vars(body);
         own.retain(|v| Some(*v) != older);
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &self.pkeep, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links) };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &self.pkeep, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links), quiet: &self.quiet };
         let keeps = l.block(body).keeps || cond.is_some_and(|c| l.expr(c).keeps);
         if keeps { None } else { l.trust }
     }
@@ -825,7 +890,7 @@ impl Facts {
     /// What a loop body leaves alone, or None when it may change the length of some array from outside.
     pub fn steady(&self, body: &[Stmt]) -> Option<Steady> {
         let own = own_vars(body);
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None, quiet: &self.quiet };
         if l.block(body).resizes {
             return None;
         }
@@ -835,8 +900,51 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None }.expr(e)
+        Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None, quiet: &self.quiet }.expr(e)
     }
+}
+
+/// The function types in a type
+fn fn_types(t: &Ty, out: &mut HashSet<Ty>) {
+    match t {
+        Ty::Fn(ps, r) => {
+            out.insert(t.clone());
+            ps.iter().for_each(|x| fn_types(x, out));
+            fn_types(r, out);
+        }
+        Ty::Arr(x) => fn_types(x, out),
+        Ty::Map(k, v) => {
+            fn_types(k, out);
+            fn_types(v, out);
+        }
+        _ => {}
+    }
+}
+
+/// The functions that the program makes function values, with the type of the value (a call of a function value
+/// can only reach one of them), and the types of the function values that it calls.
+fn made_values(p: &Prog) -> (Vec<(Ty, usize)>, HashSet<Ty>) {
+    type Out = (Vec<(Ty, usize)>, HashSet<Ty>);
+    fn go(e: &Expr, out: &mut Out) {
+        match &e.k {
+            EK::Func(f) | EK::Closure(f, _) => out.0.push((e.ty.clone(), *f)),
+            EK::CallFn(g, _) => {
+                out.1.insert(g.ty.clone());
+            }
+            _ => {}
+        }
+        parts(e, &mut |x| go(x, out));
+    }
+    fn block(b: &[Stmt], out: &mut Out) {
+        for s in b {
+            exprs(s).iter().for_each(|e| go(e.0, out));
+            blocks(s).into_iter().for_each(|b| block(b, out));
+        }
+    }
+    let mut out = (vec![], HashSet::new());
+    p.funcs.iter().for_each(|f| block(&f.body, &mut out));
+    p.globals.iter().for_each(|g| go(&g.val, &mut out));
+    out
 }
 
 /// How many copies of a small recursive function to put into itself: a call costs more than the rest of its work.
@@ -1351,6 +1459,7 @@ impl C<'_> {
         }
         // what one item needed can be freed, unless it is in the result
         let clean = info.makes && (sink != Sink::Items || p.steps.iter().all(|s| scalar(&s.body.ty)));
+        let (mut round, mut end) = (String::new(), String::new()); // the region, for `delete`
         // Float sums depend on the order, so only their items can be worked out in parallel, when that is most of the work.
         let floats = sink == Sink::Sum && ty.is_float();
         let short = matches!(sink, Sink::Any | Sink::All);
@@ -1389,6 +1498,7 @@ impl C<'_> {
             self.part = true;
             if clean {
                 self.line(format!("char *m{n} = tn_mark();"));
+                (round, end) = self.region();
             }
             let kept = if sink == Sink::Items || floats { Sink::Items } else { sink };
             match kept {
@@ -1398,11 +1508,11 @@ impl C<'_> {
             }
             self.line(format!("for (int64_t i{n} = lo; i{n} < hi; i{n}++) {{"));
             if clean {
-                self.line(format!("tn_release(m{n});"));
+                self.line(format!("tn_release(m{n});{round}"));
             }
-            self.steps(&p, b, kept, n, &first, packed, "{ *acc = 1; return; }");
+            self.steps(&p, b, kept, n, &first, packed, &format!("{{ *acc = 1;{end} return; }}"));
             if clean {
-                self.line(format!("tn_release(m{n});"));
+                self.line(format!("tn_release(m{n});{end}"));
             }
             match kept {
                 Sink::Items if packed => self.line(format!("*acc = k{n} - base;")),
@@ -1439,15 +1549,16 @@ impl C<'_> {
         }
         if clean {
             self.line(format!("char *m{n} = tn_mark();"));
+            (round, end) = self.region();
         }
         self.line(format!("for (int64_t i{n} = 0; i{n} < n{n}; i{n}++) {{"));
         if clean {
-            self.line(format!("tn_release(m{n});"));
+            self.line(format!("tn_release(m{n});{round}"));
         }
         let found = format!("{{ t{n} = {}; break; }}", (sink == Sink::Any) as i32);
         self.steps(&p, b, sink, n, &first, packed, &found);
         if clean {
-            self.line(format!("tn_release(m{n});"));
+            self.line(format!("tn_release(m{n});{end}"));
         }
         if packed && sink == Sink::Items {
             self.line(format!("t{n}->len = k{n};"));
@@ -1536,7 +1647,8 @@ impl C<'_> {
         let work = std::mem::replace(&mut self.o, before);
         let i = self.facts.expr(body);
         let (mark, free) = if i.makes { ("char *m = tn_mark();\n", "tn_release(m);\n") } else { ("", "") };
-        self.top += &format!("{c}}} c{n};\n{w}{mark}{work}uint8_t r = {r};\n{free}return r;\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
+        let (begin, end) = if i.makes && self.p.has_delete() { ("int64_t dr = tn_del_in();\n", "tn_del_out(dr);\n") } else { ("", "") };
+        self.top += &format!("{c}}} c{n};\n{w}{mark}{begin}{work}uint8_t r = {r};\n{free}{end}return r;\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
         let par = !i.fails && i.cost.is_some();
         self.line(format!("c{n} q{n} = {{ {init} }};\ns{n}(&q{n}, {x}, {});", par as i32));
     }
@@ -1567,6 +1679,11 @@ fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
     parts(e, &mut |x| bound_vars(x, out));
 }
 
+/// A function value of type fn([int]) -> int that keeps what it gets, so that calls of that type are not quiet
+/// (Facts::with) and the tests below see private_calls alone.
+#[cfg(all(test, not(target_family = "wasm")))]
+const LOUD: &str = "fn add(all: [[int]], row: [int]) -> int { push(all, row)\n return 0 }\nfn hold(all: [[int]]) -> int { return apply(row => add(all, row)) }";
+
 #[cfg(all(test, not(target_family = "wasm")))]
 #[test]
 fn isolated_struct_parameters() {
@@ -1578,13 +1695,14 @@ struct Config {{
     extra: {field}
 }}
 fn apply(read: fn([int]) -> int) -> int {{ return read(array(64, 1)) }}
+{LOUD}
 fn score(cfg: Config) -> int {{
     let part = apply(row => pop(row)+cfg.count)
     cfg.count += 1
     return part+1
 }}
 fn main() {{}}
-"#);
+"#, LOUD = LOUD);
         let source = if field == "str" && !clean {
             source + r#"
 fn save(alias: Config, n: int) {
@@ -1612,6 +1730,7 @@ fn isolated_callback_rounds() {
         let source = format!(r#"{prefix}
 struct Handler {{ read: fn([int]) -> int }}
 fn call(h: Handler) -> int {{ return h.read(array(64, 1)) }}
+{LOUD_HANDLER}
 fn isolated() -> int {{ return call(Handler {{ read: row => {body} }}) }}
 fn read_text(s: str) -> int {{
     let a = call(Handler {{ read: row => len(s)+{body} }})
@@ -1630,7 +1749,7 @@ fn main() {{
     print(read_text("label"))
     print(keep_text("label"))
 }}
-"#);
+"#, LOUD_HANDLER = "fn add(all: [[int]], row: [int]) -> int { push(all, row)\n return 0 }\nfn hold(all: [[int]]) -> int { return call(Handler { read: row => add(all, row) }) }");
         let name = "callback.fdg";
         let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
         let p = files.front().ok().unwrap();
@@ -1739,13 +1858,14 @@ fn isolated_array_parameters() {
     ] {
         let source = format!(r#"
 fn apply(read: fn([int]) -> int) -> int {{ return read(array(64, 1)) }}
+{LOUD}
 fn score(xs: [{field}]) -> int {{
     let part = apply(row => len(row)+len(xs))
     return part+1
 }}
 {extra}
 fn main() {{}}
-"#);
+"#, LOUD = LOUD);
         let name = "array.fdg";
         let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
         let p = files.front().unwrap_or_else(|_| panic!("invalid {field} {extra}"));
@@ -1755,6 +1875,24 @@ fn main() {{}}
                 assert_eq!(facts.tidy[i], fixed && clean, "{field} {extra}, fixed={fixed}");
                 assert_eq!(facts.info(i).0.keeps, !(fixed && clean), "{field} {extra}, fixed={fixed}");
             }
+        }
+    }
+}
+
+/// A call of a function value keeps nothing only in code that stays as it is: with --hot or in a library, later code
+/// could make a value of the same type that keeps what it gets.
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn quiet_callbacks_only_in_fixed_code() {
+    let source = "fn apply(read: fn([int]) -> int) -> int { return read(array(64, 1)) }\nfn score(n: int) -> int { return apply(row => len(row)+n)+1 }\nfn main() {}\n";
+    let name = "quiet.fdg";
+    let mut files = crate::modules::Files::read(name, [(name.into(), source.into())].into()).unwrap();
+    let p = files.front().ok().unwrap();
+    let apply = p.funcs.iter().position(|f| f.name == "apply").unwrap();
+    for fixed in [false, true] {
+        for facts in [Facts::new(&p).closed_calls(&p, fixed), Facts::interpreted(&p, fixed)] {
+            assert_eq!(facts.quiet.is_empty(), !fixed, "fixed={fixed}");
+            assert_eq!(facts.info(apply).0.keeps, !fixed, "fixed={fixed}");
         }
     }
 }

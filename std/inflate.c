@@ -178,7 +178,7 @@ static uint32_t fi_crc_bytes(uint32_t c, const uint8_t *p, size_t n) {
 // CRC-32 by folding 128 bytes at a time, or 16 of short data, with carry-less products (Gopal et al., Intel 2009). The constants are
 // x^(1024+32), x^(1024-32), x^(128+32), x^(128-32) mod P, reflected.
 #if FI_PMULL
-#if defined(__linux__) && !defined(__ARM_FEATURE_AES)
+#if !defined(__ARM_FEATURE_AES) // Linux, and -march=native on macOS, which leaves out what Apple's default has
 __attribute__((target("+crypto")))
 #endif
 static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {

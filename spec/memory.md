@@ -53,16 +53,44 @@ Memory is given back by regions, never one value at a time:
   into lead to was made in the same round: `let c = Ctx { .. }; fill(c)` frees `c` and all that `fill` put into it.
   The compiler follows each way one value gets into another, through functions and recursion too; a struct
   that holds one array from before the loop counts as old. Unknown, so old: module-level variables, captured
-  values, results of function values, data of other threads.
+  values, results of function values (but those below), data of other threads.
+- **Calls of function values.** A round that calls a function value frees what it made when no function that the
+  program makes a value of that type keeps anything, and the type gives back a number, bool or nothing:
+  `on(lines[i])` in a loop over the lines of a stream, as `llm.stream` calls `on_text`. Values that C or
+  JavaScript give have unknown functions, so their types do not count. See tests/memory/stream_callback.fdg.
+  A type that gives back an array, struct or other data counts too when each of those functions makes what it gives
+  back: none of them can reach data of that type through its parameters, what it captures, module-level variables
+  or C code. Its result is then new data, like what such a function gives: `all.cur = f(i)` with
+  `f = i => [i, i*2]` frees the array it replaced, also in a function that the loop calls. One function of the type
+  that gives back what it got or captured (`a => a`) makes the whole type unknown. See tests/memory/fn_value.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
-  read into pages of their own, which go back to the system when they are freed.
+  read into pages of their own, which go back to the system when they are freed. `split` gives them back while it
+  makes the pieces (8 MB at a time), so the text and all its pieces are never in memory together.
+- **Keys of `sort_by`.** The array of keys that `sort_by(a, f)` makes goes back right after the sort, not with its
+  region, so a second `sort_by` of the same data does not hold the keys of the first. See
+  tests/ok/split_long_text.fdg.
 - **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
-  piece that the round stores into older data is kept like any value made in the round.
+  piece that the round stores into older data is kept like any value made in the round. Each round frees its piece even when
+  the body itself makes nothing, and a round that stores the piece (`counts[w] = ..`) frees the others.
+- **Texts joined once.** `let out: [str] = []`, then only `push(out, x)` statements, then one `join(out, "sep")` with a
+  literal separator in a later statement of the same block: the compiler builds the text itself instead of the array,
+  so the texts and the array are never held next to the joined text. Any other use of `out` (`len`, a read, a second
+  join, a closure, a push in `parallel` code) keeps the array.
+- **Texts of one variable.** `var t = ""` (or another short literal), then only `t += x` and `len(t)`, then one
+  `trim(t)`, `upper(t)`, `lower(t)` or `replace(t, ..)` as its last use in a later statement of the same block: that
+  call changes the text in its own buffer when it is long, as it does for what `read_file` gives.
+- **Regions of calls.** `let a = f(x)` or `let a = f(x)?` in a block, where `f` calls `read_file` itself and gives
+  back data (not a number or a text): the call runs in a region of its own, and when it returns, what it gave back
+  moves out of the region and the rest is freed (src/regions.rs). It moves only when the function makes all of it:
+  no parameter, older data or C code can reach it (src/links.rs, `Sum::new_result`); else the call stays as it was.
+  A function of `parallel for` counts as making what it stores into the values that it captured, and the caller
+  sees which of them it stores into. See tests/memory/call_region.fdg and bench/flagship (785 → 524 MB).
 - **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
   plain value, a text (copied below them first), data from outside them, `{}`, or an array, struct or enum value
   written in the `return` itself with numbers and texts in it (made below them). The last is also what `?` and
-  `fail` give back. A loop with a `return` of other data made in a round is no keep loop.
+  `fail` give back. A loop with a `return` of other data made in a round is no keep loop. A store of what `f(x)?` gives
+  (`p = scan(t)?`) keeps the value like `p = scan(t)` does. See tests/memory/keep_try.fdg.
 - **Results of standard C.** `encoding` writes its results in place in a Fledge text, and the libsodium
   functions of `crypto` read their texts in place: no copies of large data.
 - **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
@@ -80,7 +108,17 @@ Memory is given back by regions, never one value at a time:
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
     next round, with the parts it has then; values of the round are gone then, and functions it
     called keep nothing of it: a loop that calls a function storing into older data (`Keep::calls`) frees no
-    replaced values.
+    replaced values of its own, only those that the function replaces (below).
+- **Replaced in a called function.** A function that stores into its parameters' data and has no keep loop of its own
+  (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
+  it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
+  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
+  nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
+  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before. Maps,
+  stores with an operator and functions that call another one that stores into older data free nothing this way.
+  `let b = [..]` directly in the function's body, stored once after that, also directly (`all.cur = b`), and otherwise
+  only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
+  call made. See tests/memory/callee.fdg.
   In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
   on a local object. This follows the same rules for sharing and freeing. Additional statements (including
   invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
@@ -114,9 +152,10 @@ A loop that stores anything else into older data (a young array held in a variab
 keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
 as before. What it made stays until an enclosing region ends or the program ends.
 
-This matters for functions that a loop calls each frame, and for callbacks from C alike. `g.items = []` in such a
-function leaves the old array behind at every call: 4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So
-does a loop that replaces the array itself but also calls a function that stores into older data.
+This matters for callbacks from C, and for functions that a loop calls each frame when the loop cannot let them free
+(see "Replaced in a called function"). `g.items = []` in such a function leaves the old array behind at every call:
+4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So does a loop that replaces the array itself but also
+calls a function that stores into older data.
 A function or callback that stores into older data also keeps what it makes for itself.
 
 These ways keep memory flat (tests/memory/frame_calls.fdg):
@@ -150,8 +189,11 @@ takes one lists it in its arena and releases it when the region ends. So the rul
   the region takes a reference (+0), as under ARC;
 - an object stored into older data by a keep loop gets a reference of the older arena, given back when the loop
   overwrites the place;
-- a function or loop round that frees what it made and takes objects has an autorelease pool, drained at its end
-  after its objects; a loop or function that frees nothing has none, and objects stay as long as other data does;
+- a function that frees what it made and takes objects has an autorelease pool, drained at its end after its
+  objects. Such a loop has one pool, drained every 64 rounds and at the end of the region around the loop: an object
+  that a method autoreleased lives up to 64 rounds longer than the round's own reference (a pool for each round
+  cost more than the call itself). Bindings take +0 results with `fdg_objc_msg_claim`, which keeps them out of the
+  pool. A loop or function that frees nothing has none, and objects stay as long as other data does;
 - a copy for another thread has a reference of that thread's region;
 - a callback from C runs in an arena of its own, so what it stores does not end with the code below it; it takes a
   reference of its object arguments when it may store something. It skips arguments that it never uses or
@@ -187,8 +229,10 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   replacing the function keeps the indirect call. See tests/rounds/frame_value.fdg.
   A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
   the original indirect call.
-- These loops still free nothing per round: one that calls an unknown function value; one that calls a function which stores a
-  struct or array from a variable or a call into data older than the loop (`push(all.nodes, parse(line))`).
+- These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
+  that one function gives back data it got); one that calls a function which stores a struct or array from a variable
+  that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
+  a call inside a loop of that function. A function with keep loops of its own frees nothing that it replaces outside of them.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
@@ -226,13 +270,30 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   `a[i%k].v = value` or `a[i%k][1] = value`. The struct or row must itself be a fresh
   construction. An outside reference to a shared element can still observe earlier writes.
 - With the same restrictions, both interpreters can reclaim middle rounds of two more loops.
-  A private map with `int` keys can receive `m[i%k] = value` after a map literal and at most
-  one independent assignment at a literal key. The first `k` rounds stay live to build the map.
+  A private map can receive `m[i%k] = value` after a map literal and at most one independent
+  assignment at a literal key. Keys are `int`, or texts `str(i%k)` and `"literal" + str(i%k)`; the
+  store may also be a call of a function whose whole body is `m[key] = value` on its parameters.
+  The first `k` rounds stay live to build the map.
   A private queue starting with an empty array literal can use `push(q, value)` followed by
   `if len(q)>k { remove(q, 0) }`. The first `k+1` rounds stay live because a push can grow
   the buffer before the removal. The limit must be a positive integer literal below 2147483647.
   Both loops retain the last `k` rounds and preserve insertion order. Reading the queue or map
   in the value or either bound prevents this reuse.
+- A function that stores into a map it gets frees the value it replaces when a loop calls it: texts in any such
+  function, other values when its whole body is `m[k] = v` (the store then stands in the loop, like a setter of a
+  field). A known limit of 1.0: a function that does more, such as a cache in a struct field that `remove`s old
+  keys before it stores, keeps every array, map or struct it ever stored there until the loop ends, in every mode;
+  texts are freed in built programs and `fledge run`, not under `--interpret`. Planned for 1.1
+  (tests/growth_known.txt, "map of a field by a function").
+- A known limit of 1.0: a long-running loop that rebuilds a linked structure in older data and moves its nodes between
+  parts of it grows. Example: each round sets `t.piles = array(3, none)`, makes new nodes with `next: T?` links, and
+  helper functions move them between the piles (bench/public/awfy/fdg/towers.fdg keeps about 0.5 KB a round). The old
+  nodes are shared between piles while they move, so the store that replaces `t.piles` cannot prove that nothing else
+  holds them, and they stay until the loop ends. Notice it by peak memory rising with the number of rounds (`/usr/bin/time
+  -l`, or tests/growth.py on a small copy). Ways around: make the structure a local of the round (`let t = Towers { .. }`
+  inside the loop body) and give back only numbers or texts, or run each batch of rounds in a function that returns
+  nothing from the structure. Planned for 1.1, with the map cache above, as one task: freeing a replaced structure
+  that only its own parts reach.
 - In fixed interpreter code a counted loop can also overwrite a [global](globals.md#memory) directly.
   Its only statement must assign an independent value. The check follows calls and captures because
   even a pure helper can read the previous global. The only exception to the purity requirement is

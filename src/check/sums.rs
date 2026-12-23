@@ -1,8 +1,9 @@
 //! FDG2005: an `int` sum that a loop with fixed bounds certainly takes past 32 bits.
 //!
 //! `var total = 0` followed by `for i in 0..3000 { total += 1000000 }` stops with FDG1017 at run time. When the start
-//! value, the bounds and the step are literals, and the loop's unconditional `+=` (or `x = x + k`) is the only change
-//! to the variable in its block, the result is known here: warn, with the fix `var total: long = 0`.
+//! value, the bounds and the step are literals, the loop's unconditional `+=` (or `x = x + k`) is the only change
+//! to the variable in its block, and nothing in the loop leaves a round early (`break`, `continue`, `return`), the
+//! result is known here: warn, with the fix `var total: long = 0`.
 use crate::ast::{Op, Stmt, Ty, EK, SK, Expr};
 use crate::diag::Diag;
 use crate::wrap::Modes;
@@ -26,6 +27,20 @@ fn writes(b: &[Stmt], id: usize) -> usize {
             _ => 0,
         })
         .sum()
+}
+
+/// whether `b` may end its loop early or skip the rest of a round: a `break` or `continue` of this loop (not of an
+/// inner one), or a `return`
+fn leaves(b: &[Stmt], inner: bool) -> bool {
+    b.iter().any(|s| match &s.k {
+        SK::Return(_) => true,
+        SK::Break | SK::Continue => !inner,
+        SK::If(_, x, y) => leaves(x, inner) || leaves(y, inner),
+        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => leaves(x, true),
+        SK::Match(m) => m.arms.iter().any(|a| leaves(&a.body, inner)),
+        SK::Conc(_) => true,
+        _ => false,
+    })
 }
 
 /// the step of `x += k` or `x = x + k` (or `-`) on local `id`
@@ -55,6 +70,9 @@ pub fn overflow(b: &[Stmt], modes: &Modes, warns: &mut Vec<Diag>) {
                 for f in &b[i + 1..] {
                     let SK::For(_, _, lo, hi, body, _) = &f.k else { continue };
                     let (Some(lo), Some(hi)) = (lit(lo), lit(hi)) else { continue };
+                    if leaves(body, false) {
+                        continue;
+                    }
                     let Some(k) = body.iter().find_map(|x| step(x, *id, modes)) else { continue };
                     let end = start + (hi - lo).max(0) * k;
                     if end > i32::MAX as i128 || end < i32::MIN as i128 {

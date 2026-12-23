@@ -307,7 +307,7 @@ fn temporary_boxes(p: &Prog, types: &[Ty]) -> HashSet<usize> {
 pub struct C<'a> {
     graph: &'a Option<Region>,
     direct: &'a std::collections::HashMap<Ty, usize>,
-    p: &'a Prog,
+    pub(crate) p: &'a Prog,
     pub o: String,
     pub n: usize,
     /// functions passed to `sort_by`
@@ -329,6 +329,10 @@ pub struct C<'a> {
     next: (usize, String),
     /// type of what the current function returns, if it frees what it made
     tidy: Option<&'a Ty>,
+    /// Ends the region of a `tidy` function, in a program with `delete` (src/delete.rs)
+    region_out: String,
+    /// The same for the loops around the current statement, outermost first
+    regions: Vec<String>,
     /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
     found: Option<(usize, usize, String)>,
     /// Map argument to has, the next guarded read, and the number of the pointer.
@@ -444,6 +448,64 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     emit_with(p, runtime, std, one, None, false, None)
 }
 
+/// The runtime for the units of a program built with `--shared-runtime` (TN_EXT in runtime.c): each function marked
+/// `TN` keeps its line up to its parameters, as a declaration; its body is in the runtime library. The runtime is
+/// written so: a definition starts at the start of a line and has `{` on that line, and a body of more than that
+/// line ends with a line `}`. Functions marked `TN_INLINE`, and static ones, stay whole.
+pub fn runtime_decls(rt: &str) -> String {
+    let mut o = String::with_capacity(rt.len());
+    let mut lines = rt.lines();
+    while let Some(l) = lines.next() {
+        if let Some(end) = tn_head(l) {
+            o.push_str(&l[..end]);
+            o.push_str(";\n");
+            let code = l.split(" //").next().unwrap_or(l).trim_end();
+            if !code.ends_with('}') {
+                for x in lines.by_ref() {
+                    if x == "}" {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        o.push_str(l);
+        o.push('\n');
+    }
+    o
+}
+
+/// For a line that starts the definition of a function marked `TN`: where its parameters end.
+fn tn_head(l: &str) -> Option<usize> {
+    if l.is_empty() || l.starts_with(|c: char| c.is_whitespace() || "#/}".contains(c)) {
+        return None;
+    }
+    let mut at = l.match_indices("TN ").map(|(i, _)| i).find(|&i| i == 0 || matches!(l.as_bytes()[i - 1], b' ' | b')'))? + 3;
+    // `TN __attribute__((noinline)) int f(...) {`: the parameters are the first group after the attributes
+    loop {
+        let open = at + l[at..].find('(')?;
+        let mut depth = 0;
+        let mut end = None;
+        for (k, c) in l[open..].char_indices() {
+            depth += match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            if depth == 0 {
+                end = Some(open + k + 1);
+                break;
+            }
+        }
+        let end = end?;
+        if l[..open].trim_end().ends_with("__attribute__") {
+            at = end;
+            continue;
+        }
+        return l[end..].trim_start().starts_with('{').then_some(end);
+    }
+}
+
 fn wide_member(t: &Ty) -> &'static str {
     if t.is_128() { " TN_WIDE_MEMBER" } else { "" }
 }
@@ -490,6 +552,8 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         sure: Sure::new(),
         unchecked: HashSet::new(),
         tidy: None,
+        region_out: String::new(),
+        regions: vec![],
         found: None,
         probe: None,
         loops: vec![],
@@ -514,20 +578,43 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // the part before the program's own types, the same in every unit of the program: a precompiled header
     let shared_head = if one { 0 } else { head.start.len() };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
-    // what each function costs, measured in C, to cut the program into units of about the same size
+    // what each function costs, measured in C, to cut the program into units of about the same size; and the
+    // functions its C names
     let many = fs.len() >= 1000;
-    let sizes: Vec<usize> = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
+    let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
+    let (sizes, names_of): (Vec<usize>, Vec<Vec<usize>>) = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
         part.iter()
             .map(|i| {
                 c.reset();
                 c.func(*i);
-                c.o.len() + c.top.len()
+                // c.less: comparisons, called through wrappers less_f_...
+                let named = idents(&c.top).chain(idents(&c.o)).filter_map(|x| by_name.get(x).copied()).chain(c.less.iter().copied()).collect();
+                (c.o.len() + c.top.len(), named)
             })
             .collect::<Vec<_>>()
     })
     .into_iter()
     .flatten()
-    .collect();
+    .unzip();
+    // A program keeps only the functions main reaches: those of a module it uses but does not call would otherwise
+    // be compiled, and could make the program one more unit, whose functions the linker cannot see through. `fledge
+    // check` has checked all of them. Libraries, debug builds and programs with attributes (@export) keep all.
+    let (fs, sizes) = if lib.is_none() && dbg.is_none() && p.attrs.is_empty() && p.native.js.is_empty() {
+        let mut at = vec![usize::MAX; p.funcs.len()];
+        fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
+        let mut live = vec![false; p.funcs.len()];
+        // main, and what the C before the functions names (the same in every unit)
+        let mut todo: Vec<usize> = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).into_iter().collect();
+        todo.extend(idents(&head.start).chain(head.pieces.iter().flat_map(|(_, t)| idents(t))).filter_map(|x| by_name.get(x).copied()));
+        while let Some(i) = todo.pop() {
+            if !std::mem::replace(&mut live[i], true) && at[i] != usize::MAX {
+                todo.extend(&names_of[at[i]]);
+            }
+        }
+        fs.iter().zip(&sizes).filter(|(i, _)| live[**i]).map(|(i, s)| (*i, *s)).unzip()
+    } else {
+        (fs, sizes)
+    };
     // Retain cross-function optimisation on small closed programs with
     // indirect calls. Bound the total C body size and keep large builds split.
     let together = !direct.is_empty() && sizes.iter().sum::<usize>() <= 128 * 1024;
@@ -576,6 +663,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 let names = crate::trace_names(p);
                 let _ = writeln!(c.o, "static const char tn_prog_names[] = {{ {}0 }};", c_str(&names));
                 files += "tn_set_trace(tn_prog_names); ";
+            }
+            if c.dbg.is_some() && p.has_delete() {
+                files += &format!("tn_del_delay({}); ", crate::delete::DELAY);
             }
             if c.dbg.is_some() {
                 c.o.push_str(crate::debuginfo::NOWHERE);
@@ -939,6 +1029,35 @@ fn c_ty(t: &Ty) -> &'static str {
         _ => "void *",
     }
 }
+/// The type that C returns for an `extern fn`: a struct by value is `struct tn_cN` (see `c_struct_types`).
+fn c_ret(x: &Ext) -> String {
+    match x.ret {
+        Ty::Struct(s) if x.by_value => format!("struct tn_c{s}"),
+        ref t => c_ty(t).to_string(),
+    }
+}
+/// `struct tn_cN` of struct `s` and of the structs in it: its fields in the order written, as C lays them out, for
+/// a struct that C returns by value (spec/interop.md).
+fn c_struct_types(p: &Prog, s: usize, h: &mut Head, done: &mut HashSet<String>) {
+    let name = format!("tn_c{s}");
+    if !done.insert(name.clone()) {
+        return;
+    }
+    let mut o = format!("struct {name} {{");
+    for (k, t) in p.structs[s].tys.iter().enumerate() {
+        match t {
+            Ty::Struct(j) => {
+                c_struct_types(p, *j, h, done);
+                let _ = write!(o, " struct tn_c{j} f{k};");
+            }
+            t => {
+                let _ = write!(o, " {} f{k};", c_ty(t));
+            }
+        }
+    }
+    o.push_str(" };\n");
+    h.add(vec![name], o);
+}
 /// The C name of the function of an `extern fn`: one per C function and types, since several `extern fn` may give
 /// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
 fn c_ident(x: &Ext) -> String {
@@ -948,6 +1067,10 @@ fn c_ident(x: &Ext) -> String {
     }
     for t in x.params.iter().chain([&x.ret]) {
         n.push('_');
+        if let (true, Ty::Struct(s)) = (x.by_value && std::ptr::eq(t, &x.ret), t) {
+            let _ = write!(n, "c{s}");
+            continue;
+        }
         n.push_str(match c_ty(t) {
             "const char *" => "s",
             "void *" => "p",
@@ -1012,6 +1135,8 @@ impl<'a> C<'a> {
             o.push_str("#define TN_DEBUG\n");
         }
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
+        // an operator of simd floats lane by lane: one operation of the vector of clang, or each field of gcc's struct
+        o.push_str("#ifdef __clang__\n#define TN_LANEWISE(v, s) (v)\n#else\n#define TN_LANEWISE(v, s) s\n#endif\n");
         o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
         o.push_str(runtime);
         // float to int saturates, NaN gives 0; written with selects, which loops can do in vectors (on arm64 the
@@ -1024,8 +1149,16 @@ impl<'a> C<'a> {
         o.push_str(if self.dbg.is_some() { "#if 0\n" } else { "#if defined(__clang__) && __clang_major__ >= 14\ntypedef unsigned _BitInt(8) tn_u8;\ntypedef signed _BitInt(8) tn_i8;\n" });
         o.push_str("#else\ntypedef uint8_t tn_u8;\ntypedef int8_t tn_i8;\n#endif\n");
         let mut h = Head { start: o, pieces: vec![] };
-        for s in &p.structs {
-            h.add(vec![format!("S_{}", s.name)], format!("typedef struct S_{0} S_{0};\n", s.name));
+        for (si, s) in p.structs.iter().enumerate() {
+            let def = match self.lanes(si) {
+                // clang: a vector of C, whose operations are those of the machine (NEON, SSE); gcc: a struct
+                Some((t, n)) => {
+                    let fs: String = (0..n).map(|i| format!("{t} s{i:x}; ")).collect();
+                    format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned(8)));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size)
+                }
+                None => format!("typedef struct S_{0} S_{0};\n", s.name),
+            };
+            h.add(vec![format!("S_{}", s.name)], def);
         }
         if !p.enums.is_empty() {
             h.add(vec!["tn_enum".into()], "typedef struct { int32_t tag; } tn_enum;\n".into());
@@ -1082,13 +1215,19 @@ impl<'a> C<'a> {
                 }
             }
             let Some(s) = s else { break };
+            let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
+            if self.lanes(si).is_some() {
+                continue;
+            }
             let mut o = String::new();
             let _ = write!(o, "struct S_{} {{ ", s.name);
-            let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
             for i in &s.vat.order {
                 let t = self.dty(&s.tys[*i]);
                 let attr = wide_member(&s.tys[*i]);
                 let _ = write!(o, "{t} {}{attr}; ", self.fld(si, *i));
+            }
+            if s.del {
+                o.push_str("tn_hd hd; "); // src/delete.rs
             }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             // own::shape frees structs by these sizes
@@ -1134,6 +1273,13 @@ impl<'a> C<'a> {
         }
         // C functions of `extern fn`, under names of their own: a header of the system may declare them with other types
         let mut syms = HashSet::new();
+        // a C function that `extern fn` declares with more than one signature (objc_msgSend): one declaration of
+        // its own type, and a cast at each call, for a declaration of each signature under the same name would let
+        // the optimizer of clang call it with the arguments of another (a double in an integer register)
+        let mut sigs: std::collections::HashMap<&str, HashSet<String>> = std::collections::HashMap::new();
+        for x in p.funcs.iter().filter_map(|f| f.ext.as_ref()) {
+            sigs.entry(x.sym.as_str()).or_default().insert(c_ident(x));
+        }
         for x in p.funcs.iter().filter_map(|f| f.ext.as_ref()) {
             if syms.is_empty() {
                 h.add(vec!["TN_S1".into()], "#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n".into());
@@ -1142,10 +1288,13 @@ impl<'a> C<'a> {
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             let id = c_ident(x);
+            if let (true, Ty::Struct(s)) = (x.by_value, &x.ret) {
+                c_struct_types(p, *s, &mut h, &mut syms);
+            }
             if pasted && x.sym.starts_with("fdg_objc_msg_") && syms.insert(id.clone()) {
                 // std/objc.c defines these without a signature: each `extern fn` gives them its own
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
-                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ty(&x.ret), ps.join(", "), x.sym));
+                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ret(x), ps.join(", "), x.sym));
             } else if pasted && syms.insert(id.clone()) {
                 h.add(vec![id.clone()], format!("#define {id} {}\n", x.sym));
             } else if p.native.js_syms.contains(&x.sym) && syms.insert(id.clone()) {
@@ -1159,11 +1308,23 @@ impl<'a> C<'a> {
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
                 h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
+            } else if sigs[x.sym.as_str()].len() > 1 && syms.insert(id.clone()) {
+                let any = format!("tn_x_{}", x.sym);
+                if syms.insert(any.clone()) {
+                    // void(void): clang does not turn a call with arguments or a result into a call of this type
+                    h.add(vec![any.clone()], format!("extern void {any}(void) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");\n", x.sym));
+                }
+                let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
+                let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
+                // wasm checks the type of a call through a pointer: there each signature keeps its declaration
+                let r = c_ret(x);
+                let sym = &x.sym;
+                h.add(vec![id.clone()], format!("#ifdef __wasm__\nextern {r} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{sym}\");\n#else\n#define {id} (({r} (*)({ps}))(void *){any})\n#endif\n"));
             } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
-                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym));
+                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ret(x), x.sym));
             }
         }
         h
@@ -1219,7 +1380,16 @@ impl<'a> C<'a> {
         if let Some(x) = &f.ext {
             let s = self.sig(i, f);
             let js = self.p.native.js_syms.contains(&x.sym);
-            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line), js));
+            let mut body = c_call(x, self.ln(f.sp.line), js);
+            if let (true, Ty::Struct(st)) = (x.by_value, &x.ret) {
+                // the struct of C, then the Fledge struct of its fields
+                let call = body.rsplit_once("return ").map(|(a, b)| (a.to_string(), b.trim_end_matches(';').to_string())).unwrap();
+                let mut o = format!("{}struct tn_c{st} r = {}; ", call.0, call.1);
+                let mut n = 0;
+                let v = self.from_c(*st, "r", &mut o, &mut n);
+                body = format!("{o}return {v};");
+            }
+            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {body} }}");
             return;
         }
         // A prelude fill pushes n independent copies. Compiled vectors and matrices
@@ -1255,7 +1425,7 @@ impl<'a> C<'a> {
             self.keep = own::plan(self.p, &self.facts, f, i);
             self.call_arenas = self.dbg.is_none() && !self.trace && self.can_defer_arenas(f, i);
             if self.keep.takes {
-                self.line("tn_side *ks = tn_ks; tn_ks = 0;".into());
+                self.line("tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;".into());
             }
             self.grow.extend(self.keep.texts.iter().copied());
             let mut own: Vec<_> = self.grow.iter().copied().collect();
@@ -1268,21 +1438,26 @@ impl<'a> C<'a> {
                 let _ = writeln!(self.o, "__attribute__((nodebug, cleanup(tn_tr_leave))) int64_t tn_tr_me = tn_tr_enter({i});");
             }
             self.tidy = self.facts.tidy[i].then_some(&f.ret_ty);
+            self.region_out.clear();
             if self.tidy.is_some() {
                 self.line("char *mark = tn_mark();".into());
+                self.region_out = self.region().1;
                 // a function that takes Objective-C objects: an autorelease pool that its region pops (spec/modules/objc.md)
                 if self.facts.objc(i) {
                     self.line("tn_objc_pool();".into());
                 }
             }
-            match self.facts.back(i).clone() {
-                fast::Back::Takes(v) => v.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);"))),
-                fast::Back::Frees => self.line("tn_cb_frees(v0);".into()),
-                fast::Back::No => {}
+            let back = self.facts.back(i).clone();
+            back.takes.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);")));
+            back.holds.iter().for_each(|k| self.line(format!("tn_cb_hold(v0, v{k});")));
+            if back.frees {
+                self.line("tn_cb_frees(v0);".into());
+            } else if !back.holds.is_empty() {
+                self.line("tn_cb_began(v0);".into());
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {
-                self.line("tn_release(mark);".into());
+                self.line(format!("tn_release(mark);{}", self.region_out));
             }
             self.keep.check(&f.name);
             self.o.push_str("}\n");
@@ -1296,11 +1471,54 @@ impl<'a> C<'a> {
         }
     }
     /// The C name of field `i` of struct `s`: `f<i>`, or its own name in a debug build.
+    /// The Fledge value of struct `s` from `r`, a `struct tn_cN` that C returned (see `c_struct_types`): a value
+    /// struct in place, else one allocated in the current region; `o` gets the statements, `n` numbers temporaries.
+    fn from_c(&self, s: usize, r: &str, o: &mut String, n: &mut usize) -> String {
+        let st = &self.p.structs[s];
+        let vs: Vec<String> = st.tys.iter().enumerate().map(|(k, t)| match t {
+            Ty::Struct(j) => self.from_c(*j, &format!("{r}.f{k}"), o, n),
+            Ty::Bool => format!("({r}.f{k} != 0)"),
+            _ => format!("{r}.f{k}"),
+        }).collect();
+        if self.p.value(&Ty::Struct(s)).is_some() {
+            if self.lanes(s).is_some() {
+                return format!("(S_{}){{ {} }}", st.name, vs.join(", "));
+            }
+            let fs: Vec<String> = vs.iter().enumerate().map(|(k, v)| format!(".{} = {v}", self.fld(s, k))).collect();
+            return format!("(S_{}){{ {} }}", st.name, fs.join(", "));
+        }
+        *n += 1;
+        let t = format!("q{n}");
+        let new = self.p.mark_at(s, true).map_or(format!("tn_alloc(sizeof(S_{}))", st.name), |off| format!("tn_del_new(0, {off}, {s})"));
+        let _ = write!(o, "S_{} *{t} = {new}; ", st.name);
+        for (k, v) in vs.iter().enumerate() {
+            let _ = write!(o, "{t}->{} = {v}; ", self.fld(s, k));
+        }
+        t
+    }
     pub fn fld(&self, s: usize, i: usize) -> String {
         match self.dbg {
             Some(_) => crate::debuginfo::field(&self.p.structs[s], i),
+            None if self.lanes(s).is_some() => format!("s{i:x}"),
             None => format!("f{i}"),
         }
+    }
+    /// The vectors of the simd module (spec/modules/simd.md): C type and number of their lanes. Not in a debug
+    /// build, whose debugger shows the fields by name.
+    fn lanes(&self, s: usize) -> Option<(&'static str, usize)> {
+        let st = &self.p.structs[s];
+        if self.dbg.is_some() || !st.value || self.p.std_at(st.sp) != Some("simd") || !matches!(st.tys.len(), 2 | 4 | 8 | 16) {
+            return None;
+        }
+        let t = match st.tys[0] {
+            Ty::Float => "double",
+            Ty::F32 => "float",
+            Ty::Long => "int64_t",
+            Ty::Int => "int32_t",
+            Ty::U8 => "uint8_t",
+            _ => return None,
+        };
+        st.tys.iter().all(|x| *x == st.tys[0]).then_some((t, st.tys.len()))
     }
     pub fn ty(&self, t: &Ty) -> String {
         match t {
@@ -1318,7 +1536,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
-            Ty::Ptr | Ty::Obj => "void *".into(),
+            Ty::Ptr | Ty::Obj | Ty::Handle(..) => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -1329,7 +1547,7 @@ impl<'a> C<'a> {
             Ty::Enum(i, 0) if self.p.enums[*i].value => format!("E{i}"),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
-            Ty::Err | Ty::Param(..) | Ty::Handle(..) => unreachable!(),
+            Ty::Err | Ty::Param(..) => unreachable!(),
         }
     }
     /// Bytes of a `t` in an array, as C text.
@@ -1446,13 +1664,14 @@ impl<'a> C<'a> {
         if t.small() { self.fit(&v, &e.ty, e.rg, t, self.ln(e.sp.line)) } else { v }
     }
     /// `old op r`, where `old` is stored as a `t`.
-    fn update(&mut self, op: Op, t: &Ty, old: &str, r: &Expr, line: usize) -> String {
+    /// `old op= r` of a place of type `t` that holds `lr` (src/loop_ranges.rs)
+    fn update(&mut self, op: Op, t: &Ty, old: &str, r: &Expr, line: usize, lr: Rg) -> String {
         let v = self.expr(r);
         // `+= x` of a small type is computed as a long when x is one
         let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
-        let (rl, rr) = if self.unchecked.contains(&(r as *const Expr)) { ((0, 0), (0, 0)) } else { (t.rg(), r.rg) };
+        let (rl, rr) = if self.unchecked.contains(&(r as *const Expr)) { ((0, 0), (0, 0)) } else { (lr, r.rg) };
         let x = self.arith(op, &ty, old, &v, rl, rr, line);
-        if t.small() { self.fit(&x, &ty, op_range(op, &ty, t.rg(), r.rg), t, line) } else { x }
+        if t.small() { self.fit(&x, &ty, op_range(op, &ty, lr, r.rg), t, line) } else { x }
     }
     fn arith(&mut self, op: Op, ty: &Ty, l: &str, r: &str, rl: Rg, rr: Rg, line: usize) -> String {
         if overflows(op, ty, rl, rr) {
@@ -1539,9 +1758,20 @@ impl<'a> C<'a> {
     fn map_ty(&self, t: &Ty) -> String {
         if self.boxed(t) { format!("{} *", self.ty(t)) } else { self.ty(t) }
     }
-    fn map_put(&mut self, m: &str, key: &str, t: &Ty, v: &str) {
+    /// `boxit` for a value of `map`, whose boxes `delete` gives back
+    fn boxit_in(&mut self, map: &Ty, t: &Ty, v: &str, keep: Option<Target>) -> String {
+        let n = self.p.deletes_boxes(map);
+        if n == 0 {
+            return self.boxit(t, v, keep);
+        }
+        self.n += 1;
+        let (ty, b) = (self.ty(t), format!("t{}", self.n));
+        self.line(format!("{ty} *{b} = tn_del_box({}, {n}); *{b} = {v};", keep.map_or("0".into(), |k| k.to_string())));
+        b
+    }
+    fn map_put(&mut self, map: &Ty, m: &str, key: &str, t: &Ty, v: &str) {
         let ty = self.map_ty(t);
-        let v = if self.boxed(t) { self.boxit(t, v, None) } else { v.into() };
+        let v = if self.boxed(t) { self.boxit_in(map, t, v, None) } else { v.into() };
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
     }
     /// A value struct where it is stored, as a C path (`((S_T *)d3)[i].f0`), so that reading a field of it reads
@@ -1556,10 +1786,46 @@ impl<'a> C<'a> {
                 if self.p.value(&x.ty).is_some() {
                     return self.vpath(x).map(|p| format!("{p}.{f}"));
                 }
-                let x = self.expr(x);
+                let x = self.object(x);
                 Some(format!("{x}->{f}"))
             }
             _ => None,
+        }
+    }
+    /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
+    fn object(&mut self, x: &Expr) -> String {
+        let v = self.expr(x);
+        match x.ty {
+            Ty::Struct(i) if self.p.structs[i].del => {
+                let (n, off, ln) = (self.p.structs[i].name.clone(), self.p.mark_at(i, true).unwrap(), self.ln(x.sp.line));
+                self.tmp(&x.ty, format!("(S_{n} *)tn_live({v}, {off}, {ln})"))
+            }
+            _ => v,
+        }
+    }
+    /// A region that frees what it made begins, after its `tn_mark`: gives the code for its rounds and its end, for a
+    /// program with `delete` (else empty).
+    pub(crate) fn region(&mut self) -> (String, String) {
+        if !self.p.has_delete() {
+            return Default::default();
+        }
+        self.n += 1;
+        let n = self.n;
+        self.line(format!("int64_t dr{n} = tn_del_in();"));
+        (format!(" tn_del_round(dr{n});"), format!(" tn_del_out(dr{n});"))
+    }
+    /// The region of a loop, until `leave`
+    fn loop_region(&mut self) -> (String, String) {
+        let (round, out) = self.region();
+        if !out.is_empty() {
+            self.regions.push(out.clone());
+        }
+        (round, out)
+    }
+    /// Before a `return` of a function without a region of its own: ends those of the loops around it
+    fn leave_regions(&mut self) {
+        if let Some(out) = self.regions.first() {
+            self.line(out.trim_start().to_string());
         }
     }
     /// A place that C can assign to: a variable, a field, an item. Bounds checks come first.
@@ -1575,7 +1841,7 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(si) = x.ty else { unreachable!() };
                 let f = self.fld(si, *i);
-                let x = self.expr(x);
+                let x = self.object(x);
                 format!("{x}->{f}")
             }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
@@ -1644,7 +1910,7 @@ impl<'a> C<'a> {
         let k = &self.keep;
         let mut recursive = false;
         k.takes && !k.loops.is_empty() && f.ret_ty == Ty::Void && !self.facts.tidy[me]
-            && !self.facts.objc(me) && matches!(self.facts.back(me), fast::Back::No)
+            && !self.facts.objc(me) && self.facts.back(me).none()
             && k.stores.is_empty() && k.reuse.is_empty() && k.outs.is_empty() && k.made.is_empty()
             && k.discard.is_empty() && k.drops.is_empty() && walk(&f.body, self, me, &mut recursive) && recursive
     }
@@ -1695,7 +1961,8 @@ impl<'a> C<'a> {
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (String, String) {
         if self.graph.as_ref().is_some_and(|g| g.at == s as *const Stmt as usize) {
             self.line("tn_side parent; tn_side_enter(&parent); char *round_mark = tn_mark();".into());
-            return ("tn_release(round_mark);".into(), "tn_side_exit(&parent);".into());
+            let (round, out) = self.loop_region();
+            return (format!("tn_release(round_mark);{round}"), format!("tn_side_exit(&parent);{out}"));
         }
         if self.call_arenas { return (String::new(), String::new()); }
         let side = self.keep.of_loop(s);
@@ -1709,11 +1976,19 @@ impl<'a> C<'a> {
                 return (String::new(), String::new());
             }
         }
-        if side.is_none() && !self.facts.cleans(cond, body) {
+        let split = matches!(&s.k, SK::Each(_, _, a, ..) if own::lazy_split(a));
+        if side.is_none() && !self.facts.cleans_making(cond, body, split) {
             return (inner, String::new());
         }
         self.n += 1;
         let n = self.n;
+        // a loop that takes Objective-C objects: an autorelease pool in the region around it, drained every 64 rounds
+        let pool = if self.facts.objc_body(cond, body) {
+            self.line(format!("void *op{n} = tn_objc_loop(); int64_t oc{n} = 0;"));
+            format!(" tn_objc_round(op{n}, &oc{n});")
+        } else {
+            String::new()
+        };
         let exit = match side {
             Some(k) => {
                 self.line(match (self.keep.over.contains(&k), self.keep.reuse.contains(&k)) {
@@ -1727,11 +2002,11 @@ impl<'a> C<'a> {
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
-        // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
-        let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
+        let (round, out) = self.loop_region();
+        let exit = exit + &out;
         match side {
-            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{inner}{pool}"), exit),
-            _ => (format!("tn_release(m{n});{inner}{pool}"), exit),
+            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n});{round} tn_side_round(&sv{k});{inner}{pool}"), exit),
+            _ => (format!("tn_release(m{n});{round}{inner}{pool}"), exit),
         }
     }
     /// Before a `return` inside keep loops: they leave their side arenas, after a returned text is copied below
@@ -1752,8 +2027,11 @@ impl<'a> C<'a> {
     }
     /// After a loop, with the second string of `cleaner`
     fn leave(&mut self, exit: String) {
-        if !exit.is_empty() {
+        if exit.contains("tn_side_exit") {
             self.sides.pop();
+        }
+        if exit.contains("tn_del_out") {
+            self.regions.pop();
         }
         self.line(exit);
     }
@@ -1768,8 +2046,9 @@ impl<'a> C<'a> {
         match keep {
             // an object gets a reference of the older arena (spec/modules/objc.md)
             Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, {t})")),
+            Some(t) if ty.counted() => self.tmp(ty, format!("tn_keep_handle({v}, {t})")),
             Some(t) if *ty == Ty::Str => {
-                let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
+                let f = self.keep.text(t);
                 self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
             }
             _ => v,
@@ -1779,7 +2058,12 @@ impl<'a> C<'a> {
     fn drop_old(&mut self, s: &Stmt, keep: Option<Target>, old: &str) {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
             let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
-            self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_in({t}, (void *)({old}), D); }}", d.join(", ")));
+            let call = match t {
+                // in a function that took the caller's arena: only when the caller lets it
+                Target::Outer => format!("tn_drop_ks(ks, ksd, (void *)({old}), D)"),
+                _ => format!("tn_drop_in({t}, (void *)({old}), D)"),
+            };
+            self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
         }
     }
     /// The shape of what a map store frees, as C, or 0
@@ -1809,14 +2093,14 @@ impl<'a> C<'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
-        if e.ty == Ty::Obj {
+        if e.ty == Ty::Obj || e.ty.counted() {
             return self.keep_str(v, &e.ty, Some(t));
         }
         if e.ty != Ty::Str {
             return v;
         }
         // in a loop that frees, a kept text is a copy of its own unless it is a literal
-        let f = if self.keep.frees(t) && !matches!(e.k, EK::Str(_)) { "tn_keep_new" } else { "tn_keep_str" };
+        let f = if matches!(e.k, EK::Str(_)) { "tn_keep_str" } else { self.keep.text(t) };
         self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
     }
 
@@ -1913,28 +2197,40 @@ impl<'a> C<'a> {
                         let kv = self.expr(k);
                         let key = self.key(&k.ty, &kv);
                         let Some(op) = op else {
+                            self.undeleted(&a.ty, &m, self.ln(l.sp.line));
                             self.found = None;
                             let rv = match (var(a), var(k)) {
                                 (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
                                 _ => self.value(r, pt, keep),
                             };
+                            let drops = (keep == Some(Target::Outer)).then(|| self.keep.of_drop(s)).flatten();
+                            if let Some(d) = drops {
+                                let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+                                // the value it replaces, freed when the caller lets it (`drop_old`): never through `get`'s place
+                                self.found = None;
+                                let ty = self.map_ty(pt);
+                                let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, keep) } else { rv };
+                                self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, ks, ksd, D) = {rv}; }}", d.join(", ")));
+                                return;
+                            }
                             if let Some((_, _, p)) = self.found.take() {
                                 // `get` found the place of the value, and nothing changed the map since
                                 self.line(format!("if ({p}) *{p} = {rv}; else"));
                             }
                             match keep {
-                                Some(t) if self.keep.frees(t) => {
+                                // the arena of the caller frees only when the caller lets it: tn_drop_ks above
+                                Some(t) if self.keep.frees(t) && t != Target::Outer => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
                                     self.line(format!("*({ty} *)tn_map_put_drop({m}, {key}, {t}, {d}) = {rv};"));
                                 }
                                 Some(t) => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
                                     self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, {t}) = {rv};"));
                                 }
-                                None => self.map_put(&m, &key, pt, &rv),
+                                None => self.map_put(&a.ty, &m, &key, pt, &rv),
                             }
                             return;
                         };
@@ -1943,13 +2239,13 @@ impl<'a> C<'a> {
                         let p = format!("t{}", self.n);
                         self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
                         let old = self.tmp(&l.ty, format!("{}*{p}", if self.boxed(pt) { "*" } else { "" }));
-                        let v = self.update(*op, pt, &old, r, ln);
+                        let v = self.update(*op, pt, &old, r, ln, pt.rg());
                         let v = self.keep_str(v, pt, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
-                        let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
+                        let v = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &v, keep) } else { v };
                         self.drop_old(s, keep, &format!("*(void **){p}"));
                         self.line(format!("*{p} = {v};"));
                         return;
@@ -1961,7 +2257,7 @@ impl<'a> C<'a> {
                             let p = format!("(({} *){d})[{iv}]", self.item_ty(pt));
                             let v = if let Some(op) = op {
                                 let old = self.tmp(&l.ty, p.clone());
-                                let v = self.update(*op, pt, &old, r, ln);
+                                let v = self.update(*op, pt, &old, r, ln, pt.rg());
                                 self.keep_str(v, pt, keep)
                             } else {
                                 self.value(r, pt, keep)
@@ -1975,7 +2271,7 @@ impl<'a> C<'a> {
                         if let Some(op) = op {
                             let p = self.item_at(&av, &iv, pt, ln);
                             let old = self.tmp(&l.ty, p.clone());
-                            let v = self.update(*op, pt, &old, r, ln);
+                            let v = self.update(*op, pt, &old, r, ln, pt.rg());
                             let v = self.keep_str(v, pt, keep);
                             let p = if r.is_simple() { p } else { self.item_at(&av, &iv, pt, ln) };
                             self.drop_old(s, keep, &p);
@@ -2004,7 +2300,7 @@ impl<'a> C<'a> {
                             self.line(format!("{place} = {v};"));
                             return;
                         }
-                        self.update(*op, pt, &old, r, ln)
+                        self.update(*op, pt, &old, r, ln, l.rg)
                     }
                     None => self.value(r, pt, keep),
                 };
@@ -2016,8 +2312,9 @@ impl<'a> C<'a> {
                 // apart from its writes, with exactly the target chosen by own.rs.
                 let Target::OuterOr(k) = self.keep.calls[&(e as *const Expr)] else { unreachable!() };
                 self.line(format!("{{ tn_side sv{k}; tn_side_enter(&sv{k}); char *mark = tn_mark();"));
+                let out = self.region().1;
                 self.expr(e);
-                self.line(format!("tn_release(mark); tn_side_exit(&sv{k}); }}"));
+                self.line(format!("tn_release(mark);{out} tn_side_exit(&sv{k}); }}"));
             }
             SK::Expr(e) => {
                 self.expr(e);
@@ -2174,14 +2471,21 @@ impl<'a> C<'a> {
                     let v = self.leave_sides(s, Some((&e.ty, v))).unwrap();
                     if self.tidy.is_some() {
                         let v = self.tmp(&e.ty, v);
-                        self.line(format!("tn_release(mark); return {v};"));
+                        self.line(format!("tn_release(mark);{} return {v};", self.region_out));
+                    } else if self.regions.is_empty() {
+                        self.line(format!("return {v};"));
                     } else {
+                        let v = self.tmp(&e.ty, v);
+                        self.leave_regions();
                         self.line(format!("return {v};"));
                     }
                 }
                 None => {
                     self.leave_sides(s, None);
-                    self.line(if self.tidy.is_some() { "{ tn_release(mark); return; }" } else { "return;" }.into());
+                    if self.tidy.is_none() {
+                        self.leave_regions();
+                    }
+                    self.line(if self.tidy.is_some() { format!("{{ tn_release(mark);{} return; }}", self.region_out) } else { "return;".into() });
                 }
             },
             SK::Break if self.in_switch => {
@@ -2507,17 +2811,19 @@ impl<'a> C<'a> {
                 let to = self.keep_to.take();
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let vs: Vec<(String, String)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
+                let del = self.p.deletes_data(&e.ty);
                 let m = match to {
+                    _ if del.is_some() => self.tmp(&e.ty, format!("tn_del_map_new({}, {}, {})", to.map_or("0".into(), |t| t.to_string()), vs.len(), del.unwrap())),
                     Some(t) if vs.is_empty() => self.tmp(&e.ty, format!("tn_map_new_in({t})")),
                     Some(t) => self.tmp(&e.ty, format!("(tn_use({t}), tn_map_new({}))", vs.len())),
                     None => self.tmp(&e.ty, format!("tn_map_new({})", vs.len())),
                 };
-                if let Some(t) = to.filter(|_| !vs.is_empty()) {
+                if let Some(t) = to.filter(|_| del.is_none() && !vs.is_empty()) {
                     self.line(format!("tn_unuse({t});"));
                 }
                 for (k, x) in vs {
                     let key = self.key(kt, &k);
-                    self.map_put(&m, &key, vt, &x);
+                    self.map_put(&e.ty, &m, &key, vt, &x);
                 }
                 m
             }
@@ -2590,7 +2896,7 @@ impl<'a> C<'a> {
                 let dot = if self.p.value(&x.ty).is_some() { "." } else { "->" };
                 let Ty::Struct(si) = x.ty else { unreachable!() };
                 let f = self.fld(si, *i);
-                let x = self.expr(x);
+                let x = self.object(x);
                 self.tmp(&e.ty, format!("{x}{dot}{f}"))
             }
             EK::Array(v) => {
@@ -2600,7 +2906,7 @@ impl<'a> C<'a> {
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
                     // not in a loop that frees them one by one
-                    Ty::Struct(si) if !self.graph.as_ref().is_some_and(|g| g.types.contains(t.as_ref())) && v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
+                    Ty::Struct(si) if !self.p.structs[*si].del && !self.graph.as_ref().is_some_and(|g| g.types.contains(t.as_ref())) && v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
                         let n = &self.p.structs[*si].name;
                         Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }
@@ -2618,6 +2924,10 @@ impl<'a> C<'a> {
                     .collect();
                 let ct = self.item_ty(t);
                 let a = match to {
+                    _ if self.p.deletes_data(&e.ty).is_some() => {
+                        let to = to.map_or("0".into(), |t| t.to_string());
+                        self.tmp(&e.ty, format!("tn_del_arr_new({to}, {}, {}, {}, {ln})", vs.len(), self.size(t), self.p.deletes_data(&e.ty).unwrap()))
+                    }
                     Some(k) => self.tmp(&e.ty, format!("tn_arr_new_in({k}, {}, {}, {ln})", vs.len(), self.size(t))),
                     None => self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), self.size(t))),
                 };
@@ -2631,7 +2941,15 @@ impl<'a> C<'a> {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
                 self.keep_to = None;
                 self.slot = None;
-                let vs: Vec<String> = inits.iter().map(|i| format!(".{} = {}", self.fld(si, i.idx), self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
+                let mut vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
+                if self.lanes(si).is_some() {
+                    // a vector has no names for designated initializers: the lanes in order
+                    vs.sort_by_key(|v| v.0);
+                    assert!(vs.len() == self.p.structs[si].tys.len());
+                    let vs: Vec<&str> = vs.iter().map(|v| v.1.as_str()).collect();
+                    return self.inline(&e.ty, format!("(S_{}){{ {} }}", self.p.structs[si].name, vs.join(", ")));
+                }
+                let vs: Vec<String> = vs.iter().map(|(i, v)| format!(".{} = {v}", self.fld(si, *i))).collect();
                 self.inline(&e.ty, format!("(S_{}){{ {} }}", self.p.structs[si].name, vs.join(", ")))
             }
             EK::Struct(_, inits) => {
@@ -2644,7 +2962,11 @@ impl<'a> C<'a> {
                 } else {
                     to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "))
                 };
-                let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
+                let del = self.p.mark_at(si, true).map(|off| {
+                    let side = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) { "tn_sides".into() } else { to.map_or("0".to_string(), |k| k.side()) };
+                    format!("tn_del_new({side}, {off}, {si})")
+                });
+                let s = self.tmp(&e.ty, slot.or(del).unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
                     self.line(format!("{s}->{} = {v};", self.fld(si, i)));
                 }
@@ -2663,6 +2985,13 @@ impl<'a> C<'a> {
                 let to = self.keep_to.take();
                 let tys = &self.p.enums[*i].variants[*v].tys;
                 let vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.value(x, t, to)).collect();
+                if self.p.boxed_in(*i, *v) {
+                    // the box behind the fields of the struct (src/delete.rs)
+                    let Ty::Struct(si) = tys[0] else { unreachable!() };
+                    let off = self.p.mark_at(si, true).unwrap();
+                    let side = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) { "tn_sides".into() } else { to.map_or("0".to_string(), |k| k.side()) };
+                    return self.tmp(&e.ty, format!("tn_some({side}, {}, {off})", vs[0]));
+                }
                 let alloc = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) {
                     "tn_alloc_in(tn_sides, ".to_string()
                 } else {
@@ -2695,6 +3024,9 @@ impl<'a> C<'a> {
                 if let Some(v) = self.in_place(*f, args) {
                     return v;
                 }
+                if let Some(v) = self.simd_items(*f, args) {
+                    return v;
+                }
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
                 if let Some(x) = &self.p.funcs[*f].ext {
                     // a number out of range for C is reported where the call is; the check in fn{f} is then left out
@@ -2712,9 +3044,10 @@ impl<'a> C<'a> {
                 if let Some(t) = self.keep.of_call(e) {
                     // the arena for what the function stores into older data (Facts::pkeep); it takes it first
                     if self.call_arenas && *f == self.next.0 {
-                        self.line("tn_ks = ks;".into());
+                        self.line("tn_ks = ks; tn_ksd = 0;".into());
                     } else {
-                        self.line(format!("tn_ks = {t};"));
+                        let d = self.keep.lets_drop(e) as i32;
+                        self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }
                 }
                 if e.ty == Ty::Void {
@@ -2737,6 +3070,13 @@ impl<'a> C<'a> {
             // the copy of a value struct (values::copies): C copies it anyway
             EK::Call(_, _, args, Callee::Builtin(B::Copy)) if self.p.is_value(&e.ty) => self.expr(&args[0]),
             EK::Call(_, _, args, Callee::Builtin(b)) => {
+                if let (B::Len, Some(EK::Call(_, _, sa, Callee::Builtin(B::Split)))) = (b, args.first().map(|x| &x.k)) {
+                    // `len(split(s, sep))` counts the separators (tn_split_count): no piece is made
+                    let x = self.expr(&sa[0]);
+                    let x = self.tmp(&Ty::Str, x);
+                    let sep = self.expr(&sa[1]);
+                    return self.inline(&e.ty, format!("(int32_t)tn_split_count({x}, {sep}, {})", self.ln(args[0].sp.line)));
+                }
                 if *b == B::Sum {
                     if let Some(v) = self.with_pure_fun(*b, &args[0], None, &e.ty, ln) {
                         return v;
@@ -2752,6 +3092,7 @@ impl<'a> C<'a> {
                     let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                     let x = self.expr(&args[0]);
                     let v = self.kept(&args[1], t, k);
+                    self.undeleted(&args[0].ty, &x, ln);
                     let grow = format!("tn_grow_in({x}, {}, {k});", self.size(t));
                     let grow = if self.call_arenas {
                         let Target::OuterOr(n) = k else { unreachable!() };
@@ -2772,11 +3113,13 @@ impl<'a> C<'a> {
                             _ => format!("tn_case_own({}, {})", a[0], (*b == B::Upper) as i32),
                         };
                     }
+                    if *b == B::Split {
+                        // its pages go back while the pieces are made (tn_split_drop)
+                        return self.atom(&e.ty, &format!("tn_split_drop({}, {}, {ln})", a[0], a[1]));
+                    }
                     let r = self.builtin(*b, args, &a, &e.ty, ln);
                     let r = self.atom(&e.ty, &r);
-                    if *b == B::Split {
-                        self.line(format!("tn_drop_text({});", a[0]));
-                    } else {
+                    {
                         self.line(format!("if ({r} != {}) tn_drop_text({});", a[0], a[0]));
                     }
                     return r;
@@ -2787,16 +3130,186 @@ impl<'a> C<'a> {
                 if let Ty::Map(k, _) = &args[0].ty {
                     let (shape, name) = if d.is_empty() { (String::new(), "0") } else { (format!("static const int32_t D[] = {{ {} }}; ", d.join(", ")), "D") };
                     let key = self.key(k, &a[1]);
+                    if t == Target::Outer {
+                        // in a function that took the caller's arena: only when the caller lets it
+                        self.line(format!("{{ {shape}tn_map_del_ks({}, {key}, ks, ksd, {name}); }}", a[0]));
+                        return String::new();
+                    }
                     self.line(format!("{{ {shape}tn_map_del_drop({}, {key}, {t}, {name}); }}", a[0]));
                     return String::new();
                 }
                 let v = self.builtin(*b, args, &a, &e.ty, ln);
                 let v = self.tmp(&e.ty, v);
-                self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_in({t}, (void *)({v}), D); }}", d.join(", ")));
+                let call = match t {
+                    // in a function that took the caller's arena: only when the caller lets it
+                    Target::Outer => format!("tn_drop_ks(ks, ksd, (void *)({v}), D)"),
+                    _ => format!("tn_drop_in({t}, (void *)({v}), D)"),
+                };
+                self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
                 v
             }
             EK::Call(..) => unreachable!(),
         }
+    }
+
+    /// `simd.f64x4_load(a, i)` and `simd.f64x4_store(v, a, i)` of the simd module: one check for all items, then
+    /// the lanes at once. Out of range, the error is the one of the module's code: of the first item that is not
+    /// there, on the line of its index.
+    fn simd_items(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let func = &self.p.funcs[f];
+        if self.p.std_at(func.sp) != Some("simd") {
+            return None;
+        }
+        if func.name.ends_with("_shuffle") {
+            return self.simd_shuffle(f, args);
+        }
+        if func.name == "[]" {
+            return self.simd_lane(f, args);
+        }
+        if let Some(v) = self.simd_lanewise(f, args) {
+            return Some(v);
+        }
+        let store = func.name.ends_with("_store");
+        if !store && !func.name.ends_with("_load") {
+            return None;
+        }
+        let si = self.p.value(if store { &args[0].ty } else { &func.ret_ty })?;
+        let (t, n) = self.lanes(si)?;
+        let t = if t == "uint8_t" { "tn_u8" } else { t }; // as arrays of u8 hold their items
+        let mut lines = vec![];
+        crate::lint::walk(&func.body, &mut |x| {
+            if let crate::lint::Node::Expr(e) = x {
+                if matches!(e.k, EK::Index(..)) {
+                    lines.push(self.ln(e.sp.line));
+                }
+            }
+        });
+        assert!(lines.len() == n);
+        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        let (a, i) = if store { (&vs[1], &vs[2]) } else { (&vs[0], &vs[1]) };
+        self.n += 1;
+        let k = self.n;
+        let ls: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        self.line(format!("int64_t i{k} = (int64_t){i};"));
+        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t){a}->len || {a}->len - i{k} < {n}, 0)) {{ static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {a}->len ? 0 : {a}->len - i{k}; tn_panic(1, L[k], i{k} + k, {a}->len); }}", ls.join(", ")));
+        // lane by lane, as items of their type: a store then changes no length or address that clang must read again
+        let name = &self.p.structs[si].name;
+        if store {
+            let ls: String = (0..n).map(|j| format!(" p[{j}] = {}.s{j:x};", vs[0])).collect();
+            self.line(format!("{{ {t} *p = ({t} *){a}->p + i{k};{ls} }}"));
+            return Some(String::new());
+        }
+        let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
+        self.line(format!("{t} *p{k} = ({t} *){a}->p + i{k};"));
+        Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
+    }
+
+    /// An operator of the simd module that does one thing in each lane, `T { a: x.a+y.a, ... }` or with a number in
+    /// all lanes, `x.a*y`: one operation of the vector type of C, which clang otherwise does not always find again
+    /// in the lanes (mandelbrot with f64x4: 4.5 against 2.5 s). Only of floats, whose operations stop nothing.
+    fn simd_lanewise(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let func = &self.p.funcs[f];
+        let si = self.p.value(&func.ret_ty)?;
+        let (t, n) = self.lanes(si)?;
+        if t != "double" && t != "float" {
+            return None;
+        }
+        let [Stmt { k: SK::Return(Some(Expr { k: EK::Struct(_, inits), .. })), .. }] = &func.body[..] else { return None };
+        if inits.len() != n {
+            return None;
+        }
+        // an operand of lane i: parameter p, its lane i or the whole number
+        let side = |e: &Expr, i: usize| -> Option<(usize, bool)> {
+            match &e.k {
+                EK::Field(x, _, _, k) if *k == i => match x.k { EK::Var(_, p) if p < func.nparams => Some((p, true)), _ => None },
+                EK::Var(_, p) if *p < func.nparams && self.p.value(&e.ty).is_none() => Some((*p, false)),
+                _ => None,
+            }
+        };
+        let mut form: Option<(Option<Op>, (usize, bool), Option<(usize, bool)>)> = None;
+        for (i, init) in inits.iter().enumerate() {
+            if init.idx != i {
+                return None;
+            }
+            let this = match &init.val.k {
+                EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), x, y) => (Some(*op), side(x, i)?, Some(side(y, i)?)),
+                EK::Neg(x) => (None, side(x, i)?, None),
+                _ => return None,
+            };
+            if !this.1 .1 && !this.2.is_some_and(|y| y.1) {
+                return None; // no lane on either side
+            }
+            match &form {
+                None => form = Some(this),
+                Some(f0) if *f0 == this => {}
+                _ => return None,
+            }
+        }
+        let (op, x, y) = form?;
+        let vs: Vec<String> = args.iter().map(|a| { let v = self.expr(a); self.atom(&a.ty, &v) }).collect();
+        // gcc has a struct (see the typedefs): the same lane by lane
+        let lane = |(p, l): (usize, bool), i: usize| if l { format!("{}.s{i:x}", vs[p]) } else { vs[p].clone() };
+        let name = &self.p.structs[si].name;
+        let (v, by_lane) = match (op, y) {
+            (None, _) => (format!("(-{})", vs[x.0]), (0..n).map(|i| format!("-{}", lane(x, i))).collect::<Vec<_>>()),
+            (Some(op), Some(y)) => {
+                let o = match op { Op::Add => "+", Op::Sub => "-", Op::Mul => "*", _ => "/" };
+                (format!("({} {o} {})", vs[x.0], vs[y.0]), (0..n).map(|i| format!("{} {o} {}", lane(x, i), lane(y, i))).collect())
+            }
+            _ => return None,
+        };
+        Some(format!("TN_LANEWISE({v}, ((S_{name}){{ {} }}))", by_lane.join(", ")))
+    }
+
+    /// `shuffle(v, idx)` of simd.u8x16: one table lookup (`tbl` on ARM64). An index past 15 is the error of the
+    /// module's code, `_u8x16_lane`: of the first such lane.
+    /// The line of the error of a lane past the end: the index in `_T_lane` of the module, which `v[i]` calls.
+    fn lane_line(&self, f: usize, t: &str) -> Option<usize> {
+        let want = format!("_{t}_lane");
+        let lane = self.p.funcs.iter().find(|g| g.name == want && self.p.std_at(g.sp) == self.p.std_at(self.p.funcs[f].sp))?;
+        let mut line = None;
+        crate::lint::walk(&lane.body, &mut |x| {
+            if let crate::lint::Node::Expr(e) = x {
+                if matches!(e.k, EK::Index(..)) {
+                    line.get_or_insert(e.sp.line);
+                }
+            }
+        });
+        Some(self.ln(line?))
+    }
+
+    /// `v[i]` of a vector: one read of the lane, with the error of `_T_lane` when i is not a lane.
+    fn simd_lane(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let si = self.p.value(&args[0].ty)?;
+        let (t, n) = self.lanes(si)?;
+        let short = self.p.structs[si].name.rsplit('_').next()?.to_string();
+        let line = self.lane_line(f, &short)?;
+        let ret = self.ty(&self.p.funcs[f].ret_ty);
+        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        self.n += 1;
+        let k = self.n;
+        self.line(format!("{ret} r{k}; if (__builtin_expect((uint64_t)(int64_t){i} >= {n}, 0)) tn_panic(1, {line}, {i}, {n});", i = vs[1]));
+        // a struct of gcc has no []: the lanes as an array
+        self.line(format!("#if defined(__clang__)\nr{k} = ({ret}){v}[{i}];\n#else\n{{ {t} a[{n}]; memcpy(a, &{v}, sizeof a); r{k} = ({ret})a[{i}]; }}\n#endif", v = vs[0], i = vs[1]));
+        Some(format!("r{k}"))
+    }
+
+    fn simd_shuffle(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let si = self.p.value(&args[0].ty)?;
+        if self.lanes(si) != Some(("uint8_t", 16)) {
+            return None;
+        }
+        let name = &self.p.structs[si].name;
+        let line = self.lane_line(f, "u8x16")?;
+        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        self.n += 1;
+        let k = self.n;
+        // the first lane past 15 stops it, as `v[idx.a]`, `v[idx.b]`... of the module would
+        let bad = format!("{{ uint8_t b[16]; memcpy(b, &k, 16); int j = 0; while (b[j] <= 15) j++; tn_panic(1, {line}, b[j], 16); }}");
+        self.line(format!("S_{name} r{k};\n#if defined(__aarch64__) && defined(__clang__)\n{{ S_{name} k = {}; if (__builtin_expect(__builtin_reduce_max(k) > 15, 0)) {bad} __asm__(\"tbl %0.16b, {{%1.16b}}, %2.16b\" : \"=w\"(r{k}) : \"w\"({}), \"w\"(k)); }}", vs[1], vs[0]));
+        // a struct of gcc has no []: the lanes as bytes
+        self.line(format!("#else\n{{ S_{name} k = {}; uint8_t v[16], b[16], r[16]; memcpy(v, &{}, 16); memcpy(b, &k, 16); for (int j = 0; j < 16; j++) if (__builtin_expect(b[j] > 15, 0)) {bad} for (int j = 0; j < 16; j++) r[j] = v[b[j]]; memcpy(&r{k}, r, 16); }}\n#endif", vs[1], vs[0]));
+        Some(format!("r{k}"))
     }
 
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs), on a value struct: C
@@ -2951,6 +3464,12 @@ impl<'a> C<'a> {
         o
     }
 
+    /// Before something is added to `x`, an array or map of type `t`: was it deleted?
+    fn undeleted(&mut self, t: &Ty, x: &str, ln: usize) {
+        if self.p.deletes_data(t).is_some() {
+            self.line(format!("tn_del_alive({x}, {}, {ln});", matches!(t, Ty::Map(..)) as i32));
+        }
+    }
     /// Add `v` to the end of `x`, an array of `t`.
     fn push(&mut self, x: &str, t: &Ty, v: &str) {
         self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow({x}, {});", self.size(t)));
@@ -3009,6 +3528,7 @@ impl<'a> C<'a> {
             B::Push => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
+                self.undeleted(&args[0].ty, &a[0], ln);
                 self.push(&a[0], t, &v);
                 return String::new();
             }
@@ -3066,6 +3586,7 @@ impl<'a> C<'a> {
             B::Insert => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[2], &args[2].ty, args[2].rg, t, args[2].sp.line) } else { a[2].clone() };
+                self.undeleted(&args[0].ty, &a[0], ln);
                 self.line(format!("*({} *)tn_insert({}, {}, {}, {ln}) = {v};", self.item_ty(t), a[0], a[1], self.size(t)));
                 return String::new();
             }
@@ -3080,6 +3601,20 @@ impl<'a> C<'a> {
             B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
             B::Args => "tn_args()".into(),
+            B::Delete if self.p.deletes_data(&args[0].ty).is_some() => {
+                let kind = self.p.deletes_data(&args[0].ty).unwrap();
+                self.line(match &args[0].ty {
+                    Ty::Arr(t) => format!("tn_del_arr({}, {}, {kind}, {ln});", a[0], self.size(t)),
+                    _ => format!("tn_del_map({}, {}, {kind}, {ln});", a[0], self.p.deletes_boxes(&args[0].ty)),
+                });
+                return String::new();
+            }
+            B::Delete => {
+                let (opt, si) = self.p.deletes_struct(&args[0].ty);
+                let f = if opt { "tn_del_opt" } else { "tn_del" };
+                self.line(format!("{f}({}, {}, {si}, {ln});", a[0], self.p.mark_at(si, true).unwrap()));
+                return String::new();
+            }
             B::Globals => format!("(({}) tn_globals(sizeof(S_{})))", self.ty(ty), match ty { Ty::Struct(s) => &self.p.structs[*s].name, _ => unreachable!() }),
             B::ReadInput => format!("tn_read_input({ln})"),
             B::ReadFile => format!("tn_read_file({}, {ln})", a[0]),
@@ -3175,7 +3710,10 @@ impl<'a> C<'a> {
             B::Trim => format!("tn_strip({})", a[0]),
             B::Upper | B::Lower => format!("tn_case({}, {})", a[0], (b == B::Upper) as i32),
             B::Copy => match ty {
-                Ty::Map(k, _) => format!("tn_map_copy({}, {})", a[0], key_str(k)),
+                Ty::Map(k, _) => match self.p.deletes_boxes(&args[0].ty) {
+                    0 => format!("tn_map_copy({}, {})", a[0], key_str(k)),
+                    b => format!("tn_del_boxes(tn_map_copy({}, {}), {b})", a[0], key_str(k)),
+                },
                 Ty::Arr(t) => format!("tn_arr_copy({}, {}, {ln})", a[0], self.size(t)),
                 _ => unreachable!(),
             },
@@ -3332,5 +3870,14 @@ pub fn fold_op(b: B) -> i64 {
         B::Sum => 0,
         B::Min => 1,
         _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod decl_tests {
+    #[test]
+    fn runtime_decls_skip_attributes() {
+        let rt = "TN __attribute__((noinline)) int once(int *s) {\n    return *s;\n}\nTN int two(void) { return 2; }\n";
+        assert_eq!(super::runtime_decls(rt), "TN __attribute__((noinline)) int once(int *s);\nTN int two(void);\n");
     }
 }

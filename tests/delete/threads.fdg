@@ -1,0 +1,57 @@
+// Each task and part makes and deletes its own
+//> 6000000
+//> 399960000
+struct Cell {
+	v: int
+	next: Cell?
+}
+
+fn churn(n: int) -> long {
+	var top: Cell? = none
+	var sum: long = 0
+	for i in 0..n {
+		top = Cell { v: 1, next: top }
+		if i%3!=0 {
+			if let t = top {
+				sum += t.v
+				let old = t.next
+				delete t
+				top = old
+			}
+		}
+	}
+	while true {
+		if let t = top {
+			sum += t.v
+			let old = t.next
+			delete t
+			top = old
+		} else {
+			break
+		}
+	}
+	return sum
+}
+
+fn main() {
+	let ts: [task[long]] = []
+	for i in 0..6 {
+		push(ts, spawn churn(1_000_000))
+	}
+	var all: long = 0
+	for t in ts {
+		all += wait(t)
+	}
+	print(all)
+	let out = array(8, long(0))
+	parallel for i in 0..8 {
+		var s: long = 0
+		for k in 0..10_000 {
+			let c = Cell { v: k, next: none }
+			s += c.v
+			delete c
+		}
+		out[i] = s
+	}
+	print(sum(out))
+}

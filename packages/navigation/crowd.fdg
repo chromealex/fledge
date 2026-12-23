@@ -1,0 +1,343 @@
+// Agents that move in the plane: along a way, apart from each other, around each other, in formation:
+// `use navigation/crowd`. Distances and times are in any unit you like; all values must be finite.
+// Each function reads the agents and gives a new velocity or place. For a step, first compute the new velocities of
+// all agents, then move them: then their order does not matter.
+
+value struct Vec {
+	x, y: f64
+}
+
+fn +(a, b: Vec) -> Vec {
+	return Vec { x: a.x+b.x, y: a.y+b.y }
+}
+
+fn -(a, b: Vec) -> Vec {
+	return Vec { x: a.x-b.x, y: a.y-b.y }
+}
+
+fn *(a: Vec, k: f64) -> Vec {
+	return Vec { x: a.x*k, y: a.y*k }
+}
+
+fn /(a: Vec, k: f64) -> Vec {
+	return Vec { x: a.x/k, y: a.y/k }
+}
+
+fn vec(x, y: f64) -> Vec {
+	return Vec { x: x, y: y }
+}
+
+fn dot(a, b: Vec) -> f64 {
+	return a.x*b.x+a.y*b.y
+}
+
+fn length(a: Vec) -> f64 {
+	return sqrt(dot(a, a))
+}
+
+// The same direction with length 1; the zero vector stays.
+fn unit(a: Vec) -> Vec {
+	let l = length(a)
+	if l>0.0 { return a/l }
+	return a
+}
+
+fn _cross(a, b: Vec) -> f64 {
+	return a.x*b.y-a.y*b.x
+}
+
+value struct Agent {
+	place, velocity: Vec
+	radius: f64
+	speed: f64 // the most it can reach
+	acceleration: f64 // the most it can change its velocity by, for each unit of time
+}
+
+// For each agent the others whose centers are at most `distance` away, by index in ascending order.
+fn neighbours(agents: [Agent], distance: f64) -> [[int]] {
+	let out: [[int]] = map(agents, a => [])
+	let order = range(0, len(agents))
+	sort_by(order, i => agents[i].place.x)
+	for i in 0..len(order) {
+		let a = agents[order[i]].place
+		for j in i+1..len(order) {
+			let d = agents[order[j]].place-a
+			if d.x>distance { break }
+			if dot(d, d)<=distance*distance {
+				push(out[order[i]], order[j])
+				push(out[order[j]], order[i])
+			}
+		}
+	}
+	for ids in out { sort(ids) }
+	return out
+}
+
+// ---- Along a way ----
+
+// The direction to the first corner of the way that is left, bent early towards the second one.
+fn towards(place: Vec, corners: [Vec]) -> Vec {
+	if len(corners)==0 { return vec(0.0, 0.0) }
+	let first = corners[0]-place
+	if len(corners)==1 { return unit(first) }
+	var second = corners[1]-place
+	let l = length(second)
+	if l>0.001 { second = second/l }
+	return unit(first-second*(length(first)/2.0))
+}
+
+// The velocity that follows the corners at full speed, and slows down within `slow` of the last one.
+fn follow(a: Agent, corners: [Vec], slow: f64) -> Vec {
+	var speed = a.speed
+	if (len(corners)==1||len(corners)==2)&&slow>0.0 {
+		let left = length(corners[len(corners)-1]-a.place)
+		if left<slow { speed = a.speed*(left/slow) }
+	}
+	return towards(a.place, corners)*speed
+}
+
+// ---- Apart from each other ----
+
+// Bends the wanted velocity of agent i away from those of `near` that are closer than `distance`; `strength` is how much.
+fn spread(agents: [Agent], i: int, near: [int], wish: Vec, distance, strength: f64) -> Vec {
+	if distance<=0.0||strength<=0.0 { return wish }
+	var away = vec(0.0, 0.0)
+	var n = 0.0
+	for j in near {
+		let d = agents[i].place-agents[j].place
+		let square = dot(d, d)
+		if square<=0.0||square>distance*distance { continue }
+		let l = sqrt(square)
+		let r = l/distance
+		away += d*(strength*(1.0-r*r)/l)
+		n += 1.0
+	}
+	if n==0.0 { return wish }
+	let v = wish+away/n
+	let square = dot(v, v)
+	let most = agents[i].speed*agents[i].speed
+	if square>most { return v*(most/square) }
+	return v
+}
+
+// The agent after a time: its velocity turns to the wanted one as fast as its acceleration allows, then it moves.
+fn moved(a: Agent, wish: Vec, time: f64) -> Agent {
+	var change = wish-a.velocity
+	let l = length(change)
+	let most = a.acceleration*time
+	if l>most { change = change*(most/l) }
+	var out = a
+	out.velocity = a.velocity+change
+	out.place = a.place+out.velocity*time
+	return out
+}
+
+// ---- Around each other (ORCA: optimal reciprocal collision avoidance) ----
+
+// Velocities on the left of the line (y up) are allowed.
+value struct Line {
+	point, direction: Vec
+}
+
+const _FLAT = 0.000244140625 // lines that meet at less than this angle count as parallel
+
+// The velocities of a with which it does not touch b for the time `horizon`, if b does its part. If they overlap now,
+// those that part them within `time`, the length of a step. `share` is the part that a does: 0.5 if both give way,
+// 1.0 if b does not.
+fn limit(a, b: Agent, horizon, time, share: f64) -> Line {
+	let place = b.place-a.place
+	let velocity = a.velocity-b.velocity
+	let square = dot(place, place)
+	let r = a.radius+b.radius
+	if square<=r*r { return _limit(a, velocity-place*(1.0/time), r*(1.0/time), share) }
+	let rate = 1.0/horizon
+	let w = velocity-place*rate
+	let along = dot(w, place)
+	if along<0.0&&along*along>r*r*dot(w, w) { return _limit(a, w, r*rate, share) }
+	let leg = sqrt(square-r*r)
+	var d = vec(0.0, 0.0)
+	if _cross(place, w)>0.0 {
+		d = vec(place.x*leg-place.y*r, place.x*r+place.y*leg)/square
+	} else {
+		d = vec(-(place.x*leg+place.y*r), -(-place.x*r+place.y*leg))/square
+	}
+	return Line { point: a.velocity+(d*dot(velocity, d)-velocity)*share, direction: d }
+}
+
+// Out of the circle with this radius; w is from its center.
+fn _limit(a: Agent, w: Vec, radius, share: f64) -> Line {
+	let l = length(w)
+	var n = vec(1.0, 0.0)
+	if l>0.0 { n = w/l }
+	return Line { point: a.velocity+n*(radius-l)*share, direction: vec(n.y, -n.x) }
+}
+
+// The velocity nearest to `wish`, not faster than `speed`, on the allowed side of all lines. If there is none, the one
+// that breaks them least.
+fn allowed(lines: [Line], speed: f64, wish: Vec) -> Vec {
+	var start = wish
+	if dot(wish, wish)>speed*speed { start = unit(wish)*speed }
+	let s = _solve(lines, speed, wish, false, start)
+	if s.failed==len(lines) { return s.velocity }
+	return _least(lines, s, speed)
+}
+
+value struct _Solution {
+	failed: int // the first line for which there is no solution, or the number of lines
+	velocity: Vec
+}
+
+// Nearest to `wish`, or farthest in the direction `wish`.
+fn _solve(lines: [Line], speed: f64, wish: Vec, farthest: bool, start: Vec) -> _Solution {
+	var v = start
+	for i in 0..len(lines) {
+		if _cross(lines[i].direction, lines[i].point-v)<=0.0 { continue }
+		if let next = _on_line(lines, i, speed, wish, farthest) { v = next } else { return _Solution { failed: i, velocity: v } }
+	}
+	return _Solution { failed: len(lines), velocity: v }
+}
+
+// The best velocity on line i that the lines before it allow.
+fn _on_line(lines: [Line], i: int, speed: f64, wish: Vec, farthest: bool) -> Vec? {
+	let p = lines[i].point
+	let d = lines[i].direction
+	let middle = dot(p, d)
+	let square = middle*middle+speed*speed-dot(p, p)
+	if square<0.0 { return none }
+	var low = -middle-sqrt(square)
+	var high = -middle+sqrt(square)
+	for j in 0..i {
+		let turn = _cross(d, lines[j].direction)
+		let off = _cross(lines[j].direction, p-lines[j].point)
+		if abs(turn)<=_FLAT {
+			if off<0.0 { return none }
+			continue
+		}
+		if turn>=0.0 { high = min(high, off/turn) } else { low = max(low, off/turn) }
+		if low>high { return none }
+	}
+	if !farthest { return p+d*min(max(dot(d, wish-p), low), high) }
+	if dot(wish, d)>0.0 { return p+d*high }
+	return p+d*low
+}
+
+fn _least(lines: [Line], from: _Solution, speed: f64) -> Vec {
+	var v = from.velocity
+	var broken = 0.0
+	for i in from.failed..len(lines) {
+		let a = lines[i]
+		if _cross(a.direction, a.point-v)<=broken { continue }
+		let others: [Line] = []
+		for j in 0..i {
+			let b = lines[j]
+			let turn = _cross(a.direction, b.direction)
+			var p = (a.point+b.point)*0.5
+			if abs(turn)>_FLAT {
+				p = a.point+a.direction*(_cross(b.direction, a.point-b.point)/turn)
+			} else if dot(a.direction, b.direction)>0.0 { continue }
+			push(others, Line { point: p, direction: unit(b.direction-a.direction) })
+		}
+		let out = vec(-a.direction.y, a.direction.x)
+		let s = _solve(others, speed, out, true, out*speed)
+		if s.failed==len(others) { v = s.velocity }
+		broken = _cross(a.direction, a.point-v)
+	}
+	return v
+}
+
+// The velocity for agent i nearest to the wanted one that keeps clear of `near`, all of which do the same.
+// `horizon` is how far ahead in time it looks, `time` the length of a step.
+fn avoid(agents: [Agent], i: int, near: [int], wish: Vec, horizon, time: f64) -> Vec {
+	return allowed(map(near, j => limit(agents[i], agents[j], horizon, time, 0.5)), agents[i].speed, wish)
+}
+
+// ---- In formation ----
+
+enum Shape { Line, Box, Wedge, Loose } // Loose is a box with twice the space
+
+// The place of member i of n in the formation: x to the right, y towards the back, from the middle of the front.
+fn offset(shape: Shape, i, n: int, space: f64) -> Vec {
+	if shape==Shape.Wedge { // rows of 1, 3, 5, ...
+		var row = 0
+		while (row+1)*(row+1)<=i { row++ }
+		return vec(space*f64(i-row*row-row), space*f64(row))
+	}
+	var gap = space
+	var columns = n
+	if shape!=Shape.Line {
+		columns = 0
+		while columns*columns<n { columns++ }
+	}
+	if shape==Shape.Loose { gap = space*2.0 }
+	columns = max(columns, 1)
+	let row = i/columns
+	let wide = min(columns, n-row*columns)
+	return vec(gap*f64(2*(i%columns)-(wide-1))/2.0, gap*f64(row))
+}
+
+// Where that is in the world: the middle of the front is at `place`, facing `direction` with y up. A zero
+// direction faces up.
+fn slot(place, direction, offset: Vec) -> Vec {
+	var d = unit(direction)
+	if d.x==0.0&&d.y==0.0 { d = vec(0.0, 1.0) }
+	return place+vec(d.y, -d.x)*offset.x-d*offset.y
+}
+
+// ---- Tests ----
+
+fn _agent(x, y, vx, vy: f64) -> Agent {
+	return Agent { place: vec(x, y), velocity: vec(vx, vy), radius: 0.5, speed: 2.0, acceleration: 8.0 }
+}
+
+fn _near(a: Vec, x, y: f64) -> bool {
+	return length(a-vec(x, y))<0.000001
+}
+
+test "follow a way" {
+	let a = _agent(0.0, 0.0, 0.0, 0.0)
+	assert _near(follow(a, [], 1.0), 0.0, 0.0)
+	assert _near(follow(a, [vec(4.0, 0.0)], 2.0), 2.0, 0.0)
+	assert _near(follow(a, [vec(1.0, 0.0)], 2.0), 1.0, 0.0)
+	assert towards(a.place, [vec(4.0, 0.0), vec(4.0, 4.0)]).y<0.0
+	let b = moved(a, vec(2.0, 0.0), 0.125)
+	assert _near(b.velocity, 1.0, 0.0)&&_near(b.place, 0.125, 0.0)
+}
+
+test "neighbours and spread" {
+	let agents = [_agent(0.0, 0.0, 0.0, 0.0), _agent(5.0, 0.0, 0.0, 0.0), _agent(1.0, 0.0, 0.0, 0.0), _agent(0.0, -1.0, 0.0, 0.0)]
+	let near = neighbours(agents, 1.0)
+	assert join(map(near, ids => join(map(ids, i => str(i)), ",")), " ")=="2,3  0 0"
+	let v = spread(agents, 0, near[0], vec(0.0, 0.0), 2.0, 1.0)
+	assert _near(v, -0.375, 0.375)
+	assert _near(spread(agents, 1, near[1], vec(1.0, 0.0), 2.0, 1.0), 1.0, 0.0)
+}
+
+test "two agents pass each other" {
+	let agents = [_agent(-4.0, 0.0, 0.0, 0.0), _agent(4.0, 0.1, 0.0, 0.0)]
+	let goals = [vec(4.0, 0.0), vec(-4.0, 0.1)]
+	var closest = 100.0
+	for round in 0..200 {
+		let near = neighbours(agents, 10.0)
+		let wish = map(range(0, 2), i => avoid(agents, i, near[i], follow(agents[i], [goals[i]], 1.0), 2.0, 0.05))
+		for i in 0..2 { agents[i] = moved(agents[i], wish[i], 0.05) }
+		closest = min(closest, length(agents[0].place-agents[1].place))
+	}
+	assert closest>0.99
+	assert length(agents[0].place-goals[0])<0.1&&length(agents[1].place-goals[1])<0.1
+}
+
+test "lines that cannot all be kept" {
+	let lines = [Line { point: vec(1.0, 0.0), direction: vec(0.0, -1.0) }, Line { point: vec(-1.0, 0.0), direction: vec(0.0, 1.0) }]
+	assert abs(allowed(lines, 2.0, vec(0.0, 0.0)).x)<0.000001
+	assert _near(allowed(lines[0..1], 2.0, vec(0.0, 0.0)), 1.0, 0.0)
+	assert _near(allowed([], 2.0, vec(3.0, 4.0)), 1.2, 1.6)
+}
+
+test "formations" {
+	let box = map(range(0, 5), i => offset(Shape.Box, i, 5, 2.0))
+	assert _near(box[0], -2.0, 0.0)&&_near(box[2], 2.0, 0.0)&&_near(box[3], -1.0, 2.0)
+	assert _near(offset(Shape.Line, 0, 3, 1.0), -1.0, 0.0)&&_near(offset(Shape.Wedge, 1, 4, 1.0), -1.0, 1.0)
+	assert _near(offset(Shape.Loose, 1, 4, 1.0), 1.0, 0.0)
+	assert _near(slot(vec(10.0, 10.0), vec(3.0, 0.0), vec(1.0, 2.0)), 8.0, 9.0)
+	assert _near(slot(vec(0.0, 0.0), vec(0.0, 0.0), vec(1.0, 2.0)), 1.0, -2.0)
+}

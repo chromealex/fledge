@@ -452,13 +452,13 @@ def main(a):
         show(plan, res)
     errs = general + ci_bad + [f"{k}: {e}" for k, v in res.items() for e in v]
     if check:
+        # 24.2 (the owner, 22 Dec): rows still lost no longer stop the tag; they go to 1.1 and the report names them
         ranks = subprocess.run([sys.executable, "bench/losses.py", "--require-first", "--allow-ties"], cwd=ROOT, capture_output=True, text=True)
-        if ranks.returncode:
-            errs.append("24.2: each benchmark must win or tie: " + (ranks.stdout or ranks.stderr).strip()[:600])
+        benchmarks = "every comparison wins or ties" if not ranks.returncode else (ranks.stdout or ranks.stderr).strip()[:600]
         later = [i["id"] for s in plan.get("stages", {}).values() for i in s.get("items", []) if "after" in i and not tag]
         moved = [i["id"] for s in plan.get("stages", {}).values() for i in s.get("items", []) if "deferred" in i]
         print(json.dumps({"ok": not errs, "commit": commit, "proven": sum(not v for v in res.values()) - len(moved) - len(later) if res else 0,
-                          "ci_run": ci_run, "moved": moved, "after_tag": later, "errors": errs,
+                          "ci_run": ci_run, "moved": moved, "after_tag": later, "benchmarks": benchmarks, "errors": errs,
                           "next": "publishing still needs the owner's written approval" if tag else "a tag still needs the owner's written approval; then check --tag, before anyone publishes"}, indent=1))
     elif general:
         print("\n".join(general))

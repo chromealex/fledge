@@ -9,26 +9,25 @@
 <rect x="0" y="72" width="12" height="12" rx="2" fill="#7d86b8"/><text x="18" y="82">php</text>
 <rect x="175" y="72" width="12" height="12" rx="2" fill="#b5656b"/><text x="193" y="82">ruby</text>
 <line class="ax" x1="170.0" y1="86" x2="170.0" y2="428"/><text class="m" x="170.0" y="442" text-anchor="middle">0x</text>
-<line class="ax" x1="248.4" y1="86" x2="248.4" y2="428"/><text class="m" x="248.4" y="442" text-anchor="middle">1x</text>
-<line class="ax" x1="326.8" y1="86" x2="326.8" y2="428"/><text class="m" x="326.8" y="442" text-anchor="middle">2x</text>
-<line class="ax" x1="405.1" y1="86" x2="405.1" y2="428"/><text class="m" x="405.1" y="442" text-anchor="middle">3x</text>
-<line class="ax" x1="483.5" y1="86" x2="483.5" y2="428"/><text class="m" x="483.5" y="442" text-anchor="middle">4x</text>
-<line class="ax" x1="561.9" y1="86" x2="561.9" y2="428"/><text class="m" x="561.9" y="442" text-anchor="middle">5x</text>
+<line class="ax" x1="278.9" y1="86" x2="278.9" y2="428"/><text class="m" x="278.9" y="442" text-anchor="middle">1x</text>
+<line class="ax" x1="387.9" y1="86" x2="387.9" y2="428"/><text class="m" x="387.9" y="442" text-anchor="middle">2x</text>
+<line class="ax" x1="496.8" y1="86" x2="496.8" y2="428"/><text class="m" x="496.8" y="442" text-anchor="middle">3x</text>
+<line class="ax" x1="605.7" y1="86" x2="605.7" y2="428"/><text class="m" x="605.7" y="442" text-anchor="middle">4x</text>
 <text x="160" y="143.0" text-anchor="end" font-weight="600">hello</text>
-<rect x="170" y="90" width="79.4" height="13" rx="2" fill="#f76707"/><text x="254.4" y="101" font-weight="600">7.7 us</text>
-<rect x="170" y="106" width="135.1" height="13" rx="2" fill="#c9b458"/><text x="310.1" y="117">13.1 us</text>
-<rect x="170" y="122" width="136.1" height="13" rx="2" fill="#7fa36b"/><text x="311.1" y="133">13.2 us</text>
-<rect x="170" y="138" width="90.8" height="13" rx="2" fill="#d1a3b5"/><text x="265.8" y="149">8.8 us</text>
-<rect x="170" y="154" width="78.4" height="13" rx="2" fill="#7d86b8"/><text x="253.4" y="165" font-weight="600">7.6 us</text>
-<rect x="170" y="170" width="313.5" height="13" rx="2" fill="#b5656b"/><text x="488.5" y="181">30.4 us</text>
+<rect x="170" y="90" width="113.2" height="13" rx="2" fill="#f76707"/><text x="288.2" y="101">7.9 us</text>
+<rect x="170" y="106" width="146.2" height="13" rx="2" fill="#c9b458"/><text x="321.2" y="117">10.2 us</text>
+<rect x="170" y="122" width="173.4" height="13" rx="2" fill="#7fa36b"/><text x="348.4" y="133">12.1 us</text>
+<rect x="170" y="138" width="130.4" height="13" rx="2" fill="#d1a3b5"/><text x="305.4" y="149">9.1 us</text>
+<rect x="170" y="154" width="108.9" height="13" rx="2" fill="#7d86b8"/><text x="283.9" y="165" font-weight="600">7.6 us</text>
+<rect x="170" y="170" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="181">30.7 us</text>
 <text x="160" y="253.0" text-anchor="end" font-weight="600">JSON, 10 items</text>
-<rect x="170" y="200" width="78.4" height="13" rx="2" fill="#f76707"/><text x="253.4" y="211" font-weight="600">8.8 us</text>
-<rect x="170" y="216" width="223.6" height="13" rx="2" fill="#c9b458"/><text x="398.6" y="227">25.1 us</text>
-<rect x="170" y="232" width="139.8" height="13" rx="2" fill="#7fa36b"/><text x="314.8" y="243">15.7 us</text>
-<rect x="170" y="248" width="96.2" height="13" rx="2" fill="#d1a3b5"/><text x="271.2" y="259">10.8 us</text>
-<rect x="170" y="264" width="89.1" height="13" rx="2" fill="#7d86b8"/><text x="264.1" y="275">10 us</text>
-<rect x="170" y="280" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="291">49.4 us</text>
+<rect x="170" y="200" width="108.9" height="13" rx="2" fill="#f76707"/><text x="283.9" y="211" font-weight="600">8.9 us</text>
+<rect x="170" y="216" width="237.4" height="13" rx="2" fill="#c9b458"/><text x="412.4" y="227">19.4 us</text>
+<rect x="170" y="232" width="161.6" height="13" rx="2" fill="#7fa36b"/><text x="336.6" y="243">13.2 us</text>
+<rect x="170" y="248" width="133.4" height="13" rx="2" fill="#d1a3b5"/><text x="308.4" y="259">10.9 us</text>
+<rect x="170" y="264" width="121.2" height="13" rx="2" fill="#7d86b8"/><text x="296.2" y="275">9.9 us</text>
+<rect x="170" y="280" width="436.9" height="13" rx="2" fill="#b5656b"/><text x="611.9" y="291">35.7 us</text>
 <text x="160" y="363.0" text-anchor="end" font-weight="600">hello, TLS</text>
-<rect x="170" y="310" width="78.4" height="13" rx="2" fill="#f76707"/><text x="253.4" y="321" font-weight="600">9.8 us</text>
-<text class="m" x="700" y="464" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-18, load 11</text>
+<rect x="170" y="310" width="108.9" height="13" rx="2" fill="#f76707"/><text x="283.9" y="321" font-weight="600">10 us</text>
+<text class="m" x="700" y="464" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-21, load 11</text>
 </svg>

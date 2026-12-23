@@ -568,7 +568,7 @@ fn shared(t: &Ty) -> bool {
 }
 /// The argument that a built-in changes.
 fn changes_first(b: B) -> bool {
-    matches!(b, B::Push | B::Pop | B::Sort | B::SortBy | B::Reverse | B::Remove | B::Insert)
+    matches!(b, B::Push | B::Pop | B::Sort | B::SortBy | B::Reverse | B::Remove | B::Insert | B::Delete)
 }
 
 /// What one function knows of its locals.

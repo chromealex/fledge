@@ -1,44 +1,37 @@
-// A million points {x, y, z, mass} in a vector, moved K times; see points.fdg.
+// A million points as four columns x, y, z, mass, moved K times; see points.fdg.
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <vector>
 
-struct Point { double x, y, z, mass; };
-
-static Point moved(Point p, double dt) { return { p.x + dt * p.y, p.y - dt * p.x, p.z * 0.999 + dt, p.mass }; }
-static Point weighted(Point p) { return { p.x * p.mass, p.y * p.mass, p.z * p.mass, p.mass }; }
-static Point add(Point a, Point b) { return { a.x + b.x, a.y + b.y, a.z + b.z, a.mass + b.mass }; }
-static double dist2(Point a, Point b) {
-    double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
-    return dx * dx + dy * dy + dz * dz;
-}
-
 int main(int argc, char **argv) {
     const int n = argc > 1 ? atoi(argv[1]) : 1000000, k = argc > 2 ? atoi(argv[2]) : 50;
-    std::vector<Point> pts;
-    pts.reserve(n);
+    std::vector<double> x(n), y(n), z(n), m(n);
     int64_t s = 42;
     for (int i = 0; i < n; i++) {
         s = (s * 1103515245 + 12345) % 2147483648;
-        double x = double(s % 20000) / 100.0 - 100.0;
+        x[i] = double(s % 20000) / 100.0 - 100.0;
         s = (s * 1103515245 + 12345) % 2147483648;
-        double y = double(s % 20000) / 100.0 - 100.0;
+        y[i] = double(s % 20000) / 100.0 - 100.0;
         s = (s * 1103515245 + 12345) % 2147483648;
-        pts.push_back({ x, y, double(s % 1000) / 100.0, 1.0 + double(i % 7) });
+        z[i] = double(s % 1000) / 100.0;
+        m[i] = 1.0 + double(i % 7);
     }
     int near = 0;
-    Point sum{};
+    double sx = 0, sz = 0, sm = 0;
     for (int step = 0; step < k; step++) {
-        sum = {};
-        for (auto &q : pts) {
-            Point p = moved(q, 0.01);
-            q = p;
-            sum = add(sum, weighted(p));
+        double sy = 0;
+        sx = sz = sm = 0;
+        for (int i = 0; i < n; i++) {
+            const double x2 = x[i] + 0.01 * y[i], y2 = y[i] - 0.01 * x[i], z2 = z[i] * 0.999 + 0.01;
+            x[i] = x2, y[i] = y2, z[i] = z2;
+            sx += x2 * m[i], sy += y2 * m[i], sz += z2 * m[i], sm += m[i];
         }
-        Point c{ sum.x / sum.mass, sum.y / sum.mass, sum.z / sum.mass, sum.mass };
-        for (const auto &p : pts)
-            if (dist2(p, c) < 2500.0) near++;
+        const double cx = sx / sm, cy = sy / sm, cz = sz / sm;
+        for (int i = 0; i < n; i++) {
+            const double dx = x[i] - cx, dy = y[i] - cy, dz = z[i] - cz;
+            if (dx * dx + dy * dy + dz * dz < 2500.0) near++;
+        }
     }
-    std::cout << near << " " << int(sum.x / sum.mass * 1e6) << " " << int(sum.z / sum.mass * 1e6) << "\n";
+    std::cout << near << " " << int(sx / sm * 1e6) << " " << int(sz / sm * 1e6) << "\n";
 }

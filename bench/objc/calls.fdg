@@ -1,0 +1,88 @@
+// Calls of Objective-C methods from Fledge, as calls.m makes them. Usage: calls CASE N    prints: nanoseconds answer
+use objc
+use time
+
+link "target.c"
+extern fn bench_target() -> ptr
+
+// the same shapes that tools/objc_bindgen.py writes
+extern fn msg_u64(o: objc.id, s: ptr) -> u64 = "objc_msgSend"
+extern fn msg_object(o: objc.id, s: ptr, a: objc.id) -> u64 = "objc_msgSend"
+extern fn msg_numbers(o: objc.id, s: ptr, i: long, x: f64, j: long, y: f64) -> f64 = "objc_msgSend"
+extern fn msg_ptr(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
+extern fn msg_range(o: objc.id, s: ptr) -> Range = "objc_msgSend"
+
+struct Range {
+	location: u64
+	length: u64
+}
+
+fn range_of(o: objc.id) -> Range {
+	return msg_range(o, objc.sel("range"))
+}
+
+fn none(o: objc.id, n: long) -> u64 {
+	var t = u64(0)
+	for i in 0..n {
+		t += msg_u64(o, objc.sel("none"))
+	}
+	return t
+}
+
+fn object(o: objc.id, n: long) -> u64 {
+	var t = u64(0)
+	for i in 0..n {
+		t += msg_object(o, objc.sel("object:"), o)
+	}
+	return t
+}
+
+fn numbers(o: objc.id, n: long) -> u64 {
+	var t = 0.0
+	for i in 0..n {
+		t += msg_numbers(o, objc.sel("int:x:int:y:"), i+1, 0.5, i, 2.0)
+	}
+	return u64(t)
+}
+
+fn range(o: objc.id, n: long) -> u64 {
+	var t = u64(0)
+	for i in 0..n {
+		let r = range_of(o)
+		t += r.location+r.length
+	}
+	return t
+}
+
+fn same(o: objc.id, n: long) -> u64 {
+	var t = u64(0)
+	let k = objc.key(o)
+	for i in 0..n {
+		let x = objc.own(msg_claim(o, objc.sel("same")))
+		if objc.key(x)==k {
+			t += 1
+		}
+	}
+	return t
+}
+
+fn main() {
+	let o = objc.own(bench_target())
+	let c = args()[0]
+	let n = long(args()[1])
+	var r = u64(0)
+	let a = time.monotonic()
+	if c=="none" {
+		r = none(o, n)
+	} else if c=="object" {
+		r = object(o, n)
+	} else if c=="numbers" {
+		r = numbers(o, n)
+	} else if c=="struct" {
+		r = range(o, n)
+	} else if c=="autoreleased" {
+		r = same(o, n)
+	}
+	print($"{time.monotonic() - a} {r}")
+}

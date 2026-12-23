@@ -1,0 +1,478 @@
+// Deterministic noise in 2D and 3D: value, gradient, simplex and cellular noise, fractal sums, warping and curl.
+// Integers only. Positions, values and slopes are Q16: 65536 is one.
+
+const ONE: long = 65536
+const MAX_POSITION: long = 70368744177664 // 2^46
+const MAX_PERIOD: long = 100000000
+
+value struct Vec {
+	x, y, z: long
+}
+
+// Plane or space, and after how many lattice cells the noise repeats on each axis; 0 for never.
+value struct Domain {
+	flat: bool
+	period: Vec
+}
+
+// The noise at a point, and how fast it changes along each axis.
+value struct Sample {
+	value: long
+	slope: Vec
+}
+
+// Squared distances to the nearest two feature points, in Q32.
+value struct Cells {
+	first, second: long
+}
+
+// One noise value for each axis.
+value struct Samples {
+	x, y, z: Sample
+}
+
+enum Basis { Value, Gradient, Simplex }
+enum Mode { Fbm, Turbulence, Ridged, Billow }
+
+// octaves 1 to 16, lacunarity 1 to 8, gain 0 to ONE.
+value struct Fractal {
+	octaves, lacunarity: int
+	gain: long
+	basis: Basis
+	mode: Mode
+}
+
+// strength in Q16, from -8 to 8.
+value struct Warp {
+	carrier, displacement: Fractal
+	strength: long
+}
+
+// A plane that repeats after x and y cells; z of a position is ignored.
+fn plane(x, y: long) -> Domain {
+	return Domain { flat: true, period: Vec { x: x, y: y, z: 0 } }
+}
+
+fn space(x, y, z: long) -> Domain {
+	return Domain { flat: false, period: Vec { x: x, y: y, z: z } }
+}
+
+// Gradient noise in octaves, each twice as fine and half as strong as the one before.
+fn fbm(octaves: int) -> Fractal {
+	return Fractal { octaves: octaves, lacunarity: 2, gain: 32768, basis: Gradient, mode: Fbm }
+}
+
+fn _mix(x: u64) -> u64 {
+	let a = (x^(x>>30))*0xbf58476d1ce4e5b9
+	let b = (a^(a>>27))*0x94d049bb133111eb
+	return b^(b>>31)
+}
+
+fn _derive(root, domain, key: u64) -> u64 {
+	return _mix(_mix(root+0x9e3779b97f4a7c15)^_mix(domain)^_mix(key+0xd1b54a32d192ed03))
+}
+
+fn _hash(x, y, z: long, seed: u64) -> u64 {
+	let a = _mix(u64(x)+0x9e3779b97f4a7c15)
+	let b = _mix(u64(y)+0xd1b54a32d192ed03)
+	let c = _mix(u64(z)+0x94d049bb133111eb)
+	return _mix(_mix(seed)^a^b^c)
+}
+
+fn _floor(x: long) -> long {
+	if x%ONE<0 { return x/ONE-1 }
+	return x/ONE
+}
+
+fn _wrap(x, period: long) -> long {
+	if period==0 { return x }
+	let r = x%period
+	if r<0 { return r+period }
+	return r
+}
+
+fn _fade(t: long) -> long {
+	return t*t/ONE*(3*ONE-2*t)/ONE
+}
+
+fn _lerp(a, b, t: long) -> long {
+	return a+(b-a)*t/ONE
+}
+
+fn _in(x, period: long) -> bool {
+	return x>=-MAX_POSITION&&x<=MAX_POSITION&&period>=0&&period<=MAX_PERIOD
+}
+
+fn _valid(p: Vec, d: Domain) -> bool {
+	return _in(p.x, d.period.x)&&_in(p.y, d.period.y)&&(d.flat||_in(p.z, d.period.z))
+}
+
+const DIAGONAL: long = 46341 // ONE/sqrt(2)
+
+fn _signed(x: long, minus: bool) -> long {
+	if minus { return -x }
+	return x
+}
+
+fn _gradient(hash: u64, flat: bool) -> Vec {
+	if flat {
+		let k = int(hash%8)
+		if k<2 { return Vec { x: _signed(ONE, k==1), y: 0, z: 0 } }
+		if k<4 { return Vec { x: 0, y: _signed(ONE, k==3), z: 0 } }
+		return Vec { x: _signed(DIAGONAL, (k&1)!=0), y: _signed(DIAGONAL, (k&2)!=0), z: 0 }
+	}
+	let k = int(hash%12)
+	let a = _signed(DIAGONAL, (k&1)!=0)
+	let b = _signed(DIAGONAL, (k&2)!=0)
+	if k<4 { return Vec { x: a, y: b, z: 0 } }
+	if k<8 { return Vec { x: 0, y: a, z: b } }
+	return Vec { x: b, y: 0, z: a }
+}
+
+// The noise of one lattice corner; `at` is the point seen from there.
+fn _corner(cell, at: Vec, seed: u64, d: Domain, gradient: bool) -> Sample {
+	let h = _hash(_wrap(cell.x, d.period.x), _wrap(cell.y, d.period.y), _wrap(cell.z, d.period.z), seed)
+	if !gradient { return Sample { value: long(h>>47)-ONE, slope: Vec { x: 0, y: 0, z: 0 } } }
+	let g = _gradient(h, d.flat)
+	return Sample { value: (g.x*at.x+g.y*at.y+g.z*at.z)/ONE, slope: g }
+}
+
+fn _between(a, b: Sample, t: long) -> Sample {
+	let slope = Vec { x: _lerp(a.slope.x, b.slope.x, t), y: _lerp(a.slope.y, b.slope.y, t), z: _lerp(a.slope.z, b.slope.z, t) }
+	return Sample { value: _lerp(a.value, b.value, t), slope: slope }
+}
+
+// One layer of the lattice, joined along x and then y.
+fn _layer(cell, at, fade, steep: Vec, seed: u64, d: Domain, gradient: bool) -> Sample {
+	let right = Vec { x: cell.x+1, y: cell.y, z: cell.z }
+	let from_right = Vec { x: at.x-ONE, y: at.y, z: at.z }
+	let a = _corner(cell, at, seed, d, gradient)
+	let b = _corner(right, from_right, seed, d, gradient)
+	var low = _between(a, b, fade.x)
+	low.slope.x += (b.value-a.value)*steep.x/ONE
+	let c = _corner(Vec { x: cell.x, y: cell.y+1, z: cell.z }, Vec { x: at.x, y: at.y-ONE, z: at.z }, seed, d, gradient)
+	let e = _corner(Vec { x: cell.x+1, y: cell.y+1, z: cell.z }, Vec { x: at.x-ONE, y: at.y-ONE, z: at.z }, seed, d, gradient)
+	var high = _between(c, e, fade.x)
+	high.slope.x += (e.value-c.value)*steep.x/ONE
+	var out = _between(low, high, fade.y)
+	out.slope.y += (high.value-low.value)*steep.y/ONE
+	return out
+}
+
+fn _steep(t: long) -> long {
+	return 6*t*(ONE-t)/ONE
+}
+
+fn _lattice(q: Vec, seed: u64, d: Domain, gradient: bool) -> Sample? {
+	if !_valid(q, d) { return none }
+	var cell = Vec { x: _floor(q.x), y: _floor(q.y), z: 0 }
+	var at = Vec { x: q.x-cell.x*ONE, y: q.y-cell.y*ONE, z: 0 }
+	if !d.flat {
+		cell.z = _floor(q.z)
+		at.z = q.z-cell.z*ONE
+	}
+	let fade = Vec { x: _fade(at.x), y: _fade(at.y), z: _fade(at.z) }
+	let steep = Vec { x: _steep(at.x), y: _steep(at.y), z: _steep(at.z) }
+	let near = _layer(cell, at, fade, steep, seed, d, gradient)
+	if d.flat { return near }
+	cell.z++
+	at.z -= ONE
+	let far = _layer(cell, at, fade, steep, seed, d, gradient)
+	var out = _between(near, far, fade.z)
+	out.slope.z += (far.value-near.value)*steep.z/ONE
+	return out
+}
+
+// Smoothly joined random values, from -ONE to ONE. None outside of the limits, as for all functions here.
+fn value(p: Vec, seed: u64, d: Domain) -> Sample? {
+	return _lattice(p, seed, d, false)
+}
+
+// Gradient noise in the manner of Perlin; 0 at whole positions.
+fn gradient(p: Vec, seed: u64, d: Domain) -> Sample? {
+	return _lattice(p, seed, d, true)
+}
+
+const _RADIUS: long = 2146959360 // squared, a little below 1/2, so that corners left out would add nothing
+const _BIT30: long = 1073741824
+const _BIT32: long = 4294967296
+
+// The sum over the corners of one simplex, at a position in skewed coordinates.
+fn _simplex(q: Vec, seed: u64, d: Domain) -> Sample {
+	var cell = Vec { x: _floor(q.x), y: _floor(q.y), z: 0 }
+	var at = Vec { x: q.x-cell.x*ONE, y: q.y-cell.y*ONE, z: 0 }
+	var corners = 3
+	var over: long = 23988
+	var under: long = 113512
+	if !d.flat {
+		cell.z = _floor(q.z)
+		at.z = q.z-cell.z*ONE
+		corners = 4
+		over = 1
+		under = 6
+	}
+	// The corner from which on an axis has moved one cell: the largest fraction moves first.
+	let turn_x = int(at.y>at.x)+int(at.z>at.x)
+	let turn_y = int(at.x>=at.y)+int(at.z>at.y)
+	let turn_z = int(at.x>=at.z)+int(at.y>=at.z)
+	let total = at.x+at.y+at.z
+	var out = Sample { value: 0, slope: Vec { x: 0, y: 0, z: 0 } }
+	for corner in 0..corners {
+		let back = (total-corner*ONE)*over/under
+		let ox = long(corner>turn_x)
+		let oy = long(corner>turn_y)
+		var oz: long = 0
+		let x = at.x-ox*ONE-back
+		let y = at.y-oy*ONE-back
+		var z: long = 0
+		if !d.flat {
+			oz = long(corner>turn_z)
+			z = at.z-oz*ONE-back
+		}
+		let r2 = x*x+y*y+z*z
+		if r2>=_RADIUS { continue }
+		let h = _hash(_wrap(cell.x+ox, d.period.x), _wrap(cell.y+oy, d.period.y), _wrap(cell.z+oz, d.period.z), seed)
+		let g = _gradient(h, d.flat)
+		let dot = g.x*x+g.y*y+g.z*z
+		let t = (_RADIUS-r2)/4
+		let t2 = t*t/_BIT30
+		let t3 = t2*t/_BIT30
+		let t4 = t3*t/_BIT30
+		out.value += t4*dot/_BIT32
+		out.slope.x += t4*g.x/ONE-8*(t3*(dot*x/ONE)/_BIT32)
+		out.slope.y += t4*g.y/ONE-8*(t3*(dot*y/ONE)/_BIT32)
+		out.slope.z += t4*g.z/ONE-8*(t3*(dot*z/ONE)/_BIT32)
+	}
+	let scale = _BIT30/ONE
+	out.value = out.value*48/scale
+	out.slope = Vec { x: out.slope.x*48/scale, y: out.slope.y*48/scale, z: out.slope.z*48/scale }
+	return out
+}
+
+fn _endless(d: Domain) -> bool {
+	return d.period.x==0&&d.period.y==0&&(d.flat||d.period.z==0)
+}
+
+// Simplex noise, which never repeats: none for a domain with periods.
+fn simplex(p: Vec, seed: u64, d: Domain) -> Sample? {
+	if !_valid(p, d)||!_endless(d) { return none }
+	var shift: long = 0
+	if d.flat { shift = _floor((p.x+p.y)*23988) } else {
+		let total = p.x+p.y+p.z
+		shift = total/3-long(total%3<0)
+	}
+	return _simplex(Vec { x: p.x+shift, y: p.y+shift, z: p.z+shift }, seed, d)
+}
+
+// Simplex noise that repeats, at a position along the skewed axes of its lattice.
+fn simplex_skewed(p: Vec, seed: u64, d: Domain) -> Sample? {
+	if !_valid(p, d) { return none }
+	var out = _simplex(p, seed, d)
+	let s = out.slope
+	if d.flat {
+		let fix = (s.x+s.y)*23988/113512
+		out.slope = Vec { x: s.x-fix, y: s.y-fix, z: 0 }
+	} else {
+		let fix = (s.x+s.y+s.z)/6
+		out.slope = Vec { x: s.x-fix, y: s.y-fix, z: s.z-fix }
+	}
+	return out
+}
+
+// Distances to the nearest two feature points; every cell of the lattice has one point.
+fn cellular(p: Vec, seed: u64, d: Domain) -> Cells? {
+	if !_valid(p, d) { return none }
+	let bx = _floor(p.x)
+	let by = _floor(p.y)
+	var bz: long = 0
+	var layers = 0
+	if !d.flat {
+		bz = _floor(p.z)
+		layers = 3
+	}
+	var first: long = 9223372036854775807
+	var second = first
+	for i in -3..4 {
+		for j in -3..4 {
+			for k in -layers..layers+1 {
+				let h = _hash(_wrap(bx+i, d.period.x), _wrap(by+j, d.period.y), _wrap(bz+k, d.period.z), seed)
+				let x = (bx+i)*ONE+long(h&65535)-p.x
+				let y = (by+j)*ONE+long((h>>16)&65535)-p.y
+				var r2 = x*x+y*y
+				if !d.flat {
+					let z = (bz+k)*ONE+long((h>>32)&65535)-p.z
+					r2 += z*z
+				}
+				if r2<first {
+					second = first
+					first = r2
+				} else if r2<second { second = r2 }
+			}
+		}
+	}
+	return Cells { first: first, second: second }
+}
+
+fn _times(s: Sample, k: long) -> Sample {
+	return Sample { value: s.value*k, slope: Vec { x: s.slope.x*k, y: s.slope.y*k, z: s.slope.z*k } }
+}
+
+fn _shaped(s: Sample, mode: Mode) -> Sample {
+	if mode==Mode.Fbm { return s }
+	var out = _times(s, long(s.value>0)-long(s.value<0))
+	if mode==Mode.Billow {
+		out = _times(out, 2)
+		out.value -= ONE
+	}
+	if mode==Mode.Ridged {
+		if out.value>=ONE { return _times(out, 0) }
+		out = _times(out, -1)
+		out.value += ONE
+	}
+	return out
+}
+
+// The weighted mean of several octaves of noise.
+// None if an octave would leave the limits: a frequency above 65536, a position or a period that is too large.
+fn fractal(p: Vec, seed: u64, d: Domain, f: Fractal) -> Sample? {
+	if !_valid(p, d)||f.octaves<1||f.octaves>16||f.lacunarity<1||f.lacunarity>8||f.gain<0||f.gain>ONE { return none }
+	if f.basis==Basis.Simplex&&!_endless(d) { return none }
+	let step = long(f.lacunarity)
+	var at = p
+	if d.flat { at.z = 0 }
+	var domain = d
+	var out = Sample { value: 0, slope: Vec { x: 0, y: 0, z: 0 } }
+	var total: long = 0
+	var weight = ONE
+	var frequency: long = 1
+	for i in 0..f.octaves {
+		if i>0 {
+			if frequency>65536/step { return none }
+			frequency *= step
+			at = Vec { x: at.x*step, y: at.y*step, z: at.z*step }
+			domain.period = Vec { x: domain.period.x*step, y: domain.period.y*step, z: domain.period.z*step }
+			weight = weight*f.gain/ONE
+		}
+		var s = seed
+		if i>0 { s = _derive(seed, 0x4e4f49534546424d, u64(i)) }
+		let octave = match f.basis {
+			Value => value(at, s, domain)?
+			Gradient => gradient(at, s, domain)?
+			Simplex => simplex(at, s, domain)?
+		}
+		let one = _shaped(octave, f.mode)
+		out.value += one.value*weight
+		out.slope.x += one.slope.x*frequency*weight
+		out.slope.y += one.slope.y*frequency*weight
+		out.slope.z += one.slope.z*frequency*weight
+		total += weight
+	}
+	let slope = Vec { x: out.slope.x/total, y: out.slope.y/total, z: out.slope.z/total }
+	return Sample { value: out.value/total, slope: slope }
+}
+
+// Independent fractal noise for each axis; z is 0 in a plane.
+fn vector(p: Vec, seed: u64, d: Domain, f: Fractal) -> Samples? {
+	let x = fractal(p, _derive(seed, 0x4e4f495345564543, 0), d, f)?
+	let y = fractal(p, _derive(seed, 0x4e4f495345564543, 1), d, f)?
+	if d.flat { return Samples { x: x, y: y, z: _times(x, 0) } }
+	return Samples { x: x, y: y, z: fractal(p, _derive(seed, 0x4e4f495345564543, 2), d, f)? }
+}
+
+// a*b in Q16; none if one of them is above 2^22.
+fn _product(a, b: long) -> long? {
+	let most: long = 274877906944
+	if a<-most||a>most||b<-most||b>most { return none }
+	return a/ONE*b+a%ONE*b/ONE
+}
+
+fn _scaled(v: Vec, k: long) -> Vec? {
+	return Vec { x: _product(v.x, k)?, y: _product(v.y, k)?, z: _product(v.z, k)? }
+}
+
+// Fractal noise at a position that other noise has moved by up to `strength`.
+fn warp(p: Vec, seed: u64, d: Domain, w: Warp) -> Sample? {
+	if !_valid(p, d)||w.strength<-8*ONE||w.strength>8*ONE { return none }
+	if w.strength==0 { return fractal(p, seed, d, w.carrier) }
+	let by = vector(p, _derive(seed, 0x4e4f495345574152, 0), d, w.displacement)?
+	let far = 8*ONE
+	if abs(by.x.value)>far||abs(by.y.value)>far||abs(by.z.value)>far { return none }
+	let x = p.x+by.x.value*w.strength/ONE
+	let y = p.y+by.y.value*w.strength/ONE
+	let z = p.z+by.z.value*w.strength/ONE
+	var jx = _scaled(by.x.slope, w.strength)?
+	var jy = _scaled(by.y.slope, w.strength)?
+	var jz = _scaled(by.z.slope, w.strength)?
+	jx.x += ONE
+	jy.y += ONE
+	jz.z += ONE
+	let s = fractal(Vec { x: x, y: y, z: z }, seed, d, w.carrier)?
+	// The chain rule: the slope there times how the position moves.
+	let ax = _scaled(jx, s.slope.x)?
+	let ay = _scaled(jy, s.slope.y)?
+	let az = _scaled(jz, s.slope.z)?
+	return Sample { value: s.value, slope: Vec { x: ax.x+ay.x+az.x, y: ax.y+ay.y+az.y, z: ax.z+ay.z+az.z } }
+}
+
+// A flow without sources or sinks, for smoke and water: the curl of fractal noise.
+fn curl(p: Vec, seed: u64, d: Domain, f: Fractal) -> Vec? {
+	if d.flat {
+		let s = fractal(p, seed, d, f)?
+		return Vec { x: s.slope.y, y: -s.slope.x, z: 0 }
+	}
+	let v = vector(p, seed, d, f)?
+	return Vec { x: v.z.slope.y-v.y.slope.z, y: v.x.slope.z-v.z.slope.x, z: v.y.slope.x-v.x.slope.y }
+}
+
+fn _at(x, y, z: long) -> Vec {
+	return Vec { x: x, y: y, z: z }
+}
+
+fn _text(r: Sample?) -> str {
+	if let s = r { return $"{s.value} {s.slope.x} {s.slope.y} {s.slope.z}" }
+	return "none"
+}
+
+test "known values" {
+	let p = _at(98304, 16384, -40000)
+	assert _text(value(p, 7, plane(0, 0)))=="15025 -37292 -54817 0"
+	assert _text(gradient(p, 7, space(0, 0, 0)))=="2340 -2233 26681 28156"
+	assert _text(simplex(p, 7, space(0, 0, 0)))=="-8014 72947 -38487 56432"
+	assert _text(fractal(p, 7, plane(0, 0), fbm(4)))=="-8506 469 -8176 0"
+}
+
+test "noise repeats after its period" {
+	let d = space(5, 3, 0)
+	let a = _text(gradient(_at(70000, 1234, 99), 1, d))
+	assert a==_text(gradient(_at(70000+5*ONE, 1234-3*ONE, 99), 1, d))
+	assert a!=_text(gradient(_at(70000+4*ONE, 1234, 99), 1, d))
+	assert _text(fractal(_at(70000, 1234, 99), 1, d, fbm(5)))==_text(fractal(_at(70000+5*ONE, 1234, 99), 1, d, fbm(5)))
+}
+
+test "gradient noise is 0 at whole positions" {
+	for i in -4..5 {
+		if let s = gradient(_at(i*ONE, 3*ONE, -i*ONE), 9, space(0, 0, 0)) { assert s.value==0 } else { assert false }
+	}
+}
+
+test "a plane ignores z" {
+	let d = plane(0, 0)
+	assert _text(simplex(_at(5, 6, 7), 1, d))==_text(simplex(_at(5, 6, 900), 1, d))
+	assert _text(fractal(_at(5, 6, 9223372036854775807), 1, d, fbm(3)))==_text(fractal(_at(5, 6, 0), 1, d, fbm(3)))
+}
+
+test "outside of the limits" {
+	let p = _at(1, 2, 3)
+	assert _text(value(_at(MAX_POSITION+1, 0, 0), 1, plane(0, 0)))=="none"
+	assert _text(value(p, 1, plane(-1, 0)))=="none"
+	assert _text(simplex(p, 1, plane(4, 4)))=="none"
+	assert _text(fractal(p, 1, plane(0, 0), fbm(0)))=="none"
+	assert _text(fractal(p, 1, plane(0, 0), fbm(17)))=="none"
+	assert _text(warp(p, 1, plane(0, 0), Warp { carrier: fbm(1), displacement: fbm(1), strength: 9*ONE }))=="none"
+}
+
+test "warping by nothing changes nothing" {
+	let p = _at(12345, 67890, -555)
+	let w = Warp { carrier: fbm(3), displacement: fbm(2), strength: 0 }
+	assert _text(warp(p, 3, space(0, 0, 0), w))==_text(fractal(p, 3, space(0, 0, 0), fbm(3)))
+}

@@ -1,0 +1,273 @@
+// A function that stores into its parameters' data replaces a value there in each round of the caller's loop
+// (spec/memory.md, "Replaced values"): what it replaced is freed when nothing in the loop can still hold it.
+// The values must be right in every case, also where something holds the old value (tests/memory/callee.fdg: memory).
+struct Node {
+	n: int
+	name: str
+	a: [int]
+}
+
+struct All {
+	cur: Node
+	rows: [[int]]
+	prev: Node
+	hist: [Node]
+	parts: [[int]]
+}
+
+fn parse(i: int) -> Node {
+	let a: [int] = []
+	for k in 0..8 {
+		push(a, i+k)
+	}
+	return Node { n: i, name: "n"+str(i), a: a }
+}
+
+fn put(all: All, i: int) {
+	all.cur = parse(i)
+}
+
+fn put_lit(all: All, i: int, name: str) {
+	all.cur = Node { n: i, name: name, a: [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7] }
+}
+
+fn row(all: All, i: int) {
+	all.rows[i%3] = [i, i*2, i*3]
+}
+
+fn world() -> All {
+	return All { cur: parse(0), rows: [[], [], []], prev: parse(-1), hist: [], parts: [] }
+}
+
+fn check(x: Node, i: int) {
+	assert x.n==i&&x.name=="n"+str(i)&&len(x.a)==8&&x.a[0]==i&&x.a[7]==i+7
+}
+
+test "replaced in the callee, read after the call" {
+	let all = world()
+	var s = 0
+	for i in 1..5000 {
+		put(all, i)
+		check(all.cur, i)
+		s += all.cur.a[7]
+	}
+	assert s==12532493
+}
+
+test "the old value is read in the same round after the call" {
+	let all = world()
+	for i in 1..3000 {
+		let old = all.cur
+		put(all, i)
+		check(old, i-1)
+		check(all.cur, i)
+	}
+}
+
+test "the caller keeps the old value in a variable of its own" {
+	let all = world()
+	var prev = all.cur
+	for i in 1..3000 {
+		prev = all.cur
+		put(all, i)
+		if i>2 { check(prev, i-1) }
+	}
+	check(prev, 2998)
+}
+
+test "the caller keeps the old value in older data" {
+	let all = world()
+	for i in 1..3000 {
+		push(all.hist, all.cur)
+		put(all, i)
+	}
+	for j in 0..len(all.hist) {
+		check(all.hist[j], j)
+	}
+}
+
+test "the caller keeps a part of the old value" {
+	let all = world()
+	for i in 1..3000 {
+		push(all.parts, all.cur.a)
+		put(all, i)
+	}
+	for j in 0..len(all.parts) {
+		assert all.parts[j][0]==j&&all.parts[j][7]==j+7
+	}
+}
+
+test "a literal with a text from outside" {
+	let all = world()
+	let names = ["a", "bb", "ccc"]
+	for i in 1..3000 {
+		put_lit(all, i, names[i%3]+"x")
+		let c = all.cur
+		assert c.n==i&&c.name==names[i%3]+"x"&&c.a[7]==i+7
+	}
+	put_lit(all, 9, names[0])
+	assert all.cur.name=="a"&&names[0]=="a"
+}
+
+test "an item of an array replaced in the callee" {
+	let all = world()
+	for i in 0..3000 {
+		row(all, i)
+		let r = all.rows[i%3]
+		assert r[0]==i&&r[2]==i*3
+		if i>=2 { assert all.rows[(i+1)%3][0]==i-2 }
+	}
+}
+
+test "called once, outside of a loop" {
+	let all = world()
+	put(all, 5)
+	check(all.cur, 5)
+	put(all, 6)
+	check(all.cur, 6)
+}
+
+fn twice(all: All, i: int) {
+	for k in 0..3 {
+		put(all, i+k)
+	}
+}
+
+test "called by a loop of a function that stores into its parameters' data" {
+	let all = world()
+	for i in 0..1000 {
+		twice(all, i*3)
+		check(all.cur, i*3+2)
+	}
+}
+
+fn queue(all: All, i: int) {
+	push(all.hist, parse(i))
+	if len(all.hist)>4 { remove(all.hist, 0) }
+}
+
+fn first(all: All) -> Node {
+	return pop(all.hist)
+}
+
+test "a bounded list in the callee" {
+	let all = world()
+	for i in 0..3000 {
+		queue(all, i)
+		check(all.hist[len(all.hist)-1], i)
+		if i>=4 { check(all.hist[0], i-3) }
+	}
+}
+
+test "what the callee takes out is used by the caller in its round" {
+	let all = world()
+	var s = 0
+	for i in 0..3000 {
+		push(all.hist, parse(i))
+		let x = first(all)
+		check(x, i)
+		s += x.a[1]
+	}
+	assert s==4501500
+}
+
+// b is made for its one store: in the caller's arena (spec/memory.md, "Replaced in a called function")
+fn put_var(all: All, i: int) {
+	let b = [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7]
+	b[0] = i*2
+	push(b, len(b))
+	all.rows[i%3] = b
+	b[1] = b[0]+1
+}
+
+fn put_node(all: All, i: int, name: str) {
+	let x = Node { n: i, name: name, a: [] }
+	for k in 0..8 {
+		push(x.a, i+k)
+	}
+	all.cur = x
+}
+
+// two stores of b: b stays where it was made
+fn put_both(all: All, i: int) {
+	let b = [i, i+1]
+	all.rows[0] = b
+	all.parts = [b]
+}
+
+test "a variable of the callee made for its store" {
+	let all = world()
+	var s = 0
+	for i in 1..4000 {
+		put_var(all, i)
+		let r = all.rows[i%3]
+		assert len(r)==9&&r[0]==i*2&&r[1]==i*2+1&&r[7]==i+7&&r[8]==8
+		s += r[1]
+	}
+	assert s==15999999
+}
+
+test "a struct of the callee made for its store, the caller keeps old ones" {
+	let all = world()
+	for i in 1..3000 {
+		put_node(all, i, "n"+str(i))
+		check(all.cur, i)
+		if i%100==0 {
+			push(all.hist, all.cur)
+		}
+	}
+	assert len(all.hist)==29
+	for k in 0..29 {
+		check(all.hist[k], (k+1)*100)
+	}
+}
+
+test "a variable of the callee stored twice" {
+	let all = world()
+	for i in 1..3000 {
+		put_both(all, i)
+		assert all.rows[0][1]==i+1&&all.parts[0][0]==i
+	}
+	put_var(all, 1)
+	assert all.rows[1][1]==3
+}
+
+// b gets its items after the store
+fn put_late(all: All, i: int) {
+	let b: [[int]] = []
+	all.parts = b
+	push(b, [i, i+1, i+2])
+	push(b, [i*2])
+}
+
+// an item of b is older data: it must not go when b is replaced
+fn put_old(all: All, i: int) {
+	let b: [[int]] = []
+	push(b, all.rows[0])
+	push(b, [i])
+	all.parts = b
+}
+
+test "a variable of the callee gets items after its store" {
+	let all = world()
+	var s = 0
+	for i in 1..3000 {
+		put_late(all, i)
+		assert len(all.parts)==2&&all.parts[0][2]==i+2&&all.parts[1][0]==i*2
+		s += all.parts[0][1]
+	}
+	assert s==4501499
+}
+
+test "a variable of the callee holds older data" {
+	let all = world()
+	all.rows[0] = [5, 6, 7]
+	for i in 1..3000 {
+		put_old(all, i)
+		assert all.parts[0][2]==7&&all.parts[1][0]==i&&all.rows[0][1]==6
+	}
+}
+
+fn main() {
+	print("keep callee")
+}

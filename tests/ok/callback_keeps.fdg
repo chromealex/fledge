@@ -1,0 +1,44 @@
+// Calls of function values free the rounds of a loop only when no function of that type keeps what it gets
+// (src/fast.rs, `quiet`): here one function of type fn(str) stores its text, another of fn(str) -> int keeps nothing.
+fn feed(on: fn(str)) {
+	for k in 0..200 {
+		let line = "line "+str(k)
+		on(line+"!")
+	}
+}
+
+fn measure(f: fn(str) -> int) -> int {
+	var n = 0
+	for k in 0..200 {
+		n += f(str(k)+" units")
+	}
+	return n
+}
+
+fn keep(all: [str], t: str) {
+	push(all, t)
+}
+
+fn add(c: [long], t: str) {
+	c[0] += len(t)
+}
+
+test "a callback that keeps its texts" {
+	let all: [str] = []
+	feed(t => keep(all, t))
+	assert len(all)==200
+	assert all[0]=="line 0!"
+	assert all[199]=="line 199!"
+	let c: [long] = [0]
+	feed(t => add(c, t))
+	assert c[0]==long(len(join(all, "")))
+}
+
+test "a callback that keeps nothing" {
+	assert measure(t => len(t))==200*6+490
+}
+
+let all: [str] = []
+feed(t => keep(all, t))
+print(all[42])
+print(measure(t => len(t)))

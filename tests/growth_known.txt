@@ -1,1 +1,107 @@
 # What still grows with the rounds of a loop (tests/growth.py): mode, bytes kept per round, case.
+release 288 dict, copy, map of a field by a function
+release 288 dict, function, map of a field by a function
+release 288 dict, literal, map of a field by a function
+release 96 enum, array inside, map of a field by a function
+release 64 enum, function, map of a field by a function
+release 64 enum, literal, map of a field by a function
+release 192 grid, arrays, map of a field by a function
+release 43 grid, copy, map of a field by a function
+release 107 grid, literal, map of a field by a function
+release 224 grid, map, map of a field by a function
+release 75 ints, array, map of a field by a function
+release 75 ints, copy, map of a field by a function
+release 75 ints, filter, map of a field by a function
+release 171 ints, function, map of a field by a function
+release 931 ints, json, map of a field by a function
+release 64 ints, literal, map of a field by a function
+release 75 ints, map, map of a field by a function
+release 75 ints, range, map of a field by a function
+release 75 ints, slice, map of a field by a function
+release 1516 ints, unique, map of a field by a function
+release 86 strs, array, map of a field by a function
+release 75 strs, copy, map of a field by a function
+release 75 strs, filter, map of a field by a function
+release 64 strs, function, map of a field by a function
+release 43 strs, keys, map of a field by a function
+release 64 strs, literal, map of a field by a function
+release 340 strs, map, map of a field by a function
+release 352 strs, split, map of a field by a function
+release 96 struct, array inside, map of a field by a function
+release 64 struct, function, map of a field by a function
+release 64 struct, literal, map of a field by a function
+release 96 struct, map inside, map of a field by a function
+release 96 struct, slice inside, map of a field by a function
+run 288 dict, copy, map of a field by a function
+run 288 dict, function, map of a field by a function
+run 288 dict, literal, map of a field by a function
+run 96 enum, array inside, map of a field by a function
+run 64 enum, function, map of a field by a function
+run 64 enum, literal, map of a field by a function
+run 192 grid, arrays, map of a field by a function
+run 43 grid, copy, map of a field by a function
+run 107 grid, literal, map of a field by a function
+run 224 grid, map, map of a field by a function
+run 75 ints, array, map of a field by a function
+run 75 ints, copy, map of a field by a function
+run 75 ints, filter, map of a field by a function
+run 171 ints, function, map of a field by a function
+run 927 ints, json, map of a field by a function
+run 64 ints, literal, map of a field by a function
+run 75 ints, map, map of a field by a function
+run 75 ints, range, map of a field by a function
+run 75 ints, slice, map of a field by a function
+run 1516 ints, unique, map of a field by a function
+run 107 strs, array, map of a field by a function
+run 75 strs, copy, map of a field by a function
+run 75 strs, filter, map of a field by a function
+run 85 strs, function, map of a field by a function
+run 43 strs, keys, map of a field by a function
+run 85 strs, literal, map of a field by a function
+run 340 strs, map, map of a field by a function
+run 352 strs, split, map of a field by a function
+run 96 struct, array inside, map of a field by a function
+run 64 struct, function, map of a field by a function
+run 64 struct, literal, map of a field by a function
+run 96 struct, map inside, map of a field by a function
+run 96 struct, slice inside, map of a field by a function
+interpret 288 dict, copy, map of a field by a function
+interpret 289 dict, function, map of a field by a function
+interpret 289 dict, literal, map of a field by a function
+interpret 96 enum, array inside, map of a field by a function
+interpret 64 enum, function, map of a field by a function
+interpret 64 enum, literal, map of a field by a function
+interpret 192 grid, arrays, map of a field by a function
+interpret 43 grid, copy, map of a field by a function
+interpret 107 grid, literal, map of a field by a function
+interpret 224 grid, map, map of a field by a function
+interpret 75 ints, array, map of a field by a function
+interpret 75 ints, copy, map of a field by a function
+interpret 75 ints, filter, map of a field by a function
+interpret 171 ints, function, map of a field by a function
+interpret 929 ints, json, map of a field by a function
+interpret 64 ints, literal, map of a field by a function
+interpret 75 ints, map, map of a field by a function
+interpret 75 ints, range, map of a field by a function
+interpret 75 ints, slice, map of a field by a function
+interpret 1515 ints, unique, map of a field by a function
+interpret 43 str, function, map of a field by a function
+interpret 64 str, interpolation, map of a field by a function
+interpret 43 str, join, map of a field by a function
+interpret 54 str, replace, map of a field by a function
+interpret 43 str, slice, map of a field by a function
+interpret 53 str, str, map of a field by a function
+interpret 43 str, upper, map of a field by a function
+interpret 107 strs, array, map of a field by a function
+interpret 75 strs, copy, map of a field by a function
+interpret 75 strs, filter, map of a field by a function
+interpret 85 strs, function, map of a field by a function
+interpret 43 strs, keys, map of a field by a function
+interpret 85 strs, literal, map of a field by a function
+interpret 340 strs, map, map of a field by a function
+interpret 352 strs, split, map of a field by a function
+interpret 96 struct, array inside, map of a field by a function
+interpret 64 struct, function, map of a field by a function
+interpret 64 struct, literal, map of a field by a function
+interpret 96 struct, map inside, map of a field by a function
+interpret 96 struct, slice inside, map of a field by a function

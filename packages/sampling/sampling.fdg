@@ -1,0 +1,265 @@
+// Points that cover a square or a box more evenly than independent random ones. The same seed gives the same points on
+// every machine: all of it is whole numbers. A coordinate of the unit square is a long from 0 to 2^32-1, in parts of
+// 2^32; `unit` makes it a float.
+use random
+
+const _ONE: long = 4294967296
+
+value struct Point {
+	x, y: long
+}
+
+// 0 <= unit(x) < 1.
+fn unit(x: long) -> f64 {
+	return f64(x)/4294967296.0
+}
+
+// ---- Sequences: the first n points of each cover the square evenly ----
+
+// The digits of `index` in a base from 2 to 65,536, mirrored behind the point; none for another base.
+fn radical_inverse(index: u64, base: int) -> long? {
+	if base<2||base>65536 { return none }
+	let b = u64(base)
+	var rest = index
+	var factor = u64(_ONE)/b
+	var sum: u64 = 0
+	while rest!=0&&factor!=0 {
+		sum += rest%b*factor
+		rest = rest/b
+		factor = factor/b
+	}
+	return long(sum)
+}
+
+// Bases 2 and 3.
+fn halton(index: u64) -> Point {
+	return Point { x: radical_inverse(index, 2)??0, y: radical_inverse(index, 3)??0 }
+}
+
+// For a number of points that is known before; none if not 0 <= index < count <= 2^32-1.
+fn hammersley(index, count: long) -> Point? {
+	if count<1||count>=_ONE||index<0||index>=count { return none }
+	return Point { x: long(u64(index)*u64(_ONE)/u64(count)), y: radical_inverse(u64(index), 2)??0 }
+}
+
+// None if not 0 <= index < 2^32. The first 2^k points are one in each of 2^k equal boxes.
+fn sobol(index: long) -> Point? {
+	if index<0||index>=_ONE { return none }
+	let gray = index^(index>>1)
+	var x: long = 0
+	var y: long = 0
+	var v: long = 2147483648
+	for i in 0..32 {
+		if (gray>>i&1)!=0 {
+			x = x^(2147483648>>i)
+			y = y^v
+		}
+		v = v^(v>>1)
+	}
+	return Point { x: x, y: y }
+}
+
+// ---- One random point in each part ----
+
+// One in each cell of a grid, row by row; none for more than 1,000,000 cells.
+fn stratified(g: random.Pcg, width, height: int) -> [Point]? {
+	if width<1||height<1||long(width)*height>1000000 { return none }
+	let out: [Point] = []
+	for y in 0..height {
+		for x in 0..width {
+			let a = (long(x)*_ONE+random.draw(g))/width
+			let b = (long(y)*_ONE+random.draw(g))/height
+			push(out, Point { x: a, y: b })
+		}
+	}
+	return out
+}
+
+// `count` points with 1 to 16 coordinates; on each axis every one of `count` equal parts has one point. None for more
+// than 1,000,000 points.
+fn latin(g: random.Pcg, count, axes: int) -> [[long]]? {
+	if count<1||count>1000000||axes<1||axes>16 { return none }
+	let out = map(range(0, count), i => array(axes, long(0)))
+	for axis in 0..axes {
+		let order = range(0, count)
+		random.shuffle_with(g, order)
+		for i in 0..count { out[i][axis] = (long(order[i])*_ONE+random.draw(g))/count }
+	}
+	return out
+}
+
+// ---- Points that keep a distance (Poisson disk) ----
+
+// A place in a box with whole coordinates from 0; z stays 0 in a flat one.
+value struct Place {
+	x, y, z: int
+}
+
+struct Disk {
+	places: [Place]
+	full: bool // whether there are as many as wanted
+}
+
+// Finds the places near one. Cells have the size of the radius; two cells with one key only cost time.
+struct _Near {
+	radius: int
+	flat: bool
+	first: {u64: int}
+	after: [int] // the next place with the same key, or -1
+	places: [Place]
+}
+
+fn _key(x, y, z: int) -> u64 {
+	return u64(x)*0x9E3779B97F4A7C15^u64(y)*0xC2B2AE3D27D4EB4F^u64(z)*0x165667B19E3779F9
+}
+
+fn _put(n: _Near, p: Place) {
+	let key = _key(p.x/n.radius, p.y/n.radius, p.z/n.radius)
+	push(n.after, get(n.first, key, -1))
+	n.first[key] = len(n.places)
+	push(n.places, p)
+}
+
+fn _square(x: long) -> long {
+	return x*x
+}
+
+fn _alone(n: _Near, p: Place) -> bool {
+	let most = _square(n.radius)
+	let deep = n.flat ? 0 : 1
+	for k in -deep..deep+1 {
+		for j in -1..2 {
+			for i in -1..2 {
+				var at = get(n.first, _key(p.x/n.radius+i, p.y/n.radius+j, p.z/n.radius+k), -1)
+				while at>=0 {
+					let q = n.places[at]
+					if _square(p.x-q.x)+_square(p.y-q.y)+_square(p.z-q.z)<most { return false }
+					at = n.after[at]
+				}
+			}
+		}
+	}
+	return true
+}
+
+fn _valid(size: Place, radius, target, attempts: int) -> bool {
+	return size.x>0&&size.y>0&&size.z>=0&&max(size.x, max(size.y, size.z))<=100000000&&radius>0&&radius<=100000000&&
+		target>=0&&target<=1000000&&attempts>=0&&attempts<=10000000
+}
+
+fn _near(size: Place, radius: int) -> _Near {
+	return _Near { radius: radius, flat: size.z==0, first: {}, after: [], places: [] }
+}
+
+fn _anywhere(g: random.Pcg, size: Place) -> Place {
+	let x = int(random.below(g, size.x))
+	let y = int(random.below(g, size.y))
+	if size.z==0 { return Place { x: x, y: y, z: 0 } }
+	return Place { x: x, y: y, z: int(random.below(g, size.z)) }
+}
+
+// Places at least `radius` apart, from `attempts` random ones in a box of `size` (z is 0 for a flat one): simple, but
+// slow when the box becomes full. None if a number is out of range: a size or radius over 100,000,000, over
+// 1,000,000 places or 10,000,000 attempts.
+fn darts(g: random.Pcg, size: Place, radius, target, attempts: int) -> Disk? {
+	if !_valid(size, radius, target, attempts) { return none }
+	let near = _near(size, radius)
+	var left = attempts
+	while left>0&&len(near.places)<target {
+		left--
+		let p = _anywhere(g, size)
+		if _alone(near, p) { _put(near, p) }
+	}
+	return Disk { places: near.places, full: len(near.places)==target }
+}
+
+// The same, but each place is looked for between one and two radii from an earlier one, `tries` (1 to 1024, 30 is
+// usual) times before that one is given up (Bridson). Fills a box well with few attempts.
+fn disk(g: random.Pcg, size: Place, radius, target, attempts, tries: int) -> Disk? {
+	if !_valid(size, radius, target, attempts)||tries<1||tries>1024 { return none }
+	let near = _near(size, radius)
+	if target==0||attempts==0 { return Disk { places: near.places, full: target==0 } }
+	_put(near, _anywhere(g, size))
+	let active = [0]
+	var left = attempts-1
+	while len(active)>0&&left>0&&len(near.places)<target {
+		let index = int(random.below(g, len(active)))
+		let center = near.places[active[index]]
+		var found = false
+		for t in 0..tries {
+			if found||left==0 { break }
+			left--
+			let dx = _step(g, radius)
+			let dy = _step(g, radius)
+			let dz = size.z==0 ? long(0) : _step(g, radius)
+			let far = dx*dx+dy*dy+dz*dz
+			let x = center.x+dx
+			let y = center.y+dy
+			let z = center.z+dz
+			if far<_square(radius)||far>4*_square(radius)||x<0||y<0||z<0||x>=size.x||y>=size.y||z>=max(size.z, 1) { continue }
+			let p = Place { x: int(x), y: int(y), z: int(z) }
+			if _alone(near, p) {
+				push(active, len(near.places))
+				_put(near, p)
+				found = true
+			}
+		}
+		if !found {
+			active[index] = active[len(active)-1]
+			pop(active)
+		}
+	}
+	return Disk { places: near.places, full: len(near.places)==target }
+}
+
+fn _step(g: random.Pcg, radius: int) -> long {
+	return random.below(g, long(radius)*4+1)-long(radius)*2
+}
+
+test "sequences" {
+	assert (radical_inverse(1, 2)??0)==2147483648&&(radical_inverse(3, 2)??0)==3221225472&&radical_inverse(5, 1)==none
+	assert unit(halton(2).x)==0.25&&halton(0).y==0
+	assert hammersley(4, 4)==none&&sobol(-1)==none
+	if let p = hammersley(1, 4) { assert unit(p.x)==0.25&&unit(p.y)==0.5 }
+	let seen = array(16, false)
+	for i in 0..16 {
+		if let p = sobol(i) { seen[int(p.x>>30)*4+int(p.y>>30)] = true }
+	}
+	assert all(seen, s => s)
+}
+
+test "one in each part" {
+	let g = random.pcg(1, 2)
+	let points = stratified(g, 5, 3)??[]
+	assert len(points)==15
+	for i in 0..15 { assert int(points[i].x*5>>32)==i%5&&int(points[i].y*3>>32)==i/5 }
+	let rows = latin(g, 7, 3)??[]
+	for axis in 0..3 {
+		let parts = map(rows, r => int(r[axis]*7>>32))
+		sort(parts)
+		for i in 0..7 { assert parts[i]==i }
+	}
+	assert stratified(g, 0, 1)==none&&stratified(g, 1001, 1000)==none&&latin(g, 1, 17)==none
+}
+
+fn _spread(places: [Place], radius: int) -> bool {
+	for i in 0..len(places) {
+		for j in 0..i {
+			let p = places[i]
+			let q = places[j]
+			if _square(p.x-q.x)+_square(p.y-q.y)+_square(p.z-q.z)<_square(radius) { return false }
+		}
+	}
+	return true
+}
+
+test "distance" {
+	let g = random.pcg(3, 4)
+	for z in [0, 40] {
+		let size = Place { x: 100, y: 60, z: z }
+		if let d = darts(g, size, 9, 1000, 2000) { assert len(d.places)>30&&!d.full&&_spread(d.places, 9) }
+		if let d = disk(g, size, 9, 1000, 20000, 30) { assert len(d.places)>50&&!d.full&&_spread(d.places, 9) }
+		if let d = disk(g, size, 9, 5, 20000, 30) { assert len(d.places)==5&&d.full }
+		assert darts(g, size, 0, 1, 1)==none&&disk(g, size, 1, 1, 1, 0)==none
+	}
+}

@@ -1,0 +1,13 @@
+// The length known before `delete` does not hold after it
+//> 1
+//> FDG1001 10
+fn main() {
+	let xs = map(range(0, 4), i => i+1)
+	let ys = xs
+	var sum = 0
+	for i in 0..len(xs) {
+		if i==1 { print(sum); delete ys }
+		sum += xs[i]
+	}
+	print(sum)
+}

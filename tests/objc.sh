@@ -6,17 +6,25 @@ here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
 [ "$(uname -s)" = Darwin ] || { echo "SKIP objc: macOS only"; exit 0; }
 dir=$(mktemp -d)
-# `leaks` leaves the program it has checked behind, stopped, on Intel Macs with macOS 15: no signal but KILL ends it, and the
-# runner of CI waits for it without end. Only programs of this folder are ended.
-# On an Intel Mac this script gets a SIGHUP when the stopped programs end, and would end with an error after "passed".
+# `leaks` leaves the program it has checked behind, stopped, on Intel Macs with macOS 15: no signal but KILL ends it. The
+# Intel runner of CI (a virtual machine) froze in about a third of runs since 20 Dec 2026, with no step timeout and no log,
+# once also during the section with `leaks` (run 51119113409), so `leaks` runs only on Apple chips; ASan runs on both.
+# Programs of this folder that are still there are ended.
+leaks_here=$([ "$(uname -m)" = arm64 ] && echo 1)
+[ -n "$leaks_here" ] || echo "SKIP objc leaks: \`leaks\` leaves stopped programs on Intel Macs, and the CI machine froze around them"
 clean() { trap '' HUP; pkill -KILL -f "^$dir/"; rm -rf "$dir"; }
 trap clean EXIT
+# OBJC_PART=NAME runs one section: objects, lib, embed, grow_memory, frames, bindgen or metal. CI on Intel Macs runs
+# them as separate steps, to see which one the runner freezes in (see .github/workflows/ci.yml).
+part() { [ -z "$OBJC_PART" ] || [ "$OBJC_PART" = "$1" ]; }
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
+if part objects; then
 # the runtime, blocks, classes and structs by value (basic), objects released by their regions (own), in long-lived data
-# and in callbacks (keep), data of the program that callbacks grow (grow): JIT, then both builds, a build with ASan, and `leaks`
-for t in basic own keep grow; do
+# and in callbacks (keep), data of the program that callbacks grow (grow),
+# objects whose owner lets them go in a callback (held): JIT, then both builds, a build with ASan, and `leaks`
+for t in basic own keep grow held; do
     out=$("$fledge" test "$here/objc/$t.fdg") || fail "test objc/$t: $out"
     python3 "$here/../tools/tests_to_main.py" "$here/objc/$t.fdg" "$dir/$t.fdg"
     "$fledge" run "$dir/$t.fdg" > "$dir/want" 2>&1 || fail "run objc/$t: $(cat "$dir/want")"
@@ -25,13 +33,17 @@ for t in basic own keep grow; do
         "$dir/$t" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "build $mode objc/$t: $(cat "$dir/out")"
     done
     # objects that nothing holds and nobody released
-    (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "$dir/$t") > "$dir/out" 2>&1
-    grep -q ' 0 leaks for 0 total leaked bytes' "$dir/out" || fail "leaks objc/$t: $(grep -A20 'leaks for\|cannot\|rror' "$dir/out" | head -30)"
+    if [ -n "$leaks_here" ]; then
+        (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "$dir/$t") > "$dir/out" 2>&1
+        grep -q ' 0 leaks for 0 total leaked bytes' "$dir/out" || fail "leaks objc/$t: $(grep -A20 'leaks for\|cannot\|rror' "$dir/out" | head -30)"
+    fi
     # a use of freed memory, of objects too
     xcrun clang -O1 -g -w -fsanitize=address $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$dir/$t.c" -o "$dir/$t.asan" -framework Foundation -lobjc > "$dir/log" 2>&1 || { fail "asan build objc/$t: $(head -20 "$dir/log")"; continue; }
     "$dir/$t.asan" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "asan objc/$t: $(head -40 "$dir/out")"
 done
 out=$("$fledge" test --interpret "$here/objc/own.fdg") || fail "test --interpret objc/own: $out"
+fi # objects
+if part lib; then
 # a library: the objects that a call left are released at the next one
 for mode in "" --release; do
     "$fledge" build $mode --lib static "$here/objc/lib.fdg" -o "$dir/lib.a" > "$dir/log" 2>&1 || { fail "build $mode --lib objc/lib: $(cat "$dir/log")"; continue; }
@@ -50,6 +62,8 @@ out=$("$dir/asan/libhost" 2> "$dir/err") && [ "$out" = 10890 ] || fail "asan hos
 "$fledge" build --release "$here/objc/grow_memory.fdg" -o "$dir/prog" --emit-c "$dir/prog.c" > "$dir/log" 2>&1 || fail "build objc/grow_memory: $(cat "$dir/log")"
 xcrun clang -O1 -g -w -fsanitize=address "-DPROGRAM=\"$dir/prog.c\"" "$here/objc/ends.c" -framework Foundation -lobjc -o "$dir/ends" > "$dir/log" 2>&1 || fail "build objc/ends: $(head -20 "$dir/log")"
 out=$("$dir/ends" 2>&1) && [ "$out" = "ends ok" ] || fail "objc/ends: $(echo "$out" | head -c 1500)"
+fi # lib
+if part embed; then
 # a memory limit of an embedded program, in machine code: blocks need it
 if [ -f "$(dirname "$fledge")/libfledge.a" ]; then
     xcrun clang -I"$here/../include" $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$here/objc/embed.c" "$(dirname "$fledge")/libfledge.a" -framework Foundation -lobjc -lm -o "$dir/embed" > "$dir/log" 2>&1 || fail "host of objc/embed: $(head -20 "$dir/log")"
@@ -58,6 +72,8 @@ if [ -f "$(dirname "$fledge")/libfledge.a" ]; then
 else
     fail "no libfledge.a next to $fledge"
 fi
+fi # embed
+if part grow_memory; then
 # memory of arrays and maps that callbacks grow and a loop replaces, or a task owns: 80 and 200 KB in each of 4000 rounds,
 # 300 to 800 MB if they stayed
 for mode in "" --release; do
@@ -68,6 +84,8 @@ for mode in "" --release; do
         [ "$n" = $([ $c = map ] && echo 20000000 || echo 80000000) ] && [ "${peak:-9999}" -lt 150 ] || fail "objc/grow_memory $mode $c: $out MB"
     done
 done
+fi # grow_memory
+if part frames; then
 # frames that change long-lived data in the ways of spec/memory.md that keep memory flat: 200 MB and more if they did not
 for mode in "" --release; do
     "$fledge" build $mode "$here/objc/frames.fdg" -o "$dir/frames" > "$dir/log" 2>&1 || { fail "build $mode objc/frames: $(cat "$dir/log")"; continue; }
@@ -85,6 +103,8 @@ F
 done
 "$fledge" spec objc | grep -q '^# objc: Objective-C' || fail "spec objc"
 
+fi # frames
+if part bindgen; then # (not indented: the section holds a here-document)
 # the bindings generator: the file of the demo comes out again, and it compiles
 if xcrun --show-sdk-path > /dev/null 2>&1; then
     m="$here/../examples/metal"
@@ -115,6 +135,8 @@ else
     echo "SKIP objc_bindgen: no macOS SDK"
 fi
 
+fi # bindgen
+if part metal; then
 # the Metal demo: shaders from Fledge, a render pass and a compute pass checked by pixels and numbers
 if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/shaders.metal" > "$dir/log" 2>&1; then
     out=$(cd "$dir" && "$fledge" test "$here/../examples/metal/shaders.fdg") || fail "shaders on the CPU: $out"
@@ -128,7 +150,6 @@ if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/
         python3 "$here/../tools/tests_to_main.py" "$here/../examples/metal/offscreen.fdg" "$dir/offscreen.fdg"
         "$fledge" build --release "$dir/offscreen.fdg" -o "$dir/offscreen" > "$dir/log" 2>&1 || fail "build --release offscreen: $(cat "$dir/log")"
         (cd "$dir" && ./offscreen > out 2>&1) || fail "offscreen --release: $(cat "$dir/out")"
-        why=$(grep 'they need tier 2' "$dir/out") && echo "SKIP metal table of textures: $why"
         if [ -n "$FLEDGE_OBJC_WINDOW" ]; then
             (cd "$dir" && "$fledge" run "$here/../examples/metal/triangle.fdg" --frames 60) > "$dir/out" 2>&1
             grep -q '^60 frames, squares\[9\] = 81' "$dir/out" || fail "window: $(cat "$dir/out")"
@@ -141,5 +162,6 @@ if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/
 else
     fail "fledge shader: $(cat "$dir/log")"
 fi
+fi # metal
 [ $bad = 0 ] && echo "objc ok"
 exit $bad

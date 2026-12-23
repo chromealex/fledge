@@ -12,6 +12,19 @@ extern fn msg_stret(out: [u64], o: objc.id, s: ptr) = "fdg_objc_msg_stret"
 extern fn msg_range(o: objc.id, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend"
 extern fn msg_bytes(o: objc.id, s: ptr, b: [f64], enc: str) -> ptr = "objc_msgSend"
 extern fn msg_size(o: objc.id, s: ptr, w: f64, h: f64) -> ptr = "objc_msgSend"
+extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
+extern fn msg_obj(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn msg_regs_out(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: ptr) = "fdg_objc_msg_regs"
+extern fn msg_regs_out_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: ptr) = "fdg_objc_msg_regs"
+extern fn range_value(o: objc.id, s: ptr) -> NSRange = "objc_msgSend"
+extern fn size_value(o: objc.id, s: ptr) -> CGSize = "objc_msgSend"
+extern fn rect_value(o: objc.id, s: ptr) -> CGRect = "objc_msgSend"
+extern fn rect_value_x86(o: objc.id, s: ptr) -> CGRect = "fdg_objc_msg_stret"
+
+struct NSRange { location: u64, length: u64 }
+struct CGSize { width: f64, height: f64 }
+struct CGPoint { x: f64, y: f64 }
+struct CGRect { origin: CGPoint, size: CGSize }
 
 struct Holder {
 	cur: objc.id
@@ -62,6 +75,79 @@ test "an object that a function returns lives on" {
 	c.free(w)
 }
 
+fn claimed_here(slot: ptr) -> long {
+	let s = objc.own(msg_claim(objc.cls("NSMutableString"), objc.sel("string")))
+	init_weak(slot, s)
+	objc.send1(s, "appendString:", objc.nsstr("a text long enough to be no tagged pointer"))
+	return len(objc.text(s))
+}
+
+test "a message whose result is claimed from the autorelease pool: the object is ours" {
+	let slot = c.alloc(8)
+	assert claimed_here(slot)==42
+	assert !alive(slot)
+	// an object that the callee keeps (no autorelease): claimed, it gets one more reference, and loses it again
+	let a = objc.send(objc.cls("NSMutableArray"), "new")
+	let x = objc.send(objc.cls("NSObject"), "new")
+	objc.send1(a, "addObject:", x)
+	let before = objc.retain_count(x)
+	for i in 0..3 {
+		let y = objc.own(msg_claim(a, objc.sel("firstObject")))
+		assert objc.key(y)==objc.key(x)&&objc.retain_count(x)==before+1
+	}
+	assert objc.retain_count(x)==before
+	// nil
+	let e = objc.send(objc.cls("NSArray"), "array")
+	assert objc.is_nil(objc.own(msg_claim(e, objc.sel("firstObject"))))
+	c.free(slot)
+}
+
+test "a struct result in the words of objc.out(), as the bindings read it" {
+	var t = u64(0)
+	let r_ = objc.out()
+	for i in 0..3 {
+		let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), u64(7+i), 42))
+		let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
+		if target.arch=="x86_64" {
+			msg_regs_out_x86(r, objc.sel("rangeValue"), 0, 0, 0, r_)
+		} else {
+			msg_regs_out(r, objc.sel("rangeValue"), 0, 0, 0, 0, 0, r_)
+		}
+		assert objc.word(r_, 0)==u64(7+i)&&objc.word(r_, 1)==42
+		if target.arch=="x86_64" {
+			msg_regs_out_x86(z, objc.sel("sizeValue"), 0, 0, 0, r_)
+		} else {
+			msg_regs_out(z, objc.sel("sizeValue"), 0, 0, 0, 0, 0, r_)
+		}
+		assert objc.word_f64(r_, 2)==3.5&&objc.word_f64(r_, 3)==4.25
+		t += 1
+	}
+	assert t==3
+}
+
+// x86-64 returns a struct of more than 16 bytes through objc_msgSend_stret (fdg_objc_msg_stret)
+fn rect_of(q: objc.id) -> CGRect {
+	if target.arch=="x86_64" {
+		return rect_value_x86(q, objc.sel("rectValue"))
+	}
+	return rect_value(q, objc.sel("rectValue"))
+}
+
+test "extern fn takes a struct result by value: two words, two floats, four floats" {
+	for i in 0..3 {
+		let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), u64(7+i), 42))
+		let n = range_value(r, objc.sel("rangeValue"))
+		assert n.location==u64(7+i)&&n.length==42
+		let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
+		let s = size_value(z, objc.sel("sizeValue"))
+		assert s.width==3.5&&s.height==4.25
+		// valueWithRect: would take the rect in v0..v3 on arm64 but on the stack on x86-64: the bytes instead
+		let q = objc.take(msg_bytes(objc.cls("NSValue"), objc.sel("valueWithBytes:objCType:"), [1.0, 2.0, 3.0, f64(i)], "{CGRect={CGPoint=dd}{CGSize=dd}}"))
+		let g = rect_of(q)
+		assert g.origin.x==1.0&&g.origin.y==2.0&&g.size.width==3.0&&g.size.height==f64(i)
+	}
+}
+
 test "each loop round releases its objects" {
 	let first = c.alloc(8)
 	var n = 0
@@ -78,6 +164,25 @@ test "each loop round releases its objects" {
 		n += len(objc.text(s))
 	}
 	assert !alive(first)&&n>0
+	c.free(first)
+}
+
+test "a loop drains the autorelease pool every 64 rounds" {
+	let first = c.alloc(8)
+	var n = 0
+	for i in 0..200 {
+		// autoreleased by its method: the region releases its own reference each round, the pool the other
+		let s = objc.take(msg_obj(objc.cls("NSMutableString"), objc.sel("string")))
+		if i==0 {
+			init_weak(first, s)
+		}
+		// its pool may go at the end of the round, and goes after 64 rounds at the latest
+		if i==100 {
+			assert !alive(first)
+		}
+		n += 1
+	}
+	assert n==200
 	c.free(first)
 }
 

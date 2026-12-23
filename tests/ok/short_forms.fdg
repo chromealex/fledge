@@ -1,4 +1,4 @@
-// spec/short.md: a script without `fn main`, functions of one value and `c ? a : b`
+// spec/short.md: a script without `fn main`, functions of one value, `c ? a : b`, modules without `use`, `args`, `print(a, b)`
 interface Shape {
 	fn area(s: Self) -> f64
 }
@@ -45,6 +45,7 @@ let v = add(V { x: 1, y: 2 }, V { x: 3, y: 4 })
 print(v.x*10+v.y)
 print(first(["p", "q"])+kind(1)+kind(7))
 print(sign(3)+sign(-3)+sign(0))
+print(1, 2.5, "a b", true)
 print(half(9)+base)
 print(area(Sq { side: 1.5 }))
 var total: long = 0
@@ -77,4 +78,49 @@ test "nested and grouped" {
 	assert b==12
 	let o: int? = none
 	assert (o??5)>4 ? true : false
+}
+
+// a standard module without `use`; a name of the file's own that is spelled the same is that name
+fn later(time: int) -> int = time+1
+
+test "standard modules without use" {
+	assert json.quote("a")=="\"a\""
+	assert regex.count("a", "banana")==3
+	assert later(1)==2
+	assert len(args)==len(args())
+}
+
+fn counted(c: [int], n: int) -> int {
+	push(c, n)
+	return n
+}
+
+test "for n: n times, the count worked out once" {
+	var k = 0
+	for 3 { k += 1 }
+	assert k==3
+	for 0 { k += 1 }
+	for -2 { k += 1 }
+	assert k==3
+	let calls: [int] = []
+	for counted(calls, 2)+1 { k += 1 }
+	assert k==6&&len(calls)==1
+	let big: long = 4
+	for big {
+		k += 1
+		if k==8 { break }
+	}
+	assert k==8
+	var inner = 0
+	for 2 {
+		for 3 { inner += 1 }
+	}
+	assert inner==6
+}
+
+test "a; b: two statements on one line" {
+	var rows = 0; var total = 0
+	for x in [3, 4, 5] { rows += 1; total += x }
+	assert rows==3&&total==12
+	let s = "a;b"; assert len(s)==3
 }

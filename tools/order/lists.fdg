@@ -1,0 +1,32 @@
+struct Item {
+	name: str
+	price: f64
+	tags: [str]
+}
+
+fn total(items: [Item]) -> f64 {
+	var sum = 0.0
+	for i in items {
+		sum += i.price
+	}
+	return sum
+}
+
+var items: [Item] = []
+for i in 0..5 {
+	push(items, Item{name: "item "+str(i), price: f64(i)*1.5, tags: ["a", "b"]})
+}
+var by_name: {str: Item} = {}
+for i in items {
+	by_name[i.name] = i
+}
+if has(by_name, "item 3") {
+	print(by_name["item 3"].price)
+}
+print($"{total(items)} {len(items)}")
+print(join(split(upper("a,b,c"), ","), ";"))
+var n = 27
+while n!=1 {
+	n = n%2==0 ? n/2 : n*3+1
+}
+print(n)

@@ -76,7 +76,8 @@ test "extract does not write through a link in the folder" {
 
 test "names that leave the folder and missing archives are errors" {
 	if let _ = zip.write("/tmp/fledge-zip-bad.zip", [zip.File { name: "../evil", data: "x" }]) { assert false } else e { assert contains(e, "unsafe") }
-	if let _ = zip.list("/tmp/no-such-archive.zip") { assert false } else e { assert starts_with(e, "zip: /tmp/no-such-archive.zip") }
+	let missing = "/tmp/no-such-archive.zip"
+	if let _ = zip.list(missing) { assert false } else e { assert starts_with(e, "zip: "+missing) }
 	write_file("/tmp/fledge-zip-junk.zip", "junk")
 	if let _ = zip.list("/tmp/fledge-zip-junk.zip") { assert false }
 }

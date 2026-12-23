@@ -1344,7 +1344,7 @@ impl<'a> Walk<'a, '_> {
             };
         }
         let rest = self.exprs(&a[1..]);
-        if matches!(b, B::Push | B::Pop | B::Sort | B::Reverse | B::Remove | B::Insert) {
+        if matches!(b, B::Push | B::Pop | B::Sort | B::Reverse | B::Remove | B::Insert | B::Delete) {
             self.store(&x, &rest);
             self.named_at(&rest, e.sp, "put into other data");
             self.place = self.place_of(first);
@@ -1426,7 +1426,9 @@ struct Map<'c> {
 }
 
 /// Is there anything to look at: parallel code, or a function value that goes to another thread?
-fn needed(p: &Prog) -> bool {
+/// Has the program parallel code, a job or a spawn of a function value, or a C function that takes them? Else
+/// `conc::races`, `conc::jobs` and `races` find nothing.
+pub(super) fn needed(p: &Prog) -> bool {
     let mut found = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|e| HANDS.contains(&e.sym.as_str())));
     for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
         if found {

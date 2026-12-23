@@ -1,7 +1,7 @@
 #!/bin/bash
 # Packs a built compiler into a release archive: fledge-TARGET.tar.gz (fledge-TARGET.zip on Windows) and its .sha256.
 # The binary carries the runtime, the C of the standard modules and the spec pages, so the archive holds only
-# the binary, LICENSE, THIRD-PARTY-NOTICES, README.md, CHANGELOG.md and skills/fledge, in a folder fledge-TARGET.
+# the binary, fledge-interp from beside it (`fledge run --interpret` becomes it, src/lite.rs; not on Windows), LICENSE, THIRD-PARTY-NOTICES, README.md, CHANGELOG.md and skills/fledge, in a folder fledge-TARGET.
 # Usage: tools/dist.sh [BINARY] [OUT_DIR] [TARGET]
 #        tools/dist.sh --embed [LIBRARY] [OUT_DIR] [TARGET]
 # --embed packs fledge-embed-TARGET instead, to run Fledge inside a C or C++ program (EXPERIMENTAL): libfledge.a without
@@ -26,7 +26,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
-cp "$bin" "$stage/$name/$exe"
+if [ -n "$embed" ]; then bash "$root/tools/embed_lib.sh" "$bin" "$stage/$name/$exe"; else cp "$bin" "$stage/$name/$exe"; fi
 cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES" "$stage/$name/"
 if [ -n "$embed" ]; then
     # the system libraries that the Rust standard library and the runtime need
@@ -75,6 +75,12 @@ A program with this library contains Fledge and the work of others: keep LICENSE
 EOF
 else
     chmod 755 "$stage/$name/$exe"
+    if [ -z "$win" ]; then
+        interp=$(dirname "$bin")/fledge-interp
+        [ -f "$interp" ] || { echo "dist: no file at $interp (cargo build --release makes both)" >&2; exit 1; }
+        cp "$interp" "$stage/$name/"
+        chmod 755 "$stage/$name/fledge-interp"
+    fi
     cp "$root/README.md" "$stage/$name/"
     mkdir "$stage/$name/skills" && cp -R "$root/skills/fledge" "$stage/$name/skills/" # README.md tells agents to copy it
     [ -f "$root/CHANGELOG.md" ] && cp "$root/CHANGELOG.md" "$stage/$name/"

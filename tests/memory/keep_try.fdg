@@ -1,0 +1,38 @@
+// A keep loop that stores what `f(x)?` gives: the value is new data, so the round keeps it and frees the rest
+// (spec/memory.md, "Returns from keep loops"). Each call makes 2 MB of pieces: 200 rounds made 400 MB before.
+struct Part {
+	n: int
+	m: {str: int}
+}
+
+fn scan(text: str, k: int) -> Part! {
+	if k<0 {
+		fail("negative")
+	}
+	let p = Part { n: 0, m: {} }
+	for l in split(text, "\n") {
+		p.n += len(l)
+		if len(l)>3 {
+			p.m[slice(l, 0, 3)] = k
+		}
+	}
+	return p
+}
+
+fn run() -> int! {
+	var t = ""
+	for i in 0..100000 {
+		t += "r"+str(i%1000)+"\n"
+	}
+	var p = Part { n: 0, m: {} }
+	var total = 0
+	for k in 0..200 {
+		p = scan(t, k)?
+		total += p.n+len(p.m)
+	}
+	return total+p.m["r99"]
+}
+
+fn main() {
+	print(run()??-1)
+}

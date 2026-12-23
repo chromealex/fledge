@@ -1,0 +1,23 @@
+// A length kept in a variable, and a store
+//> FDG1001 13
+struct H {
+	xs: [int]
+}
+
+fn fill(h: H, xs: [int]) {
+	let n = len(xs)
+	var i = 0
+	while i<n {
+		if i==2 { delete h.xs }
+		if i<n {
+			xs[i] = i
+		}
+		i += 1
+	}
+}
+
+fn main() {
+	let xs = array(5, 0)
+	fill(H { xs: xs }, xs)
+	print(xs[4])
+}

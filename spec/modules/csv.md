@@ -13,7 +13,7 @@ A field in double quotes may hold commas, line breaks and `""` for a quote.
 | `csv.open(path)` | a `csv.Reader!` that reads a file of any size row by row |
 | `csv.reader(text)` | a `csv.Reader` of a text |
 | `csv.next(r)` | the next row of the reader, `[str]?`; none at the end or after an error; or loop: `for row in r { }` |
-| `csv.err(r)` | why the rows ended too early, or "": a loop ends the same way at a bad row as at the end, so ask after it |
+| `csv.err(r)` | why the rows ended too early, or "": for `csv.next`; a `for` over the rows fails at a bad row itself (spec/streams.md) |
 | `csv.stop(r)` | ends the reading early and closes the file |
 
 `csv.write` and `csv.line` quote a field only when it needs it and end every row with `\n`.
@@ -30,8 +30,6 @@ fn main() {
 	let rows = csv.parse(text)?
 	print(rows[1][2])                                 // cash, card
 	print(csv.write([["a", "b,c"], ["1", "say \"hi\""]]))
-	let r = csv.open("big.csv")?
-	for row in r { print(row[0]) }
-	if csv.err(r)!="" { fail(csv.err(r)) }                // an error in the middle of the file
+	for row in csv.open("big.csv")? { print(row[0]) }    // stops at a bad row, with its line
 }
 ```

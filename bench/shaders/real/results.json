@@ -5,7 +5,7 @@
 [
 "deferred",
 {
-"fledge": 423,
+"fledge": 413,
 "slang": 409,
 "rust-gpu": 588,
 "original": 513,
@@ -24,7 +24,7 @@
 [
 "shadow",
 {
-"fledge": 508,
+"fledge": 514,
 "slang": 507,
 "rust-gpu": 736,
 "original": 636
@@ -42,7 +42,7 @@
 [
 "cas",
 {
-"fledge": 615,
+"fledge": 589,
 "slang": 636,
 "rust-gpu": 751,
 "original": 4965,
@@ -52,7 +52,7 @@
 [
 "easu",
 {
-"fledge": 2221,
+"fledge": 2118,
 "slang": 2294,
 "rust-gpu": 2245,
 "original": 3516
@@ -70,7 +70,7 @@
 [
 "bloom_down",
 {
-"fledge": 702,
+"fledge": 653,
 "slang": 642,
 "rust-gpu": 803,
 "original": 1072
@@ -88,7 +88,7 @@
 [
 "tonemap",
 {
-"fledge": 978,
+"fledge": 970,
 "slang": 954,
 "rust-gpu": 1192,
 "original": 1423
@@ -106,7 +106,7 @@
 [
 "nbody",
 {
-"fledge": 371,
+"fledge": 340,
 "slang": 363,
 "rust-gpu": 522,
 "original": 402,
@@ -116,7 +116,7 @@
 [
 "cloth",
 {
-"fledge": 1008,
+"fledge": 996,
 "slang": 978,
 "rust-gpu": 1179,
 "original": 1238
@@ -136,7 +136,7 @@
 [
 "deferred",
 {
-"fledge": 44,
+"fledge": 42,
 "slang": 43,
 "rust-gpu": 57,
 "original": 61,
@@ -164,7 +164,7 @@
 [
 "gltf_pbr",
 {
-"fledge": 140,
+"fledge": 138,
 "slang": 145,
 "rust-gpu": 168,
 "original": 286
@@ -173,7 +173,7 @@
 [
 "cas",
 {
-"fledge": 49,
+"fledge": 40,
 "slang": 45,
 "rust-gpu": 56,
 "original": 245,
@@ -183,7 +183,7 @@
 [
 "easu",
 {
-"fledge": 143,
+"fledge": 113,
 "slang": 128,
 "rust-gpu": 129,
 "original": 186
@@ -201,7 +201,7 @@
 [
 "bloom_down",
 {
-"fledge": 47,
+"fledge": 40,
 "slang": 43,
 "rust-gpu": 46,
 "original": 72
@@ -210,7 +210,7 @@
 [
 "bloom_up",
 {
-"fledge": 24,
+"fledge": 23,
 "slang": 28,
 "rust-gpu": 27,
 "original": 31
@@ -219,7 +219,7 @@
 [
 "tonemap",
 {
-"fledge": 84,
+"fledge": 75,
 "slang": 77,
 "rust-gpu": 90,
 "original": 115
@@ -237,7 +237,7 @@
 [
 "nbody",
 {
-"fledge": 47,
+"fledge": 39,
 "slang": 41,
 "rust-gpu": 56,
 "original": 56,
@@ -247,7 +247,7 @@
 [
 "cloth",
 {
-"fledge": 98,
+"fledge": 73,
 "slang": 80,
 "rust-gpu": 108,
 "original": 112
@@ -256,7 +256,7 @@
 [
 "scan",
 {
-"fledge": 99,
+"fledge": 98,
 "slang": 108,
 "rust-gpu": 115,
 "original": 123

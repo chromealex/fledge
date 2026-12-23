@@ -141,12 +141,22 @@ fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String
             more[j].push(if files.at(d.span.s) == 0 { map(l) } else { l });
         }
     }
+    // advice after "; " that an earlier error of this answer already gave is not given again
+    let mut told: Vec<&str> = vec![];
     ds
         .iter()
         .enumerate()
         .filter(|(i, _)| shown[*i])
         .map(|(i, d)| (d, &more[i]))
         .map(|(d, more)| {
+            let msg = match d.msg.split_once("; ") {
+                Some((head, tail)) if tail.len() >= 40 && told.contains(&tail) => format!("{head}; as above"),
+                Some((_, tail)) if tail.len() >= 40 => {
+                    told.push(tail);
+                    d.msg.clone()
+                }
+                _ => d.msg.clone(),
+            };
             let k = files.at(d.span.s);
             let f = &files.all[k];
             let (src, file) = (&files.src[f.base..f.end], if k > 0 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
@@ -161,7 +171,7 @@ fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String
             format!(
                 "{{\"code\":\"{}\",\"message\":{}{file},{},\"source\":{}{}{more}}}",
                 d.code,
-                esc(&d.msg),
+                esc(&msg),
                 range(src, d.span.s, d.span.e),
                 esc(text),
                 fix

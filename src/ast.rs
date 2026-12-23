@@ -40,7 +40,8 @@ pub enum Ty {
     /// has (bits of CONS). Never reaches a backend: instances replace it by real types.
     Param(usize, u8),
     /// a task, channel, mutex or atomic (spec/concurrency.md): kind (TASK, CHAN, MUTEX, ATOMIC) and what it
-    /// holds (Void for `task` and `atomic`). Only in the checker: src/conc.rs makes it a Ptr for the backends.
+    /// holds (Void for `task` and `atomic`). For the backends src/conc.rs leaves only the kind, with Void, and makes a job
+    /// graph and a shared_ptr a Ptr. The others count their references (`counted`).
     Handle(u8, Box<Ty>),
     /// type of an expression that already produced an error
     Err,
@@ -181,6 +182,9 @@ pub enum B {
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
     StartsWith, EndsWith, Copy, Insert, Hash,
+    /// `delete x`: frees one struct, array or map (spec/delete.md); always the whole of an `SK::Expr`. Not a name the
+    /// program can call
+    Delete,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
     /// the address of the module-level variables (a struct, see `Prog::globals`), which the runtime allocates once
@@ -464,6 +468,9 @@ pub struct Ext {
     pub ret: Ty,
     /// the str parameters whose length comes as the next parameter (src/check.rs, see `inline::in_place`)
     pub sized: Vec<bool>,
+    /// `ret` is a struct that C returns by value, laid out as C lays out its fields (src/cret.rs, spec/interop.md);
+    /// in a standard module or an embedded host a struct is the address of its fields instead
+    pub by_value: bool,
 }
 /// What `link` lines and standard modules need from C, for the backends.
 #[derive(Clone, Debug, Default)]
@@ -497,6 +504,8 @@ pub struct Struct {
     pub by_value: bool,
     /// `@c struct`: fields in the order written, placed as C places them (spec/export.md)
     pub c: bool,
+    /// the program deletes values of this type (src/delete.rs): each has a mark behind its fields
+    pub del: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -637,6 +646,8 @@ pub struct Prog {
     /// every clause as written, also of loops (LOOP_INV, DECREASES), kept for src/verify.rs: contracts::lower
     /// copies them here before it turns them into code
     pub specs: Vec<Clause>,
+    /// the types of arrays and maps that a `delete` of the program frees; structs have `Struct::del` (src/delete.rs)
+    pub deleted: Vec<Ty>,
 }
 /// The text of a block `checked { }` or `unchecked { }` or of an expression `checked(x)`, with the word.
 #[derive(Clone, Copy, Debug)]
@@ -743,6 +754,10 @@ impl Ty {
     pub fn is_pointer(&self) -> bool {
         matches!(self, Ty::Str | Ty::Ptr | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
     }
+    /// A task, channel, mutex, atomic, atomics or ring: a region that keeps one owns a reference (tn_handle in runtime.c).
+    pub fn counted(&self) -> bool {
+        matches!(self, Ty::Handle(k, _) if !matches!(*k, GRAPH | SHARED_PTR))
+    }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {
         match self {
@@ -807,6 +822,14 @@ impl Ty {
 }
 
 impl Prog {
+    /// Does the program delete values of this type somewhere (spec/delete.md)?
+    pub fn deletes(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Struct(i) => self.structs[*i].del,
+            Ty::Arr(_) | Ty::Map(..) => self.deleted.contains(t),
+            _ => false,
+        }
+    }
     /// The standard module that has this place, if any.
     pub fn std_at(&self, sp: Span) -> Option<&str> {
         self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| m.0.as_str())
@@ -906,6 +929,11 @@ pub fn op_range(op: Op, ty: &Ty, l: Rg, r: Rg) -> Rg {
         Op::Shl if r.0 == r.1 && (0..32).contains(&r.0) => {
             let x = ((l.0 as i128) << r.0, (l.1 as i128) << r.0);
             return if x.0 >= full.0 as i128 && x.1 <= full.1 as i128 { (x.0 as i64, x.1 as i64) } else { full };
+        }
+        // a divisor whose range leaves out 0: the quotient is monotonic in both, so the corners bound it (`(lo+hi)/2`)
+        Op::Div if r.0 > 0 || r.1 < 0 => {
+            let q = [(l.0, r.0), (l.0, r.1), (l.1, r.0), (l.1, r.1)].map(|(x, y)| x as i128 / y as i128);
+            (*q.iter().min().unwrap(), *q.iter().max().unwrap())
         }
         Op::Div if l.0 >= 0 && r.0 >= 0 => (0, l.1 as i128),
         Op::Div => (-big(l), big(l)),

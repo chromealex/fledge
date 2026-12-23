@@ -1,0 +1,136 @@
+// A channel, mutex, atomic, ring or task lives as long as anything that has it, whoever made it (spec/concurrency.md, "Memory")
+struct Box {
+	c: chan[str]
+	n: atomic
+}
+
+enum Slot {
+	Empty
+	Full(chan[int])
+}
+
+// overwrites memory that was given back, so that a handle that still points there is seen
+fn noise() -> int {
+	var n = 0
+	for i in 0..200 {
+		let c: chan[int] = channel(3)
+		send(c, -i)
+		let a = atomic(-7)
+		n += (receive(c)??0)+int(atomic_get(a))
+	}
+	return n
+}
+
+fn made(text: str) -> chan[str] {
+	let c: chan[str] = channel(2)
+	send(c, text)
+	return c
+}
+
+fn later(c: chan[str], go: chan[int]) -> str {
+	receive(go)
+	noise()
+	return receive(c)??"none"
+}
+
+// the caller keeps nothing but the task
+fn start(text: str, go: chan[int]) -> task[str] {
+	return spawn later(made(text), go)
+}
+
+test "a handle outlives the function that made it" {
+	let c = made("a text")
+	assert noise()==-19900-1400
+	assert (receive(c)??"none")=="a text"
+}
+
+test "a task keeps the channels it was given" {
+	let go: chan[int] = channel(4)
+	let ts = map(range(0, 4), i => start("text "+str(i), go))
+	noise()
+	for i in 0..4 { send(go, i) }
+	for i in 0..4 { assert wait(ts[i])=="text "+str(i) }
+	assert wait(ts[2])=="text 2"
+}
+
+test "a message keeps the handles in it" {
+	let boxes: chan[Box] = channel(3)
+	for i in 0..3 {
+		send(boxes, Box { c: made("box "+str(i)), n: atomic(i) })
+	}
+	noise()
+	for i in 0..3 {
+		if let b = receive(boxes) {
+			noise()
+			assert atomic_get(b.n)==long(i)
+			assert (receive(b.c)??"none")=="box "+str(i)
+		} else {
+			assert false
+		}
+	}
+}
+
+test "arrays, maps, enums and mutexes keep handles" {
+	let list: [chan[str]] = []
+	let by: {str: atomic} = {}
+	var slot = Slot.Empty
+	let m = mutex(made("first"))
+	for i in 0..50 {
+		push(list, made("list "+str(i)))
+		if len(list)>5 { remove(list, 0) }
+		by["k"+str(i%3)] = atomic(i)
+		let c: chan[int] = channel(1)
+		send(c, i)
+		slot = Slot.Full(c)
+		lock m as x { x = made("held "+str(i)) }
+	}
+	noise()
+	for i in 0..5 { assert (receive(list[i])??"none")=="list "+str(45+i) }
+	assert atomic_get(by["k0"])==48
+	assert atomic_get(by["k1"])==49
+	let last = match slot {
+		Empty => -1
+		Full(c) => receive(c)??-2
+	}
+	assert last==49
+	lock m as x { assert (receive(x)??"none")=="held 49" }
+}
+
+fn adder(a: atomic) -> fn(int) -> long {
+	return n => atomic_add(a, n)
+}
+
+test "a function value keeps the handles it captured" {
+	let count = map(range(0, 3), i => atomic(i*10))
+	let adds: [fn(int) -> long] = map(count, adder)
+	noise()
+	for i in 0..3 {
+		let add = adds[i]
+		assert add(1)==long(i*10+1)
+	}
+	for i in 0..3 { assert atomic_get(count[i])==long(i*10+1) }
+}
+
+test "parts make handles for the caller" {
+	let out: [chan[str]] = array(64, made("x"))
+	parallel for i in 0..64 { out[i] = made("part "+str(i)) }
+	noise()
+	for i in 0..64 { assert (receive(out[i])??"none")=="part "+str(i) }
+}
+
+fn endless(c: chan[int], n: atomic) {
+	for x in c { atomic_add(n, x) }
+}
+
+test "a task that nobody waits for goes on" {
+	let n = atomic(0)
+	let c: chan[int] = channel(1)
+	spawn endless(c, n)
+	for i in 1..101 { send(c, i) }
+	close(c)
+	while atomic_get(n)<5050 { noise() }
+	assert atomic_get(n)==5050
+}
+
+fn main() {
+}

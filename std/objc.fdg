@@ -175,3 +175,8 @@ extern fn struct_u64x6(out: [u64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_ob
 // h of word i.
 extern fn f64_at(w: [u64], i: long) -> f64 = "fdg_objc_f64_at"
 extern fn f32_at(w: [u64], i: long, h: long) -> f32 = "fdg_objc_f32_at"
+// the same without an array: fdg_objc_msg_* write the words of the result to p = out(), and these read them right after
+extern fn out() -> ptr = "fdg_objc_out"
+extern fn word(p: ptr, i: long) -> u64 = "fdg_objc_word"
+extern fn word_f64(p: ptr, i: long) -> f64 = "fdg_objc_word_f64"
+extern fn word_f32(p: ptr, i: long, h: long) -> f32 = "fdg_objc_word_f32"

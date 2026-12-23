@@ -1,5 +1,7 @@
 # html
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 HTML pages from templates, with safe escaping: `use html`.
 
 | Call | Result |

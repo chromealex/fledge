@@ -9,6 +9,7 @@ Small, widely used libraries that standard modules compile in (see std/README.md
 |---|---|---|---|
 | `stb/stb_image.h` | 2.30, github.com/nothings/stb | public domain or MIT, `stb/LICENSE.txt` | `image` |
 | `stb/stb_image_write.h` | 1.16, github.com/nothings/stb | public domain or MIT, `stb/LICENSE.txt` | `image` |
+| `libdeflate/` | 1.27, github.com/ebiggers/libdeflate, release archive libdeflate-1.27.tar.gz (sha256 fd87458fadf2cbac51d66762c81f41ed7c7a2bb42047f3c4e6cb74675bae9c72): `lib/`, `libdeflate.h`, `common_defs.h`, unchanged | MIT, `libdeflate/COPYING` | `image` (PNG reading, std/lib/deflate.c) |
 | `miniaudio/miniaudio.h` | 0.11.25, github.com/mackron/miniaudio | public domain or MIT-0, `miniaudio/LICENSE.txt` | `audio` |
 
 Code outside this folder that is adapted from stb, under the same terms: `std/lib/jpeg.c` (the JPEG writer of

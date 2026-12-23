@@ -2,7 +2,7 @@
 
 Stable: shared or copied, order, loops. EXPERIMENTAL: `value struct` (below).
 
-Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same output in every mode
+Tests: sharing.fdg, aliasing.fdg, copies.fdg, order.fdg and value_shared.fdg in tests/semantics, with the same output in every mode
 (tests/semantics.sh).
 
 ## Shared or copied
@@ -35,6 +35,25 @@ Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same o
   `k = 20`, then `f(1)` is 11. Captured arrays, maps and structs are shared, as with any other name.
 - Two parameters may name the same data; the function then sees each change through both.
 - Values for other threads are copied in full, not only their outer part (spec/concurrency.md).
+
+## Aliasing
+
+Two names for the same data see each other's changes; nothing else is promised. This is what every mode does in 1.0
+(tests/semantics/aliasing.fdg); the compiler does not look for aliases and does not warn about them.
+
+- An item or field can be a second name: after `ps[1] = ps[0]`, `push(qs, qs[0])` or `p.child = q`, a change
+  through either name is seen through the other. `for p in ps` gives each item itself, so `p.a += 1` changes it,
+  twice when two slots hold the same struct.
+- A function gets the caller's data, not a copy. It may change it, also through two parameters that name the same
+  thing. A parameter cannot be given new data (FDG0007); a `var` copy of it can, and that changes only the `var`.
+- An inline function shares the arrays, maps and structs that it captured with the code around it, both ways.
+- A map value, an optional and a field are names too: `m[k] = s` then `s.xs = [..]` changes `m[k].xs`.
+- A `value struct` is never shared: in an array, a field of a plain struct or a variable it is a copy of its own
+  (`let t0 = ts[0]` keeps its values when `ts[0]` changes). The plain struct that holds one is still shared, so
+  `h2 = h` then a change to `h2.t.id` is seen as `h.t.id`.
+- Storing data into the place that already holds it (`xs = xs`, `a[0] = a[0]`) changes nothing.
+- A struct may hold itself through an optional or an array field (`child: P?`, `push(n.kids, n)`); the cycle is
+  shared like any other struct.
 
 ## Order
 

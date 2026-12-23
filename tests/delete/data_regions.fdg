@@ -1,0 +1,43 @@
+// Rounds of a keep loop: arrays and maps older than the round are deleted, filled again and grown in it. The interpreter does not free the values of a map
+//> 2000 1999 15992000
+// memory: 16
+struct Big {
+	a: int
+	b: long
+	c: float
+}
+
+struct State {
+	xs: [Big]
+	by: {str: [int]}
+	names: [str]
+	seen: {int: Big}
+}
+
+fn main() {
+	let s = State { xs: [], by: {}, names: [], seen: {} }
+	var total = long(0)
+	for round in 0..2000 {
+		delete s.xs
+		s.xs = []
+		let old = s.names
+		s.names = []
+		for i in 0..round%300 {
+			push(s.xs, Big { a: i, b: long(i), c: 0.5 })
+			push(s.names, $"n{i}")
+		}
+		delete old
+		for k in keys(s.by) { delete s.by[k] }
+		delete s.by
+		s.by = {"a": [round]}
+		delete s.seen
+		s.seen = {}
+		for i in 0..round%50 { s.seen[i] = Big { a: i, b: 1, c: 1.0 } }
+		push(s.by["a"], round)
+		for x in s.by["a"] { total += long(x)*4 }
+		assert len(s.names)==round%300
+		assert len(s.seen)==round%50
+		if round%300>0 { assert s.names[round%300-1]==$"n{round%300-1}" }
+	}
+	print($"{len(s.by["a"])*1000} {s.by["a"][1]} {total}")
+}

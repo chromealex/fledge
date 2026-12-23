@@ -59,6 +59,15 @@ python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL thread
 # clients that still send after the last answer, as an upload that got a 413
 "$fledge" build --release "$here/net/late.fdg" -o "$dir/late" > "$dir/log" || { echo "FAIL build late: $(cat "$dir/log")"; bad=1; }
 python3 "$here/net/late.py" "$dir/late" || { echo "FAIL late clients"; bad=1; }
+# handlers that wait hold no thread
+"$fledge" build --release "$here/net/waits.fdg" -o "$dir/waits" > "$dir/log" || { echo "FAIL build waits: $(cat "$dir/log")"; bad=1; }
+python3 "$here/net/waits.py" "$dir/waits" || { echo "FAIL handlers that wait"; bad=1; }
+# the client against answers the Fledge server does not give; also through libcurl, which takes requests through a
+# proxy, and the module tests once more that way
+"$fledge" build --release "$here/net/client.fdg" -o "$dir/client" > "$dir/log" || { echo "FAIL build client: $(cat "$dir/log")"; bad=1; }
+python3 "$here/net/client.py" "$dir/client" || { echo "FAIL client"; bad=1; }
+python3 "$here/net/client.py" "$dir/client" FLEDGE_HTTP_LIBCURL=1 || { echo "FAIL client through libcurl"; bad=1; }
+FLEDGE_HTTP_LIBCURL=1 "$fledge" test "$here/net/ok/http_test.fdg" > "$dir/log" 2>/dev/null || { echo "FAIL http_test through libcurl: $(cat "$dir/log")"; bad=1; }
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)
@@ -80,6 +89,7 @@ else
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
     [ -n "$win" ] || python3 "$here/net/peer.py" "$dir/peer" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL closed connections with TLS"; bad=1; }
     python3 "$here/net/late.py" "$dir/late" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL late clients with TLS"; bad=1; }
+    python3 "$here/net/waits.py" "$dir/waits" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL handlers that wait with TLS"; bad=1; }
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
     p=$(port); p2=$(port)
     "$dir/tls" serve $p $p2 "$dir/cert.pem" "$dir/key.pem" 2> "$dir/err" &
@@ -103,6 +113,21 @@ else
     [ "$(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)" = "$want" ] || { echo "FAIL tls client: $(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)"; bad=1; }
     "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1 | grep -qi 'certificate' || { echo "FAIL an unknown certificate was trusted"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
+    # mail with STARTTLS and with smtps://, and the certificate is checked
+    for mode in starttls smtps; do
+        p=$(port)
+        rm -rf "$dir/tmails"; mkdir -p "$dir/tmails"
+        python3 "$here/net/smtp.py" $p "$dir/tmails" "$dir/cert.pem" "$dir/key.pem" $mode &
+        pid=$!
+        wait_port $p || { echo "FAIL smtp $mode server did not start"; bad=1; }
+        scheme=smtp; [ $mode = smtps ] && scheme=smtps
+        want=$'sent\nrefused\nlogin failed\nthe message has no recipient'
+        got=$(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/send_mail.fdg" $p $scheme 2>&1)
+        [ "$got" = "$want" ] || { echo "FAIL mail $mode: $got"; bad=1; }
+        head -1 "$dir/tmails/1.eml" 2>/dev/null | grep -qU '^TLS' || { echo "FAIL mail $mode not over TLS"; bad=1; }
+        "$fledge" run "$here/net/send_mail.fdg" $p $scheme 2>&1 | grep -qi 'certificate' || { echo "FAIL mail $mode: an unknown certificate was trusted"; bad=1; }
+        kill $pid; wait $pid 2>/dev/null; pid=
+    done
 fi
 # mail to a local SMTP server
 p=$(port)
@@ -111,8 +136,8 @@ python3 "$here/net/smtp.py" $p "$dir/mails" &
 pid=$!
 wait_port $p || { echo "FAIL smtp server did not start"; bad=1; }
 want=$'sent\nrefused\nlogin failed\nthe message has no recipient'
-[ "$("$fledge" run "$here/net/send_mail.fdg" $p 2>&1)" = "$want" ] || { echo "FAIL mail run"; bad=1; }
-"$fledge" build --release "$here/net/send_mail.fdg" -o "$dir/mail" > /dev/null && [ "$("$dir/mail" $p 2>&1)" = "$want" ] || { echo "FAIL mail release"; bad=1; }
+got=$("$fledge" run "$here/net/send_mail.fdg" $p 2>&1); [ "$got" = "$want" ] || { echo "FAIL mail run: $got"; bad=1; }
+got=$("$fledge" build --release "$here/net/send_mail.fdg" -o "$dir/mail" 2>&1) && got=$("$dir/mail" $p 2>&1); [ "$got" = "$want" ] || { echo "FAIL mail release: $got"; bad=1; }
 m="$dir/mails/1.eml"
 # -U: grep on Windows would take the CR of each line away first
 grep -qU 'RCPT <you@example.com>,<them@example.com>' "$m" && grep -qU 'Subject: =?UTF-8?B?R3LDvMOfZQ==?=' "$m" &&

@@ -2,6 +2,9 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
+A preview in 1.0: the check that no two threads change the same data is not complete yet, and C code that you call is
+not checked.
+
 Works in every mode; tests in tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
 The language part (`parallel`, `spawn`, channels, locks) and the threads of modules (`http.serve`, `jobs`; last
 section) rest on the same rule.
@@ -584,10 +587,17 @@ CreateThread stand in for pthreads):
   timers get memory that their last user frees (`tn_hand`, `tn_fn_keep`, `tn_fn_drop`). A `sqlite.Db` or
   `postgres.Db` stays one for all and must live as long as the server.
 - Values that cross threads are deep copies, strings too (the arena that made one may be freed first);
-  handles are shared. There are no reference counts: a copy is the price of the rule.
-- Tasks and channels are not freed (they are small); their memory is the arena of the task, freed after `wait`.
+  handles are shared. A copy is the price of the rule: values have no reference counts.
+- Handles (tasks, channels, mutexes, atomics, rings) are the exception: each counts its owners, with atomic steps. An
+  owner is a region of memory that has the handle (a `TN_HANDLE` record, given back when the region ends), a message, a
+  value in a mutex, a result, or the task itself while it runs. Passing a handle on inside one thread costs nothing; a
+  copy for another thread counts one up (letter `k` of the descriptors). The last owner frees the handle with
+  what it still holds, such as messages nobody received. A task that failed and that nobody waited for is kept until the
+  program can report its error. A job graph lives until the program ends.
+- A handle that holds itself, directly or through others (a channel sent into itself, a task given a channel in which its
+  own handle waits), is never freed. Take the message out, or give the parts a channel from outside.
 
-**Tests**: tests/ok/{parallel,tasks,channels,shared}.fdg in every mode, tests/threads.sh (1 and 8 threads,
+**Tests**: tests/ok/{parallel,tasks,channels,shared}.fdg in every mode, tests/threads.sh (1, 2, 8 and 128 threads,
 tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--release --emit-c`).
 **Benchmarks**: bench/threads/.
 
@@ -634,18 +644,23 @@ must keep them and what they captured alive, and not let C call them from anothe
   moves between threads, so there is no queue and no lock on the way of a request.
 - HTTP/1.1 with keep-alive and pipelining, `Content-Length` and chunked request bodies, `Expect: 100-continue`.
   Limits: 64 KB of headers (431), 64 MB of body (413), 10 s for the headers, 30 s for the body, 60 s idle on a kept connection (then closed).
-- A handler that waits (a call of `http.get`, a database, `time.sleep`) holds up the other connections of its
-  thread. For such servers raise `FLEDGE_HTTP_THREADS`, for example to 4 times the cores.
+- Each request runs in a coroutine: a small stack of its own on the thread of its connection. A handler that waits
+  in `http.get`, `http.send`, `http.read`, `mail.send` or `time.sleep` leaves the thread to other requests and goes on
+  there later, so one thread has thousands of them open. Nothing changes in the handler. It keeps the thread, and holds up
+  the other connections there, while it computes, waits for a lock, a channel, a task or a file, looks up a
+  host name, uses libcurl, or waits inside `lock`, `parallel` or a function called by C. For servers that do much
+  of that raise `FLEDGE_HTTP_THREADS`.
+- A request that waits takes some 80 KB on macOS. A thread runs at most 10000 requests at once; more wait until one ends.
 - `http.start(port, handler)` does the same but returns at once, with the port (0 takes a free one);
-  `http.stop(server)` ends it. Tests use this with local servers.
+  `http.stop(server)` takes no more requests, lets those that run end, and returns. Tests use this with local servers.
 - `websocket.serve` gives each connection a thread of its own for its whole life, so that a handler can wait in
   `websocket.receive`. It suits up to some thousands of open sockets.
 
 ### Memory of a request
 
-Every thread has its own bump allocator (src/runtime.c), so allocation needs no lock. Before a call of the
-handler the thread notes the place in its memory (`tn_mark`); after the answer is written it goes back there
-(`tn_release`). All memory of a request is freed in one step, with no garbage collector and no pause. The same
+Every thread has its own bump allocator (src/runtime.c), so allocation needs no lock, and a coroutine that waits has one of its own.
+Before a call of the handler the place in this memory is noted (`tn_mark`); after the answer is written it goes back
+there (`tn_release`). All memory of a request is freed in one step, with no garbage collector and no pause. The same
 holds for each run of a job.
 
 The header maps of the request and of the answer keep their index outside the bump memory; the server frees
@@ -697,6 +712,7 @@ then the smaller ones. Modules keep their structs simple so that the C side can 
 - **Client on libcurl.** HTTP/1.1, HTTP/2, TLS, proxies, redirects and gzip come from the system: libcurl is part
   of macOS; on Linux `apt install libcurl4`. It is opened with dlopen on the first request, so programs that do
   not use the client need nothing. Mail (SMTP) goes through libcurl as well.
-- **Thread per core, handler on the I/O thread**, like nginx and Go's net/http without goroutines. A pool of
-  handler threads behind I/O threads would cost a hand-over per request; for the short handlers of typical
-  services the inline call is faster, and threads that wait can be added with `FLEDGE_HTTP_THREADS`.
+- **Thread per core, handler in a coroutine on the I/O thread.** A pool of handler threads behind I/O threads
+  would cost a hand-over per request; a switch to a coroutine and back takes some 50 ns. A coroutine stays on its
+  thread, so data of a thread needs no lock. There is no `async` in the language: which calls wait is known to
+  the runtime (`tn_wait_fd`), not to the types.

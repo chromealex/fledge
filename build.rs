@@ -122,17 +122,28 @@ fn main() {
         let lazy = cc::Build::new().file("src/lazy_imports.S").compile_intermediates();
         println!("cargo:rustc-link-arg-bins={}", lazy[0].display());
     }
+    // The code that `fledge run` of a short script runs lies together (tools/order.sh, tools/order_interp.sh): starting touches fewer pages of
+    // the binary, 3.7 instead of 6.0 MB for hello world.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        for bin in ["fledge", "fledge-interp"] {
+            println!("cargo:rerun-if-changed=tools/{bin}.order");
+            let order = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(format!("tools/{bin}.order"));
+            if order.exists() {
+                println!("cargo:rustc-link-arg-bin={bin}=-Wl,-order_file,{}", order.display());
+            }
+        }
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=shell32"); // CommandLineToArgvW
         println!("cargo:rustc-link-arg-bins=-Wl,--stack,8388608"); // 8 MB for `fledge run`, as on Linux and macOS
     }
     // For `fledge run`: the functions of std/*.c by name. Naming them here also keeps the linker from dropping them.
-    let mut out = format!("/// C code of the standard modules: name and text\npub const STD_C: &[(&str, &str)] = &[\n{list}];\n");
+    let mut out = format!("/// C code of the standard modules: name and text\npub static STD_C: &[(&str, &str)] = &[\n{list}];\n");
     out += "extern \"C\" {\n";
     for s in &syms {
         let _ = writeln!(out, "    fn {s}();");
     }
-    out += "}\n/// functions of std/*.c that Fledge code calls\npub const STD_SYMS: &[(&str, unsafe extern \"C\" fn())] = &[\n";
+    out += "}\n/// functions of std/*.c that Fledge code calls\npub static STD_SYMS: &[(&str, unsafe extern \"C\" fn())] = &[\n";
     for s in &syms {
         let _ = writeln!(out, "    ({s:?}, {s}),");
     }

@@ -1,6 +1,9 @@
 # http: web client and server
 
-Client: any URL, HTTP/1.1 and 2, https, redirects, gzip (libcurl). Server: HTTP/1.1 on
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+Client: HTTP/1.1, https (OpenSSL 3), redirects, gzip, kept connections; proxies (`http_proxy`, `https_proxy`,
+`all_proxy`), other schemes, https on Windows and `FLEDGE_HTTP_LIBCURL=1` go through libcurl. Server: HTTP/1.1 on
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).
 
 ```
@@ -20,6 +23,7 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.open(r)` | `Stream!` with `status` and `headers`; the body comes in parts |
 | `http.read(stream)` | `str!`: the next part, "" at the end; for long answers (see below) and server-sent events |
 | `http.close(stream)` | ends it |
+| `http.keep(stream)` | a stream that a handler, task or part of `parallel` opens is closed when that work ends; keep leaves it open until `close` |
 | `http.serve(port, handler)` | `!`; answers with `fn handler(r: Request) -> Response` until the program ends |
 | `http.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
 | `http.start_tls(port, cert, key, handler)`, `http.serve_tls(...)` | HTTPS; cert and key are PEM files |

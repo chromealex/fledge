@@ -1,0 +1,35 @@
+// The values of a map that lie outside its table go with it, and a copy of the map keeps its own
+//> 0 1225 1225
+// memory: 8
+// modes: run build release
+struct V {
+	a: int
+	b: long
+}
+
+struct S {
+	m: {int: V}
+	kept: {int: V}
+}
+
+fn total(m: {int: V}) -> int {
+	var sum = 0
+	for k in keys(m) { sum += m[k].a }
+	return sum
+}
+
+fn main() {
+	let s = S { m: {}, kept: {} }
+	for r in 0..20_000 {
+		delete s.m
+		s.m = {}
+		for i in 0..50 { s.m[i] = V { a: i, b: r } }
+		if r%100==0 {
+			delete s.kept
+			s.kept = copy(s.m)
+		}
+	}
+	let all = total(s.m)
+	delete s.m
+	print($"{total(s.m)} {total(s.kept)} {all}")
+}

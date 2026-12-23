@@ -68,6 +68,9 @@ pub struct Files {
     /// Only the GPU backends follow (`fledge shader`): the functions of the shader prelude are declared without
     /// bodies, which only the CPU runs, and are not checked.
     pub gpu: bool,
+    /// Only the functions of standard modules that the program can call are read (src/lean.rs): for
+    /// `run --interpret`. `front` turns it off when there is any error, and starts again.
+    pub lean: bool,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -301,7 +304,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
@@ -542,6 +545,9 @@ impl Files {
         if top {
             h.end = (text.len(), no.max(1));
         }
+        if !std {
+            self.implicit_uses(text, &mut h);
+        }
         for u in &mut h.uses {
             let k = self.key(&u.1, std, owner(path));
             if !std && !self.visible(path, &k) {
@@ -553,6 +559,50 @@ impl Files {
             u.1 = k;
         }
         h
+    }
+
+    /// A standard module that the file names as `json.parse(...)` with no `use json` is used as if the line were
+    /// there (spec/modules.md): unless the file has a name `json` of its own (a variable, parameter, field or
+    /// function), or the program a file json.fdg, or another `use` already gives that name. Never the modules of C
+    /// pointers (c, objc, com, js, vk, webgl, webgpu: src/caps.rs `raw`): their use stays visible in the file.
+    fn implicit_uses(&self, text: &str, h: &mut Head) {
+        // most files name no module without `use`: a look at the bytes before each `.` says so without the lexer
+        let b = text.as_bytes();
+        let word = |e: usize| {
+            let s = (0..e).rev().find(|i| !(b[*i].is_ascii_alphanumeric() || b[*i] == b'_')).map_or(0, |i| i + 1);
+            (s == 0 || b[s - 1] != b'.').then(|| &text[s..e])
+        };
+        let maybe = |w: &str| !w.is_empty() && crate::stdlib::get(w).is_some() && !crate::caps::raw(w) && !h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == w || u.1 == w);
+        if !(h.end.0..b.len()).any(|i| b[i] == b'.' && word(i).is_some_and(maybe)) {
+            return;
+        }
+        let Ok(toks) = lexer::lex_from(text, h.end.0, h.end.1) else { return };
+        let id = |i: usize| match toks.get(i).map(|t| &t.t) {
+            Some(T::Id(n)) => Some(n.as_str()),
+            _ => None,
+        };
+        let p = |i: usize, s: &str| toks.get(i).is_some_and(|t| matches!(&t.t, T::P(x) if *x == s));
+        let kw = |i: usize, s: &str| toks.get(i).is_some_and(|t| matches!(&t.t, T::Kw(x) if *x == s));
+        // names the file gives itself: `let x`, `var x`, `fn x`, `for x`, `x:` (a parameter or field), `x =>`
+        let mut own: HashSet<&str> = HashSet::new();
+        for i in 0..toks.len() {
+            if let Some(n) = id(i) {
+                let before = i > 0 && (["let", "var", "fn", "for", "struct"].iter().any(|k| kw(i - 1, k)) || id(i - 1).is_some_and(|w| matches!(w, "enum" | "const")));
+                if before || p(i + 1, ":") || p(i + 1, "=>") {
+                    own.insert(n);
+                }
+            }
+        }
+        for i in 0..toks.len() {
+            let Some(n) = id(i) else { continue };
+            if !p(i + 1, ".") || i > 0 && p(i - 1, ".") || own.contains(n) || !is_name(n) || crate::stdlib::get(n).is_none() || crate::caps::raw(n) {
+                continue;
+            }
+            if h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == n || u.1 == n) || self.is_file(&self.local(n)) {
+                continue;
+            }
+            h.uses.push((None, n.to_string(), toks[i].sp));
+        }
     }
 
     /// One line at the top of a file. `next` is the start of the line that follows.
@@ -692,10 +742,30 @@ impl Files {
     pub(crate) fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
         lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
     }
+    /// The parts of each file that the program needs, None for all of it; see `lean`.
+    fn parts(&self) -> Vec<Option<Vec<crate::lean::Part>>> {
+        if !self.lean || !self.all.iter().any(|f| f.std) {
+            return self.all.iter().map(|_| None).collect();
+        }
+        let source = |(i, f): (usize, &File)| crate::lean::Source { text: &self.src[..f.end], head: f.head, std: f.std && self.derived != Some(i) };
+        crate::lean::needed(&self.all.iter().enumerate().map(source).collect::<Vec<_>>())
+    }
+    /// The tokens of these parts of a file.
+    fn tokens_of(&self, parts: &[crate::lean::Part]) -> Result<Vec<Tok>, Diag> {
+        let mut out: Vec<Tok> = vec![];
+        for (from, to, line) in parts {
+            out.pop_if(|t| t.t == T::Eof);
+            out.extend(lexer::lex_from(&self.src[..*to], *from, *line)?);
+        }
+        if out.is_empty() { lexer::lex_from("", 0, 1) } else { Ok(out) }
+    }
 
     pub(crate) fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+        self.parse_part(f, None)
+    }
+    fn parse_part(&self, f: &File, part: Option<&[crate::lean::Part]>) -> (Prog, Vec<Diag>, bool) {
         let mut errs = f.errs.clone();
-        let mut t = match self.tokens(f) {
+        let mut t = match part.map_or_else(|| self.tokens(f), |p| self.tokens_of(p)) {
             Ok(t) => t,
             Err(d) => {
                 errs.push(d);
@@ -722,8 +792,17 @@ impl Files {
 
     /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
-        let prog = self.check_all()?;
-        self.prepare(prog)
+        if self.lean {
+            // an `extern fn` of the program may name a C function that a module declares in another way
+            self.lean = !self.all.iter().any(|f| !f.std && crate::lean::has_word(&self.src[f.base..f.end], "extern"));
+        }
+        match self.check_all().and_then(|p| self.prepare(p)) {
+            Err(_) if self.lean => {
+                self.lean = false;
+                self.front()
+            }
+            r => r,
+        }
     }
     /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
     /// CPU backends.
@@ -760,8 +839,14 @@ impl Files {
     /// The passes for the CPU backends.
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
         let mut t = std::time::Instant::now();
+        crate::delete::mark(&mut prog);
+        crate::loop_ranges::ranges(&mut prog);
+        phase("loop ranges", &mut t);
+        crate::inline::sincos(&mut prog);
         crate::lift::lift(&mut prog);
         crate::lift::close_unused_queries(&mut prog);
+        crate::joins::joins(&mut prog);
+        crate::regions::regions(&mut prog);
         crate::values::copies(&mut prog);
         phase("lift", &mut t);
         // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
@@ -795,7 +880,7 @@ impl Files {
     }
     fn check_all(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs, needs) = self.join(None);
-        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
+        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && !self.lean && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
         // Every round names all that it needs, with the numbers that its types have in that round.
@@ -964,14 +1049,15 @@ impl Files {
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let one = self.all.len() == 1;
         let mut t = std::time::Instant::now();
-        let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
+        let only = self.parts();
+        let parts = parallel(self.all.iter().zip(&only).collect(), !one && self.src.len() > 100_000, |(f, p)| self.parse_part(f, p.as_deref()));
         phase("parse", &mut t);
         let std = self.all.iter().filter(|f| f.std).map(|f| (f.path.clone(), f.base, f.end)).collect();
         let mut prog = Prog { files: self.table(), std, ..Prog::default() };
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes, specs: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes, specs: _, deleted: _ } = p;
             prog.modes.extend(modes);
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
@@ -992,7 +1078,7 @@ impl Files {
         // requires, ensures and invariants become ordinary code: src/contracts.rs
         errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), &|f, name| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file), self.derived));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
-        if crate::shader::wanted(&prog) {
+        if crate::shader::wanted(&prog, &|s| self.at(s)) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
             let label = |f: usize| last(&self.all[f].path).to_string();
             errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu));

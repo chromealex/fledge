@@ -44,5 +44,29 @@ for mode in "" --interpret; do
     "$fledge" run $mode d.fdg > out 2>&1
     [ "$(tr '\n' ' ' < out)" = "2 4 0 " ] || { echo "FAIL dispatch $mode"; cat out; bad=1; }
 done
+
+# the same on a field of a call's result and on `a ?? b`, not only on a variable
+cat > e.fdg <<'FLEDGE'
+use collections
+
+struct Box {
+	s: collections.Set[int]
+}
+
+fn box() -> Box = Box { s: collections.set_of([1, 2]) }
+
+fn maybe() -> collections.Set[int]? = collections.set_of([1, 2])
+
+fn main() {
+	let v = box().s
+	print(len(v))
+	print(len(box().s))
+	print(len(maybe() ?? v))
+}
+FLEDGE
+for mode in "" --interpret; do
+    "$fledge" run $mode e.fdg > out 2>&1
+    [ "$(tr '\n' ' ' < out)" = "2 2 2 " ] || { echo "FAIL dispatch on a call or ?? $mode"; cat out; bad=1; }
+done
 [ $bad = 0 ] && echo "collections ok"
 exit $bad

@@ -22,7 +22,7 @@ Folders: C# with a .csproj, Java/Kotlin with Main / main(), Go with go.mod, Swif
 Package.swift), Zig with main.zig. Java and Kotlin libraries are .jar files from Maven Central kept in JARS
 (bench/langs_jars.sh fetches them); they are named in a file `deps` next to the sources, one per line.
 """
-import glob, os, shutil, subprocess, time
+import glob, os, re, shutil, subprocess, time
 
 import builds
 
@@ -158,6 +158,78 @@ def build(lang, src, out, zig_libs=(), swift_flags=(), zig_flags=(), zig_c=()):
     else:
         raise ValueError(lang)
     return Built(cmd, size, time.perf_counter() - t, out)
+
+
+# Sizes with the runtime (the owner's choice of 21 December 2026 for the tables of program sizes): the smallest standard
+# build that runs on a machine with nothing installed. Java and Kotlin: the jar, its libraries and a jlink image of
+# only the modules that jdeps finds they use (--strip-debug --no-man-pages --no-header-files --compress zip-9).
+# C#: dotnet publish self-contained, trimmed, one file. C# AOT is that already. The images are kept by module set.
+IMAGES = {}
+
+
+def tree_size(path):
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path) for f in fs if not os.path.islink(os.path.join(d, f)))
+
+
+def jvm_image(jars, out):
+    """size of the smallest jlink image that runs these jars"""
+    bin_ = os.path.join(JAVA_HOME, "bin")
+    found = {"java.base"}
+    # the libraries as modules, but not those for Kotlin: they need the module kotlin.stdlib, which is in the program's jar
+    libs = [j for j in jars[1:] if "kotlin" not in os.path.basename(j)]
+    for jar in jars:  # one at a time: the libraries are modules, the program is not
+        # with the libraries as modules; as plain jars; without --multi-release, the classes of the base version
+        for mr, mp in ((True, True), (True, False), (False, False)):
+            try:
+                out_ = sh([os.path.join(bin_, "jdeps"), "--ignore-missing-deps", *(["--multi-release", "25"] if mr else []),
+                           "--print-module-deps", *(["--module-path", ":".join(libs)] if mp and libs else []),
+                           "--class-path", ":".join(jars), jar]).strip().splitlines()
+            except RuntimeError:
+                continue
+            found.update(m for m in (out_[-1].strip() if out_ else "").split(",") if m.startswith(("java.", "jdk.")))
+            break
+        else:  # a module whose own modules jdeps cannot find (jackson-module-kotlin): the JDK modules it declares
+            info = sh([os.path.join(bin_, "jar"), "--describe-module", "--file", jar, "--release", "25"])
+            need = re.findall(r"^requires (?:transitive |static )*((?:java|jdk)\.[\w.]+)", info, re.M)
+            if not need:
+                raise RuntimeError(f"jdeps cannot read {jar}:\n{info}")
+            found.update(need)
+    mods = ",".join(sorted(found))
+    if mods not in IMAGES:
+        img = os.path.join(out, "jre")
+        shutil.rmtree(img, ignore_errors=True)
+        sh([os.path.join(bin_, "jlink"), "--add-modules", mods, "--strip-debug", "--no-man-pages", "--no-header-files",
+            "--compress", "zip-9", "--output", img])
+        IMAGES[mods] = tree_size(img)
+        shutil.rmtree(img, ignore_errors=True)
+    return IMAGES[mods]
+
+
+def with_runtime(lang, src, out):
+    """size in bytes of the program built for lang together with the runtime it needs (see IMAGES)"""
+    if lang == "C# AOT":
+        return build(lang, src, out).size
+    if lang == "C#":
+        proj = src if not os.path.isdir(src) else (glob.glob(os.path.join(src, "*.csproj")) or [src])[0]
+        pub = os.path.join(out, "self")
+        args = ["dotnet", "publish", proj, "-c", "Release", "-o", pub, "-p:PublishAot=false", "-p:SelfContained=true",
+                "-p:PublishTrimmed=true", "-p:PublishSingleFile=true", "--nologo", "-v", "q"]
+        if os.path.isdir(src):
+            obj = os.path.join(out, "obj")
+            args += [f"-p:BaseIntermediateOutputPath={obj}/", f"-p:BaseOutputPath={os.path.join(out, 'bin')}/"]
+        sh(args)
+        clean_dotnet(src, pub)
+        size = tree_size(pub)
+        shutil.rmtree(pub, ignore_errors=True)
+        return size
+    if lang in ("Java", "Kotlin"):
+        b = build(lang, src, out)
+        jar = next(x for x in b.cmd[b.cmd.index("-cp") + 1].split(":"))
+        jars = [jar, *[d for d in deps(src) if lang == "Kotlin" or "kotlin" not in os.path.basename(d)]]
+        return sum(map(os.path.getsize, jars)) + jvm_image(jars, out)
+    raise ValueError(lang)
 
 
 def clean_dotnet(src, out):

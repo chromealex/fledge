@@ -49,6 +49,8 @@ if [ -z "$win" ]; then
     if [ "$(uname)" = Darwin ]; then # where the main thread is
         grep -q '^FAIL | .*fledge_main.*sleep' "$dir/hang" || fail "hang: does not say where it waits: $(cat "$dir/hang")"
         grep -q '^FAIL | .*fledge_main' "$dir/loop" && ! grep -q '^FAIL | .*fledge_main.*sleep' "$dir/loop" || fail "loop: $(cat "$dir/loop")"
+    else # with gdb the calls, without it (or where it may not look) the state of each thread
+        for what in hang loop; do grep -qE '^(#[0-9]+ .*fledge_main|thread [0-9]+: state )' "$dir/$what" || fail "$what: no stacks: $(cat "$dir/$what")"; done
     fi
 fi
 [ -n "$SHOW" ] && cat "$dir/hang" "$dir/loop"

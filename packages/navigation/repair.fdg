@@ -1,0 +1,274 @@
+// The cheapest way on a grid that changes: `use navigation/repair`. After cells, links or the start change, only the
+// part of the search that they touch is done again (LPA*, D* Lite). The cost is always that of a new search.
+use collections
+use navigation
+
+const _IDLE: u128 = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+
+struct Search {
+	grid: navigation.Grid // change it only with `set_cost` and `set_open`
+	start, goal: int
+	looked: int // cells taken from the queue so far
+	_from_start: bool // the search begins at the start, else at the goal
+	_moved: long // how far the start has moved, a bound
+	_cost: [long] // from the cell where the search begins
+	_rest: [long] // the same by the neighbours; where the two differ the cell waits in the queue
+	_key: [u128] // where it waits, or _IDLE
+	_open: collections.Heap[u128]
+	_mirror: navigation.Grid // the links the way that the bound needs them
+	_bound: navigation._Bound
+}
+
+// For an agent that moves towards the goal while the grid changes. None if a cell is not in the grid.
+fn search(g: navigation.Grid, start, goal: int) -> Search? {
+	return _new(g, start, goal, false)
+}
+
+// For a start that stays; better than `search` if most changes are closer to the goal.
+fn search_from_start(g: navigation.Grid, start, goal: int) -> Search? {
+	return _new(g, start, goal, true)
+}
+
+fn _new(g: navigation.Grid, start, goal: int, from_start: bool) -> Search? {
+	let n = len(g.cost)
+	if start<0||goal<0||start>=n||goal>=n { return none }
+	let mirror = navigation.Grid { width: g.width, height: g.height, cost: g.cost, links: g.links, open: g.open, edges: g.edges, out: g.out, into: g.into }
+	if !from_start { mirror.edges = map(g.edges, e => navigation._Edge { from: e.to, to: e.from, cost: e.cost, link: e.link }) }
+	let s = Search {
+		grid: g, start: start, goal: goal, looked: 0, _from_start: from_start, _moved: 0, _cost: array(n, navigation.INFINITE), _rest: array(n, navigation.INFINITE),
+		_key: array(n, _IDLE), _open: collections.heap[u128](), _mirror: mirror, _bound: navigation._bound(mirror, 0, 1)
+	}
+	s._bound = navigation._bound(mirror, _last(s), 1)
+	_change(s, _first(s))
+	return s
+}
+
+fn _first(s: Search) -> int {
+	if s._from_start { return s.start }
+	return s.goal
+}
+
+fn _last(s: Search) -> int {
+	if s._from_start { return s.goal }
+	return s.start
+}
+
+fn _add(a, b: long) -> long {
+	if a==navigation.INFINITE { return a }
+	return a+b
+}
+
+// The place of a cell in the queue.
+fn _place(s: Search, cell: int) -> u128 {
+	let m = min(s._cost[cell], s._rest[cell])
+	if m==navigation.INFINITE { return navigation._entry(navigation._DEEP, navigation._DEEP, cell) }
+	return navigation._entry(m+navigation._left(s._mirror, s._bound, cell)+s._moved, m, cell)
+}
+
+// The edges over which a cell is reached from the side where the search begins, and those that go on from it.
+fn _back(s: Search, cell: int) -> [int] {
+	if s._from_start { return navigation._entering(s.grid, cell) }
+	return navigation._leaving(s.grid, cell)
+}
+
+fn _ahead(s: Search, cell: int) -> [int] {
+	if s._from_start { return navigation._leaving(s.grid, cell) }
+	return navigation._entering(s.grid, cell)
+}
+
+fn _near_end(s: Search, edge: int) -> int {
+	if s._from_start { return s.grid.edges[edge].from }
+	return s.grid.edges[edge].to
+}
+
+fn _far_end(s: Search, edge: int) -> int {
+	if s._from_start { return s.grid.edges[edge].to }
+	return s.grid.edges[edge].from
+}
+
+value struct _Best {
+	cost: long
+	cell: int // -1 if there is none
+	link: int
+}
+
+// The best neighbour of a cell on the side where the search begins.
+fn _best(s: Search, cell: int) -> _Best {
+	let g = s.grid
+	var b = _Best { cost: navigation.INFINITE, cell: -1, link: -1 }
+	if g.cost[cell]==0 { return b }
+	for k in 0..8 {
+		let n = navigation.step(g, cell, k)
+		if n<0 { continue }
+		var into = n
+		if s._from_start { into = cell }
+		let cost = _add(s._cost[n], navigation._price(g, k, into))
+		if cost<b.cost { b = _Best { cost: cost, cell: n, link: -1 } }
+	}
+	for e in _back(s, cell) {
+		if !navigation._usable(g, e) { continue }
+		let n = _near_end(s, e)
+		let cost = _add(s._cost[n], g.edges[e].cost)
+		if cost<b.cost { b = _Best { cost: cost, cell: n, link: g.edges[e].link } }
+	}
+	return b
+}
+
+fn _change(s: Search, cell: int) {
+	if cell!=_first(s) {
+		s._rest[cell] = _best(s, cell).cost
+	} else if s.grid.cost[cell]==0 {
+		s._rest[cell] = navigation.INFINITE
+	} else {
+		s._rest[cell] = 0
+	}
+	if s._cost[cell]!=s._rest[cell] {
+		_wait(s, cell)
+	} else {
+		s._key[cell] = _IDLE
+	}
+}
+
+fn _wait(s: Search, cell: int) {
+	s._key[cell] = _place(s, cell)
+	push(s._open, s._key[cell])
+}
+
+fn _change_around(s: Search, cell: int) {
+	let g = s.grid
+	let x = cell%g.width
+	let y = cell/g.width
+	for j in max(y-1, 0)..min(y+2, g.height) {
+		for i in max(x-1, 0)..min(x+2, g.width) {
+			if i!=x||j!=y { _change(s, j*g.width+i) }
+		}
+	}
+}
+
+// Sets the cost of a cell; 0 blocks it. False if the cell is not in the grid or the cost is not from 0 to 255.
+fn set_cost(s: Search, cell, cost: int) -> bool {
+	if cell<0||cell>=len(s.grid.cost)||cost<0||cost>255 { return false }
+	if s.grid.cost[cell]==cost { return true }
+	s.grid.cost[cell] = cost
+	_change(s, cell)
+	_change_around(s, cell)
+	for e in _ahead(s, cell) { _change(s, _far_end(s, e)) }
+	return true
+}
+
+// Opens or closes a link. False if there is none with this number.
+fn set_open(s: Search, link: int, open: bool) -> bool {
+	if link<0||link>=len(s.grid.open) { return false }
+	if s.grid.open[link]==open { return true }
+	s.grid.open[link] = open
+	for e in s.grid.edges {
+		if e.link==link {
+			_change(s, e.from)
+			_change(s, e.to)
+		}
+	}
+	return true
+}
+
+// Moves the start to another cell, best a near one. False if the search is from the start or the cell is not in the grid.
+fn move(s: Search, start: int) -> bool {
+	if s._from_start||start<0||start>=len(s.grid.cost) { return false }
+	s._moved += navigation._left(s._mirror, s._bound, start)
+	s.start = start
+	s._bound = navigation._bound(s._mirror, start, 1)
+	return true
+}
+
+// Brings the search up to date and gives the cost from start to goal; none if there is no way.
+fn cost(s: Search) -> long? {
+	let last = _last(s)
+	while true {
+		while len(s._open)>0&&_stale(s, collections.heap_peek(s._open)??0) { let _ = pop(s._open) }
+		if len(s._open)==0 { break }
+		let e = collections.heap_peek(s._open)??0
+		if e>>24>=_place(s, last)>>24&&s._cost[last]==s._rest[last] { break }
+		let _ = pop(s._open)
+		s.looked += 1
+		let c = navigation._entry_cell(e)
+		if e<_place(s, c) {
+			_wait(s, c)
+			continue
+		}
+		if s._cost[c]>s._rest[c] {
+			s._cost[c] = s._rest[c]
+			s._key[c] = _IDLE
+		} else {
+			s._cost[c] = navigation.INFINITE
+			_change(s, c)
+		}
+		_change_around(s, c)
+		for i in _ahead(s, c) { _change(s, _far_end(s, i)) }
+	}
+	if s._cost[last]==navigation.INFINITE||s._cost[last]!=s._rest[last] { return none }
+	return s._cost[last]
+}
+
+fn _stale(s: Search, e: u128) -> bool {
+	return e!=s._key[navigation._entry_cell(e)]
+}
+
+// Brings the search up to date and gives the way.
+fn path(s: Search) -> navigation.Path? {
+	let total = cost(s)?
+	var c = _last(s)
+	let p = navigation.Path { cells: [c], cost: total, links: [-1] }
+	while c!=_first(s) {
+		let b = _best(s, c)
+		if b.cell<0 { return none }
+		c = b.cell
+		push(p.cells, c)
+		if s._from_start {
+			p.links[len(p.links)-1] = b.link
+			push(p.links, -1)
+		} else {
+			push(p.links, b.link)
+		}
+	}
+	if s._from_start {
+		reverse(p.cells)
+		reverse(p.links)
+	}
+	return p
+}
+
+// ---- Tests ----
+
+fn _same(s: Search) -> bool {
+	let a = path(s)
+	let b = navigation.path(s.grid, s.start, s.goal)
+	if let p = a {
+		return (navigation.cost_of(s.grid, p.cells, p.links)??-1)==p.cost&&p.cost==(b??p).cost&&b!=none
+	}
+	return b==none
+}
+
+test "cells, links and the start change" {
+	for from_start in [false, true] {
+		let g = navigation.grid_of(["1111111", "1###111", "1112111", "111#111"])?
+		let n = navigation.link(g, navigation.Link { from: 7, to: 20, cost: 9, both_ways: false, ticks: 1 })?
+		let s = _new(g, 14, 27, from_start)?
+		assert _same(s)&&cost(s)??0==29
+		assert set_open(s, n, false)
+		assert _same(s)&&cost(s)??0==74
+		assert set_cost(s, 17, 0)
+		assert _same(s)
+		assert set_cost(s, 6, 0)
+		assert set_cost(s, 3, 0)
+		assert _same(s)&&cost(s)==none
+		assert set_open(s, n, true)
+		assert _same(s)&&cost(s)??0==29
+		assert move(s, 21)!=from_start
+		assert _same(s)
+		assert set_cost(s, s.goal, 0)
+		assert _same(s)
+		assert set_cost(s, s.goal, 3)
+		assert _same(s)
+	}
+	assert search(navigation._sample(), 0, 20)==none
+	assert _same(search(navigation._sample(), 0, 0)?)
+}

@@ -16,7 +16,7 @@ V FVM_NAME(fvm_env *e, const fvm_code *c, size_t base) {
     const fvm_ins *ip = c->ops;
     V *r = e->st + base;
     void *mark = c->tidy ? tn_mark() : 0;
-    if (c->tidy > 1) tn_objc_pool();
+    if (c->tidy > 1) tidy_in(c, r);
     if (e->depth <= 1) VF->top = 0; // the first call of a program or test: frames left by a runtime error are gone
     size_t first = VF->top; // frames from here on are calls inside this call of fvm_exec
     int64_t depth0 = e->depth;
@@ -272,14 +272,14 @@ L_CALL_GO: {
     RELOAD();
     c = callee;
     mark = c->tidy ? tn_mark() : 0;
-    if (c->tidy > 1) tn_objc_pool();
+    if (c->tidy > 1) tidy_in(c, r);
     ip = c->ops;
     NEXT();
 }
 L_RET0:
 L_RET: {
     V v = ip->op == O_RET ? r[ip->a] : 0;
-    if (c->tidy) tn_release(mark);
+    TIDY_END();
     if (VF->top == first) { OUT(); return v; }
     frame f = VF->frames[--VF->top];
     c = f.c, ip = f.ip, base = f.base, mark = f.mark;
@@ -310,7 +310,7 @@ L_ST: {
         goto L_CONT_GO;
     default: {                                                            // return, with the value in m.ret
         V v = e->ret;
-        if (c->tidy) tn_release(mark);
+        TIDY_END();
         if (VF->top == first) { OUT(); return v; }
         frame fr = VF->frames[--VF->top];
         c = fr.c, ip = fr.ip, base = fr.base, mark = fr.mark;
@@ -323,10 +323,16 @@ L_ST: {
 L_CONT_GO:
     ip = c->ops + ((uint32_t)ip->b | (uint32_t)ip->c << 16);
     NEXT();
-L_MARK: r[ip->a] = (V)(uintptr_t)tn_mark(); STEP();
+L_MARK:
+    r[ip->a] = (V)(uintptr_t)tn_mark();
+    if (ip->b) r[ip->a] |= (V)tn_del_in() << 64;
+    STEP();
+L_LIVE:
+    if (__builtin_expect(*(int32_t *)(P(r[ip->a]) + ip->i) < 0, 0)) fail(35, LINE(), 0, 0);
+    STEP();
 L_REL:
     tn_release((void *)(uintptr_t)r[ip->a]);
-    if (ip->b) tn_objc_pool();
+    if (ip->b) rel_more(ip->b, r[ip->a]);
     STEP();
 #if FVM_COUNTED
 #define LB(n) LB_##n: TICK(L_##n); goto L_##n;

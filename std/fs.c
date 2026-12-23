@@ -11,8 +11,15 @@
 #include <dirent.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <ftw.h>
 #include <sys/attr.h>
+#include <sys/clonefile.h>
+#if __has_include(<sys/vnode.h>)
 #include <sys/vnode.h>
+#else // the iOS SDK has no sys/vnode.h; the values of enum vtype that getattrlistbulk gives
+#define VREG 1
+#define VDIR 2
+#endif
 #endif
 #else
 // Windows: the functions of POSIX that are used below, for paths in UTF-8 of any length
@@ -182,6 +189,7 @@ static void fs_closedir(fs_dir *d) {
 // the runtime's check of capabilities (spec/permissions.md): stops the program unless it may read (0) or write (1)
 // path; +2: the name itself, not what a link of that name leads to
 void tn_cap_path(const char *path, int32_t how);
+int32_t tn_caps_limited(void);
 
 static _Thread_local char fs_err[256];
 static _Thread_local char *fs_buf;
@@ -281,42 +289,26 @@ list_end:
     return bad ? fs_fail() : (int64_t)n;
 }
 
-// The paths of all files below dir, at any depth, sorted per folder; links are not followed. Each is
-// fdg_fs_item(i) after this. The number of paths, or -1 if dir cannot be read.
-struct fs_result { char *path; size_t len; int64_t info[5]; };
-static _Thread_local int fs_with_info; // fdg_fs_walk_info: the details of each file too
-static _Thread_local struct fs_result *fs_items;
-static _Thread_local size_t fs_count, fs_room;
-/* Paths remain stable until the next walk; blocks never move. */
+// Paths of entries are kept in blocks that never move (struct fs_path_block), one list for each folder of a walk.
+static _Thread_local int fs_with_info; // the details of each file too
 struct fs_path_block { struct fs_path_block *next; size_t used, cap; char data[]; };
-static _Thread_local struct fs_path_block *fs_blocks;
-static void fs_paths_clear(void) {
-    /* Keep one ordinary block warm, release oversized and excess blocks. */
-    struct fs_path_block *keep = NULL;
-    while (fs_blocks) {
-        struct fs_path_block *b = fs_blocks;
-        fs_blocks = b->next;
-        if (!keep && b->cap == 16384) {
-            b->used = 0;
-            b->next = NULL;
-            keep = b;
-        } else {
-            free(b);
-        }
-    }
-    fs_blocks = keep;
+// where fs_path_alloc takes room: the blocks of the folder of a walk that is being read
+static _Thread_local struct fs_path_block **fs_into;
+static void fs_blocks_free(struct fs_path_block *b) {
+    while (b) { struct fs_path_block *x = b->next; free(b); b = x; }
 }
 static char *fs_path_alloc(size_t n) {
-    struct fs_path_block *b = fs_blocks;
+    struct fs_path_block **list = fs_into;
+    struct fs_path_block *b = *list;
     if (!b || n > b->cap - b->used) {
         size_t cap = n > 16384 ? n : 16384;
         if (cap > SIZE_MAX - sizeof *b) { errno = ENOMEM; return NULL; }
         b = malloc(sizeof *b + cap);
         if (!b) return NULL;
-        b->next = fs_blocks;
+        b->next = *list;
         b->used = 0;
         b->cap = cap;
-        fs_blocks = b;
+        *list = b;
     }
     char *p = b->data + b->used;
     b->used += n;
@@ -345,7 +337,7 @@ static int fs_entry_cmp(const void *a, const void *b) {
     return strcmp(((const struct fs_entry *)a)->name, ((const struct fs_entry *)b)->name);
 }
 
-// The entries of one folder while fs_walk reads it.
+// The entries of one folder of a walk.
 struct fs_entries { struct fs_entry local[64], *es; size_t n, cap; };
 // A new entry for the name, its path made of dir and name; 0 when memory ran out (errno).
 static struct fs_entry *fs_entry_add(struct fs_entries *l, const char *dir, size_t dl, const char *name, size_t nl) {
@@ -376,9 +368,7 @@ static void fs_entries_free(struct fs_entries *l) {
     if (l->es != l->local) free(l->es);
 }
 
-static int fs_walk(const char *dir, size_t dl, int top);
-// The entries of a folder that are read: sorted, then the files kept and the folders walked.
-static int fs_walk_entries(struct fs_entries *l) {
+static void fs_entries_sort(struct fs_entries *l) {
     struct fs_entry *es = l->es;
     size_t n = l->n;
     if (n <= 16) {
@@ -396,36 +386,15 @@ static int fs_walk_entries(struct fs_entries *l) {
         while (i < n && strcmp(es[i - 1].name, es[i].name) <= 0) ++i;
         if (i < n) qsort(es, n, sizeof *es, fs_entry_cmp);
     }
-    for (size_t i = 0; i < n; i++) {
-        if (es[i].folder) {
-            if (fs_walk(es[i].name, es[i].len, 0) < 0) return -1; // errno says why
-            continue;
-        }
-        if (fs_count == fs_room) {
-            if (fs_room > SIZE_MAX / 2 / sizeof *fs_items) { errno = ENOMEM; return -1; }
-            size_t next = fs_room ? fs_room * 2 : 1024;
-            struct fs_result *x = realloc(fs_items, next * sizeof *fs_items);
-            if (!x) { errno = ENOMEM; return -1; }
-            fs_items = x;
-            fs_room = next;
-        }
-        if (fs_with_info) memcpy(fs_items[fs_count].info, es[i].info, sizeof es[i].info);
-        fs_items[fs_count].path = es[i].name;
-        fs_items[fs_count++].len = es[i].len;
-    }
-    return 0;
 }
-
 #ifdef __APPLE__
 // fdg_fs_walk_info on macOS: getattrlistbulk gives the names of a folder with their details, many in one call, as
 // fts and so nftw do; a stat for each file would take twice as long.
-static int fs_walk_bulk(const char *dir, size_t dl, int top) {
+// The entries of dir with their details, sorted, into l (set up empty by the caller); a folder below that cannot
+// be opened has none. -1 with errno, l freed, when dir is the top one and cannot be read, or on any other failure.
+static int fs_read_bulk(const char *dir, size_t dl, int top, struct fs_entries *l) {
     int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd < 0) return top ? -1 : 0;
-    struct fs_entries l;
-    l.es = l.local;
-    l.n = 0;
-    l.cap = sizeof l.local / sizeof l.local[0];
     struct attrlist al = {0};
     al.bitmapcount = ATTR_BIT_MAP_COUNT;
     al.commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK;
@@ -468,7 +437,7 @@ static int fs_walk_bulk(const char *dir, size_t dl, int top) {
             if (!(got.commonattr & ATTR_CMN_NAME) || name.attr_length < 1) continue;
             size_t nl = strnlen(nm, (size_t)name.attr_length);
             if (nm[0] == '.' && (nl == 1 || (nl == 2 && nm[1] == '.'))) continue;
-            struct fs_entry *e = fs_entry_add(&l, dir, dl, nm, nl);
+            struct fs_entry *e = fs_entry_add(l, dir, dl, nm, nl);
             if (!e) { bad = errno; break; }
             int all = (got.commonattr & (ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK)) ==
                 (ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK);
@@ -484,49 +453,41 @@ static int fs_walk_bulk(const char *dir, size_t dl, int top) {
                 struct stat st;
                 if (fstatat(fd, e->name + e->len - nl, &st, 0)) {
                     struct stat ls;
-                    // a folder whose link is not followed, as fs_walk does; a file gone meanwhile is left out
+                    // a folder whose link is not followed, as walk does; a file gone meanwhile is left out
                     if (fstatat(fd, e->name + e->len - nl, &ls, AT_SYMLINK_NOFOLLOW) || !S_ISDIR(ls.st_mode)) continue;
                     e->folder = 1;
                 } else if (!S_ISLNK(st.st_mode) && type == VDIR) e->folder = 1;
                 else fs_info(&st, e->info);
             }
-            l.n++;
+            l->n++;
         }
         if (bad) break;
     }
     close(fd);
     if (bad) {
-        fs_entries_free(&l);
+        fs_entries_free(l);
         errno = bad; // part of a folder is not given as all of it
         return -1;
     }
-    int r = fs_walk_entries(&l);
-    bad = errno;
-    fs_entries_free(&l);
-    errno = bad;
-    return r;
+    fs_entries_sort(l);
+    return 0;
 }
 #endif
 
-static int fs_walk(const char *dir, size_t dl, int top) {
-#ifdef __APPLE__
-    if (fs_with_info) return fs_walk_bulk(dir, dl, top);
-#endif
+// The entries of dir, sorted, into l (set up empty by the caller), as fs_read_bulk; with their details when
+// fs_with_info is set.
+static int fs_read(const char *dir, size_t dl, int top, struct fs_entries *l) {
     DIR *d = opendir(dir);
     if (!d) return top ? -1 : 0;
-    struct fs_entries l;
-    l.es = l.local;
-    l.n = 0;
-    l.cap = sizeof l.local / sizeof l.local[0];
     struct dirent *e;
     while ((e = fs_next(d))) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         size_t nl = strlen(e->d_name);
-        struct fs_entry *x = fs_entry_add(&l, dir, dl, e->d_name, nl);
+        struct fs_entry *x = fs_entry_add(l, dir, dl, e->d_name, nl);
         if (!x) {
             closedir(d);
-            fs_entries_free(&l);
+            fs_entries_free(l);
             errno = ENOMEM;
             return -1;
         }
@@ -550,47 +511,114 @@ static int fs_walk(const char *dir, size_t dl, int top) {
             fs_info(&st, x->info);
         }
         x->folder = folder;
-        l.n++;
+        l->n++;
     }
     if (errno) { // part of a folder is not given as all of it
         int bad = errno;
         closedir(d);
-        fs_entries_free(&l);
+        fs_entries_free(l);
         errno = bad;
         return -1;
     }
     closedir(d);
-    int r = fs_walk_entries(&l);
-    int bad = errno;
-    fs_entries_free(&l);
-    errno = bad;
-    return r;
+    fs_entries_sort(l);
+    return 0;
 }
 
-int64_t fdg_fs_walk(const char *dir) {
-    tn_cap_path(dir, 0);
-    fs_paths_clear();
-    fs_count = 0;
-    if (fs_walk(dir, strlen(dir), 1) < 0) {
-        fs_fail();
-        fs_count = 0;
-        fs_paths_clear();
+// ---------- the files below a folder, one by one (fs.walk, fs.walk_info, fs.files) ----------
+// The paths of all files below a folder, at any depth, sorted per folder, a folder's files where it stands among
+// its names; links to folders are not followed, folders below that cannot be read are left out. Only the folders
+// that the walk is in are in memory.
+// A folder that is being gone through: its entries, sorted, with their paths in blocks of its own, and the next one.
+struct fs_level { struct fs_entries l; struct fs_path_block *blocks; size_t i; };
+typedef struct { struct fs_level *v; size_t n, cap; int info; } fs_files;
+
+static void fs_level_end(struct fs_level *x) {
+    fs_entries_free(&x->l);
+    fs_blocks_free(x->blocks);
+}
+// The folder dir as the next level; -1 (errno) when the top one cannot be read or memory ran out.
+static int fs_level_push(fs_files *w, const char *dir, size_t dl, int top) {
+    if (w->n == w->cap) {
+        size_t cap = w->cap ? w->cap * 2 : 8;
+        struct fs_level *v = realloc(w->v, cap * sizeof *v);
+        if (!v) { errno = ENOMEM; return -1; }
+        // levels move: a level's entries in its own room (as long as it has not grown) move with it
+        for (size_t j = 0; j < w->n; j++)
+            if (v[j].l.cap == sizeof v[j].l.local / sizeof v[j].l.local[0]) v[j].l.es = v[j].l.local;
+        w->v = v;
+        w->cap = cap;
+    }
+    struct fs_level *x = &w->v[w->n];
+    x->l.es = x->l.local;
+    x->l.n = 0;
+    x->l.cap = sizeof x->l.local / sizeof x->l.local[0];
+    x->blocks = 0;
+    x->i = 0;
+    fs_into = &x->blocks;
+    fs_with_info = w->info;
+#ifdef __APPLE__
+    int r = w->info ? fs_read_bulk(dir, dl, top, &x->l) : fs_read(dir, dl, top, &x->l);
+#else
+    int r = fs_read(dir, dl, top, &x->l);
+#endif
+    fs_with_info = 0;
+    fs_into = 0;
+    if (r < 0) {
+        int bad = errno;
+        fs_blocks_free(x->blocks);
+        errno = bad;
         return -1;
     }
-    return (int64_t)fs_count;
+    w->n++;
+    return 0;
 }
-// The same with the details of each file (fdg_fs_item_info), as fs.info gives them.
-int64_t fdg_fs_walk_info(const char *dir) {
-    fs_with_info = 1;
-    int64_t n = fdg_fs_walk(dir);
-    fs_with_info = 0;
-    return n;
+// info: the details of each file too (walk_info, files), read with the folder
+void *fdg_fs_files(const char *dir, int32_t info) {
+    tn_cap_path(dir, 0);
+    fs_files *w = calloc(1, sizeof *w);
+    if (!w) { errno = ENOMEM; fs_fail(); return 0; }
+    w->info = info;
+    if (fs_level_push(w, dir, strlen(dir), 1) < 0) {
+        fs_fail();
+        free(w->v);
+        free(w);
+        return 0;
+    }
+    return w;
 }
-void fdg_fs_item_info(int64_t i, int64_t *out) {
-    if (i >= 0 && (size_t)i < fs_count) memcpy(out, fs_items[i].info, sizeof fs_items[i].info);
+void fdg_fs_files_close(void *p) {
+    fs_files *w = p;
+    if (!w) return;
+    while (w->n) fs_level_end(&w->v[--w->n]);
+    free(w->v);
+    free(w);
 }
-const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i].path : ""; }
-int64_t fdg_fs_item_len(int64_t i) { return i >= 0 && (size_t)i < fs_count ? (int64_t)fs_items[i].len : 0; }
+static _Thread_local const char *fs_file;
+// The next file for fdg_fs_file, its details in out as fdg_fs_item_info gives them: 1; 0 at the end, -1 when
+// memory ran out (errno). Its path stays until the next call.
+int32_t fdg_fs_files_next(void *p, int64_t *out) {
+    fs_files *w = p;
+    while (w->n) {
+        struct fs_level *x = &w->v[w->n - 1];
+        if (x->i == x->l.n) {
+            fs_level_end(x);
+            w->n--;
+            continue;
+        }
+        struct fs_entry *e = &x->l.es[x->i++];
+        if (e->folder) {
+            // a folder below that cannot be read is left out, as walk does
+            if (fs_level_push(w, e->name, e->len, 0) < 0) { fs_fail(); return -1; }
+            continue;
+        }
+        memcpy(out, e->info, sizeof e->info);
+        fs_file = e->name;
+        return 1;
+    }
+    return 0;
+}
+const char *fdg_fs_file(void) { return fs_file ? fs_file : ""; }
 
 const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 
@@ -680,6 +708,44 @@ int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t appe
     if (close(f) != 0) return (int32_t)fs_fail();
     return 0;
 }
+// fs.read: up to n bytes of path from byte `at` on, written in place into the text that Fledge gets (fewer at
+// the end of the file); fdg_fs_read_failed tells whether it failed (fs_err says why).
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+static _Thread_local int fs_read_bad;
+const char *fdg_fs_read(int64_t at, int64_t n, const char *path) {
+    tn_cap_path(path, 0);
+    fs_read_bad = 1;
+    if (at < 0 || n < 0) { errno = EINVAL; fs_fail(); return ""; }
+    int f = open(path, O_RDONLY | O_BINARY);
+    if (f < 0) { fs_fail(); return ""; }
+    struct stat st;
+    if (fstat(f, &st) != 0) { fs_fail(); close(f); return ""; }
+    if (S_ISDIR(st.st_mode)) { errno = EISDIR; fs_fail(); close(f); return ""; }
+    // no more room than the file has, when its size is known
+    if (S_ISREG(st.st_mode)) n = at >= (int64_t)st.st_size ? 0 : (n < (int64_t)st.st_size - at ? n : (int64_t)st.st_size - at);
+#ifdef _WIN32
+    if (_lseeki64(f, at, SEEK_SET) < 0) { fs_fail(); close(f); return ""; }
+#else
+    if (lseek(f, (off_t)at, SEEK_SET) < 0) { fs_fail(); close(f); return ""; }
+#endif
+    char *p = tn_module_room(n);
+    int64_t k = 0;
+    while (k < n) {
+        ssize_t x = read(f, p + k, (size_t)(n - k > (1 << 30) ? 1 << 30 : n - k));
+        if (x < 0) {
+            if (errno == EINTR) continue;
+            fs_fail(); close(f); tn_module_room_end(p, 0); return p;
+        }
+        if (x == 0) break;
+        k += x;
+    }
+    close(f);
+    tn_module_room_end(p, k);
+    fs_read_bad = 0;
+    return p;
+}
+int32_t fdg_fs_read_failed(void) { return fs_read_bad; }
 int32_t fdg_fs_rename(const char *from, const char *to) { tn_cap_path(from, 3); tn_cap_path(to, 3); return rename(from, to) ? (int32_t)fs_fail() : 0; }
 // Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
 // through a link and cannot be removed anyway.
@@ -706,6 +772,73 @@ int32_t fdg_fs_is_link(const char *path) {
 #endif
     free(p);
     return link;
+}
+
+// fs.remove of a folder that is no link: everything in it, links not followed, then itself. 0 when done; -1 when
+// something could not be removed, with its path in fdg_fs_text(); 2 on Windows and WASI (no dup), where fs.fdg does it
+// name by name.
+#if !defined _WIN32 && !defined __wasi__
+// The names in the folder fd, read before any is removed (a folder that changes while it is read may skip some).
+static char *fs_names(int fd, size_t *n) {
+    DIR *d = fdopendir(fd);
+    if (!d) { close(fd); return 0; }
+    size_t cap = 4096, k = 0;
+    char *b = malloc(cap);
+    struct dirent *e;
+    errno = 0;
+    while (b && (e = readdir(d))) {
+        if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
+        size_t l = strlen(e->d_name) + 1;
+        if (k + l > cap) {
+            char *x = realloc(b, cap *= 2);
+            if (!x) { free(b); b = 0; errno = ENOMEM; break; }
+            b = x;
+        }
+        memcpy(b + k, e->d_name, l);
+        k += l;
+    }
+    int bad = b ? errno : ENOMEM;
+    closedir(d);
+    if (bad) { free(b); errno = bad; return 0; }
+    *n = k;
+    return b;
+}
+// path: the folder's whole path, for errors; at its end while this runs.
+static int fs_rm_dir(int parent, const char *name, size_t at) {
+    int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    size_t n = 0;
+    char *names = fd < 0 ? 0 : fs_names(dup(fd), &n);
+    if (!names) { if (fd >= 0) close(fd); return -1; }
+    int r = 0;
+    for (size_t i = 0; i < n && !r; i += strlen(names + i) + 1) {
+        const char *x = names + i;
+        fs_len = at;
+        if (fs_add("/", 1) || fs_add(x, strlen(x))) { errno = ENOMEM; r = -1; break; }
+        struct stat st;
+        if (fstatat(fd, x, &st, AT_SYMLINK_NOFOLLOW)) { if (errno == ENOENT) continue; r = -1; break; }
+        if (S_ISDIR(st.st_mode)) r = fs_rm_dir(fd, x, fs_len);
+        else if (unlinkat(fd, x, 0) && errno != ENOENT) r = -1;
+    }
+    free(names);
+    int bad = errno;
+    close(fd);
+    if (r) { errno = bad; return -1; }
+    fs_len = at;
+    if (fs_buf) fs_buf[at] = 0;
+    return unlinkat(parent, name, AT_REMOVEDIR) ? -1 : 0;
+}
+#endif
+int32_t fdg_fs_remove_tree(const char *path) {
+    tn_cap_path(path, 3);
+#if defined _WIN32 || defined __wasi__
+    (void)path;
+    return 2;
+#else
+    fs_len = 0;
+    if (fs_add(path, strlen(path))) { errno = ENOMEM; return (int32_t)fs_fail(); }
+    if (fs_rm_dir(AT_FDCWD, path, fs_len)) return (int32_t)fs_fail();
+    return 0;
+#endif
 }
 
 int32_t fdg_fs_copy(const char *from, const char *to) {
@@ -746,6 +879,29 @@ bad:
     close(a);
     close(b);
     return -1;
+}
+
+#ifdef __APPLE__
+static int fs_plain(const char *path, const struct stat *st, int kind, struct FTW *at) {
+    (void)path; (void)at;
+    return !(kind == FTW_D && S_ISDIR(st->st_mode)) && !(kind == FTW_F && S_ISREG(st->st_mode));
+}
+#endif
+// macOS: a folder of only folders and plain files becomes a clone (APFS: one call, the data shared until changed),
+// as `cp -c` does, when to does not exist yet. 1 if done; 0 when the caller copies file by file: links (copy follows
+// them), other kinds of files, another volume, limited capabilities, other systems.
+int32_t fdg_fs_clone(const char *from, const char *to) {
+#ifdef __APPLE__
+    tn_cap_path(from, 0);
+    tn_cap_path(to, 1);
+    struct stat st;
+    if (tn_caps_limited() || lstat(from, &st) || !S_ISDIR(st.st_mode) || lstat(to, &st) == 0 || errno != ENOENT) return 0;
+    if (nftw(from, fs_plain, 64, FTW_PHYS) != 0) return 0;
+    return clonefile(from, to, CLONE_NOFOLLOW) == 0;
+#else
+    (void)from; (void)to;
+    return 0;
+#endif
 }
 
 // A new empty file or folder in the temporary folder; fdg_fs_text() gives its path.

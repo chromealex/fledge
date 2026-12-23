@@ -1,21 +1,11 @@
 // Logs 200,000 messages with a field to a file (a quarter left out by the level); prints the number of lines.
-use fs
-use log
 
-fn main() {
-	let path = args()[0]+"/text.log"
-	write_file(path, "")
-	log.to_file(path)?
-	for i in 0..200000 {
-		if i%4==0 {
-			log.debug("skipped "+str(i))
-		} else {
-			log.with(log.Info, "request done", {"n": str(i)})
-		}
-	}
-	var n = 0
-	let l = fs.lines(path)?
-	for line in l { n += 1 }
-	if fs.err(l)!="" { fail(fs.err(l)) }
-	print(n)
+let path = args[0]+"/text.log"
+write_file(path, "")
+log.to_file(path)?
+for i in 0..200000 {
+	if i%4==0 { log.debug("skipped "+str(i)) } else { log.with(log.Info, "request done", {"n": str(i)}) }
 }
+var n = 0
+for _ in fs.lines(path)? { n += 1 }
+print(n)

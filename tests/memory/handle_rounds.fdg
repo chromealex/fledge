@@ -1,0 +1,65 @@
+// Channels, mutexes, atomics, rings and tasks made in rounds: each is freed when its last owner ends, with the values
+// it still holds. Without that the rounds below keep more than 4 GB.
+struct Job {
+	name: str
+	out: chan[int]
+	items: [int]
+}
+
+struct State {
+	hits: atomic
+	last: mutex[str]
+	waiting: [chan[int]]
+}
+
+fn answer(j: Job) {
+	send(j.out, len(j.items)+len(j.name))
+}
+
+fn small(i: int) -> long {
+	let hits = atomic(i)
+	let cells = atomics(4)
+	let r: ring[int] = ring(4)
+	atomic_add(cells, 1, 2)
+	ring_push(r, i)
+	return atomic_get(hits)+atomic_get(cells, 1)-long(ring_pop(r)??0)
+}
+
+// a channel that nobody drains, whose messages have channels of their own
+fn undrained(i: int) -> int {
+	let jobs: chan[Job] = channel(4)
+	let out: chan[int] = channel(1)
+	for k in 0..3 { send(jobs, Job { name: "job "+str(i), out: out, items: array(500, k) }) }
+	return i%3
+}
+
+fn by_task(i: int) -> int {
+	let out: chan[int] = channel(1)
+	let t = spawn answer(Job { name: "job", out: out, items: array(100, i) })
+	let n = receive(out)??0
+	wait(t)
+	return n
+}
+
+fn main() {
+	var all: long = 0
+	for i in 0..1_000_000 { all += small(i) }
+	for i in 0..60_000 { all += long(undrained(i)) }
+	for i in 0..20_000 { all += long(by_task(i)) }
+	// a struct that lives longer than the loop gets new handles again and again
+	let s = State { hits: atomic(0), last: mutex(""), waiting: [] }
+	for i in 0..500_000 {
+		s.hits = atomic(i)
+		let c: chan[int] = channel(2)
+		push(s.waiting, c)
+		if len(s.waiting)>8 { remove(s.waiting, 0) }
+	}
+	for i in 0..20_000 {
+		let text = join(array(200, "0123456789"), "")
+		let m = mutex(text)
+		lock m as x { x += "!" }
+		s.last = m
+	}
+	lock s.last as x { all += long(len(x)) }
+	print(all+atomic_get(s.hits)+long(len(s.waiting)))
+}

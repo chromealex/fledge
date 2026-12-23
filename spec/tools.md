@@ -1,5 +1,7 @@
 # Commands for quick work
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 ## Scripts
 
 `fledge FILE ARGS` is `fledge run FILE ARGS`. A file may start with the line `#!/usr/bin/env fledge`;
@@ -161,6 +163,9 @@ do the same; `--interpret` comes right after the command word.
 It uses the same checker and runtime, so output, errors and exit codes are the same as `fledge run`.
 tests/run.sh runs every program in tests/ok both ways and compares them.
 `tools/fuzz.py --interpret` compares both on random programs.
+On macOS and Linux `fledge` starts `fledge-interp` for it, from its own folder or `../libexec`: the interpreter without the
+compilers, to take less memory. Without that file `fledge` interprets by itself.
+Of the standard modules it reads only the functions that the program can call.
 Use it where machine code cannot be made, or to embed Fledge (spec/embedding.md).
 
 Each function becomes bytecode: typed instructions on registers, as Fledge knows every type.

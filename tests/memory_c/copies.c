@@ -110,7 +110,7 @@ int main(int argc, char **argv) {
     if (tn_part_bound(&range, 1) != -2 || tn_part_bound(&range, 2) != 1) { puts("FAIL uneven partition"); return 1; }
     int deep = argc > 1 && !strcmp(argv[1], "deep");
     tn_init();
-    tn_gspare_n = 1 << 20; // free chunks go back at once, so that the memory counted below is only what is kept
+    tn_gspare_n[0] = tn_gspare_n[1] = tn_gspare_n[2] = 1 << 20; // free chunks go back at once, so that the memory counted below is only what is kept
     nested = text("a 8 0");
     closure = text("f 24 1 16 1|a 8 1");
     chan = tn_chan_new(1, 0);

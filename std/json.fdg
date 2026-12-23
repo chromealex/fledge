@@ -751,6 +751,9 @@ fn get(v: Value, key: str) -> Value {
 	}
 }
 
+// `v["key"]`: the same as get(v, "key"), so Null for a key that is missing and for a value that is no object.
+fn [](v: Value, key: str) -> Value = get(v, key)
+
 // Item `i` of an array, else Null.
 fn at(v: Value, i: int) -> Value {
 	match v {
@@ -759,6 +762,30 @@ fn at(v: Value, i: int) -> Value {
 			return Null
 		}
 		_ => return Null
+	}
+}
+
+// The items of an array, else none.
+fn items(v: Value) -> [Value] {
+	match v {
+		Arr(a) => return a
+		_ => return []
+	}
+}
+
+// The number, else 0.
+fn number_of(v: Value) -> f64 {
+	match v {
+		Num(n) => return n
+		_ => return 0.0
+	}
+}
+
+// The text of a string, else "".
+fn str_of(v: Value) -> str {
+	match v {
+		Str(t) => return t
+		_ => return ""
 	}
 }
 

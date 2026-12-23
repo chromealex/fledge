@@ -1,11 +1,7 @@
-use csv
-
-fn main() {
-	let cities = ["Oslo", "Riga", "Lisbon", "Kyoto", "Austin"]
-	let notes = ["", "paid", "cash, card", "said \"later\"", "two\nlines"]
-	var out = csv.line(["id", "city", "amount", "note"])
-	for i in 0..1_000_000 {
-		out += csv.line([str(i), cities[i%5], str(i%5000)+"."+str(i%100), notes[i%5]])
-	}
-	print(len(out))
+let cities = ["Oslo", "Riga", "Lisbon", "Kyoto", "Austin"]
+let notes = ["", "paid", "cash, card", "said \"later\"", "two\nlines"]
+var out = csv.line(["id", "city", "amount", "note"])
+for i in 0..1_000_000 {
+	out += csv.line([str(i), cities[i%5], str(i%5000)+"."+str(i%100), notes[i%5]])
 }
+print(len(out))

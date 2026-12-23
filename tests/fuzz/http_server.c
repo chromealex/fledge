@@ -31,6 +31,15 @@ void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
+int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { (void)fd; (void)want; (void)ms; abort(); }
+void *tn_loop_begin(void *u, int32_t (*w)(void *, void *, int64_t, int32_t), void (*n)(void *, void *, int64_t, int32_t), void (*k)(void *)) { (void)u; (void)w; (void)n; (void)k; return 0; }
+void tn_loop_end(void) {}
+int32_t tn_loop_run(void (*f)(void *), void *arg) { f(arg); return 1; }
+void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err) { (void)co; (void)fd; (void)got; (void)err; }
+int64_t tn_loop_turn(int64_t most) { return most; }
+void tn_loop_tidy(void) {}
+int64_t tn_loop_asleep(void) { return 0; }
+int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want) { (void)at; (void)fd; (void)want; return 0; }
 // capabilities (spec/permissions.md): everything is allowed here
 int32_t tn_caps_limited(void) { return 0; }
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
@@ -38,6 +47,15 @@ void tn_cap_net(const char *host, int32_t port, int32_t listen) { (void)host; (v
 void tn_cap_url(const char *url, int32_t port) { (void)url; (void)port; }
 int32_t tn_cap_url_ok(const char *url, int32_t port) { (void)url; (void)port; return 1; }
 int32_t tn_cap_take_llm(void) { return 0; }
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) { (void)close; (void)p; (void)gen; return 0; }
+void tn_work_closed(void *p, int64_t gen) { (void)p; (void)gen; }
+// the client unpacks answers with std/inflate.c; the fuzzer feeds only the server
+void *fdg_inflate_new(int32_t format, int64_t limit) { (void)format; (void)limit; return 0; }
+void fdg_inflate_free(void *h) { (void)h; }
+int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8_t *out, int64_t room, _Bool last) { (void)h; (void)in; (void)n; (void)from; (void)out; (void)room; (void)last; return 0; }
+int64_t fdg_inflate_used(void *h) { (void)h; return 0; }
+int32_t fdg_inflate_status(void *h) { (void)h; return 3; }
+const char *fdg_inflate_what(int32_t status) { (void)status; return ""; }
 void *tn_module_text(const char *s, int64_t n) {
     if (n < 0 || n > (1 << 30)) abort();
     char *p = keep(malloc((size_t)n + 4));

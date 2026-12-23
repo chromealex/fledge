@@ -1,4 +1,6 @@
 // spec/numbers.md: which integer operations stop the program, and with what. Run with the name of a case.
+use simd
+
 fn side(l: [int], v: int) -> int { push(l, v)
 	return v }
 fn t1(x: int) -> int { return x+1 }
@@ -38,6 +40,23 @@ fn t23(a: [long]) -> long { return sum(a) }
 fn t24(x: int) -> int { let l: [int] = []
 	let r = side(l, 1)/x+side(l, 2)
 	return r }
+// the first item out of range, in release builds too, where all lanes are checked at once
+fn t25(i: int) -> f64 { let a = [1.0, 2.0, 3.0, 4.0, 5.0]
+	return sum(simd.f64x4_load(a, i)) }
+fn t26(i: int) -> f64 { let a = [1.0, 2.0, 3.0, 4.0, 5.0]
+	store(simd.f64x4(1.0), a, i)
+	return a[4] }
+fn t27(i: int) -> f32 { let a: [f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+	return sum(simd.f32x8_load(a, i)) }
+fn t28(i: int) -> int { let k = simd.u8x16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, i)
+	return sum(shuffle(simd.u8x16(1), k)) }
+fn t29(i: int) -> f64 = simd.f64x4(1.0, 2.0, 3.0, 4.0)[i]+f64(simd.i32x4(5)[i])
+// int lanes stop like an int; long lanes wrap (simd_lanes.fdg)
+fn t30(x: int, k: int) -> int { let v = simd.i32x4(1, 2, x, 4)
+	if k==0 { return (v+simd.i32x4(1))[2] }
+	if k==1 { return (v*3)[2] }
+	return (-v)[2] }
+fn t31(x: int) -> int = sum(simd.u8x16(250)+simd.u8x16(x))
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -129,5 +148,62 @@ fn main() {
 	}
 	if k=="24" {
 		print(t24(0))
+	}
+	if k=="25" {
+		print(t25(-1))
+	}
+	if k=="25b" {
+		print(t25(3))
+	}
+	if k=="25c" {
+		print(t25(1))
+	}
+	if k=="26" {
+		print(t26(2))
+	}
+	if k=="26b" {
+		print(t26(5))
+	}
+	if k=="26c" {
+		print(t26(1))
+	}
+	if k=="27" {
+		print(t27(4))
+	}
+	if k=="27b" {
+		print(t27(-2147483647-1))
+	}
+	if k=="28" {
+		print(t28(15))
+	}
+	if k=="28b" {
+		print(t28(16))
+	}
+	if k=="29" {
+		print(t29(3))
+	}
+	if k=="29b" {
+		print(t29(4))
+	}
+	if k=="29c" {
+		print(t29(-1))
+	}
+	if k=="30" {
+		print(t30(2147483647, 0))
+	}
+	if k=="30b" {
+		print(t30(1000000000, 1))
+	}
+	if k=="30c" {
+		print(t30(-2147483647-1, 2))
+	}
+	if k=="30d" {
+		print(t30(2147483646, 0))
+	}
+	if k=="31" {
+		print(t31(6))
+	}
+	if k=="31b" {
+		print(t31(5))
 	}
 }

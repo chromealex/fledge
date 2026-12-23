@@ -2,8 +2,8 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-Sends plain-text mail through an SMTP server, with TLS and login (libcurl from the system: part of macOS; Linux
-`apt install libcurl4`; Windows: as for `http`).
+Sends plain-text mail through an SMTP server, with TLS (OpenSSL 3, as for `https` servers of `http`) and login
+(AUTH PLAIN or LOGIN). The connection is kept for the next message to the same server.
 
 ```
 struct Server { url: str, user: str, password: str }

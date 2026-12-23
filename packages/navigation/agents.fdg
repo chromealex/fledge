@@ -1,0 +1,368 @@
+// Ways for several agents that never meet: `use navigation/agents`. Time goes in ticks. In each tick an agent waits,
+// steps to a neighbour or is on a link, which takes the ticks of the link. Two agents are never in one cell at the
+// same tick and never change places in one step. An agent on a link is in no cell; at its goal it stays there.
+use collections
+use navigation
+
+value struct Agent {
+	start, goal: int
+}
+
+struct Limits {
+	wait: long // the cost of a tick without a step, from 0
+	ticks: int // the longest way, up to 1,000,000; 0 for a value that depends on the grid
+	looked: int // steps to look at for one way before it gives up
+	tries: int // sets of ways that `best` looks at before it gives up
+}
+
+fn limits() -> Limits {
+	return Limits { wait: 10, ticks: 0, looked: 1048576, tries: 4096 }
+}
+
+struct Track {
+	cells: [int] // where the agent is at each tick, -1 while it is on a link; empty if there is no way
+	cost: long
+}
+
+struct Plan {
+	complete: bool // whether each agent has a way
+	tracks: [Track] // of each agent
+	cost: long // of all together
+}
+
+// ---- Meetings ----
+
+value struct Meeting {
+	a, b: int // the agents
+	tick: int
+	cell: int // where they meet, or where a is before both change places
+	to: int // where a goes when they change places, else -1
+}
+
+// Where an agent is at a tick.
+fn at(t: Track, tick: int) -> int {
+	if len(t.cells)==0 { return -1 }
+	return t.cells[min(tick, len(t.cells)-1)]
+}
+
+// The first time that two agents meet; of several pairs at the same tick the first. None if nobody meets.
+fn meeting(tracks: [Track]) -> Meeting? {
+	var first: Meeting? = none
+	var end = max_of(tracks)
+	for a in 0..len(tracks) {
+		for b in a+1..len(tracks) {
+			if let m = _meet(tracks, a, b, end) {
+				first = m
+				end = m.tick
+			}
+		}
+	}
+	return first
+}
+
+fn max_of(tracks: [Track]) -> int {
+	var n = 0
+	for t in tracks { n = max(n, len(t.cells)) }
+	return n
+}
+
+// The first meeting before a tick.
+fn _meet(tracks: [Track], a, b, end: int) -> Meeting? {
+	for t in 0..min(end, max(len(tracks[a].cells), len(tracks[b].cells))) {
+		let p = at(tracks[a], t)
+		let q = at(tracks[b], t)
+		if p<0||q<0 { continue }
+		if p==q { return Meeting { a: a, b: b, tick: t, cell: p, to: -1 } }
+		if p==at(tracks[b], t+1)&&q==at(tracks[a], t+1) { return Meeting { a: a, b: b, tick: t, cell: p, to: q } }
+	}
+	return none
+}
+
+// ---- What an agent must not do ----
+
+struct _Taken {
+	cells: collections.Set[long] // tick and cell
+	steps: {long: [int]} // from a tick and cell to these cells
+	kept: {int: int} // from which tick a cell is taken for good
+	last: int
+}
+
+fn _taken() -> _Taken {
+	return _Taken { cells: collections.set[long](), steps: {}, kept: {}, last: 0 }
+}
+
+fn _key(tick, cell: int) -> long {
+	return long(tick)<<24|cell
+}
+
+fn _take(t: _Taken, tick, cell: int) {
+	collections.set_add(t.cells, _key(tick, cell))
+	t.last = max(t.last, tick)
+}
+
+fn _take_step(t: _Taken, tick, from, to: int) {
+	let k = _key(tick, from)
+	if !has(t.steps, k) { t.steps[k] = [] }
+	push(t.steps[k], to)
+	t.last = max(t.last, tick+1)
+}
+
+fn _free(t: _Taken, tick, cell: int) -> bool {
+	return !collections.set_has(t.cells, _key(tick, cell))&&(!has(t.kept, cell)||tick<t.kept[cell])
+}
+
+fn _may_step(t: _Taken, tick, from, to: int) -> bool {
+	let k = _key(tick, from)
+	return !has(t.steps, k)||!contains(t.steps[k], to)
+}
+
+// ---- One way through time ----
+
+struct _Spot {
+	cell, tick: int
+	cost: long
+	before: int
+}
+
+struct _Walk {
+	spots: [_Spot]
+	number: {long: int} // by tick and cell
+	open: collections.Heap[u128]
+	left: [long]
+}
+
+const _LAST = 1048575
+const _DEAREST: long = 4398046511103
+
+// By cost with what is left, then what is left, then tick and cell.
+fn _entry(cost, left: long, tick, cell: int) -> u128 {
+	return u128(u64(cost+left))<<86|u128(u64(left))<<44|u128(u64(_key(tick, cell)))
+}
+
+fn _reach(w: _Walk, cell, tick: int, cost: long, before: int) {
+	if cost+w.left[cell]>_DEAREST { return }
+	let k = _key(tick, cell)
+	if has(w.number, k) {
+		let s = w.spots[w.number[k]]
+		if cost>=s.cost { return }
+		s.cost = cost
+		s.before = before
+	} else {
+		w.number[k] = len(w.spots)
+		push(w.spots, _Spot { cell: cell, tick: tick, cost: cost, before: before })
+	}
+	push(w.open, _entry(cost, w.left[cell], tick, cell))
+}
+
+// The cheapest way that does nothing that is taken. `left` is from `distances` of navigation.
+fn _track(g: navigation.Grid, a: Agent, left: [long], t: _Taken, l: Limits) -> Track {
+	let nothing = Track { cells: [], cost: 0 }
+	if !navigation._ends(g, a.start, a.goal)||left[a.start]==navigation.INFINITE||!_free(t, 0, a.start)||has(t.kept, a.goal) { return nothing }
+	var stay = 0 // from this tick on the goal is free
+	for k in collections.set_items(t.cells) {
+		if int(k&0xFFFFFF)==a.goal { stay = max(stay, int(k>>24)+1) }
+	}
+	var last = l.ticks
+	if last==0 { last = int(min(long(t.last)+2*long(len(g.cost)), long(_LAST))) }
+	let w = _Walk { spots: [], number: {}, open: collections.heap[u128](), left: left }
+	_reach(w, a.start, 0, 0, -1)
+	var looked = 0
+	while len(w.open)>0 {
+		let e = pop(w.open)??0
+		let i = w.number[long(u64(e)&0xFFFFFFFFFFF)]
+		let s = w.spots[i]
+		let u = s.cell
+		if e!=_entry(s.cost, left[u], s.tick, u) { continue }
+		if u==a.goal&&s.tick>=stay { return _trace(w, i) }
+		looked += 1
+		if looked>l.looked { break }
+		if s.tick>=last { continue }
+		let next = s.tick+1
+		if _free(t, next, u) { _reach(w, u, next, s.cost+l.wait, i) }
+		for k in 0..8 {
+			let v = navigation.step(g, u, k)
+			if v<0||left[v]==navigation.INFINITE||!_free(t, next, v)||!_may_step(t, s.tick, u, v) { continue }
+			_reach(w, v, next, s.cost+navigation._price(g, k, v), i)
+		}
+		for n in navigation._leaving(g, u) {
+			let v = g.edges[n].to
+			let then = s.tick+g.links[g.edges[n].link].ticks
+			if !navigation._usable(g, n)||left[v]==navigation.INFINITE||then>last||!_free(t, then, v)||!_may_step(t, s.tick, u, v) { continue }
+			_reach(w, v, then, s.cost+g.edges[n].cost, i)
+		}
+	}
+	return nothing
+}
+
+fn _trace(w: _Walk, spot: int) -> Track {
+	let out = Track { cells: [], cost: w.spots[spot].cost }
+	var i = spot
+	while i>=0 {
+		let s = w.spots[i]
+		push(out.cells, s.cell)
+		i = s.before
+		if i>=0 {
+			for n in w.spots[i].tick+1..s.tick { push(out.cells, -1) }
+		}
+	}
+	reverse(out.cells)
+	return out
+}
+
+// For each agent the cost from every cell to its goal; agents with the same goal share it.
+fn _distances(g: navigation.Grid, agents: [Agent]) -> [[long]] {
+	let done: {int: int} = {}
+	let out: [[long]] = []
+	for a in agents {
+		if has(done, a.goal) {
+			push(out, out[done[a.goal]])
+		} else {
+			done[a.goal] = len(out)
+			push(out, navigation.distances(g, [a.goal]))
+		}
+	}
+	return out
+}
+
+fn _valid(l: Limits) -> bool {
+	return l.wait>=0&&l.wait<=1000000000&&l.ticks>=0&&l.ticks<=1000000
+}
+
+// ---- All agents ----
+
+// Fast, for many agents: one after the other finds the cheapest way that keeps away from those before it. It may miss
+// ways for later agents: then put them first. None if a limit is not valid.
+fn in_turn(g: navigation.Grid, agents: [Agent], l: Limits) -> Plan? {
+	if !_valid(l) { return none }
+	let left = _distances(g, agents)
+	let t = _taken()
+	let out = Plan { complete: true, tracks: [], cost: 0 }
+	for i in 0..len(agents) {
+		let p = _track(g, agents[i], left[i], t, l)
+		push(out.tracks, p)
+		out.cost += p.cost
+		let n = len(p.cells)
+		if n==0 {
+			out.complete = false
+			continue
+		}
+		for k in 0..n-1 {
+			let c = p.cells[k]
+			if c<0 { continue }
+			_take(t, k, c)
+			if p.cells[k+1]>=0&&p.cells[k+1]!=c { _take_step(t, k, p.cells[k+1], c) }
+		}
+		t.kept[p.cells[n-1]] = n-1
+		t.last = max(t.last, n-1)
+	}
+	return out
+}
+
+struct _Rule {
+	agent, tick, cell, to: int // not in `cell` at the tick, or if `to` is not -1 no step from it to there
+	before: int // the rule that was there first, or -1
+}
+
+struct _Try {
+	rule: int
+	tracks: [Track]
+	cost: long
+}
+
+// The ways that cost least together, for a few agents (conflict-based search). None if there are no such ways, if it
+// had to look at more than the limits allow, or if a limit is not valid.
+fn best(g: navigation.Grid, agents: [Agent], l: Limits) -> Plan? {
+	if !_valid(l) { return none }
+	let left = _distances(g, agents)
+	let first = _Try { rule: -1, tracks: [], cost: 0 }
+	for i in 0..len(agents) {
+		let p = _track(g, agents[i], left[i], _taken(), l)
+		if len(p.cells)==0 { return none }
+		push(first.tracks, p)
+		first.cost += p.cost
+	}
+	let rules: [_Rule] = []
+	let tries = [first]
+	let open = collections.heap[u128]()
+	push(open, u128(u64(first.cost))<<32)
+	for round in 0..l.tries {
+		if len(open)==0 { break }
+		let id = int(u64(pop(open)??0)&0xFFFFFFFF)
+		let now = tries[id]
+		if let m = meeting(now.tracks) {
+			for side in 0..2 {
+				var r = _Rule { agent: m.a, tick: m.tick, cell: m.cell, to: m.to, before: now.rule }
+				if side==1 {
+					r.agent = m.b
+					if m.to>=0 {
+						r.cell = m.to
+						r.to = m.cell
+					}
+				}
+				push(rules, r)
+				let p = _track(g, agents[r.agent], left[r.agent], _rules(rules, len(rules)-1, r.agent), l)
+				if len(p.cells)==0 { continue }
+				let next = _Try { rule: len(rules)-1, tracks: copy(now.tracks), cost: now.cost-now.tracks[r.agent].cost+p.cost }
+				next.tracks[r.agent] = p
+				push(open, u128(u64(next.cost))<<32|u128(u64(len(tries))))
+				push(tries, next)
+			}
+			now.tracks = [] // not needed any more
+		} else {
+			return Plan { complete: true, tracks: now.tracks, cost: now.cost }
+		}
+	}
+	return none
+}
+
+fn _rules(rules: [_Rule], last, agent: int) -> _Taken {
+	let t = _taken()
+	var i = last
+	while i>=0 {
+		let r = rules[i]
+		if r.agent==agent {
+			if r.to<0 {
+				_take(t, r.tick, r.cell)
+			} else {
+				_take_step(t, r.tick, r.cell, r.to)
+			}
+		}
+		i = r.before
+	}
+	return t
+}
+
+// ---- Tests ----
+
+fn _text(p: Plan?) -> str {
+	if let x = p { return join(map(x.tracks, t => join(map(t.cells, c => str(c)), " ")), " | ")+$" cost {x.cost}" }
+	return "none"
+}
+
+test "two agents pass each other" {
+	// a corridor with a place to step aside
+	let g = navigation.grid_of(["11111", "##1##"])?
+	let agents = [Agent { start: 0, goal: 4 }, Agent { start: 4, goal: 0 }]
+	let p = best(g, agents, limits())?
+	assert meeting(p.tracks)==none&&p.cost==110
+	assert _text(in_turn(g, agents, limits()))=="0 1 2 3 4 |  cost 40"
+	let wide = in_turn(navigation.grid_of(["11111", "11111"])?, agents, limits())?
+	assert wide.complete&&meeting(wide.tracks)==none
+	g.cost[7] = 0
+	assert _text(best(g, agents, Limits { wait: 10, ticks: 20, looked: 10000, tries: 50 }))=="none"
+	assert !in_turn(g, agents, limits())?.complete
+	let l = limits()
+	l.wait = -1
+	assert best(g, agents, l)==none&&in_turn(g, agents, l)==none
+}
+
+test "links take time" {
+	let g = navigation.grid_of(["11#11"])?
+	assert navigation.link(g, navigation.Link { from: 1, to: 3, cost: 5, both_ways: true, ticks: 3 })!=none
+	let agents = [Agent { start: 0, goal: 4 }, Agent { start: 1, goal: 3 }]
+	assert _text(in_turn(g, [agents[0]], limits()))=="0 1 -1 -1 3 4 cost 25"
+	assert _text(best(g, agents, limits()))=="0 1 -1 -1 3 4 | 1 -1 -1 3 -1 -1 1 -1 -1 3 cost 40"
+	assert _text(best(g, [agents[0], Agent { start: 3, goal: 0 }], limits()))=="0 1 -1 -1 3 4 | 3 -1 -1 1 0 cost 40"
+	assert meeting([Track { cells: [1, 2], cost: 0 }, Track { cells: [2, 1], cost: 0 }])!=none
+	assert meeting([Track { cells: [1], cost: 0 }, Track { cells: [2, 1], cost: 0 }])?.tick==1
+}

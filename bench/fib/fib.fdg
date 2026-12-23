@@ -1,10 +1,3 @@
-fn fib(n: int) -> int {
-	if n<2 {
-		return n
-	}
-	return fib(n-1)+fib(n-2)
-}
+fn fib(n: int) -> int = n<2 ? n : fib(n-1)+fib(n-2)
 
-fn main() {
-	print(fib(42))
-}
+print(fib(42))

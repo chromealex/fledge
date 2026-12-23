@@ -121,6 +121,7 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
 - `-x` changes the sign also of a zero; `0.0 - x` gives `0.0` for `0.0`. `abs(-0.0)` is `0.0`; `sqrt` and `floor` of
   `-0.0` are `-0.0`.
 - `sort` puts NaN last; `sort` and `sort_by` see `-0.0` and `0.0` as equal and keep their order.
+  The sign of zero in each of these: tests/semantics/zero_sign.fdg.
 - `int(x)`, `long(x)` and `u64(x)` of NaN are 0; of a value outside the range they are the nearest end of the range.
 - `f32(x)` rounds to the nearest, a tie to even; too large gives an infinity, too small a zero of the same sign.
   Numbers below the normal range (subnormal) are kept, never turned into 0.
@@ -140,6 +141,10 @@ Each lane follows the rules above, so these give the same bits in every mode (te
 - `ivec` lanes stop with FDG1017 like an `int`, `uvec` lanes wrap at 32 bits. The error gives line 1 and not the line of
   the operation.
 - `sin cos tan pow exp log` and their relatives come from the C library, see the next section.
+
+Vectors of f64, f32, long and int lanes for vector instructions of the CPU (`f64x4`, `f32x8`, ...) are in the module
+`simd` (spec/modules/simd.md); each lane follows the rules above: int lanes stop, long lanes wrap
+(tests/semantics/simd_lanes.fdg).
 
 ## What may differ
 

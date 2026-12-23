@@ -1,0 +1,16 @@
+// A part of `parallel for` cannot free an object from outside: the compiler refuses it
+//> FDG0011 14
+struct P {
+	x: int
+}
+
+fn drop_one(ps: [P], i: int) {
+	delete ps[i]
+}
+
+fn main() {
+	let ps = map(range(0, 64), i => P { x: i })
+	parallel for i in 0..64 {
+		drop_one(ps, i)
+	}
+}

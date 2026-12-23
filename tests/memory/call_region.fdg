@@ -1,0 +1,47 @@
+// Regions of calls (src/regions.rs): `let a = scan(path)?`, where scan reads a file and makes pieces of it that it
+// does not give back, frees them when the call returns. Each call makes about 35 MB: three of them held 120 MB before.
+use fs
+
+struct Count {
+	lines: int
+	bytes: int
+	first: {str: int}
+}
+
+fn write_lines(path: str, n: int) {
+	var t = ""
+	for i in 0..n {
+		t += "line "+str(i)+" of the file with some more text\n"
+	}
+	write_file(path, t)
+}
+
+fn scan(path: str) -> Count! {
+	if !file_exists(path) {
+		fail("missing "+path)
+	}
+	let lines = split(read_file(path), "\n")
+	let c = Count { lines: 0, bytes: 0, first: {} }
+	for l in lines {
+		c.lines += 1
+		c.bytes += len(l)
+		if len(l)>6 {
+			c.first[slice(l, 0, 6)] = len(l)
+		}
+	}
+	return c
+}
+
+fn run() -> int! {
+	let path = fs.temp_file()?
+	write_lines(path, 500000)
+	let a = scan(path)?
+	let b = scan(path)?
+	let c = scan(path)?
+	fs.remove(path)?
+	return a.lines+b.bytes+len(c.first)
+}
+
+fn main() {
+	print(run()??-1)
+}

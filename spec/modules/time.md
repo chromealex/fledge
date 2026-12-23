@@ -1,5 +1,7 @@
 # time
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Clocks, dates and formats: `use time`. A time is a `long`: milliseconds since 1970-01-01 00:00 UTC.
 A duration is a `long` of milliseconds too: `time.SECOND`, `time.MINUTE`, `time.HOUR`, `time.DAY`.
 

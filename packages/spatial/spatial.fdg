@@ -1,0 +1,139 @@
+// Boxes with whole coordinates and exact distances, for the indexes of this package. A flat world leaves z at 0.
+// Coordinates are at most LIMIT either way; the indexes refuse others.
+
+const LIMIT: long = 4611686018427387904
+
+value struct Point {
+	x, y, z: long
+}
+
+// Both corners belong to the box.
+value struct Box {
+	low, high: Point
+}
+
+value struct Item {
+	id: long
+	box: Box
+}
+
+// Two items that meet, a<b, or an item of each index.
+value struct Pair {
+	a, b: long
+}
+
+fn box(x0, y0, z0, x1, y1, z1: long) -> Box {
+	return Box { low: Point { x: x0, y: y0, z: z0 }, high: Point { x: x1, y: y1, z: z1 } }
+}
+
+// The box of one point.
+fn at(p: Point) -> Box {
+	return Box { low: p, high: p }
+}
+
+fn _in(a, b: long) -> bool {
+	return a>=-LIMIT&&a<=b&&b<=LIMIT
+}
+
+fn valid(b: Box) -> bool {
+	return _in(b.low.x, b.high.x)&&_in(b.low.y, b.high.y)&&_in(b.low.z, b.high.z)
+}
+
+fn overlap(a, b: Box) -> bool {
+	return a.high.x>=b.low.x&&b.high.x>=a.low.x&&a.high.y>=b.low.y&&b.high.y>=a.low.y&&a.high.z>=b.low.z&&b.high.z>=a.low.z
+}
+
+fn inside(inner, outer: Box) -> bool {
+	return outer.low.x<=inner.low.x&&inner.high.x<=outer.high.x&&outer.low.y<=inner.low.y&&inner.high.y<=outer.high.y&&outer.low.z<=inner.low.z&&inner.high.z<=outer.high.z
+}
+
+// The smallest box around both.
+fn merge(a, b: Box) -> Box {
+	return Box {
+		low: Point { x: min(a.low.x, b.low.x), y: min(a.low.y, b.low.y), z: min(a.low.z, b.low.z) },
+		high: Point { x: max(a.high.x, b.high.x), y: max(a.high.y, b.high.y), z: max(a.high.z, b.high.z) },
+	}
+}
+
+// The coordinate along x (0), y (1) or z (2).
+fn along(p: Point, axis: int) -> long {
+	if axis==0 { return p.x }
+	if axis==1 { return p.y }
+	return p.z
+}
+
+// How long the box is along an axis.
+fn extent(b: Box, axis: int) -> u64 {
+	return u64(along(b.high, axis)-along(b.low, axis))
+}
+
+// The axis along which the box is longest, the first of several.
+fn longest(b: Box) -> int {
+	var best = 0
+	for a in 1..3 {
+		if extent(b, a)>extent(b, best) { best = a }
+	}
+	return best
+}
+
+fn _gap(p, low, high: long) -> u128 {
+	var d: u64 = 0
+	if p<low { d = u64(low-p) } else if p>high { d = u64(p-high) }
+	return u128(d)*u128(d)
+}
+
+// The exact square of the distance from a point to a box.
+fn distance(p: Point, b: Box) -> u128 {
+	return _gap(p.x, b.low.x, b.high.x)+_gap(p.y, b.low.y, b.high.y)+_gap(p.z, b.low.z, b.high.z)
+}
+
+// The nearest `most` so far, by distance, then id.
+struct Nearest {
+	most: int
+	distances: [u128]
+	ids: [long]
+}
+
+fn full(n: Nearest) -> bool {
+	return len(n.ids)>=n.most
+}
+
+fn worst(n: Nearest) -> u128 {
+	return n.distances[len(n.ids)-1]
+}
+
+fn offer(n: Nearest, distance: u128, id: long) {
+	var i = len(n.ids)
+	while i>0&&(distance<n.distances[i-1]||distance==n.distances[i-1]&&id<n.ids[i-1]) { i-- }
+	if i>=n.most { return }
+	if full(n) {
+		pop(n.ids)
+		pop(n.distances)
+	}
+	insert(n.ids, i, id)
+	insert(n.distances, i, distance)
+}
+
+test "boxes" {
+	let a = box(0, 0, 0, 4, 4, 4)
+	let b = box(4, 4, 4, 9, 5, 5)
+	assert overlap(a, b)&&!overlap(a, box(5, 0, 0, 6, 1, 1))
+	assert inside(a, merge(a, b))&&!inside(merge(a, b), a)
+	assert longest(merge(a, b))==0&&extent(b, 1)==1
+	assert !valid(box(1, 0, 0, 0, 0, 0))&&!valid(box(0, 0, 0, 0, 0, LIMIT+1))
+}
+
+test "distance is exact at the limits" {
+	assert distance(Point { x: 7, y: 0, z: 8 }, box(0, 0, 0, 4, 4, 4))==25
+	let far = distance(Point { x: LIMIT, y: LIMIT, z: LIMIT }, at(Point { x: -LIMIT, y: -LIMIT, z: -LIMIT }))
+	assert far==u128(3)*(u128(1)<<126)
+}
+
+test "offer keeps the nearest" {
+	let n = Nearest { most: 2, distances: [], ids: [] }
+	offer(n, 5, 1)
+	offer(n, 3, 9)
+	offer(n, 3, 2)
+	offer(n, 3, 10)
+	assert n.ids[0]==2&&n.ids[1]==9&&len(n.ids)==2
+}

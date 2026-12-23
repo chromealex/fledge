@@ -97,9 +97,14 @@ fn read_bad(text: str) -> str! {
 	write_file(path, text)
 	let r = csv.open(path)?
 	var rows = 0
-	for row in r {
-		assert csv.err(r)==""
-		rows += len(row)
+	// by hand: a `for` would stop at the error (see "a loop stops at a bad row")
+	while true {
+		if let row = csv.next(r) {
+			assert csv.err(r)==""
+			rows += len(row)
+		} else {
+			break
+		}
 	}
 	let e = csv.err(r)
 	assert csv.next(r)==none
@@ -118,7 +123,8 @@ test "err tells an error from the end" {
 	assert read_bad("a\n\"b\"c")?=="1 csv: text after a closing quote in line 2"
 	assert read_bad("a\n"+chr(0)+"b")?=="0 csv: zero byte in the file"
 	let r = csv.reader("a\n\"b\"c")
-	for row in r { assert row[0]=="a" }
+	assert (csv.next(r)??[""])[0]=="a"
+	assert csv.next(r)==none
 	assert csv.err(r)=="csv: text after a closing quote in line 2"
 	if let _ = csv.parse("a\n\"b\"\"\n\"\"\nc") { assert false } else e { assert e=="csv: quote opened in line 2 is not closed" }
 	assert csv.parse("\"\"\"\",\"a\"\"b\"\"\",\"\"")?[0][0]=="\""
@@ -134,11 +140,22 @@ test "err tells an error from the end" {
 	fs.remove(path)?
 }
 
+fn count_rows(text: str) -> int! {
+	var n = 0
+	for _ in csv.reader(text) { n += 1 }
+	return n
+}
+
+test "a loop stops at a bad row" {
+	assert count_rows("a\nb\n")?==2
+	if let n = count_rows("a\n\"b\"c") { assert false } else e { assert e=="csv: text after a closing quote in line 2" }
+}
+
 // All rows of a reader and its error, as one text; the file and the text must give the same.
 fn all_of(r: csv.Reader) -> str {
 	var rows: [str] = []
-	for row in r {
-		push(rows, join(row, "|"))
+	while true {
+		if let row = csv.next(r) { push(rows, join(row, "|")) } else { break }
 	}
 	return str(len(rows))+":"+join(rows, "/")+":"+csv.err(r)
 }

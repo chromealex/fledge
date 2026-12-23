@@ -1,0 +1,21 @@
+// ... also when a function that is called deletes the array through another reference
+//> 1
+//> FDG1001 18
+struct H {
+	xs: [int]
+}
+
+fn clear(h: H) {
+	delete h.xs
+}
+
+fn main() {
+	let xs = map(range(0, 4), i => i+1)
+	let h = H { xs: xs }
+	var sum = 0
+	for i in 0..len(xs) {
+		if i==1 { print(sum); clear(h) }
+		sum += xs[i]
+	}
+	print(sum)
+}

@@ -2,6 +2,8 @@
 //! include/fledge.h), and the Cranelift JIT (clif.rs) that `fledge run` and embedded programs use.
 // The playground (tools/play, wasm32) has no machine code: neither the JIT nor the embedding API.
 mod anew;
+pub(crate) mod joins;
+pub(crate) mod regions;
 pub mod ast;
 pub mod bind;
 pub mod bounds;
@@ -17,6 +19,7 @@ pub mod conc;
 pub mod contracts;
 pub mod verify;
 pub mod cover;
+pub mod delete;
 pub mod derive;
 pub mod debuginfo;
 pub mod dap;
@@ -37,13 +40,18 @@ pub mod hot;
 pub mod init;
 pub mod iface;
 pub mod inline;
+pub mod cret;
 #[cfg(not(target_family = "wasm"))]
 pub mod jit;
 pub mod interp;
+pub(crate) mod lean;
 pub mod lexer;
 pub mod lift;
 pub mod links;
 pub mod lint;
+#[cfg(not(target_family = "wasm"))]
+pub mod lite;
+pub mod loop_ranges;
 pub mod lsp;
 pub mod mcp;
 pub mod modules;
@@ -93,6 +101,7 @@ pub fn trace() -> bool {
 #[allow(clashing_extern_declarations)]
 extern "C" {
     fn tn_set_trace(t: *const std::ffi::c_char);
+    fn tn_del_delay(n: i64);
 }
 /// The names of the functions for traces, one per line, as JSON text without the quotes.
 pub fn trace_names(p: &ast::Prog) -> String {
@@ -110,6 +119,9 @@ pub fn set_trace(p: &ast::Prog) {
 /// Tell the runtime which lines belong to which file, if there are several, and what the program may do.
 pub fn set_files(p: &ast::Prog) {
     set_caps(p.caps.as_deref());
+    if p.has_delete() {
+        unsafe { tn_del_delay(delete::DELAY) };
+    }
     if !p.files.is_empty() {
         let table = std::ffi::CString::new(p.files.as_str()).unwrap();
         unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs

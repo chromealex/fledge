@@ -1,0 +1,150 @@
+// Curves through points in space: `use linear/curve`. For a curve in a plane leave z at 0.
+// t runs from 0 to 1 and is kept between them.
+use fixed
+use linear
+
+fn _t(t: fixed.Q32) -> fixed.Q32 = fixed.q32_clamp(t, fixed.q32(0), fixed.q32(1))
+
+// a*i+b*j+c*k+d*l, rounded once
+fn _blend(a, b, c, d: linear.Vec3, i, j, k, l: fixed.Q32) -> linear.Vec3 {
+	return linear.v3(
+		linear.dot(linear.v4(a.x, b.x, c.x, d.x), linear.v4(i, j, k, l)),
+		linear.dot(linear.v4(a.y, b.y, c.y, d.y), linear.v4(i, j, k, l)),
+		linear.dot(linear.v4(a.z, b.z, c.z, d.z), linear.v4(i, j, k, l)))
+}
+
+fn _n(n: int) -> fixed.Q32 = fixed.q32(n)
+
+// From a to b; it leaves a with the speed from_a and reaches b with the speed to_b.
+fn hermite(a, b, from_a, to_b: linear.Vec3, t: fixed.Q32) -> linear.Vec3 {
+	let u = _t(t)
+	let u2 = u*u
+	let u3 = u2*u
+	let k = _n(3)*u2-_n(2)*u3
+	return _blend(a, b, from_a, to_b, _n(1)-k, k, u3-_n(2)*u2+u, u3-u2)
+}
+
+// The speed on that curve.
+fn hermite_speed(a, b, from_a, to_b: linear.Vec3, t: fixed.Q32) -> linear.Vec3 {
+	let u = _t(t)
+	let u2 = u*u
+	let k = _n(6)*(u-u2)
+	return _blend(a, b, from_a, to_b, -k, k, _n(3)*u2-_n(4)*u+_n(1), _n(3)*u2-_n(2)*u)
+}
+
+// The part from b to c of a smooth curve through a, b, c and d.
+fn catmull_rom(a, b, c, d: linear.Vec3, t: fixed.Q32) -> linear.Vec3 {
+	return hermite(b, c, (c-a)/_n(2), (d-b)/_n(2), t)
+}
+
+fn catmull_rom_speed(a, b, c, d: linear.Vec3, t: fixed.Q32) -> linear.Vec3 {
+	return hermite_speed(b, c, (c-a)/_n(2), (d-b)/_n(2), t)
+}
+
+// One part of a B-spline: smoother, but it only passes near the points.
+fn b_spline(a, b, c, d: linear.Vec3, t: fixed.Q32) -> linear.Vec3 {
+	let u = _t(t)
+	let v = _n(1)-u
+	let u2 = u*u
+	let u3 = u2*u
+	let i = v*v*v/_n(6)
+	let j = (_n(3)*u3-_n(6)*u2+_n(4))/_n(6)
+	let l = u3/_n(6)
+	return _blend(a, b, c, d, i, j, _n(1)-i-j-l, l)
+}
+
+// From a to d, drawn towards b and then c.
+fn bezier(a, b, c, d: linear.Vec3, t: fixed.Q32) -> linear.Vec3 {
+	let u = _t(t)
+	let v = _n(1)-u
+	return _blend(a, b, c, d, v*v*v, _n(3)*v*v*u, _n(3)*v*u*u, u*u*u)
+}
+
+enum Ease { Line, SlowStart, SlowEnd, SlowBoth, Smooth, Smoother }
+
+// How far a movement is at the time t: 0 at 0, 1 at 1.
+fn ease(t: fixed.Q32, way: Ease) -> fixed.Q32 {
+	let u = _t(t)
+	let v = _n(1)-u
+	return match way {
+		Line => u
+		SlowStart => u*u
+		SlowEnd => _n(1)-v*v
+		SlowBoth => u<v ? _n(2)*u*u : _n(1)-_n(2)*v*v
+		Smooth => u*u*(_n(3)-_n(2)*u)
+		Smoother => _t(u*u*u*(u*(_n(6)*u-_n(15))+_n(10)))
+	}
+}
+
+// How long the curve is up to each of parts+1 values of t, measured along straight lines; none unless parts is 1 to 4096.
+fn lengths(curve: fn(fixed.Q32) -> linear.Vec3, parts: int) -> [fixed.Q32]? {
+	if parts<1||parts>4096 { return none }
+	let sums = [_n(0)]
+	var last = curve(_n(0))
+	for i in 1..parts+1 {
+		let p = curve(fixed.ratio32(i, parts))
+		push(sums, sums[i-1]+linear.length(p-last))
+		last = p
+	}
+	return sums
+}
+
+// The t at which the curve has come this far, for a table that lengths gave; none for a table that is none.
+fn at_length(sums: [fixed.Q32], far: fixed.Q32) -> fixed.Q32? {
+	let n = len(sums)
+	if n<2||sums[0].raw!=0 { return none }
+	for i in 1..n {
+		if sums[i]<sums[i-1] { return none }
+	}
+	if far.raw<=0||sums[n-1].raw==0 { return _n(0) }
+	if far>=sums[n-1] { return _n(1) }
+	var low = 0
+	var high = n-1 // sums[low] < far <= sums[high]
+	while high-low>1 {
+		let middle = (low+high)/2
+		if sums[middle]<far { low = middle } else { high = middle }
+	}
+	return (_n(low)+(far-sums[low])/(sums[high]-sums[low]))/_n(n-1)
+}
+
+fn _p(x, y: int) -> linear.Vec3 = linear.v3(_n(x), _n(y), _n(0))
+
+fn _near(a, b: linear.Vec3) -> bool = linear.length(a-b).raw<=100
+
+test "curves pass through their points" {
+	let a = _p(0, 0)
+	let b = _p(4, 8)
+	let c = _p(9, -3)
+	let d = _p(12, 1)
+	let half = fixed.ratio32(1, 2)
+	assert hermite(a, b, c, d, _n(0))==a&&hermite(a, b, c, d, _n(7))==b
+	assert hermite_speed(a, b, c, d, _n(0))==c&&hermite_speed(a, b, c, d, _n(1))==d
+	assert catmull_rom(a, b, c, d, _n(-1))==b&&catmull_rom(a, b, c, d, _n(1))==c
+	assert catmull_rom_speed(a, b, c, d, _n(1))==(d-b)*half
+	assert bezier(a, b, c, d, _n(0))==a&&bezier(a, b, c, d, _n(1))==d&&_near(bezier(a, b, c, d, half), linear.v3(fixed.ratio32(51, 8), _n(2), _n(0)))
+	assert _near(b_spline(a, b, c, d, _n(0)), (a+b*_n(4)+c)/_n(6))&&_near(b_spline(a, b, c, d, _n(1)), (b+c*_n(4)+d)/_n(6))
+	assert _near(b_spline(a, b, c, d, _n(1)), b_spline(b, c, d, a, _n(0)))
+}
+
+test "easing" {
+	for way in [Ease.Line, Ease.SlowStart, Ease.SlowEnd, Ease.SlowBoth, Ease.Smooth, Ease.Smoother] {
+		assert ease(_n(0), way)==_n(0)&&ease(_n(1), way)==_n(1)&&ease(_n(-5), way)==_n(0)
+		var last = _n(0)
+		for i in 0..101 {
+			let x = ease(fixed.ratio32(i, 100), way)
+			assert x.raw>=last.raw-4&&x<=_n(1)
+			last = x
+		}
+	}
+	assert ease(fixed.ratio32(1, 4), Ease.SlowBoth)==fixed.ratio32(1, 8)&&ease(fixed.ratio32(1, 2), Ease.Smoother)==fixed.ratio32(1, 2)
+}
+
+test "even speed along a curve" {
+	// t*t: slow at first
+	let sums = lengths(t => _p(30, 40)*(t*t), 64)?
+	assert len(sums)==65&&fixed.q32_abs(sums[64]-_n(50)).raw<=400
+	let t = at_length(sums, _n(25))?
+	assert fixed.q32_abs(t*t-fixed.ratio32(1, 2)).raw<=4294967296/2000
+	assert at_length(sums, _n(-1))?==_n(0)&&at_length(sums, _n(51))?==_n(1)&&at_length([_n(0), _n(0)], _n(1))?==_n(0)
+	assert at_length([], _n(1))==none&&at_length([_n(0), _n(2), _n(1)], _n(1))==none&&lengths(t => _p(0, 0), 0)==none
+}

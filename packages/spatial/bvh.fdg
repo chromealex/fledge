@@ -1,0 +1,526 @@
+// A tree over boxes that are all known at once: `use spatial/bvh`. The fastest index to ask, and boxes may still move
+// a little: `refit`. Answers are ids in ascending order, unless the function says otherwise.
+use curve
+use spatial
+
+// How the tree is made. Median: quick. Area: slower to make, faster to ask when sizes differ or boxes stand in
+// groups. Merge: joins near boxes from below, often the best to ask.
+enum Policy { Median, Area, Merge }
+
+// Where a box lies to a region: see `visible`.
+enum Side { Outside, Partly, Inside }
+
+// The items first..end; the children are nodes kids[kid..kid+count], none in a leaf.
+value struct Node {
+	box: spatial.Box
+	first, end, parent, kid, count: int
+}
+
+struct Tree {
+	items: [spatial.Item]
+	nodes: [Node]
+	kids: [int]
+	leaf_of: [int] // of each item
+	place: {long: int} // of an id in items
+	leaf, width, shift: int
+	policy: Policy
+	built: u128 // the cost when the tree was made
+}
+
+// None if a box is not valid or an id comes twice.
+fn tree(items: [spatial.Item]) -> Tree? {
+	return tree_with(items, Policy.Median, 8, 2)
+}
+
+// With at most `leaf` items in a leaf, and up to `width` children, from 2 to 8.
+fn tree_with(items: [spatial.Item], policy: Policy, leaf, width: int) -> Tree? {
+	if leaf<1||width<2||width>8||!all(items, e => spatial.valid(e.box)) { return none }
+	let t = Tree { items: copy(items), nodes: [], kids: [], leaf_of: array(len(items), 0), place: {}, leaf: leaf, width: width, shift: 0, policy: policy, built: 0 }
+	sort_by(t.items, e => e.id)
+	for i in 1..len(items) {
+		if t.items[i-1].id==t.items[i].id { return none }
+	}
+	_make(t)
+	return t
+}
+
+fn _make(t: Tree) {
+	t.nodes = []
+	t.kids = []
+	t.shift = 0
+	if len(t.items)==0 { return }
+	let b = _bounds(t, 0, len(t.items))
+	while spatial.extent(b, spatial.longest(b))>>t.shift>u64(1048576) { t.shift++ }
+	if t.policy==Policy.Merge { _join(t, b) } else { _split(t, 0, len(t.items), 0) }
+	t.built = cost(t)
+	for i in 0..len(t.items) { t.place[t.items[i].id] = i }
+}
+
+fn _bounds(t: Tree, first, end: int) -> spatial.Box {
+	var b = t.items[first].box
+	for i in first+1..end { b = spatial.merge(b, t.items[i].box) }
+	return b
+}
+
+fn _center(b: spatial.Box, axis: int) -> long {
+	return spatial.along(b.low, axis)+long(spatial.extent(b, axis)/2)
+}
+
+fn _length(t: Tree, b: spatial.Box, axis: int) -> u64 {
+	return min((spatial.extent(b, axis)>>t.shift)+1, u64(1073741824))
+}
+
+// About half the surface, in units that fit the size of the tree.
+fn _area(t: Tree, b: spatial.Box) -> u64 {
+	let x = _length(t, b, 0)
+	let y = _length(t, b, 1)
+	let z = _length(t, b, 2)
+	return x*y+x*z+y*z
+}
+
+fn _leaf(t: Tree, node, first, end: int) {
+	for i in first..end { t.leaf_of[i] = node }
+}
+
+fn _split(t: Tree, first, end, parent: int) -> int {
+	let b = _bounds(t, first, end)
+	let me = len(t.nodes)
+	push(t.nodes, Node { box: b, first: first, end: end, parent: parent, kid: 0, count: 0 })
+	if end-first<=t.leaf {
+		_leaf(t, me, first, end)
+		return me
+	}
+	var cuts = [first]
+	if t.policy==Policy.Area {
+		cuts = _area_cuts(t, first, end)
+	} else {
+		let n = end-first
+		let groups = min(t.width, 1+(n-1)/t.leaf)
+		_order(t, first, end, spatial.longest(b))
+		for g in 0..groups {
+			var size = n/groups
+			if g>=groups-n%groups { size++ }
+			push(cuts, cuts[g]+size)
+		}
+	}
+	let kid = len(t.kids)
+	for g in 1..len(cuts) { push(t.kids, 0) }
+	for g in 1..len(cuts) { t.kids[kid+g-1] = _split(t, cuts[g-1], cuts[g], me) }
+	t.nodes[me].kid = kid
+	t.nodes[me].count = len(cuts)-1
+	return me
+}
+
+fn _put(t: Tree, first: int, part: [spatial.Item]) {
+	for i in 0..len(part) { t.items[first+i] = part[i] }
+}
+
+fn _order(t: Tree, first, end, axis: int) {
+	let part = t.items[first..end]
+	sort_by(part, (p, q) => _less(p, q, axis))
+	_put(t, first, part)
+}
+
+fn _less(p, q: spatial.Item, axis: int) -> bool {
+	let a = spatial.along(p.box.low, axis)
+	let b = spatial.along(q.box.low, axis)
+	if a!=b { return a<b }
+	let c = spatial.along(p.box.high, axis)
+	let d = spatial.along(q.box.high, axis)
+	return c<d||c==d&&p.id<q.id
+}
+
+// Halves the largest part until there are `width` parts.
+fn _area_cuts(t: Tree, first, end: int) -> [int] {
+	let cuts = [first, end]
+	while len(cuts)<=t.width {
+		var pick = -1
+		var most = t.leaf
+		for g in 1..len(cuts) {
+			if cuts[g]-cuts[g-1]>most {
+				most = cuts[g]-cuts[g-1]
+				pick = g
+			}
+		}
+		if pick<0 { break }
+		insert(cuts, pick, _area_cut(t, cuts[pick-1], cuts[pick]))
+	}
+	return cuts
+}
+
+// Sorts items into 16 bins by their centers and cuts between the two where the sum of area*items is least.
+fn _area_cut(t: Tree, first, end: int) -> int {
+	let p = map(t.items[first..end], e => spatial.Point { x: _center(e.box, 0), y: _center(e.box, 1), z: _center(e.box, 2) })
+	var b = spatial.at(p[0])
+	for q in p { b = spatial.merge(b, spatial.at(q)) }
+	let axis = spatial.longest(b)
+	let low = spatial.along(b.low, axis)
+	let width = spatial.extent(b, axis)/16+1
+	let bin = map(p, q => int(u64(spatial.along(q, axis)-low)/width))
+	let count = array(16, 0)
+	let boxes = array(16, b)
+	for i in 0..len(bin) {
+		let k = bin[i]
+		if count[k]==0 { boxes[k] = t.items[first+i].box } else { boxes[k] = spatial.merge(boxes[k], t.items[first+i].box) }
+		count[k]++
+	}
+	let left = _sums(t, count, boxes, false)
+	let right = _sums(t, count, boxes, true)
+	var best = -1
+	for k in 0..15 {
+		if left[k]==u128(0)||right[k+1]==u128(0) { continue }
+		if best<0||left[k]+right[k+1]<left[best]+right[best+1] { best = k }
+	}
+	if best<0 {
+		_order(t, first, end, spatial.longest(_bounds(t, first, end)))
+		return first+(end-first)/2
+	}
+	let part: [spatial.Item] = []
+	for i in 0..len(bin) {
+		if bin[i]<=best { push(part, t.items[first+i]) }
+	}
+	let middle = first+len(part)
+	for i in 0..len(bin) {
+		if bin[i]>best { push(part, t.items[first+i]) }
+	}
+	_put(t, first, part)
+	return middle
+}
+
+// area*items of the bins up to each one, or from each one on.
+fn _sums(t: Tree, count: [int], boxes: [spatial.Box], from_end: bool) -> [u128] {
+	let out = array(16, u128(0))
+	var n = 0
+	var b = boxes[0]
+	for i in 0..16 {
+		var k = i
+		if from_end { k = 15-i }
+		if count[k]>0 {
+			if n==0 { b = boxes[k] } else { b = spatial.merge(b, boxes[k]) }
+			n += count[k]
+		}
+		if n>0 { out[k] = u128(_area(t, b))*u128(u64(n)) }
+	}
+	return out
+}
+
+// ---- Merge: Meister and Bittner, 2018 ----
+
+value struct _Cluster {
+	box: spatial.Box
+	left, right, item, count: int // item is -1 if there are two parts
+}
+
+fn _place(b: spatial.Box, root: spatial.Box, axis: int) -> long {
+	let e = spatial.extent(root, axis)
+	if e==u64(0) { return 0 }
+	return long(f64(u64(_center(b, axis)-spatial.along(root.low, axis)))/f64(e)*2097151.0)
+}
+
+fn _join(t: Tree, root: spatial.Box) {
+	let keys = map(t.items, e => curve.morton([_place(e.box, root, 0), _place(e.box, root, 1), _place(e.box, root, 2)], 21)??0)
+	let order = range(0, len(keys))
+	sort_by(order, i => keys[i])
+	let all = map(order, i => _Cluster { box: t.items[i].box, left: -1, right: -1, item: i, count: 1 })
+	var now = range(0, len(all))
+	while len(now)>1 {
+		let near = map(range(0, len(now)), i => _nearest_cluster(t, all, now, i))
+		let next: [int] = []
+		for i in 0..len(now) {
+			let j = near[i]
+			if near[j]!=i {
+				push(next, now[i])
+			} else if i<j {
+				let a = all[now[i]]
+				let b = all[now[j]]
+				push(next, len(all))
+				push(all, _Cluster { box: spatial.merge(a.box, b.box), left: now[i], right: now[j], item: -1, count: a.count+b.count })
+			}
+		}
+		now = next
+	}
+	let items: [spatial.Item] = []
+	_emit(t, all, now[0], 0, items)
+	t.items = items
+}
+
+fn _nearest_cluster(t: Tree, all: [_Cluster], now: [int], i: int) -> int {
+	var best = ~u64(0)
+	var pick = i
+	for j in max(0, i-8)..min(len(now), i+9) {
+		if j==i { continue }
+		let a = _area(t, spatial.merge(all[now[i]].box, all[now[j]].box))
+		if a<best {
+			best = a
+			pick = j
+		}
+	}
+	return pick
+}
+
+fn _gather(t: Tree, all: [_Cluster], c: int, items: [spatial.Item]) {
+	let stack = [c]
+	while len(stack)>0 {
+		let x = all[pop(stack)]
+		if x.item>=0 {
+			push(items, t.items[x.item])
+		} else {
+			push(stack, x.right)
+			push(stack, x.left)
+		}
+	}
+}
+
+fn _emit(t: Tree, all: [_Cluster], c, parent: int, items: [spatial.Item]) -> int {
+	let me = len(t.nodes)
+	let first = len(items)
+	push(t.nodes, Node { box: all[c].box, first: first, end: first+all[c].count, parent: parent, kid: 0, count: 0 })
+	if all[c].count<=t.leaf {
+		_gather(t, all, c, items)
+		_leaf(t, me, first, len(items))
+		return me
+	}
+	let parts = [all[c].left, all[c].right]
+	while len(parts)<t.width {
+		var pick = -1
+		var most: u64 = 0
+		for k in 0..len(parts) {
+			if all[parts[k]].count<=t.leaf { continue }
+			let a = _area(t, all[parts[k]].box)
+			if a>most {
+				most = a
+				pick = k
+			}
+		}
+		if pick<0 { break }
+		let x = all[parts[pick]]
+		parts[pick] = x.left
+		insert(parts, pick+1, x.right)
+	}
+	let kid = len(t.kids)
+	for p in parts { push(t.kids, 0) }
+	for k in 0..len(parts) { t.kids[kid+k] = _emit(t, all, parts[k], me, items) }
+	t.nodes[me].kid = kid
+	t.nodes[me].count = len(parts)
+	return me
+}
+
+// ---- Questions ----
+
+// About how much work a question is: compare it with `t.built`.
+fn cost(t: Tree) -> u128 {
+	var total: u128 = 0
+	for n in t.nodes {
+		var times = 1
+		if n.count==0 { times = n.end-n.first }
+		total += u128(_area(t, n.box))*u128(u64(times))
+	}
+	return total
+}
+
+// The boxes that meet `box`.
+fn query(t: Tree, box: spatial.Box) -> [long] {
+	let out: [long] = []
+	if len(t.nodes)==0||!spatial.valid(box) { return out }
+	let stack = [0]
+	while len(stack)>0 {
+		let n = t.nodes[pop(stack)]
+		if !spatial.overlap(n.box, box) { continue }
+		for k in n.kid..n.kid+n.count { push(stack, t.kids[k]) }
+		if n.count>0 { continue }
+		for i in n.first..n.end {
+			if spatial.overlap(t.items[i].box, box) { push(out, t.items[i].id) }
+		}
+	}
+	sort(out)
+	return out
+}
+
+// The `count` nearest boxes, by distance, then id.
+fn nearest(t: Tree, p: spatial.Point, count: int) -> [long] {
+	let top = spatial.Nearest { most: count, distances: [], ids: [] }
+	if len(t.nodes)>0&&count>0&&spatial.valid(spatial.at(p)) { _nearest(t, 0, p, top) }
+	return top.ids
+}
+
+fn _nearest(t: Tree, node: int, p: spatial.Point, top: spatial.Nearest) {
+	let n = t.nodes[node]
+	if n.count==0 {
+		for i in n.first..n.end { spatial.offer(top, spatial.distance(p, t.items[i].box), t.items[i].id) }
+		return
+	}
+	let order = spatial.Nearest { most: n.count, distances: [], ids: [] }
+	for k in t.kids[n.kid..n.kid+n.count] { spatial.offer(order, spatial.distance(p, t.nodes[k].box), k) }
+	for i in 0..n.count {
+		if spatial.full(top)&&spatial.worst(top)<order.distances[i] { return }
+		_nearest(t, int(order.ids[i]), p, top)
+	}
+}
+
+fn _sorted(out: [spatial.Pair]) -> [spatial.Pair] {
+	sort_by(out, (p, q) => p.a<q.a||p.a==q.a&&p.b<q.b)
+	return out
+}
+
+// Every box of s and box of t that meet: a is an id of s, b one of t. By a, then b.
+fn pairs_between(s, t: Tree) -> [spatial.Pair] {
+	let out: [spatial.Pair] = []
+	if len(s.nodes)>0&&len(t.nodes)>0 { _between(s, 0, t, 0, out) }
+	return _sorted(out)
+}
+
+fn _between(s: Tree, a: int, t: Tree, b: int, out: [spatial.Pair]) {
+	let m = s.nodes[a]
+	let n = t.nodes[b]
+	if !spatial.overlap(m.box, n.box) { return }
+	if m.count==0&&n.count==0 {
+		for i in m.first..m.end {
+			for j in n.first..n.end {
+				if spatial.overlap(s.items[i].box, t.items[j].box) { push(out, spatial.Pair { a: s.items[i].id, b: t.items[j].id }) }
+			}
+		}
+	} else if n.count==0||m.count>0&&m.end-m.first>=n.end-n.first {
+		for k in m.kid..m.kid+m.count { _between(s, s.kids[k], t, b, out) }
+	} else {
+		for k in n.kid..n.kid+n.count { _between(s, a, t, t.kids[k], out) }
+	}
+}
+
+// All pairs of boxes that meet, by a, then b; a<b.
+fn pairs(t: Tree) -> [spatial.Pair] {
+	let out: [spatial.Pair] = []
+	for n in t.nodes {
+		if n.count==0 {
+			for i in n.first..n.end {
+				for j in i+1..n.end {
+					if spatial.overlap(t.items[i].box, t.items[j].box) { push(out, spatial.Pair { a: t.items[i].id, b: t.items[j].id }) }
+				}
+			}
+		}
+		for k in n.kid..n.kid+n.count {
+			for l in k+1..n.kid+n.count { _between(t, t.kids[k], t, t.kids[l], out) }
+		}
+	}
+	return _sorted(map(out, p => spatial.Pair { a: min(p.a, p.b), b: max(p.a, p.b) }))
+}
+
+// The boxes that `side` does not call Outside. A box inside one that is Outside must be Outside too, and a box inside
+// one that is Inside must not be Outside.
+fn visible(t: Tree, side: fn(spatial.Box) -> Side) -> [long] {
+	let out: [long] = []
+	let stack: [int] = []
+	if len(t.nodes)>0 { push(stack, 0) }
+	while len(stack)>0 {
+		let n = t.nodes[pop(stack)]
+		let s = side(n.box)
+		if s==Side.Outside { continue }
+		if s==Side.Partly {
+			for k in n.kid..n.kid+n.count { push(stack, t.kids[k]) }
+			if n.count>0 { continue }
+		}
+		for i in n.first..n.end {
+			if s==Side.Inside||side(t.items[i].box)!=Side.Outside { push(out, t.items[i].id) }
+		}
+	}
+	sort(out)
+	return out
+}
+
+fn box_of(t: Tree, id: long) -> spatial.Box? {
+	if !has(t.place, id) { return none }
+	return t.items[t.place[id]].box
+}
+
+// ---- Boxes that move ----
+
+// Moves the boxes with these ids; the others stay. False, and no change, if a box is not valid, an id is not in the
+// tree or comes twice.
+fn refit(t: Tree, items: [spatial.Item]) -> bool {
+	if !all(items, e => spatial.valid(e.box)&&has(t.place, e.id)) { return false }
+	let ids = map(items, e => e.id)
+	if len(unique(ids))<len(ids) { return false }
+	let changed = array(len(t.nodes), false)
+	for e in items {
+		let i = t.place[e.id]
+		t.items[i].box = e.box
+		var node = t.leaf_of[i]
+		while !changed[node] {
+			changed[node] = true
+			node = t.nodes[node].parent
+		}
+	}
+	for k in 1..len(changed)+1 { // children come after their parents
+		let i = len(changed)-k
+		if !changed[i] { continue }
+		let n = t.nodes[i]
+		if n.count==0 {
+			t.nodes[i].box = _bounds(t, n.first, n.end)
+			continue
+		}
+		var b = t.nodes[t.kids[n.kid]].box
+		for j in n.kid+1..n.kid+n.count { b = spatial.merge(b, t.nodes[t.kids[j]].box) }
+		t.nodes[i].box = b
+	}
+	return true
+}
+
+// Makes the tree again if moves have raised its cost above `percent` of what it was; says whether it did.
+fn rebuild(t: Tree, percent: int) -> bool {
+	if percent<1||cost(t)*u128(100)<=t.built*u128(u64(percent)) { return false }
+	sort_by(t.items, e => e.id)
+	_make(t)
+	return true
+}
+
+fn _sample(policy: Policy, width: int) -> Tree {
+	let items = map(range(0, 500), i => spatial.Item { id: i, box: spatial.box(i*37%500, i*91%300, i%7, i*37%500+i%9, i*91%300+3, 9) })
+	return tree_with(items, policy, 4, width)??Tree { items: [], nodes: [], kids: [], leaf_of: [], place: {}, leaf: 1, width: 2, shift: 0, policy: policy, built: 0 }
+}
+
+fn _same(a, b: [long]) -> bool {
+	return len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+}
+
+test "every kind of tree gives the same answers" {
+	for policy in [Policy.Median, Policy.Area, Policy.Merge] {
+		for width in [2, 4, 8] {
+			let t = _sample(policy, width)
+			let b = spatial.box(100, 100, 0, 180, 150, 3)
+			let want = map(filter(t.items, e => spatial.overlap(e.box, b)), e => e.id)
+			sort(want)
+			assert len(want)>5&&_same(query(t, b), want)
+			assert _same(visible(t, x => _side(x, b)), want)
+			let p = spatial.Point { x: 250, y: 150, z: 20 }
+			assert _same(nearest(t, p, 9), nearest(_sample(Policy.Median, 2), p, 9))
+			assert len(pairs(t))==len(pairs(_sample(Policy.Median, 2)))
+			assert len(pairs_between(t, t))==2*len(pairs(t))+500
+		}
+	}
+}
+
+fn _side(x, region: spatial.Box) -> Side {
+	if spatial.inside(x, region) { return Side.Inside }
+	if spatial.overlap(x, region) { return Side.Partly }
+	return Side.Outside
+}
+
+test "refit and rebuild" {
+	let t = _sample(Policy.Median, 2)
+	assert !rebuild(t, 100)
+	let far = spatial.box(9000, 9000, 9000, 9001, 9001, 9001)
+	assert refit(t, [spatial.Item { id: 77, box: far }])
+	assert _same(query(t, far), [77])&&(box_of(t, 77)??far).low.x==9000
+	assert !refit(t, [spatial.Item { id: 500, box: far }])
+	assert rebuild(t, 110)&&_same(query(t, far), [77])
+}
+
+test "limits" {
+	let b = spatial.box(0, 0, 0, 1, 1, 1)
+	let e = spatial.Item { id: 1, box: b }
+	assert tree([e, e])==none&&tree_with([e], Policy.Area, 0, 2)==none&&tree_with([e], Policy.Area, 1, 9)==none
+	let same = map(range(0, 100), i => spatial.Item { id: i, box: b })
+	for policy in [Policy.Median, Policy.Area, Policy.Merge] {
+		if let t = tree_with(same, policy, 3, 2) { assert len(query(t, b))==100&&len(pairs(t))==4950 }
+	}
+	if let t = tree([]) { assert len(query(t, b))==0&&len(pairs(t))==0&&!rebuild(t, 1) }
+}

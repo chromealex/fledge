@@ -14,7 +14,7 @@ cp tests/devtools/prof.fdg tests/devtools/proflib.fdg "$tmp"
 cd "$tmp" || exit 1
 
 "$fledge" run prof.fdg > want || fail "run prof.fdg"
-"$fledge" profile -o o.json -o o.folded prof.fdg > got 2> err || fail "profile: $(head -c 600 err)"
+"$fledge" profile -o o.json -o o.folded -o o.trace.json prof.fdg > got 2> err || fail "profile: $(head -c 600 err)"
 cmp -s want got || fail "the output of the program changed: $(head -c 300 got)"
 "$py" - <<'P' || fail "profile: $(head -c 1500 err)"
 import json, collections
@@ -43,6 +43,28 @@ j = json.load(open("o.json"))
 q = j["profiles"][0]
 assert q["type"] == "sampled" and len(q["samples"]) == len(q["weights"]) and sum(q["weights"]) == q["endValue"] == sum(s.values())
 assert all(i < len(j["shared"]["frames"]) for x in q["samples"] for i in x)
+assert j["$schema"] == "https://www.speedscope.app/file-format-schema.json" and q["unit"] == "nanoseconds" and q["startValue"] == 0
+assert q["name"] == "prof.fdg", q["name"]
+assert all(set(f) == {"name"} and isinstance(f["name"], str) for f in j["shared"]["frames"])
+# the Chrome trace: complete events that nest, and the same time for each stack as the folded file
+t = json.load(open("o.trace.json"))["traceEvents"]
+x = [e for e in t if e["ph"] == "X"]
+assert all(e["pid"] == 1 and e["tid"] == 1 and e["dur"] >= 0 and e["ts"] >= 0 for e in x), x[:3]
+open_ = []
+leaf = collections.Counter()
+for e in sorted(x, key=lambda e: (e["ts"], -e["dur"])):
+    while open_ and e["ts"] >= open_[-1]["ts"] + open_[-1]["dur"] - 0.01:
+        open_.pop()
+    assert not open_ or e["ts"] + e["dur"] <= open_[-1]["ts"] + open_[-1]["dur"] + 0.01, (open_[-1], e)
+    if open_:
+        open_[-1]["kids"] = open_[-1].get("kids", 0) + e["dur"]
+    open_.append(e)
+    e["stack"] = ";".join(o["name"] for o in open_)
+for e in x:
+    leaf[e["stack"]] += e["dur"] - e.get("kids", 0)
+for k, ns in s.items():
+    assert abs(leaf[k] - ns / 1000) < 2, (k, leaf[k], ns)
+assert abs(max(e["ts"] + e["dur"] for e in x) - sum(s.values()) / 1000) < 2
 P
 
 # the program ends by itself with an error, with exit, or is stopped: the result is there
@@ -51,10 +73,15 @@ tail -1 err | grep -q '^{"profile":{' || fail "exit(3): $(tail -1 err | head -c 
 printf 'fn main() {\n\tlet a = [1]\n\tvar n = 0\n\tfor i in 0..50000000 {\n\t\tn ^= i\n\t}\n\tprint(a[n|1])\n}\n' > stop.fdg
 "$fledge" profile stop.fdg > got 2> err; [ $? = 101 ] || fail "exit code of a runtime error"
 grep -q FDG1001 err && tail -1 err | grep -q '^{"profile":{' || fail "runtime error: $(head -c 600 err)"
-printf 'fn main() {\n\tprint("up")\n\tvar n = 0\n\twhile true {\n\t\tn = (n*31+7)%%1000\n\t}\n}\n' > on.fdg
+printf 'fn main() {\n\tprint("up")\n\tvar n = 0\n\twhile n != 1000 {\n\t\tn = (n*31+7)%%1000\n\t}\n}\n' > on.fdg
 "$fledge" profile --text --seconds 0.5 on.fdg > got 2> err || fail "--seconds: exit code"
 [ "$(tr -d '\r' < got)" = up ] || fail "--seconds: output: $(cat got)"
-grep -q 'main  on.fdg:1' err && grep -q 'on.fdg:[45]' err || fail "--text: $(cat err)"
+grep -q " samples" err || fail "--seconds: $(cat err)"
+# --text: a program that ends by itself after its loop, so that the samples are in the loop however long compiling
+# took on a busy machine (--seconds counts from the start, compiling included)
+printf 'fn main() {\n\tvar n = 0\n\tvar i = 0\n\twhile i < 100000000 {\n\t\tn = (n*31+i)%%1000\n\t\ti += 1\n\t}\n\tprint(n)\n}\n' > loop.fdg
+"$fledge" profile --text loop.fdg > got 2> err || fail "--text: exit code"
+grep -q 'main  loop.fdg:1' err && grep -q 'loop.fdg:[4-6]  ' err || fail "--text: $(cat err)"
 if [ -z "$win" ]; then
     "$fledge" profile on.fdg > got 2> err & pid=$!
     sleep 1; kill -INT $pid 2>/dev/null; kill -TERM $pid; wait $pid; c=$?

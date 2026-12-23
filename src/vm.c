@@ -45,6 +45,11 @@ void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
 void *tn_mark(void);
 void tn_objc_pool(void); // the autorelease pool of a region, after tn_mark (spec/modules/objc.md)
 void tn_release(void *m);
+// the regions of a program with `delete` (src/delete.rs)
+int64_t tn_del_in(void);
+void tn_del_out(int64_t i);
+void tn_del_round(int64_t i);
+int64_t tn_del_depth(void);
 void *tn_append(void *s, int64_t own, void *x);
 void *tn_alloc(int64_t n);
 int64_t tn_hash64(int64_t k, int64_t s);
@@ -58,7 +63,7 @@ void *tn_arr_new(int64_t n, int64_t size, int64_t line);
     X(FOR) X(NEXT) X(LDF) X(LDF64) X(STF) X(STF64) X(LDX) X(LDX64) X(STX) X(STX64) X(LDB) X(LEN) X(SQRT) X(ITOF) \
     X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK) \
     X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA) \
-    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT) X(ROUNDF) X(HASH) X(JTAGNE) X(JTAGNE64) X(MOV2) X(STSTRIDE) X(FORFILTER)
+    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT) X(ROUNDF) X(HASH) X(JTAGNE) X(JTAGNE64) X(MOV2) X(STSTRIDE) X(FORFILTER) X(LIVE)
 #define FVM_ENUM(n) O_##n,
 enum { FVM_OPS(FVM_ENUM) O_COUNT };
 int64_t fvm_nops(void) { return O_COUNT; }
@@ -113,6 +118,26 @@ typedef struct {
 typedef struct vm_frames { frame *frames; size_t cap, top; int64_t fuel; } vm_frames;
 void fvm_frames_free(vm_frames *f) { free(f->frames); }
 
+// how a function that is not only TIDY begins and ends; the register tidy >> 8 holds the number of its region, or how many there were
+enum { TIDY = 1, TIDY_POOL = 2, TIDY_DEL = 4, TIDY_OUT = 8 };
+static __attribute__((noinline)) void tidy_in(const fvm_code *c, V *r) {
+    if (c->tidy & TIDY_POOL) tn_objc_pool();
+    if (c->tidy & TIDY_DEL) r[c->tidy >> 8] = tn_del_in();
+    if (c->tidy & TIDY_OUT) r[c->tidy >> 8] = tn_del_depth();
+}
+static __attribute__((noinline)) void tidy_out(const fvm_code *c, const V *r, void *mark) {
+    if (c->tidy & TIDY) tn_release(mark);
+    if (c->tidy & (TIDY_DEL | TIDY_OUT)) tn_del_out((int64_t)r[c->tidy >> 8]);
+}
+#define TIDY_END() do { if (c->tidy == TIDY) tn_release(mark); else if (c->tidy) tidy_out(c, r, mark); } while (0)
+// a round or the end of a loop that frees: see I::Rel in vm.rs
+enum { REL_POOL = 1, REL_ROUND = 2, REL_OUT = 4 };
+static __attribute__((noinline)) void rel_more(int what, V m) {
+    int64_t i = (int64_t)(m >> 64);
+    if (what & REL_POOL) tn_objc_pool();
+    if (what & REL_ROUND) tn_del_round(i);
+    if (what & REL_OUT) tn_del_out(i);
+}
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
 
 #define FVM_NAME fvm_exec

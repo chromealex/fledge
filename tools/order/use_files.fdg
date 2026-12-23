@@ -1,0 +1,8 @@
+use fs
+use process
+
+fn main() {
+	print(fs.join("a", "b.txt"))
+	print(len(fs.list(".")?)>0)
+	print(process.env("NO_SUCH_NAME")==null)
+}

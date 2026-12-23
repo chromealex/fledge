@@ -1,0 +1,63 @@
+// A value struct is copied wherever it goes, also inside data that is shared (spec/values.md).
+value struct P {
+	x: int
+	y: int
+}
+
+struct Body {
+	at: P
+	path: [P]
+}
+
+fn moved(p: P) -> P {
+	var q = p
+	q.x += 1
+	return q
+}
+
+fn bump(p: P) -> int {
+	var q = p
+	q.y += 100
+	return q.y
+}
+
+fn shift(b: Body) {
+	b.at.x += 10
+	b.path[0].y += 10
+}
+
+fn main() {
+	let a = P { x: 1, y: 2 }
+	var b = a
+	b.x = 5
+	print($"copy {a.x} {b.x}")
+	let ps = [a, a]
+	ps[0].x = 7
+	var c = ps[1]
+	c.y = 9
+	print($"array {ps[0].x} {ps[1].x} {ps[1].y} {c.y}")
+	let m: {str: P} = {"p": a}
+	var d = m["p"]
+	d.x = 3
+	m["q"] = d
+	d.x = 4
+	print($"map {m["p"].x} {m["q"].x} {d.x}")
+	let body = Body { at: a, path: [a] }
+	let same = body
+	shift(same)
+	print($"shared struct {body.at.x} {body.path[0].y} {a.x} {a.y}")
+	let at = body.at
+	body.at.x = 0
+	print($"read out {at.x} {body.at.x}")
+	print($"argument {bump(a)} {a.y} returned {moved(a).x} {a.x}")
+	var e = a
+	let f: fn() -> int = () => e.x
+	e.x = 50
+	print($"capture {f()} {e.x}")
+	let copies = array(3, a)
+	copies[1].x = 8
+	print($"array of {copies[0].x} {copies[1].x} {copies[2].x}")
+	let from_copy = copy(ps)
+	from_copy[0].x = 99
+	print($"copy of array {ps[0].x} {from_copy[0].x}")
+}

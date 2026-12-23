@@ -1,19 +1,12 @@
 fn caesar(s: str, key: int) -> str {
 	let out: [u8] = []
 	for c in s {
-		if c>='A'&&c<='Z' {
-			push(out, (c-'A'+key)%26+'A')
-		} else if c>='a'&&c<='z' {
-			push(out, (c-'a'+key)%26+'a')
-		} else {
-			push(out, c)
-		}
+		let base = c>='a' ? 'a' : 'A'
+		push(out, c>='A'&&c<='Z'||c>='a'&&c<='z' ? (c-base+key)%26+base : c)
 	}
 	return str(out)
 }
 
-fn main() {
-	let enc = caesar("The quick brown fox Jumped over the lazy Dog", 11)
-	print(enc)
-	print(caesar(enc, 26-11))
-}
+let enc = caesar("The quick brown fox Jumped over the lazy Dog", 11)
+print(enc)
+print(caesar(enc, 26-11))

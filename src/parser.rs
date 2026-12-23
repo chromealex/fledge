@@ -45,6 +45,35 @@ pub struct Parser {
     in_branch: usize,
 }
 
+/// Whether a statement may stand at the top level: a token at the start of a line (or after `;`) outside of brackets
+/// that does not begin an item. Some files say yes without being scripts (a value that goes on over lines); for them
+/// the names are only made for nothing.
+fn may_be_script(t: &[Tok]) -> bool {
+    let mut depth = 0i32;
+    let mut start = true;
+    for w in t {
+        if (start || w.nl) && depth == 0 {
+            let item = match &w.t {
+                T::Kw(k) => matches!(*k, "fn" | "struct" | "test" | "let" | "var"),
+                T::P(p) => matches!(*p, "@" | "}"),
+                T::Id(n) => matches!(n.as_str(), "enum" | "const" | "extern" | "link" | "interface" | "impl" | "value" | "use" | "import" | "from" | "mod" | "allow"),
+                T::Eof => true,
+                _ => false,
+            };
+            if !item {
+                return true;
+            }
+        }
+        start = matches!(w.t, T::P(";"));
+        match w.t {
+            T::P("(" | "[" | "{") => depth += 1,
+            T::P(")" | "]" | "}") => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The names of the tokens for `Parser::ids`.
 fn names(t: &[Tok]) -> Vec<Option<(Box<str>, bool)>> {
     let mut open = vec![];
@@ -200,7 +229,8 @@ impl Parser {
                 }
             }
         }
-        let ids = names(&t);
+        // only a script needs them (script_main), and most files are none
+        let ids = if may_be_script(&t) { names(&t) } else { vec![] };
         Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], loops: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
     }
     fn cur(&self) -> &Tok {
@@ -498,7 +528,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c };
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c, del: false };
             match tps {
                 Some((tps, ..)) => p.gstructs.push((tps, st)),
                 None => p.structs.push(st),
@@ -558,6 +588,7 @@ impl Parser {
             // a statement: the program is a script, and its statements are the body of `main`
             let st = self.stmt(false)?;
             self.script.push(st);
+            self.semicolons("\n");
         } else {
             return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `interface`, `impl`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
@@ -596,7 +627,7 @@ impl Parser {
         };
         let mut used = std::collections::HashSet::new();
         for &(a, b) in &self.item_toks {
-            names(&self.ids[a..b], &mut used);
+            names(self.ids.get(a..b).unwrap_or(&[]), &mut used);
         }
         let mut global = vec![false; lets.len()];
         loop {
@@ -605,7 +636,7 @@ impl Parser {
                 if !global[k] && used.contains(&p.globals[l.1].name) {
                     global[k] = true;
                     more = true;
-                    names(&self.ids[l.3 .0..l.3 .1], &mut used);
+                    names(self.ids.get(l.3 .0..l.3 .1).unwrap_or(&[]), &mut used);
                 }
             }
             if !more {
@@ -1461,7 +1492,8 @@ impl Parser {
         Ok(v)
     }
 
-    /// Report `;` and skip it. `instead` replaces one that separates things on a line.
+    /// Skip `;`. Between two statements on one line it separates them (spec/short.md), when `instead` is a line
+    /// break; elsewhere it is reported, and `instead` replaces one that separates things on a line.
     /// The body of a function: a block, or `= value` for a function that is only that value (spec/functions.md).
     fn fn_body(&mut self, ret: bool) -> R<Vec<Stmt>> {
         if !self.at("=") || self.cur().nl {
@@ -1480,8 +1512,13 @@ impl Parser {
         let found = self.at(";");
         while self.at(";") {
             let sp = self.bump().sp;
-            let text = if self.cur().nl || self.at("}") || self.at(";") { "" } else { instead };
-            self.errs.push(Diag::new("FDG0003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, text));
+            let last = self.cur().nl || self.at("}") || self.at(";") || self.cur().t == T::Eof;
+            if instead == "\n" && !last {
+                continue;
+            }
+            let text = if last { "" } else { instead };
+            let msg = if instead == "," && !last { "`;` only separates statements; a `,` separates these" } else { "a `;` only separates two statements on one line; a line break or `}` ends a statement without it" };
+            self.errs.push(Diag::new("FDG0003", sp, msg).fix(sp.s, sp.e, text));
         }
         found
     }
@@ -1593,7 +1630,17 @@ impl Parser {
                 SK::While(c, self.block()?)
             }
             T::Kw("for") => {
-                self.bump();
+                let kw = self.bump().sp;
+                // `for n { }`: n times, as `for _ in 0..n { }` (spec/short.md)
+                let named = matches!(self.cur().t, T::Id(_)) && matches!(self.next().t, T::Kw("in") | T::P(","));
+                if !named && !self.at("(") && !self.at("{") {
+                    let n = self.header()?;
+                    if !self.at("{") {
+                        return Err(Diag::new("FDG0002", self.cur().sp, format!("`for` needs a range, an array or a count: for i in 0..10 {{ ... }}, for x in items {{ ... }} or for 10 {{ ... }}, found {}", show(&self.cur().t))));
+                    }
+                    let zero = ex(EK::Int(0), Span { e: n.sp.s, ..n.sp });
+                    return Ok(Stmt { k: SK::For("_".into(), Span { s: kw.e, ..kw }, zero, n, self.block()?, 0), sp: st.to(self.prev()) });
+                }
                 let (n, s) = self.ident("a loop variable")?;
                 self.expect("in", "after the loop variable")?;
                 let a = self.header()?;
@@ -1647,6 +1694,13 @@ impl Parser {
                 SK::If(ex(EK::Bool(true), st), body, vec![])
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
+            // a word only before a name on the same line (spec/delete.md)
+            _ if self.at_any_word(&["delete"]) && !self.next().nl && matches!(self.next().t, T::Id(_)) => {
+                let kw = self.bump().sp;
+                let e = self.expr()?;
+                let sp = kw.to(e.sp);
+                SK::Expr(ex(EK::Call("delete".into(), kw, vec![e], Callee::Builtin(B::Delete)), sp))
+            }
             _ if self.at_any_word(&["try"]) && self.next().t == T::P("{") => {
                 return Err(Diag::new("FDG0003", st, "Fledge has no exceptions: a function that can fail returns `T!`; `f()?` passes its error on, `if let x = f() { ... } else e { ... }` handles it"));
             }

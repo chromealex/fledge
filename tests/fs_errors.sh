@@ -34,6 +34,20 @@ static char *t_strdup(const char *s) { return none() ? 0 : strdup(s); }
 #define strdup t_strdup
 #include FS_C
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
+int32_t tn_caps_limited(void) { return 0; }
+static char room_buf[1 << 16];
+char *tn_module_room(int64_t n) { return n < (int64_t)sizeof room_buf ? room_buf : malloc((size_t)n + 1); }
+void tn_module_room_end(char *p, int64_t k) { p[k] = 0; }
+// fs.walk: the number of files, or -1
+static int64_t walk(const char *dir) {
+    void *w = fdg_fs_files(dir, 0);
+    if (!w) return -1;
+    int64_t info[5], n = 0;
+    int r;
+    while ((r = fdg_fs_files_next(w, info)) > 0) n++;
+    fdg_fs_files_close(w);
+    return r < 0 ? -1 : n;
+}
 static int bad;
 static void is(const char *what, int at, int64_t got, int64_t want, const char *why) {
     if (got == want && (!why || !strcmp(fdg_fs_error(), why))) return;
@@ -51,9 +65,9 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 7; k++) { reads = k; is("list, read", k, fdg_fs_list(argv[1]), -1, io); }
     reads = 7; is("list, read", 7, fdg_fs_list(argv[1]), 4, 0);
     if (strcmp(fdg_fs_text(), "1/2/3/a")) { printf("FAIL list: %s\n", fdg_fs_text()); bad = 1; }
-    for (int k = 0; k < 15; k++) { reads = k; is("walk, read", k, fdg_fs_walk(argv[1]), -1, io); }
+    for (int k = 0; k < 15; k++) { reads = k; is("walk, read", k, walk(argv[1]), -1, io); }
     reads = -1;
-    is("walk", 0, fdg_fs_walk(argv[1]), 5, 0);
+    is("walk", 0, walk(argv[1]), 5, 0);
     return bad;
 }
 C

@@ -127,6 +127,19 @@ pub fn tree_hash(files: &[(String, Vec<u8>)]) -> String {
     format!("sha256-{}", hex(&sha256(text.as_bytes())))
 }
 
+/// The folder of a package in its git repository, as fledge.toml and fledge.lock write it: `packages/grid`. Only
+/// names inside the repository: no `..`, no absolute path, drive or `.git`, no `\`. That it is a folder of the commit,
+/// and no link, `files_at` checks.
+fn check_dir(d: &str) -> R<String> {
+    let d = d.trim_end_matches('/');
+    check_path(d).map_err(|_| refused(format!("{d:?} is no folder in the repository: write a path such as packages/grid, without .. or a leading /")))?;
+    Ok(d.to_string())
+}
+/// `ROOT_TREE:DIR` for git, or the commit itself for the top of the repository.
+fn tree_of(rev: &str, dir: &str) -> String {
+    if dir.is_empty() { rev.to_string() } else { format!("{rev}:{dir}") }
+}
+
 fn check_path(p: &str) -> R<()> {
     // Portable package names: reject Windows drive/ADS syntax, device names,
     // trailing dots/spaces and control characters on every host.
@@ -612,6 +625,16 @@ pub fn is_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') && !crate::lexer::KEYWORDS.contains(&s) && !is_device(s)
 }
 
+/// Why `s` is no package name, when the reason is not plain to see: upper case, or a character outside a-z that
+/// looks like one (`ј` of Cyrillic, `ｊ` of full width, `é`). Empty when there is nothing to add.
+pub fn not_name_why(s: &str) -> String {
+    if let Some(c) = s.chars().find(|c| !c.is_ascii()) {
+        return format!(" (`{c}` is U+{:04X}: a name has only the letters a-z, digits and _)", c as u32);
+    }
+    let low = s.to_ascii_lowercase();
+    if low != s && is_name(&low) { format!(" (names are in lower case: `{low}`)") } else { String::new() }
+}
+
 /// Names that Windows keeps for devices, also with an ending: no file or folder can have them there.
 pub fn is_device(stem: &str) -> bool {
     let s = stem.to_ascii_uppercase();
@@ -951,10 +974,25 @@ impl Ctx {
         Err(format!("{url} has no tag, branch or commit `{r}`"))
     }
 
-    /// The text of fledge.toml of a package at a commit, if it has one.
-    pub fn manifest_at(&mut self, url: &str, rev: &str) -> R<Option<String>> {
+    /// The folder `dir` of the commit `rev`: an error when it is not there or no folder (a link, a file).
+    fn has_dir(&mut self, url: &str, rev: &str, dir: &str) -> R<()> {
+        if dir.is_empty() {
+            return Ok(());
+        }
+        check_dir(dir)?;
         let m = self.mirror(url)?;
-        let at = format!("{rev}:fledge.toml");
+        match gits(&m, &["cat-file", "-t", &tree_of(rev, dir)]) {
+            Ok(t) if t == "tree" => Ok(()),
+            Ok(_) => Err(refused(format!("{url}: {dir} is a file or a link at {rev}, not a folder"))),
+            Err(_) => Err(format!("{url} has no folder {dir} at {rev}")),
+        }
+    }
+
+    /// The text of fledge.toml of a package at a commit, in the folder `dir` ("": the top), if it has one.
+    pub fn manifest_at(&mut self, url: &str, rev: &str, dir: &str) -> R<Option<String>> {
+        self.has_dir(url, rev, dir)?;
+        let m = self.mirror(url)?;
+        let at = if dir.is_empty() { format!("{rev}:fledge.toml") } else { format!("{rev}:{dir}/fledge.toml") };
         let Ok(size) = gits(&m, &["cat-file", "-s", &at]) else { return Ok(None) };
         if size.parse::<u64>().map_or(true, |n| n > MAX_MANIFEST) {
             return Err(refused(format!("{url}: its fledge.toml has {size} bytes")));
@@ -962,13 +1000,15 @@ impl Ctx {
         String::from_utf8(git(&m, &["cat-file", "blob", &at])?).map(Some).map_err(|_| refused(format!("{url}: its fledge.toml is not UTF-8")))
     }
 
-    /// All files of a commit, as the repository stores them. Links and submodules are refused.
-    pub fn files_at(&mut self, url: &str, rev: &str) -> R<Vec<(String, Vec<u8>)>> {
+    /// All files of a commit in the folder `dir` ("": all), as the repository stores them, with paths from that
+    /// folder. Links and submodules are refused.
+    pub fn files_at(&mut self, url: &str, rev: &str, dir: &str) -> R<Vec<(String, Vec<u8>)>> {
         let m = self.mirror(url)?;
         if !is_commit(rev) {
             return Err(refused(format!("{rev:?} is no full commit hash")));
         }
-        let list = git(&m, &["ls-tree", "-r", "-l", "-z", "--full-tree", rev])?;
+        self.has_dir(url, rev, dir)?;
+        let list = git(&m, &["ls-tree", "-r", "-l", "-z", "--full-tree", &tree_of(rev, dir)])?;
         let (mut items, mut total) = (vec![], 0u64);
         for e in list.split(|c| *c == 0).filter(|e| !e.is_empty()) {
             let e = String::from_utf8(e.to_vec()).map_err(|_| "a file name in the package is not UTF-8")?;
@@ -1065,7 +1105,7 @@ impl Ctx {
 
     pub fn index_entry(&mut self, base: &str, name: &str) -> R<J> {
         if !is_name(name) {
-            return Err(format!("`{name}` is not a package name: lower-case letters, digits and _, starting with a letter"));
+            return Err(format!("`{name}` is not a package name{}: lower-case letters, digits and _, starting with a letter", not_name_why(name)));
         }
         match self.index_file(base, &format!("packages/{name}.json"))? {
             Some(j) if j.get("name").str() == Some(name) => Ok(j),
@@ -1105,7 +1145,9 @@ pub enum Want {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Src {
-    Git(String),
+    /// a repository and the folder of the package in it ("": the top). In a fledge.toml of a package, an empty URL
+    /// is a folder of the same repository at the same commit (`{ path = "../noise" }`) until `Resolver::node` says which.
+    Git(String, String),
     /// a package of the index (the index of the project that uses it)
     Index(String),
 }
@@ -1113,7 +1155,9 @@ pub enum Src {
 impl Src {
     pub fn key(&self) -> String {
         match self {
-            Src::Git(u) => format!("git+{u}"),
+            Src::Git(u, d) if d.is_empty() => format!("git+{u}"),
+            // a URL has no blank
+            Src::Git(u, d) => format!("git+{u} dir:{d}"),
             Src::Index(n) => format!("index:{n}"),
         }
     }
@@ -1171,23 +1215,35 @@ pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
     let mut deps = vec![];
     for (k, v) in t.section("dependencies").into_iter().flatten() {
         if !is_name(k) {
-            return Err(format!("{file}: `{k}` cannot be the name of a dependency: lower-case letters, digits and _"));
+            return Err(format!("{file}: `{k}` cannot be the name of a dependency{}: lower-case letters, digits and _", not_name_why(k)));
         }
         let d = match v {
             Val::S(ver) => Dep { local: k.clone(), src: Src::Index(k.clone()), want: Want::Min(V::parse(ver).ok_or_else(|| format!("{file}: {k} = \"{ver}\": a version is MAJOR.MINOR.PATCH"))?) },
             Val::T(items) => {
                 let g = |n: &str| items.iter().find(|x| x.0 == n).map(|x| x.1.clone());
                 for (n, _) in items {
-                    if !["git", "version", "tag", "rev", "package"].contains(&n.as_str()) {
-                        return Err(format!("{file}: {k}: unknown key `{n}`; there are git, version, tag, rev, package"));
+                    if !["git", "path", "version", "tag", "rev", "package"].contains(&n.as_str()) {
+                        return Err(format!("{file}: {k}: unknown key `{n}`; there are git, path, version, tag, rev, package"));
                     }
                 }
-                let src = match g("git") {
-                    Some(u) => {
+                let src = match (g("git"), g("path")) {
+                    (Some(u), d) => {
                         check_url(&u)?;
-                        Src::Git(u)
+                        Src::Git(u, d.as_deref().map_or(Ok(String::new()), check_dir)?)
                     }
-                    None => {
+                    // a folder next to this package in its repository
+                    (None, Some(d)) => {
+                        if g("version").or(g("tag")).or(g("rev")).or(g("package")).is_some() {
+                            return Err(format!("{file}: {k}: `path` without `git` is a folder of the same repository at the same commit; it takes no version, tag, rev or package"));
+                        }
+                        let ok = !d.is_empty() && !d.starts_with('/') && d.split('/').all(|c| c == ".." || check_path(c).is_ok());
+                        if !ok {
+                            return Err(refused(format!("{file}: {k}: {d:?} is no folder of the repository: write a path such as ../noise")));
+                        }
+                        deps.push(Dep { local: k.clone(), src: Src::Git(String::new(), d), want: Want::Ref(String::new()) });
+                        continue;
+                    }
+                    (None, None) => {
                         let n = g("package").unwrap_or(k.clone());
                         if !is_name(&n) {
                             return Err(refused(format!("{file}: {k}: {n:?} is not a package name")));
@@ -1197,7 +1253,7 @@ pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
                 };
                 let want = match (g("version"), g("tag").or(g("rev"))) {
                     (Some(v), None) => Want::Min(V::parse(&v).ok_or_else(|| format!("{file}: {k}: version `{v}` is not MAJOR.MINOR.PATCH"))?),
-                    (None, Some(r)) if matches!(src, Src::Git(_)) => {
+                    (None, Some(r)) if matches!(src, Src::Git(..)) => {
                         check_ref(&r)?;
                         Want::Ref(r)
                     }
@@ -1215,10 +1271,14 @@ fn dep_line(d: &Dep) -> String {
     match (&d.src, &d.want) {
         (Src::Index(n), Want::Min(v)) if *n == d.local => format!("{} = \"{v}\"", d.local),
         (Src::Index(n), Want::Min(v)) => format!("{} = {{ package = {}, version = \"{v}\" }}", d.local, tq(n)),
-        (Src::Git(u), Want::Min(v)) => format!("{} = {{ git = {}, version = \"{v}\" }}", d.local, tq(u)),
-        (Src::Git(u), Want::Ref(r)) => format!("{} = {{ git = {}, {} = {} }}", d.local, tq(u), if r.len() == 40 && r.bytes().all(|c| c.is_ascii_hexdigit()) { "rev" } else { "tag" }, tq(r)),
+        (Src::Git(u, dir), Want::Min(v)) => format!("{} = {{ git = {}{}, version = \"{v}\" }}", d.local, tq(u), path_key(dir)),
+        (Src::Git(u, dir), Want::Ref(r)) => format!("{} = {{ git = {}{}, {} = {} }}", d.local, tq(u), path_key(dir), if r.len() == 40 && r.bytes().all(|c| c.is_ascii_hexdigit()) { "rev" } else { "tag" }, tq(r)),
         (Src::Index(_), Want::Ref(_)) => unreachable!(),
     }
+}
+
+fn path_key(dir: &str) -> String {
+    if dir.is_empty() { String::new() } else { format!(", path = {}", tq(dir)) }
 }
 
 /// fledge.toml with the line of `local` replaced, added (None: removed). Other lines stay as they are.
@@ -1277,6 +1337,8 @@ pub struct Locked {
     pub version: Option<V>,
     /// `git+URL` or `index+BASE`
     pub source: String,
+    /// the folder of a git package in its repository; none: the top
+    pub path: Option<String>,
     pub rev: Option<String>,
     pub tag: Option<String>,
     pub dl: Option<String>,
@@ -1333,6 +1395,11 @@ pub fn parse_lock(text: &str) -> R<Lock> {
                     }
                     s
                 },
+                path: match g("path") {
+                    Some(d) if g("source").is_some_and(|s| s.starts_with("git+")) => Some(check_dir(&d)?),
+                    Some(_) => return Err(refused("fledge.lock: `path` is only for a git package")),
+                    None => None,
+                },
                 rev: match g("rev") {
                     Some(r) if !is_commit(&r) => return Err(refused(format!("fledge.lock: rev {r:?} is no full commit hash"))),
                     r => r,
@@ -1359,7 +1426,7 @@ pub fn parse_lock(text: &str) -> R<Lock> {
     }
     for (k, _) in l.pkgs.iter().flat_map(|p| &p.deps) {
         if !is_name(k) {
-            return Err(refused(format!("fledge.lock: {k:?} cannot be the name of a dependency")));
+            return Err(refused(format!("fledge.lock: {k:?} cannot be the name of a dependency{}", not_name_why(k))));
         }
     }
     let mut ids = HashSet::new();
@@ -1390,6 +1457,9 @@ pub fn write_lock(l: &Lock) -> String {
             s += &format!("version = \"{v}\"\n");
         }
         s += &format!("source = {}\n", tq(&p.source));
+        if let Some(d) = &p.path {
+            s += &format!("path = {}\n", tq(d));
+        }
         for (k, v) in [("tag", &p.tag), ("rev", &p.rev), ("dl", &p.dl)] {
             if let Some(v) = v {
                 s += &format!("{k} = {}\n", tq(v));
@@ -1421,6 +1491,17 @@ struct Node {
     yanked: bool,
     caps: Vec<String>,
     deps: Vec<Dep>,
+}
+
+/// The name of a git package without fledge.toml: the last part of its folder, or of its URL.
+fn git_name(u: &str, dir: &str) -> String {
+    match dir.rsplit('/').next().filter(|x| !x.is_empty()) {
+        Some(l) => {
+            let l = l.to_lowercase().replace('-', "_");
+            if is_name(&l) { l } else { "pkg".into() }
+        }
+        None => url_name(u),
+    }
 }
 
 fn url_name(u: &str) -> String {
@@ -1458,7 +1539,10 @@ impl<'a> Resolver<'a> {
             return Err(refused(format!("the dependencies name more than {MAX_NODES} versions of packages")));
         }
         let n = match src {
-            Src::Git(url) => {
+            Src::Git(url, _) if url.is_empty() => {
+                return Err(refused("a dependency `{ path = ... }` without `git` is only for packages of one git repository; this project names a git URL"));
+            }
+            Src::Git(url, dir) => {
                 let here = place(url)?;
                 let (version, tag, rev) = match want {
                     Want::Min(v) => {
@@ -1475,28 +1559,43 @@ impl<'a> Resolver<'a> {
                         (if is_tag { V::parse(r) } else { None }, is_tag.then(|| r.clone()), rev)
                     }
                 };
-                let m = match self.ctx.manifest_at(url, &rev)? {
-                    Some(t) => Some(parse_manifest(&t, &format!("{url}@{rev}:fledge.toml"))?),
+                let m = match self.ctx.manifest_at(url, &rev, dir)? {
+                    Some(t) => Some(parse_manifest(&t, &format!("{url}@{rev}:{}fledge.toml", if dir.is_empty() { String::new() } else { format!("{dir}/") }))?),
                     None => None,
                 };
-                let name = m.as_ref().and_then(|m| m.name.clone()).unwrap_or_else(|| url_name(url));
-                if let Some(m) = &m {
-                    for d in &m.deps {
+                let name = m.as_ref().and_then(|m| m.name.clone()).unwrap_or_else(|| git_name(url, dir));
+                let mut m = m;
+                if let Some(m) = &mut m {
+                    for d in &mut m.deps {
+                        // a folder of the same repository comes from the same commit; it may not lead out of it
+                        if let Src::Git(u, rel) = &d.src {
+                            if u.is_empty() {
+                                let to = inside(&format!("{}fledge.toml", if dir.is_empty() { String::new() } else { format!("{dir}/") }), rel)
+                                    .filter(|t| !t.is_empty())
+                                    .ok_or_else(|| refused(format!("{name}: its dependency {} = {{ path = {rel:?} }} leads out of the repository", d.local)))?;
+                                d.src = Src::Git(url.clone(), to);
+                                d.want = Want::Ref(rev.clone());
+                                continue;
+                            }
+                        }
                         match &d.src {
-                            Src::Git(u) => {
+                            Src::Git(u, _) => {
                                 if u.starts_with('.') {
                                     return Err(refused(format!("{name}: its dependency {} has a relative path, which means another folder in each project", d.local)));
                                 }
                                 no_local(here, place(u)?, &format!("{name}: its dependency {}", d.local))?;
                             }
                             // the same name in another index is another package
-                            Src::Index(n) => {
-                                if let Some(i) = &m.index {
-                                    if index_base(i)? != self.index {
-                                        return Err(refused(format!("{name} needs `{n}` from the index {i}, but this project uses {}; the same name there may be another package", self.index)));
-                                    }
+                            Src::Index(n) => match &m.index {
+                                Some(i) if index_base(i)? != self.index => {
+                                    return Err(refused(format!("{name} needs `{n}` from the index {i}, but this project uses {}; the same name there may be another package", self.index)));
                                 }
-                            }
+                                Some(_) => {}
+                                // which index its author meant is not written down: another may have a package of that name
+                                None => {
+                                    return Err(refused(format!("{name} needs `{n}` of an index, but its fledge.toml does not say which: the same name in another index may be another package; its author adds `[registry]` with `index = \"...\"`")));
+                                }
+                            },
                         }
                     }
                 }
@@ -1547,7 +1646,7 @@ impl<'a> Resolver<'a> {
         };
         // the name becomes the id in fledge.lock and a folder in deps/
         if !is_name(&n.name) {
-            return Err(refused(format!("{}: a package cannot be called {:?}; a name has lower-case letters, digits and _, and begins with a letter", src.key(), n.name)));
+            return Err(refused(format!("{}: a package cannot be called {:?}{}; a name has lower-case letters, digits and _, and begins with a letter", src.key(), n.name, not_name_why(&n.name))));
         }
         self.nodes.insert(key, n.clone());
         Ok(n)
@@ -1556,7 +1655,7 @@ impl<'a> Resolver<'a> {
     /// The newest version that `src` has, in the same compatibility range as `near` if given; never a yanked one.
     pub fn latest(&mut self, src: &Src, near: Option<V>) -> R<Option<V>> {
         let all: Vec<V> = match src {
-            Src::Git(u) => self.ctx.tags(u)?.into_iter().map(|t| t.0).collect(),
+            Src::Git(u, _) => self.ctx.tags(u)?.into_iter().map(|t| t.0).collect(),
             Src::Index(n) => {
                 let e = self.ctx.index_entry(&self.index, n)?;
                 e.get("versions").arr().iter().filter(|x| x.get("yanked") != &J::B(true)).filter_map(|x| x.get("version").str().and_then(V::parse)).collect()
@@ -1588,7 +1687,7 @@ impl<'a> Resolver<'a> {
             let refs: Vec<&(Want, String, bool)> = rs.iter().filter(|r| matches!(r.0, Want::Ref(_))).collect();
             let w = if let Some(r) = refs.iter().find(|r| r.2).or(refs.first()) {
                 if !r.2 {
-                    let mut rev = |w: &Want| -> R<String> { if let (Src::Git(u), Want::Ref(x)) = (src, w) { self.ctx.rev(u, x) } else { Ok(String::new()) } };
+                    let mut rev = |w: &Want| -> R<String> { if let (Src::Git(u, _), Want::Ref(x)) = (src, w) { self.ctx.rev(u, x) } else { Ok(String::new()) } };
                     let mine = rev(&r.0)?;
                     for o in &refs {
                         if rev(&o.0)? != mine {
@@ -1621,7 +1720,7 @@ impl<'a> Resolver<'a> {
             }
             let n = self.node(&src, &pick[&src])?;
             // a stable id: the same as in the old lock if the package is the same
-            let id = old.and_then(|o| o.pkgs.iter().find(|p| p.source == source_of(&src, &self.index) && (matches!(src, Src::Git(_)) || p.name == n.name)).map(|p| p.id.clone())).filter(|x| !used.contains(x)).unwrap_or_else(|| {
+            let id = old.and_then(|o| o.pkgs.iter().find(|p| p.source == source_of(&src, &self.index) && p.path == path_of(&src) && (matches!(src, Src::Git(..)) || p.name == n.name)).map(|p| p.id.clone())).filter(|x| !used.contains(x)).unwrap_or_else(|| {
                 let mut id = n.name.clone();
                 let mut k = 2;
                 while used.contains(&id) {
@@ -1649,6 +1748,7 @@ impl<'a> Resolver<'a> {
                 name: n.name.clone(),
                 version: n.version,
                 source: source_of(&src, &self.index),
+                path: path_of(&src),
                 rev: n.rev.clone(),
                 tag: n.tag.clone(),
                 dl: n.dl.clone(),
@@ -1664,8 +1764,14 @@ impl<'a> Resolver<'a> {
 
 fn source_of(src: &Src, index: &str) -> String {
     match src {
-        Src::Git(u) => format!("git+{u}"),
+        Src::Git(u, _) => format!("git+{u}"),
         Src::Index(_) => format!("index+{index}"),
+    }
+}
+fn path_of(src: &Src) -> Option<String> {
+    match src {
+        Src::Git(_, d) if !d.is_empty() => Some(d.clone()),
+        _ => None,
     }
 }
 
@@ -1812,7 +1918,7 @@ impl Ctx {
     fn download(&mut self, p: &Locked) -> R<Vec<(String, Vec<u8>)>> {
         let git = p.source.strip_prefix("git+").or(p.dl.as_deref().and_then(|d| d.strip_prefix("git+")));
         if let (Some(url), Some(rev)) = (git, &p.rev) {
-            return self.files_at(url, rev);
+            return self.files_at(url, rev, p.path.as_deref().unwrap_or(""));
         }
         if let Some(dl) = &p.dl {
             if self.offline {
@@ -1971,6 +2077,20 @@ fn project(create: bool) -> R<Project> {
     Ok(Project { root, text, m, index })
 }
 
+/// The turn of this process in the project of the current folder: an exclusive lock on a file of the cache named
+/// after the project's folder, held until the value is dropped. The lock goes with the process, also when it dies.
+fn project_turn() -> R<std::fs::File> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let root = cwd.ancestors().find(|d| d.join("fledge.toml").is_file()).unwrap_or(&cwd);
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let dir = home().join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let path = dir.join(format!("{}.lock", short(&root.to_string_lossy())));
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    f.lock().map_err(|e| format!("cannot lock {}: {e}", path.display()))?;
+    Ok(f)
+}
+
 /// Write a file through a sibling temporary file. Never unlink the old one
 /// on failure; platforms that cannot replace it must report an error.
 fn write_whole(path: &Path, text: &[u8]) -> R<()> {
@@ -2029,7 +2149,7 @@ fn root_fits(l: &Lock, d: &Dep) -> bool {
     let Some(r) = l.root.iter().find(|r| r.0 == d.local && r.1 == d.spec()) else { return false };
     let Some(p) = l.pkgs.iter().find(|p| p.id == r.2) else { return false };
     let from = match &d.src {
-        Src::Git(u) => p.source.strip_prefix("git+") == Some(u),
+        Src::Git(u, _) => p.source.strip_prefix("git+") == Some(u) && p.path == path_of(&d.src),
         Src::Index(n) => p.source.starts_with("index+") && p.name == *n,
     };
     from && match (&d.want, p.version) {
@@ -2050,7 +2170,7 @@ fn same_versions(new: &mut Lock, old: &Lock, update: bool) -> R<()> {
         let n = &new.pkgs[k];
         // packages of any index are compared by name: the same name and version elsewhere must be the same files
         let index = |s: &str| s.starts_with("index+");
-        let Some(o) = old.pkgs.iter().find(|o| if index(&n.source) { index(&o.source) && o.name == n.name } else { o.source == n.source }) else { continue };
+        let Some(o) = old.pkgs.iter().find(|o| if index(&n.source) { index(&o.source) && o.name == n.name } else { o.source == n.source && o.path == n.path }) else { continue };
         if o.version != n.version {
             continue;
         }
@@ -2075,7 +2195,7 @@ fn same_versions(new: &mut Lock, old: &Lock, update: bool) -> R<()> {
 
 /// The packages whose capabilities the old lock does not have, as `NAME: CAPABILITY`: what `add` and `update` show.
 fn new_caps(new: &Lock, old: Option<&Lock>) -> Vec<String> {
-    let had = |p: &Locked, c: &String| old.is_some_and(|o| o.pkgs.iter().any(|x| x.id == p.id && x.source == p.source && x.caps.contains(c)));
+    let had = |p: &Locked, c: &String| old.is_some_and(|o| o.pkgs.iter().any(|x| x.id == p.id && x.source == p.source && x.path == p.path && x.caps.contains(c)));
     new.pkgs.iter().flat_map(|p| p.caps.iter().filter(|c| !had(p, c)).map(|c| format!("{}: {c}", p.name)).collect::<Vec<_>>()).collect()
 }
 
@@ -2108,6 +2228,8 @@ fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock
                 for (_, spec, id) in &o.root {
                     let rev = o.pkgs.iter().find(|x| x.id == *id).and_then(|x| x.rev.clone());
                     if let (Some((u, x)), Some(rev)) = (spec.strip_prefix("git+").and_then(|s| s.split_once("@ref:")), rev) {
+                        // `URL dir:FOLDER`: a ref is one of the repository
+                        let u = u.split_once(" dir:").map_or(u, |x| x.0);
                         r.pins.insert((u.to_string(), x.to_string()), rev);
                     }
                 }
@@ -2166,6 +2288,7 @@ pub const COMMANDS: &[&str] = &["add", "remove", "update", "fetch", "vendor", "h
 pub const HELP: &str = "Packages (EXPERIMENTAL, spec/packages.md):
 
   fledge add GIT-URL[@TAG|@REV] [--as NAME]   add a git package to fledge.toml, lock and fetch it
+             [--path FOLDER]                  the package in that folder of the repository: --path packages/grid
   fledge add NAME[@VERSION] [--as NAME]       the same for a package of the index
   fledge remove NAME                          remove it from fledge.toml and fledge.lock
   fledge update [NAME]                        raise versions to the newest compatible ones
@@ -2180,18 +2303,27 @@ pub fn cli(cmd: &str, args: &[String]) -> R<()> {
     let mut args: Vec<String> = args.to_vec();
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (offline, locked, undo, dry) = (flag("--offline"), flag("--locked"), flag("--undo"), flag("--dry-run"));
-    let alias = args.iter().position(|a| a == "--as").map(|i| {
-        args.remove(i);
-        if i < args.len() { args.remove(i) } else { String::new() }
-    });
+    let mut value = |n: &str| {
+        args.iter().position(|a| a == n).map(|i| {
+            args.remove(i);
+            if i < args.len() { args.remove(i) } else { String::new() }
+        })
+    };
+    let (alias, path) = (value("--as"), value("--path"));
+    if path.is_some() && !matches!(cmd, "add" | "hash") {
+        return Err(format!("fledge {cmd} has no --path"));
+    }
     let mut ctx = Ctx::new(offline);
+    // add, remove, update, fetch and vendor read fledge.toml and fledge.lock and write them back: two at once in one
+    // project would lose the change of one, so they take turns
+    let _turn = if matches!(cmd, "add" | "remove" | "update" | "fetch" | "vendor") { Some(project_turn()?) } else { None };
     let r = match cmd {
-        "add" => add(&mut ctx, &args, alias),
+        "add" => add(&mut ctx, &args, alias, path),
         "remove" => remove(&mut ctx, &args),
         "update" => update(&mut ctx, &args),
         "fetch" => fetch(&mut ctx, locked),
         "vendor" => vendor(&mut ctx),
-        "hash" => hash_cmd(&mut ctx, &args),
+        "hash" => hash_cmd(&mut ctx, &args, path),
         "publish" => publish(&mut ctx, dry),
         "yank" => yank(&mut ctx, &args, undo),
         "search" => search(&mut ctx, &args),
@@ -2208,27 +2340,40 @@ fn look(n: &str) -> String {
     n.replace('_', "").replace('0', "o").replace('1', "l").replace("rn", "m").replace("vv", "w")
 }
 
-fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
-    let [a] = args else { return Err("usage: fledge add GIT-URL[@TAG|@REV] [--as NAME], or fledge add NAME[@VERSION]".into()) };
+fn ctx_warn(r: &mut Resolver, w: String) {
+    r.ctx.warnings.push(w);
+}
+
+fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>, path: Option<String>) -> R<()> {
+    let [a] = args else { return Err("usage: fledge add GIT-URL[@TAG|@REV] [--path FOLDER] [--as NAME], or fledge add NAME[@VERSION]".into()) };
     let p = project(true)?;
     let (what, at) = split_at_ref(a);
-    let is_git = !is_name(what);
+    let is_git = !is_name(what) || path.is_some();
+    let dir = path.as_deref().map_or(Ok(String::new()), check_dir)?;
     if is_git {
         // without an address in it, it may have been meant as a name
-        check_url(what).map_err(|e| if what.contains("://") || what.contains('@') { e } else { refused(format!("`{what}` is neither a git URL nor a package name")) })?;
+        check_url(what).map_err(|e| if what.contains("://") || what.contains('@') { e } else { refused(format!("`{what}` is neither a git URL nor a package name{}", not_name_why(what))) })?;
         at.map_or(Ok(()), check_ref)?;
     }
     let mut r = Resolver::new(ctx, p.index.clone());
     let (src, want, name) = if is_git {
-        let src = Src::Git(what.to_string());
+        let src = Src::Git(what.to_string(), dir.clone());
         let want = match at {
             Some(x) => match V::parse(x).filter(|v| r.ctx.tags(what).is_ok_and(|t| t.iter().any(|t| t.0 == *v && t.1 == x))) {
                 Some(v) => Want::Min(v),
                 None => Want::Ref(x.to_string()),
             },
+            // the newest version, if the folder is there already; else the commit of HEAD
             None => match r.latest(&src, None)? {
-                Some(v) => Want::Min(v),
-                None => Want::Ref(r.ctx.rev(what, "HEAD")?),
+                Some(v) if dir.is_empty() || r.node(&src, &Want::Min(v)).is_ok() => Want::Min(v),
+                newest => {
+                    let head = r.ctx.rev(what, "HEAD")?;
+                    if let Some(v) = newest {
+                        let tag = r.ctx.tags(what)?.into_iter().find(|t| t.0 == v).map_or(v.to_string(), |t| t.1);
+                        ctx_warn(&mut r, format!("the newest version tag {tag} of {what} has no folder {dir}: took HEAD, commit {head}"));
+                    }
+                    Want::Ref(head)
+                }
             },
         };
         let n = r.node(&src, &want)?;
@@ -2241,8 +2386,12 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
         };
         (src, Want::Min(v), what.to_string())
     };
-    if let (Src::Index(n), None) = (&src, &alias) {
-        let known = crate::stdlib::MODULES.iter().map(|m| m.name).chain(p.m.deps.iter().filter_map(|d| if let Src::Index(x) = &d.src { Some(x.as_str()) } else { None }));
+    // also a package from git: its name is what `use` will say
+    if let (n, None) = (&name, &alias) {
+        let known = crate::stdlib::MODULES.iter().map(|m| m.name).chain(p.m.deps.iter().map(|d| match &d.src {
+            Src::Index(x) => x.as_str(),
+            Src::Git(..) => d.local.as_str(),
+        }));
         for k in known.filter(|k| k != n) {
             if look(k) == look(n) {
                 return Err(refused(format!("`{n}` looks like `{k}`, which is another package or module; if you mean it, give it a name of its own: --as NAME")));
@@ -2254,7 +2403,7 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
     }
     let local = alias.unwrap_or(name);
     if !is_name(&local) {
-        return Err(format!("`{local}` cannot be a name in `use`; give one with --as NAME"));
+        return Err(format!("`{local}` cannot be a name in `use`{}; give one with --as NAME", not_name_why(&local)));
     }
     if crate::stdlib::get(&local).is_some() {
         return Err(format!("`{local}` is the name of a standard module; give the package another name: --as NAME"));
@@ -2268,6 +2417,12 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
     let id = &lock.root.iter().find(|r| r.0 == local).unwrap().2;
     let pk = lock.pkgs.iter().find(|x| x.id == *id).unwrap();
     let mut f = vec![("added", J::S(local.clone())), ("version", pk.version.map_or(J::Null, |v| J::S(v.to_string()))), ("hash", J::S(pk.hash.clone())), ("fetched", strs(&fetched))];
+    if let Some(rev) = &pk.rev {
+        f.push(("rev", J::S(rev.clone())));
+    }
+    if let Some(d) = &pk.path {
+        f.push(("path", J::S(d.clone())));
+    }
     if !pk.caps.is_empty() {
         f.push(("capabilities", strs(&pk.caps)));
     }
@@ -2402,15 +2557,16 @@ fn entry(name: &str, m: &Manifest, hash: &str, git: Option<(&str, &str, &str)>) 
     Ok(J::O(o))
 }
 
-fn hash_cmd(ctx: &mut Ctx, args: &[String]) -> R<()> {
+fn hash_cmd(ctx: &mut Ctx, args: &[String], path: Option<String>) -> R<()> {
     let a = args.first().map(String::as_str).unwrap_or(".");
     let (what, at) = split_at_ref(a);
-    if check_url(what).is_ok() && (at.is_some() || !Path::new(what).is_dir()) {
+    let dir = path.as_deref().map_or(Ok(String::new()), check_dir)?;
+    if check_url(what).is_ok() && (at.is_some() || path.is_some() || !Path::new(what).is_dir()) {
         let r = at.unwrap_or("HEAD");
         let rev = ctx.rev(what, r)?;
-        let files = ctx.files_at(what, &rev)?;
+        let files = ctx.files_at(what, &rev, &dir)?;
         let h = tree_hash(&files);
-        let m = match ctx.manifest_at(what, &rev)? {
+        let m = match ctx.manifest_at(what, &rev, &dir)? {
             Some(t) => Some(parse_manifest(&t, "fledge.toml")?),
             None => None,
         };
@@ -2484,15 +2640,19 @@ fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     let p = project(false)?;
     let name = p.m.name.clone().ok_or("fledge.toml has no [package] name")?;
     if !is_name(&name) {
-        return Err(format!("`{name}` is not a package name: lower-case letters, digits and _, starting with a letter"));
+        return Err(format!("`{name}` is not a package name{}: lower-case letters, digits and _, starting with a letter", not_name_why(&name)));
     }
     if !p.root.join(format!("{name}.fdg")).is_file() {
         return Err(format!("a package needs {name}.fdg at its top: `use {name}` loads it"));
     }
     let files = dir_files(&p.root)?;
     // in a git repository only what git has: no ignored files, which may hold secrets
-    let tracked: Option<HashSet<String>> = project_git(&p.root, &["ls-files", "-z"]).ok().map(|t| t.split('\0').map(String::from).collect());
-    let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock" && tracked.as_ref().is_none_or(|t| t.contains(&f.0))).collect();
+    let tracked: HashSet<String> = project_git(&p.root, &["ls-files", "-z"])
+        .map_err(|e| format!("publish takes only the files that git tracks, so that ignored ones such as .env stay here; {} must be in a git repository ({e})", p.root.display()))?
+        .split('\0')
+        .map(String::from)
+        .collect();
+    let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock" && tracked.contains(&f.0)).collect();
     own_uses(ctx, &p, &name, &files)?;
     let h = tree_hash(&files);
     let api = if dry { None } else { api(ctx, &p.index)? };
@@ -2696,4 +2856,15 @@ mod rev2_package_safety_tests {
         assert!(index_base("//host/index").is_err());
         assert!(index_base("/index").is_ok());
     }
+}
+
+#[test]
+fn not_name_reasons() {
+    assert_eq!(not_name_why("Json"), " (names are in lower case: `json`)");
+    assert_eq!(not_name_why("\u{458}son"), " (`\u{458}` is U+0458: a name has only the letters a-z, digits and _)");
+    assert!(not_name_why("\u{ff4a}son").contains("U+FF4A"));
+    assert!(not_name_why("je\u{301}").contains("U+0301"));
+    assert_eq!(not_name_why("9x"), "");
+    assert_eq!(not_name_why("Con"), ""); // a device name stays no name in lower case too
+    assert!(!is_name("con") && !is_name("Json") && !is_name("j\u{131}son"));
 }

@@ -268,18 +268,19 @@ class Evidence(unittest.TestCase):
         self.assertIn(f"fledge-{arm}", (re_.ROOT / "install.ps1").read_text(encoding="utf-8"))
 
     def test_benchmarks_before_draft(self):
+        # the owner, 22 Dec: lost rows no longer stop the tag; the draft carries the standings (24.2)
         yml = (re_.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         draft = yml.split("\n  draft:\n")[1]
-        gate = draft.index("python3 bench/losses.py --require-first --allow-ties")
-        self.assertIn("if: env.VERSION == '1.0.0'", draft[:gate])
-        self.assertLess(gate, draft.index("gh release create"))
+        standings = draft.index("python3 bench/losses.py > dist/LOSSES.md")
+        self.assertLess(standings, draft.index("gh release create"))
 
     def test_expanded_scope(self):
         plan = load((re_.ROOT / re_.PLAN).read_text(encoding="utf-8"), "plan")
         items = {i["id"]: i for s in plan["stages"].values() for i in s["items"]}
-        # Only the matched AI benchmark and the large engine demo may wait for 1.x.
+        # Only the matched AI benchmark and the large engine demo may wait for 1.x, and signing (1.0 is a tag only,
+        # the owner on 21 Dec).
         self.assertEqual({k for k, i in items.items() if "deferred" in i},
-                         {"19.1", "19.2", "20.1", "20.2", "20.3"})
+                         {"19.1", "19.2", "20.1", "20.2", "20.3", "23.2"})
         for key in ("04.4", "04.5", "05.4", "05.6", "05.7", "06.5", "06.6", "07.3", "07.5",
                     "09.13", "10.5", "13.4", "14.5", "15.4", "18.5"):
             with self.subTest(item=key):

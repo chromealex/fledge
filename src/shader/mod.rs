@@ -234,8 +234,9 @@ pub fn everywhere(n: &str) -> bool {
 }
 
 /// Does this program use shaders or vector types, so that it needs `lower::lower`? Looks at the types written
-/// and at the names called, which is cheap.
-pub fn wanted(p: &Prog) -> bool {
+/// and at the names called, which is cheap. A call of a function of the same file is that function, as in
+/// lower.rs, also when it is named like a type of the prelude (`fn f16`).
+pub fn wanted(p: &Prog, file_of: &dyn Fn(usize) -> usize) -> bool {
     if p.attrs.iter().any(|a| a.name != "export" && a.name != "verify") {
         return true;
     }
@@ -250,13 +251,16 @@ pub fn wanted(p: &Prog) -> bool {
         }
     }
     p.structs.iter().any(|s| s.fields.iter().any(|f| ty(&f.2)))
-        || p.funcs.iter().any(|f| f.params.iter().any(|x| ty(&x.2)) || f.ret.as_ref().is_some_and(ty) || f.body.iter().any(stmt_uses))
+        || p.funcs.iter().any(|f| f.params.iter().any(|x| ty(&x.2)) || f.ret.as_ref().is_some_and(ty) || {
+            let own = |n: &str| p.funcs.iter().any(|g| g.name == n && file_of(g.sp.s) == file_of(f.sp.s));
+            f.body.iter().any(|s| stmt_uses(s, &own))
+        })
 }
-fn stmt_uses(s: &Stmt) -> bool {
+fn stmt_uses(s: &Stmt, own: &dyn Fn(&str) -> bool) -> bool {
     let (mut a, mut b) = (false, false);
     lower::walk_stmt(s, &mut |e| {
         if let EK::Call(n, ..) = &e.k {
-            a |= VEC_NAMES.contains(&n.as_str());
+            a |= VEC_NAMES.contains(&n.as_str()) && !own(n);
         }
     }, &mut |t| {
         if let TyEx::Name(n, _) = t {

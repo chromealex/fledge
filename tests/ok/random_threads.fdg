@@ -1,0 +1,72 @@
+// random from several threads: each draws from a sequence of its own (spec/modules/random.md), so they do not race;
+// tests/threads.sh runs this under ThreadSanitizer too
+use random
+
+fn draws(n: int) -> long {
+	var t: long = 0
+	for i in 0..n {
+		let x = random.int(1, 6)
+		assert x>=1&&x<=6
+		let f = random.f64()
+		assert f>=0.0&&f<1.0
+		t += x
+	}
+	var a = [1, 2, 3, 4, 5, 6, 7, 8]
+	random.shuffle(a)
+	var s = 0
+	for x in a {
+		s += x
+	}
+	assert s==36
+	return t+long(random.pick(a))
+}
+
+test "tasks draw at the same time" {
+	let ts: [task[long]] = []
+	for i in 0..8 {
+		push(ts, spawn draws(20_000))
+	}
+	for t in ts {
+		let v = wait(t)
+		assert v>=20_001&&v<=120_008
+	}
+}
+
+test "parallel for draws" {
+	var sum: long = 0
+	parallel for i in 0..200_000 {
+		sum += random.int(1, 6)
+	}
+	assert sum>=200_000&&sum<=1_200_000
+}
+
+test "seed repeats the sequence of its thread" {
+	random.seed(7)
+	let a = random.int(1, 1_000_000)
+	let b = random.bits()
+	let t = spawn draws(1000)
+	random.seed(7)
+	assert random.int(1, 1_000_000)==a
+	assert random.bits()==b
+	assert wait(t)>0
+}
+
+fn seeded(n: int) -> long {
+	random.seed(99)
+	var t: long = 0
+	for i in 0..n {
+		t = (t*31+long(random.int(1, 9)))%1_000_000_007
+	}
+	return t+long(random.f64()*1000.0)
+}
+
+test "seed in a task repeats the numbers of that task" {
+	let a = spawn seeded(500)
+	let b = spawn seeded(500)
+	let x = wait(a)
+	assert wait(b)==x
+	assert seeded(500)==x
+}
+
+fn main() {
+}
