@@ -817,16 +817,18 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
     }
-    // what parallel code changes, once all functions have types
-    if c.errs.is_empty() {
+    // what parallel code changes, once all functions have types. A program without parallel code, jobs or
+    // spawns (most of them) has nothing to look at: one walk says so, not one for each of the three
+    let conc = c.errs.is_empty() && shared::needed(p);
+    if conc {
         c.errs.extend(conc::races(p));
     }
     crate::modules::phase("races", &mut t);
     // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if c.errs.is_empty() {
+    if conc && c.errs.is_empty() {
         conc::jobs(p);
     }
-    if c.errs.is_empty() {
+    if conc && c.errs.is_empty() {
         c.errs.extend(shared::races(p));
     }
     // the last step: from here on no pass has to know about `checked` and `unchecked`. Not for the text of a shader:
