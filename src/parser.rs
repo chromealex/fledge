@@ -1635,6 +1635,7 @@ impl Parser {
                 let named = matches!(self.cur().t, T::Id(_)) && matches!(self.next().t, T::Kw("in") | T::P(","));
                 if !named && !self.at("(") && !self.at("{") {
                     let n = self.header()?;
+                    self.loop_clauses(st)?;
                     if !self.at("{") {
                         return Err(Diag::new("FDG0002", self.cur().sp, format!("`for` needs a range, an array or a count: for i in 0..10 {{ ... }}, for x in items {{ ... }} or for 10 {{ ... }}, found {}", show(&self.cur().t))));
                     }

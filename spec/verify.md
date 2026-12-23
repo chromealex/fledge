@@ -78,10 +78,10 @@ by what they say. A call is known only by the contract of the function called, n
 
 ## Loop clauses
 
-`invariant COND` and `decreases X` stand after the head of a `while` or `for`, before `{`, any number of each, on
-lines of their own or on the same line. In `for i in a..b`, `i` in an invariant is the next value of the loop:
-`a` when it starts and `b` when it ends, as in `for i in 0..n invariant s == i * (i - 1) / 2`. The words are no
-keywords; elsewhere they are names. Outside `@verify` functions loop clauses are not checked yet.
+`invariant COND` and `decreases X` stand after the head of a `while` or `for` (also `for n`), before `{`, any
+number of each, on lines of their own or on the same line. In `for i in a..b`, `i` in an invariant is the next
+value of the loop: `a` when it starts and `b` when it ends, as in `for i in 0..n invariant s == i * (i - 1) / 2`.
+The words are no keywords; elsewhere they are names. Outside `@verify` functions loop clauses are not checked yet.
 
 ## Structs and enums
 
@@ -166,8 +166,10 @@ used.
   and enums without values, maps with int or enum keys; str only passed on (`print`, `str(x)`, `+`). Floats,
   arrays of anything else, maps with str keys, function values and parallel code are FDG0034 in a `@verify`
   function: move such code to a function without `@verify` and give it a contract.
-- `for x in items` works when its body changes no array of its kind; its invariants cannot name the position,
-  so use `for i in 0..len(items)` for them.
+- `for x in items` works when its body changes no array of its kind; its invariants, and those of `for n`, cannot
+  name the position, so use `for i in 0..len(items)` for them.
+- Values of a type that the program deletes somewhere (`delete x`, spec/delete.md) are FDG0034, since a use
+  after `delete` (FDG1035) is not followed yet.
 - Clauses use parameters, globals, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `len`,
   `has`, items `xs[i]` and `m[k]`, fields, `forall`, `exists`, `abs`, `min` and `max`. Their arithmetic is
   mathematical: when the program runs, a clause like `result*result <= n` is still computed as an int. `old(x)`

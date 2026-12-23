@@ -163,6 +163,8 @@ struct Gen<'a> {
     gentry: HashMap<String, Term>,
     gnow: HashMap<String, Term>,
     gwas: HashMap<String, Term>,
+    /// types of what the program deletes somewhere (`delete x`, spec/delete.md)
+    gone: &'a [Ty],
 }
 /// The local id under which `match_value` keeps the value of an arm.
 const ARM: usize = usize::MAX - 1;
@@ -338,6 +340,10 @@ impl<'a> Gen<'a> {
         self.sort_in(ty, &mut vec![])
     }
     fn sort_in(&self, ty: &Ty, seen: &mut Vec<usize>) -> Option<S> {
+        // what `delete` frees may be gone (FDG1035), which this version does not follow
+        if self.gone.contains(ty) {
+            return None;
+        }
         match ty {
             // a plain struct that compiled code keeps as a value (`value`) means the same as any other
             Ty::Struct(si) if !self.p.structs[*si].by_value => Some(S::Obj(*si)),
@@ -1770,6 +1776,16 @@ impl<'a> Gen<'a> {
     fn run(&mut self) -> St {
         let f = self.f;
         let mut st = St { env: HashMap::new(), heap: HashMap::new(), pc: vec![], live: true };
+        let mut gone = None;
+        each_expr(&f.body, &mut |e| {
+            if gone.is_none() && self.gone.contains(&e.ty) {
+                gone = Some(e.sp);
+            }
+        });
+        if let Some(sp) = gone.or_else(|| f.locals.iter().any(|t| self.gone.contains(t)).then_some(f.sp)) {
+            self.unsupported(sp, "a value of a type that the program deletes somewhere (spec/delete.md)");
+            return st;
+        }
         // a heap for each field of each struct that the function may see
         let mut structs: Vec<usize> = vec![];
         for x in &f.locals {
@@ -2219,12 +2235,26 @@ pub fn run(p: &Prog, src: &str) -> Vec<Diag> {
         }
     }
     let fx = effects(p);
+    // as delete::mark finds them, which runs later
+    let mut gone = vec![];
+    for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
+        each_expr(&f.body, &mut |e| {
+            if let EK::Call(_, _, a, Callee::Builtin(B::Delete)) = &e.k {
+                if let Some(x) = a.first() {
+                    gone.push(match &x.ty {
+                        Ty::Enum(i, 0) => p.enums[*i].variants[0].tys.first().cloned().unwrap_or(Ty::Void),
+                        t => t.clone(),
+                    });
+                }
+            }
+        });
+    }
     let mut gens = vec![];
     for (fi, f) in p.funcs.iter().enumerate() {
         if f.ext.is_some() || !marked.iter().any(|a| a.on == f.sp) {
             continue;
         }
-        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![], heap0: HashMap::new(), cur: HashMap::new(), was: HashMap::new(), fx: &fx, gentry: HashMap::new(), gnow: HashMap::new(), gwas: HashMap::new() };
+        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![], heap0: HashMap::new(), cur: HashMap::new(), was: HashMap::new(), fx: &fx, gentry: HashMap::new(), gnow: HashMap::new(), gwas: HashMap::new(), gone: &gone };
         g.run();
         if let Some(d) = g.bad.take() {
             out.push(d);

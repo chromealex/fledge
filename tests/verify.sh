@@ -681,6 +681,66 @@ fi
 out=$(FLEDGE_VERIFY=off "$fledge" run globals.fdg 2>&1)
 [ "$out" = "$(printf '2\n3\n5\n1')" ] || fail "globals run: $out"
 
+# short functions, `for n` with an invariant and a program without main; what the program deletes is FDG0034
+cat > short.fdg <<'FLEDGE'
+struct Node {
+	v: int
+}
+
+struct Kept {
+	v: int
+}
+
+@verify
+fn double(x: int) -> int requires x >= 0 && x < 1000 ensures result == 2 * x = x * 2
+
+@verify
+fn twice(x: int) -> int = x * 2
+
+@verify
+fn count(n: int) -> int
+	requires n >= 0 && n < 100 {
+	var s = 0
+	for n
+		invariant s >= 0 && s < 1000 {
+		s = (s + 1) % 1000
+	}
+	return s
+}
+
+@verify
+fn read(n: Node) -> int {
+	return n.v
+}
+
+@verify
+fn kept(k: Kept) -> int
+	requires k.v < 10
+	ensures result < 11 {
+	return k.v + 1
+}
+
+fn drop(n: Node) {
+	delete n
+}
+
+let n = Node { v: 1 }
+print(double(3))
+print(count(3))
+print(read(n))
+print(kept(Kept { v: 2 }))
+drop(n)
+FLEDGE
+out=$("$fledge" check short.fdg 2>&1)
+echo "$out" | grep -q '"code":"FDG0034","message":"a value of a type that the program deletes somewhere' || fail "a struct that the program deletes: $out"
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 1 ] || fail "short: exactly the one wrong place: $out"
+    echo "$out" | grep -q '`x \* 2` may leave the int range' || fail "a short function: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run short.fdg 2>&1)
+[ "$out" = "$(printf '6\n3\n1\n3')" ] || fail "short run: $out"
+
 cat > unsup.fdg <<'FLEDGE'
 @verify
 fn size(m: {str: int}) -> int {
