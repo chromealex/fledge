@@ -231,6 +231,8 @@ const char *tn_guarded(void (*f)(void *), void *arg);
 enum { H_READ = 1, H_WRITE = 2 }; // TN_WAIT_READ, TN_WAIT_WRITE
 int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms);
 int32_t tn_can_wait(void);
+int32_t tn_stopped(void);   // this work is a task that was cancelled: its waits end, and the calls here fail
+int32_t tn_stoppable(void);
 void *tn_loop_begin(void *u, int32_t (*watch)(void *, void *, int64_t, int32_t), void (*unwatch)(void *, void *, int64_t, int32_t), void (*wake)(void *));
 void tn_loop_end(void);
 int32_t tn_loop_run(void (*f)(void *), void *arg);
@@ -601,11 +603,13 @@ static void *h_response(int status, void *headers, void *body, const char *error
     h_set(r, RP_ERROR, h_cstr_text(error ? error : ""));
     return r;
 }
-static void *h_failed(const char *why) { return h_response(0, 0, 0, why && *why ? why : "request failed"); }
+#define H_CANCELLED "cancelled"
+static void *h_failed(const char *why) { if (tn_stopped()) why = H_CANCELLED; return h_response(0, 0, 0, why && *why ? why : "request failed"); }
 
 // http.send(r): the whole answer
 void *fdg_http_send(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
+    if (tn_stopped()) return h_failed(0);
     if (hc_takes(r)) return hc_send(r, llm);
     const char *why;
     if (!h_curl(&why)) return h_failed(why);
@@ -665,14 +669,15 @@ static int h_pump(h_call *c) {
     nc_quiet q;
     nc_quiet_on(&q);
     if (c->paused && c->data.n == 0) { c->paused = 0; curl.pause(c->easy, 0); } // CURLPAUSE_CONT
-    while (!c->done && c->data.n == 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) {
+    int most = tn_stoppable() ? 100 : 1000; // ms: how late it sees that its task is cancelled
+    while (!c->done && c->data.n == 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED) && !tn_stopped()) {
         int running = 0, left;
         curl.multi_perform(c->multi, &running);
         CURLMsg *m;
         while ((m = curl.multi_info_read(c->multi, &left)))
             if (m->msg == CM_DONE) { c->done = 1; c->result = m->data.result; }
         if (!running) c->done = 1;
-        if (!c->done && c->data.n == 0) curl.multi_poll(c->multi, 0, 0, 1000, 0);
+        if (!c->done && c->data.n == 0) curl.multi_poll(c->multi, 0, 0, most, 0);
     }
     nc_quiet_off(&q);
     return c->data.n > 0;
@@ -747,6 +752,7 @@ static int64_t h_stream_add(h_call *c) {
 }
 void *fdg_http_open(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
+    if (tn_stopped()) return h_stream_struct(0, 0, 0, H_CANCELLED);
     if (hc_takes(r)) {
         h_call *c = calloc(1, sizeof *c);
         if (!c) return h_stream_struct(0, 0, 0, "out of memory");
@@ -756,7 +762,7 @@ void *fdg_http_open(void *r) {
         if (hc_open(c, r) && !(id = h_stream_add(c))) snprintf(c->err, sizeof c->err, "too many open streams: close them with http.close");
         if (!id) {
             h_check_denied(c);
-            void *s = h_stream_struct(0, 0, 0, c->err);
+            void *s = h_stream_struct(0, 0, 0, tn_stopped() ? H_CANCELLED : c->err);
             hc_end(c); pthread_mutex_destroy(&c->lock); h_call_free(c); free(c);
             return s;
         }
@@ -785,6 +791,7 @@ void *fdg_http_open(void *r) {
     }
     h_pump(c);
     h_check_denied(c);
+    if (tn_stopped()) { h_stream_end(id); return h_stream_struct(0, 0, 0, H_CANCELLED); }
     if (c->done && c->result != 0) {
         char e[300];
         snprintf(e, sizeof e, "%s", c->err[0] ? c->err : curl.strerror(c->result));
@@ -801,7 +808,7 @@ void *fdg_http_read(int64_t id) {
     h_call *c = h_stream_take(id);
     if (!c) { h_set(part, 0, h_text("", 0)); return part; }
     pthread_mutex_lock(&c->lock);
-    int some = h_pump(c);
+    int some = !tn_stopped() && h_pump(c); // what a cancelled task does not read stays for others
     h_set(part, 0, some ? h_text(c->data.p, c->data.n) : h_text("", 0));
     c->data.n = 0;
     pthread_mutex_unlock(&c->lock);
@@ -815,7 +822,8 @@ const char *fdg_http_stream_error(int64_t id) {
     err[0] = 0;
     if (!c) return err;
     pthread_mutex_lock(&c->lock);
-    if (c->done && c->result) snprintf(err, sizeof err, "%s", c->err[0] ? c->err : curl.strerror(c->result));
+    if (!c->done && tn_stopped()) snprintf(err, sizeof err, H_CANCELLED);
+    else if (c->done && c->result) snprintf(err, sizeof err, "%s", c->err[0] ? c->err : curl.strerror(c->result));
     pthread_mutex_unlock(&c->lock);
     h_stream_put(id);
     return err;
@@ -1148,7 +1156,7 @@ H_SMALL static void m_close(m_conn *c, int polite) {
 static int m_wait(m_conn *c, int want) {
     int64_t left = c->deadline - m_ms();
     if (left <= 0) return 0;
-    return tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 60000 ? 60000 : left) > 0 || m_ms() < c->deadline;
+    return tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 60000 ? 60000 : left) > 0 || (m_ms() < c->deadline && !tn_stopped());
 }
 static int m_write(m_conn *c, const char *p, size_t n) {
     while (n) {
@@ -1234,6 +1242,28 @@ H_SMALL static int m_tls(m_conn *c, const char *host, char *err, size_t errn) {
     }
     return 1;
 }
+// connect(), in a task so that `cancel` ends the wait for the server; the socket blocks again afterwards
+static int nc_connect(int fd, const struct sockaddr *a, int n, int timeout_ms) {
+#ifndef _WIN32
+    int f;
+    if (tn_stoppable() && (f = fcntl(fd, F_GETFL, 0)) >= 0 && nc_nonblock(fd)) {
+        int k = connect(fd, a, (socklen_t)n), e = 0;
+        if (k != 0 && errno == EINPROGRESS) {
+            socklen_t en = sizeof e;
+            k = tn_wait_fd(fd, H_WRITE, timeout_ms);
+            if (k == 0) e = ETIMEDOUT;
+            else if (k < 0) e = errno;
+            else if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &en) != 0) e = errno;
+            errno = e;
+            k = e ? -1 : 0;
+        }
+        if (k == 0) fcntl(fd, F_SETFL, f);
+        return k;
+    }
+#endif
+    (void)timeout_ms;
+    return connect(fd, a, n);
+}
 // A connected socket to host and port (blocking, with timeout_ms for sending), or -1 and err
 static int nc_dial(const char *host, const char *port, int timeout_ms, char *err, size_t errn) {
     nc_startup();
@@ -1248,7 +1278,7 @@ static int nc_dial(const char *host, const char *port, int timeout_ms, char *err
         fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) continue;
         nc_timeout(fd, SO_SNDTIMEO, timeout_ms);
-        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
+        if (nc_connect(fd, a->ai_addr, (int)a->ai_addrlen, timeout_ms) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
     }
     freeaddrinfo(ai);
     if (fd < 0) { snprintf(err, errn, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return -1; }
@@ -1540,10 +1570,10 @@ static void hc_done(hc_own *o) {
 // Waits until the socket can be read (-2) or written (-3): 0 when the time is up or the stream was closed.
 static int hc_wait(m_conn *c, int want, volatile int *closed) {
     for (;;) {
-        if (closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) return 0;
+        if ((closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) || tn_stopped()) return 0;
         int64_t left = c->deadline - m_ms();
         if (left <= 0) return 0;
-        if (tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 1000 ? 1000 : left) != 0) return 1; // also when it cannot be waited for: the next call tells why
+        if (tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 1000 ? 1000 : left) != 0) return !tn_stopped(); // also when it cannot be waited for: the next call tells why
     }
 }
 // Up to n bytes: those read before, else from the socket, straight into p when n is large. >0, 0 at the end, -1 on
@@ -1584,7 +1614,10 @@ static int hc_line(m_conn *c, h_buf *b, volatile int *closed) {
         if (c->at == c->n) {
             char one;
             int64_t k = hc_get(c, &one, 1, closed); // fills c->in
-            if (k <= 0) return 0;
+            if (k <= 0) { // a cancelled task: the part of the line goes back, for the next read
+                if (tn_stopped() && b->n && b->n <= M_IN && m_in(c)) { memcpy(c->in, b->p, b->n); c->at = 0; c->n = b->n; }
+                return 0;
+            }
             c->at--;
         }
         char *s = c->in + c->at, *e = memchr(s, '\n', c->n - c->at);
@@ -1699,11 +1732,13 @@ static int64_t hc_body_raw(hc_own *o, char *p, size_t n, volatile int *closed, c
                 free(line.p);
                 line = (h_buf){0};
                 if (ok && size > 0) { o->left = size; o->chunk = 1; continue; }
-                if (ok) { // the last chunk, then trailers up to an empty line
-                    while ((ok = hc_line(c, &line, closed)) && line.n) {}
-                    free(line.p);
-                    if (ok) { o->chunk = 3; break; }
-                }
+                if (ok) { o->chunk = 4; continue; } // the last chunk, then trailers up to an empty line
+            } else if (ok) {
+                int end = line.n == 0;
+                free(line.p);
+                if (!end) continue;
+                o->chunk = 3;
+                break;
             } else free(line.p);
             snprintf(err, errn, m_ms() >= c->deadline ? "timed out" : "a bad chunk in the answer");
             return -1;
@@ -2027,6 +2062,7 @@ static int hc_pump(h_call *c) {
         if (room > H_PART) room = H_PART;
         int64_t k = hc_body(o, c->data.p + c->data.n, room, &c->closed, c->err, sizeof c->err);
         if (k > 0) { c->data.n += (size_t)k; continue; }
+        if (k < 0 && tn_stopped()) { c->err[0] = 0; break; } // the stream stays as it is: another task may read on
         if (k < 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) c->result = 1;
         c->done = 1;
         hc_done(o);

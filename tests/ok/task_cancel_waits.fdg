@@ -1,0 +1,162 @@
+// cancel(t) ends the waits of a task: sleep, receive, send on a full channel; the task goes on and returns a value.
+use time
+
+fn sleeper(ready: chan[int]) -> bool {
+	send(ready, 1)
+	time.sleep(60000)
+	return cancelled()
+}
+
+fn receiver(ready: chan[int], c: chan[int]) -> int {
+	send(ready, 1)
+	var n = 0
+	for x in c { n += x }
+	return n
+}
+
+fn sender(ready: chan[int], c: chan[str]) -> int {
+	send(ready, 1)
+	var n = 0
+	while !cancelled() {
+		send(c, "value "+str(n))
+		n += 1
+	}
+	return n
+}
+
+fn loops(ready: chan[int]) -> int {
+	send(ready, 1)
+	var n = 0
+	let start = time.monotonic()
+	while time.monotonic()-start<300000000 {
+		time.sleep(1000)
+		n += 1
+	}
+	return n
+}
+
+fn part_waits(ready: chan[int], c: chan[int]) -> int {
+	let got = array(4, 0)
+	parallel for i in 0..len(got) {
+		if i==0 { send(ready, 1) }
+		got[i] = receive(c)??7
+	}
+	return int(sum(got))
+}
+
+fn drain(c: chan[int]) -> int {
+	var n = 0
+	for x in c { n += x }
+	return n
+}
+
+fn clean_up() -> bool {
+	time.sleep(20)
+	return cancelled()
+}
+
+fn with_clean_up(ready: chan[int]) -> bool {
+	send(ready, 1)
+	time.sleep(60000)
+	return wait(spawn clean_up())
+}
+
+fn begun(ready: chan[int]) {
+	assert (receive(ready)??0)==1
+}
+
+test "sleep ends, also one that begins after the request" {
+	let ready: chan[int] = channel(1)
+	let start = time.monotonic()
+	let t = spawn sleeper(ready)
+	begun(ready)
+	time.sleep(30)
+	assert cancel(t)
+	assert wait(t)
+	let u = spawn sleeper(ready)
+	cancel(u)
+	begun(ready)
+	assert wait(u)
+	assert time.monotonic()-start<20000000000
+}
+
+test "receive gives none; the channel stays open and keeps its values" {
+	let ready: chan[int] = channel(1)
+	let c: chan[int] = channel(4)
+	let t = spawn receiver(ready, c)
+	begun(ready)
+	send(c, 5)
+	time.sleep(100)
+	cancel(t)
+	assert wait(t)==5
+	send(c, 6)
+	let u = spawn receiver(ready, c)
+	cancel(u)
+	begun(ready)
+	let left = wait(u)
+	close(c)
+	assert left+drain(c)==6
+}
+
+test "send on a full channel gives up" {
+	let ready: chan[int] = channel(1)
+	let c: chan[str] = channel(2)
+	let t = spawn sender(ready, c)
+	begun(ready)
+	time.sleep(50)
+	cancel(t)
+	assert wait(t)==3
+	close(c)
+	var n = 0
+	for x in c {
+		assert x=="value "+str(n)
+		n += 1
+	}
+	assert n==2
+}
+
+test "a loop that only sleeps does not spin" {
+	let ready: chan[int] = channel(1)
+	let t = spawn loops(ready)
+	begun(ready)
+	cancel(t)
+	let n = wait(t)
+	assert n>1 && n<100
+}
+
+test "parts of parallel end with their task, a new spawn does not" {
+	let ready: chan[int] = channel(1)
+	let c: chan[int] = channel(1)
+	let t = spawn part_waits(ready, c)
+	begun(ready)
+	time.sleep(30)
+	cancel(t)
+	assert wait(t)==28
+	let u = spawn with_clean_up(ready)
+	begun(ready)
+	cancel(u)
+	assert !wait(u)
+}
+
+fn racer(c: chan[int]) -> int {
+	var n = 0
+	for x in c { n += x }
+	return n
+}
+
+test "no value is lost when requests race with sends" {
+	for round in 0..200 {
+		let c: chan[int] = channel(1)
+		let a = spawn racer(c)
+		let b = spawn racer(c)
+		for i in 0..20 {
+			if i==10 { cancel(a) }
+			send(c, 1)
+		}
+		close(c)
+		assert wait(a)+wait(b)==20
+	}
+}
+
+fn main() {
+}

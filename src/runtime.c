@@ -290,6 +290,7 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #endif
 
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
+#define TN_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define TN_COLD __attribute__((noinline, cold))
 // Rare code (errors, slow paths, cleanup): a unit calls the one of the runtime unit instead of compiling a copy of
 // its own, which made most of the code of each unit and of the time to compile it (bench/big). Only declared in a
@@ -6764,6 +6765,7 @@ typedef struct tn_waiter {
     void *slot;     // for a channel: owned by the waiter under mu until signalled
     const char *op;
     int64_t line, task;
+    struct tn_stop *stop; // the request to stop of the task that waits, or null
 } tn_waiter;
 TN_VAR int64_t tn_awake TN_INIT(1);
 TN_VAR pthread_mutex_t tn_dl_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
@@ -6771,6 +6773,20 @@ TN_VAR tn_waiter *tn_sleepers;
 // A single snapshot for tn_tasks_over: a task can wake and park on another
 // object while we walk the list. Transitions hold that object's mutex.
 TN_VAR int tn_tasks_parked;
+// A request to stop (`cancel`). It belongs to a spawn, including parts run by helpers. It ends the waits of the task that
+// can end early (tn_stop_ask): those on channels, in `chans`, those for time (cv) and those for a socket (pipe).
+typedef struct tn_stop {
+    int asked;               // atomic, only the task decides how to finish
+    int slept;               // atomic: a sleep saw the request
+    pthread_mutex_t mu;      // taken before the mutex of a channel, never while one is held
+    pthread_cond_t cv;
+    struct tn_stop_chan *chans;
+    int pipe[2], piped;      // piped: 1 the pipe is there, -1 there is none to have
+} tn_stop;
+typedef struct tn_stop_chan { struct tn_stop_chan *next; void *c; } tn_stop_chan;
+TN_TLS(tn_stop *, tn_stop_request, )
+#define tn_stop_request TN_TL(tn_stop_request)
+static inline int tn_stop_asked(void) { tn_stop *r = tn_stop_request; return TN_UNLIKELY(r != 0) && __atomic_load_n(&r->asked, __ATOMIC_ACQUIRE); }
 static void tn_waiter_signal(tn_waiter *w) {
     if (w->role == 1) __atomic_sub_fetch(&tn_tasks_parked, 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&w->woken, 1, __ATOMIC_RELAXED);
@@ -6818,7 +6834,7 @@ static void tn_waiter_drop(tn_waiter *w) {
 }
 // Sleeps in the list *l until woken; the caller holds mu. Returns 1 for a deadlock: then the caller unlocks mu
 // and calls tn_dl_raise.
-// Returns 2 if the waker completed the channel transfer under mu.
+// Returns 2 if the waker completed the channel transfer under mu, 3 if tn_stop_ask ended the wait on a channel.
 static int tn_sleep_slot(tn_waiter **l, pthread_mutex_t *mu, const char *op, int64_t line, void *slot) {
     tn_waiter local = {0};
     tn_waiter *w = tn_role == 1 ? &tn_task_waiter : &local;
@@ -6831,7 +6847,7 @@ static int tn_sleep_slot(tn_waiter **l, pthread_mutex_t *mu, const char *op, int
         pthread_mutex_unlock(&tn_dl_mu);
     }
     w->mu = mu; w->op = op; w->line = line;
-    w->next = 0; w->dead = 0; w->slot = slot;
+    w->next = 0; w->dead = 0; w->slot = slot; w->stop = tn_stop_request;
     __atomic_store_n(&w->woken, 0, __ATOMIC_RELAXED);
     tn_waiter **p = l;
     while (*p) p = &(*p)->next;
@@ -6839,7 +6855,7 @@ static int tn_sleep_slot(tn_waiter **l, pthread_mutex_t *mu, const char *op, int
     if (w->role == 1) __atomic_add_fetch(&tn_tasks_parked, 1, __ATOMIC_SEQ_CST);
     if (__atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST) == 0) tn_dl_found(w);
     while (!__atomic_load_n(&w->woken, __ATOMIC_RELAXED)) pthread_cond_wait(&w->cv, mu);
-    if (w->dead) for (tn_waiter **q = l; *q; q = &(*q)->next) if (*q == w) { *q = w->next; break; }
+    if (w->dead == 1) for (tn_waiter **q = l; *q; q = &(*q)->next) if (*q == w) { *q = w->next; break; }
     if (w == &local) tn_waiter_drop(w);
     return slot && !w->slot ? 2 : w->dead;
 }
@@ -6999,14 +7015,10 @@ static void tn_mutex_init(pthread_mutex_t *mu) {
 // The queue and the users of groups are under a spin lock, held for a few instructions; the mutex tn_q.mu is
 // only for sleeping: workers without work (tn_q.work) and owners that wait for the last parts (tn_q.done).
 // Both spin a while first, since waking a thread costs more than most parts of deep recursion.
-// The cancellation request belongs to a spawn, including parts run by helpers.
-// Save and restore it when a waiting thread helps an unrelated group.
-TN_TLS(int *, tn_stop_request, )
-#define tn_stop_request TN_TL(tn_stop_request)
 TN_TLS(int, tn_fnest, ) // parallel for loops around this code that became groups
 #define tn_fnest TN_TL(tn_fnest)
 typedef struct tn_group {
-    int *stop_request;
+    tn_stop *stop_request;
     struct tn_group *next;
     void *cl, *owner;
     int lines, keeps;
@@ -7088,7 +7100,7 @@ static void tn_work_on(tn_group *g) {
     // a worker that runs parts can go on (see tn_awake); the owner counts already, also while it waits for the
     // parts of others, so that a part that sleeps (in lock, receive) is no deadlock while others work
     if (!own) __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
-    int *previous_request = tn_stop_request;
+    tn_stop *previous_request = tn_stop_request; // back when a waiting thread has helped an unrelated group
     tn_stop_request = g->stop_request;
     tn_in_part++;
     int at = -1; // the stretch this thread takes from
@@ -7388,6 +7400,14 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
 }
 
 // Tasks: a thread each, from threads that ended a task less than a second ago when there are some.
+static void tn_stop_ask(tn_stop *r);
+static void tn_stop_done(tn_stop *r) {
+#if !defined(_WIN32) && !defined(__wasi__)
+    if (r->piped > 0) { close(r->pipe[0]); close(r->pipe[1]); }
+#endif
+    pthread_cond_destroy(&r->cv);
+    pthread_mutex_destroy(&r->mu);
+}
 typedef struct tn_task {
     struct tn_task *all, *next;
     void *cl;
@@ -7398,7 +7418,7 @@ typedef struct tn_task {
     int waited, told, held; // held: failed, and the error is still to be told at the end
     int64_t seq;
     struct tn_task **at; // what points to it in the list of all
-    int stop_request; // atomic, only the task decides how to finish
+    tn_stop stop;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -7459,7 +7479,7 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&t->a);
     tn_role = 1;
     tn_my_task = t->line;
-    tn_stop_request = &t->stop_request;
+    tn_stop_request = &t->stop;
     tn_desc d;
     int has = t->res_desc->len > 0;
     if (has) tn_desc_of(&d, t->res_desc);
@@ -7527,6 +7547,7 @@ static void tn_task_end(tn_task *t) {
     pthread_mutex_unlock(&tn_tk_mu);
     tn_arena_free(&t->ra);
     free(t->err);
+    tn_stop_done(&t->stop);
 }
 // Gives back the references of failed tasks whose error is told or was seen; `but` stays, its error is still read.
 static void tn_tasks_told(const tn_task *but) {
@@ -7545,6 +7566,8 @@ static void tn_tasks_told(const tn_task *but) {
 static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line) {
     tn_task *t = tn_handle(sizeof *t, TN_H_TASK);
     t->line = line; t->res_desc = res;
+    tn_mutex_init(&t->stop.mu);
+    pthread_cond_init(&t->stop.cv, 0);
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
     tn_desc_of(&d, env);
@@ -7584,8 +7607,9 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
 // the result or releases the task's arena on behalf of the running task.
 static int tn_task_cancel(tn_task *t) {
     pthread_mutex_lock(&tn_tk_mu);
-    int first = !t->state && !__atomic_exchange_n(&t->stop_request, 1, __ATOMIC_RELEASE);
+    int first = !t->state && !__atomic_exchange_n(&t->stop.asked, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_unlock(&tn_tk_mu);
+    if (first) tn_stop_ask(&t->stop); // the caller has a reference to t
     return first;
 }
 static void tn_task_error(tn_task *t) {
@@ -7916,8 +7940,50 @@ static int tn_chan_retry_receive(tn_chan *c, tn_slot *s, tn_chan_side *w) {
     return 0;
 }
 #endif
-// Puts (put) or takes *s, and waits until that is possible. -1: the channel is closed; -2: a deadlock.
+// Ends the waits of a task after its request to stop was set. A wait that begins now sees `asked`: one on a channel looks
+// under the mutex of the channel, which is taken here for each that was there first.
+static void tn_stop_ask(tn_stop *r) {
+    pthread_mutex_lock(&r->mu);
+    for (tn_stop_chan *n = r->chans; n; n = n->next) {
+        tn_chan *c = n->c; // stays while its wait is in the list
+        pthread_mutex_lock(&c->mu);
+        for (int k = 0; k < 2; k++)
+            for (tn_waiter **p = &c->side[k].list, *w; (w = *p);) {
+                if (w->stop != r) { p = &w->next; continue; }
+                *p = w->next;
+                w->dead = 3;
+                __atomic_add_fetch(&c->side[k].awake, 1, __ATOMIC_RELAXED); // as when it is woken
+                __atomic_sub_fetch(&c->side[k].asleep, 1, __ATOMIC_RELAXED);
+                tn_waiter_signal(w);
+            }
+        pthread_mutex_unlock(&c->mu);
+    }
+    pthread_cond_broadcast(&r->cv);
+#ifndef _WIN32
+    if (r->piped > 0) while (write(r->pipe[1], "", 1) < 0 && errno == EINTR) {} // never read: ready from now on
+#endif
+    pthread_mutex_unlock(&r->mu);
+}
+static int tn_chan_park(tn_chan *c, tn_slot *s, int put, int64_t line);
+// Puts (put) or takes *s, and waits until that is possible. -1: the channel is closed; -2: a deadlock; -3: the task that
+// waits is to stop.
 static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
+    tn_stop *r = tn_stop_request;
+    if (!r) return tn_chan_park(c, s, put, line);
+    tn_stop_chan me = { 0, c };
+    pthread_mutex_lock(&r->mu);
+    me.next = r->chans;
+    r->chans = &me;
+    pthread_mutex_unlock(&r->mu);
+    int got = tn_chan_park(c, s, put, line);
+    pthread_mutex_lock(&r->mu);
+    tn_stop_chan **p = &r->chans;
+    while (*p != &me) p = &(*p)->next;
+    *p = me.next;
+    pthread_mutex_unlock(&r->mu);
+    return got;
+}
+static int tn_chan_park(tn_chan *c, tn_slot *s, int put, int64_t line) {
     tn_chan_side *w = &c->side[put];
 #if defined(__APPLE__) && defined(__aarch64__)
     // Not registered yet: no thread relies on us to wake another waiter.
@@ -7936,7 +8002,7 @@ static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
 #if defined(__APPLE__) && defined(__aarch64__)
         if (spin && !r && !put) r = tn_chan_retry_receive(c, s, w);
 #endif
-        int late = 0, dead = 0;
+        int late = 0, dead = 0, stop = 0;
         if (r) __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
         else {
             pthread_mutex_lock(&c->mu);
@@ -7946,18 +8012,19 @@ static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
             r = put ? tn_chan_put(c, s, 0) : tn_chan_take(c, s, 0);
             // a closed channel gets no more values, but one may still be on its way into its cell
             late = !r && __atomic_load_n(&c->tail, __ATOMIC_RELAXED) & 1;
-            int parked = !r && !late ? tn_sleep_slot(&w->list, &c->mu, put ? "send" : "receive", line, s) : 0;
+            stop = !r && !late && tn_stop_asked();
+            int parked = !r && !late && !stop ? tn_sleep_slot(&w->list, &c->mu, put ? "send" : "receive", line, s) : 0;
             dead = parked == 1;
-            if (r || late || dead) __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED); // else who woke this thread did it
-            if (parked == 2) {
+            if (r || late || dead || stop) __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED); // else who woke this thread did it
+            if (parked >= 2) {
                 __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
-                r = 1;
+                if (parked == 2) r = 1; else stop = 1;
             }
             if (late) __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED);
             pthread_mutex_unlock(&c->mu);
         }
         if (dead) return -2;
-        if (r) { tn_chan_tell(c, put); return r; } // there may be work for one more
+        if (r || stop) { tn_chan_tell(c, put); return r ? r : -3; } // there may be work for one more
         if (late) sched_yield(); // the sender that is not done may need this core
         spin = c->spin;
     }
@@ -8011,6 +8078,7 @@ static void tn_send_slot(tn_chan *c, tn_slot *s, int64_t line) {
     if (!r) r = tn_chan_wait(c, s, 1, line);
     if (r > 0) { tn_chan_tell(c, 0); return; }
     tn_slot_drop(s);
+    if (r == -3) return; // cancelled while the channel is full: the value is not sent
     if (r == -2) tn_dl_raise(line);
     tn_conc_fail("FDG1019", "send on a closed channel", line);
 }
@@ -8027,8 +8095,9 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
     }
     tn_send_slot(c, &s, line);
 }
-// the next value; 0 when c is closed and empty
+// the next value; 0 when c is closed and empty, or the task that asks is cancelled: values stay for others
 static int tn_chan_next(tn_chan *c, tn_slot *s, int64_t line) {
+    if (tn_stop_asked()) return 0;
     tn_chan_op(0);
     int r = tn_chan_take(c, s, 1);
     if (!r) r = tn_chan_wait(c, s, 0, line);
@@ -8879,7 +8948,7 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     case 4: return (int64_t)tn_wait((tn_task *)a, (tn_str *)b, c);
     case 5: tn_join_all(a); return 0;
     case 39: return tn_task_cancel((tn_task *)a);
-    case 40: return tn_stop_request && __atomic_load_n(tn_stop_request, __ATOMIC_ACQUIRE);
+    case 40: return tn_stop_asked();
     case 6: return (int64_t)tn_chan_new(a, b);
     case 7: case 35: tn_send((tn_chan *)a, (tn_arr *)b, (tn_str *)c, d, op == 35); return 0;
     // Scalar channel operations share the queue and preserve the original
@@ -10061,21 +10130,93 @@ TN int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want) {
     return 1;
 }
 
+// Waits of a task, which `cancel` ends. TN_STOP_SOON: a sleep that begins after the first one that the request ended is
+// at most so long, so that `while true` with a sleep does not take a whole core.
+#define TN_STOP_SOON 10
+// Whether this work was asked to stop: then a module does not begin to wait, and its call fails with "cancelled".
+TN int32_t tn_stopped(void) { return tn_stop_asked(); }
+// whether tn_task_sleep and tn_wait_fd can be ended by `cancel` here
+TN int32_t tn_stoppable(void) { return tn_stop_request != 0; }
+// sleeps ms in a task, or until it is cancelled; 0: this is no task, nothing was done
+TN int32_t tn_task_sleep(int64_t ms) {
+    tn_stop *r = tn_stop_request;
+    if (!r) return 0;
+    pthread_mutex_lock(&r->mu);
+    if (__atomic_load_n(&r->asked, __ATOMIC_ACQUIRE)) {
+        int again = __atomic_exchange_n(&r->slept, 1, __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&r->mu);
+        if (!again || ms <= 0) return 1;
+        ms = ms < TN_STOP_SOON ? ms : TN_STOP_SOON;
+#ifdef _WIN32
+        Sleep((DWORD)ms);
+#else
+        struct timespec t = { 0, (long)ms * 1000000 };
+        while (nanosleep(&t, &t) && errno == EINTR) {}
+#endif
+        return 1;
+    }
+    int64_t now = tn_monotonic(), end = ms > (INT64_MAX - now) / 1000000 ? INT64_MAX : now + ms * 1000000;
+    while (!__atomic_load_n(&r->asked, __ATOMIC_ACQUIRE) && (now = tn_monotonic()) < end) {
+        int64_t left = end - now < (int64_t)3600 * 1000000000 ? end - now : (int64_t)3600 * 1000000000;
+#ifdef _WIN32
+        SleepConditionVariableSRW(&r->cv, &r->mu, (DWORD)((left + 999999) / 1000000), 0);
+#elif defined(__APPLE__)
+        struct timespec t = { (time_t)(left / 1000000000), (long)(left % 1000000000) };
+        pthread_cond_timedwait_relative_np(&r->cv, &r->mu, &t);
+#else
+        struct timespec t; // the clock of pthread_cond_init: the loop looks again if it was set
+        clock_gettime(CLOCK_REALTIME, &t);
+        left += t.tv_nsec;
+        t.tv_sec += (time_t)(left / 1000000000);
+        t.tv_nsec = (long)(left % 1000000000);
+        pthread_cond_timedwait(&r->cv, &r->mu, &t);
+#endif
+    }
+    if (__atomic_load_n(&r->asked, __ATOMIC_ACQUIRE)) __atomic_store_n(&r->slept, 1, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&r->mu);
+    return 1;
+}
+#define TN_STOP_LOOK 50 // ms: a wait for a socket looks at the request so often where it has no pipe
+#ifndef _WIN32
+// The end of the pipe that is ready to be read once r was asked, -1 when there is none. Only a wait that lasts gets one:
+// most are over before, and a pipe takes two of the file descriptors of the process.
+static int tn_stop_pipe(tn_stop *r) {
+    pthread_mutex_lock(&r->mu);
+    if (!r->piped) {
+        r->piped = pipe(r->pipe) == 0 ? 1 : -1;
+        if (r->piped > 0) {
+            for (int i = 0; i < 2; i++) fcntl(r->pipe[i], F_SETFD, FD_CLOEXEC);
+            if (__atomic_load_n(&r->asked, __ATOMIC_ACQUIRE)) while (write(r->pipe[1], "", 1) < 0 && errno == EINTR) {}
+        }
+    }
+    int fd = r->piped > 0 ? r->pipe[0] : -1;
+    pthread_mutex_unlock(&r->mu);
+    return fd;
+}
+#endif
 // ---- waiting, for the C code of standard modules ----
 // tn_wait_fd: until the socket fd is ready to be read or written (want: TN_WAIT_READ, TN_WAIT_WRITE or both), at most ms
 // (below 0: for ever). Gives what is ready, 0 when the time is up, -1 and errno when it cannot be waited for. An error or
 // the end of the connection counts as ready: the next read tells it. It may be ready for nothing: try, wait again.
 // want 0 and fd -1: only the time. In a coroutine of an event loop other work of the thread runs meanwhile, so nothing of
 // the thread may be held across it (locks, static buffers); one coroutine waits for an fd at a time, and nobody closes
-// it meanwhile. Elsewhere, and where the thread's own state is in use, it holds the thread.
+// it meanwhile. Elsewhere, and where the thread's own state is in use, it holds the thread. In a task that is cancelled it
+// gives -1 with ECANCELED, also when that comes while it waits.
 TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) {
     int32_t (*hook)(int64_t, int32_t, int64_t) = __atomic_load_n(&tn_wait_hook, __ATOMIC_ACQUIRE);
     if (hook) { int32_t r = hook(fd, want, ms); if (r != -2) return r; }
     int64_t end = ms < 0 ? 0 : tn_monotonic() + (ms > INT64_MAX / 4000000 ? INT64_MAX / 4 : ms * 1000000);
-    for (;;) {
+    tn_stop *stop = tn_stop_request;
+    int stop_fd = -1;
+    for (int64_t turn = 0;; turn++) {
+        if (stop && __atomic_load_n(&stop->asked, __ATOMIC_ACQUIRE)) { errno = ECANCELED; return -1; }
         int64_t left = ms < 0 ? 60000 : (end - tn_monotonic() + 999999) / 1000000;
         if (left < 0) left = 0;
         int t = left > 60000 ? 60000 : (int)left, k;
+#ifndef _WIN32
+        if (stop && turn == 1) stop_fd = tn_stop_pipe(stop);
+#endif
+        if (stop && stop_fd < 0 && t > TN_STOP_LOOK) t = TN_STOP_LOOK;
 #ifdef _WIN32
         if (!want) { Sleep((DWORD)t); k = 0; }
         else {
@@ -10086,11 +10227,15 @@ TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) {
             if (k > 0) return p.revents & 3 ? want : (p.revents & 0x300 ? 1 : 0) | (p.revents & 0x10 ? 2 : 0);
         }
 #else
-        struct pollfd p = { .fd = want ? (int)fd : -1, .events = (short)((want & TN_WAIT_READ ? POLLIN : 0) | (want & TN_WAIT_WRITE ? POLLOUT : 0)) };
-        k = poll(&p, 1, t);
+        struct pollfd ps[2] = { { 0 }, { .fd = stop_fd, .events = POLLIN } };
+#define p ps[0]
+        p = (struct pollfd){ .fd = want ? (int)fd : -1, .events = (short)((want & TN_WAIT_READ ? POLLIN : 0) | (want & TN_WAIT_WRITE ? POLLOUT : 0)) };
+        k = poll(ps, stop_fd < 0 ? 1 : 2, t);
         if (k < 0 && errno != EINTR) return -1;
+        if (k > 0 && !p.revents) continue; // only the request to stop
         if (k > 0 && p.revents & POLLNVAL) { errno = EBADF; return -1; }
         if (k > 0) return p.revents & (POLLERR | POLLHUP) ? want : (p.revents & POLLIN ? TN_WAIT_READ : 0) | (p.revents & POLLOUT ? TN_WAIT_WRITE : 0);
+#undef p
 #endif
         if (ms >= 0 && tn_monotonic() >= end) return 0;
     }
@@ -10123,6 +10268,9 @@ TN void tn_sleeper_wake(tn_sleeper *c) {
 #else // __wasi__: no second stack
 TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { (void)fd; (void)want; (void)ms; errno = ENOSYS; return -1; }
 TN int32_t tn_can_wait(void) { return 0; }
+TN int32_t tn_stopped(void) { return 0; }
+TN int32_t tn_stoppable(void) { return 0; }
+TN int32_t tn_task_sleep(int64_t ms) { (void)ms; return 0; }
 #endif // __wasi__
 
 #ifdef TN_TLB
@@ -10174,7 +10322,7 @@ struct tn_tlb {
     tn_head *f_tn_dying;
     int f_tn_ending;
     struct tn_loop *f_tn_loop_now;
-    int *f_tn_stop_request;
+    struct tn_stop *f_tn_stop_request;
     int f_tn_fnest;
     int f_tn_nest;
 #ifdef __aarch64__
@@ -10279,7 +10427,7 @@ TN_TLA(int, tn_held_n, )
 TN_TLA(tn_head *, tn_dying, )
 TN_TLA(int, tn_ending, )
 TN_TLA(tn_loop *, tn_loop_now, )
-TN_TLA(int *, tn_stop_request, )
+TN_TLA(tn_stop *, tn_stop_request, )
 TN_TLA(int, tn_fnest, )
 TN_TLA(int, tn_nest, )
 #ifdef __aarch64__

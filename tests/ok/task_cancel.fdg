@@ -11,8 +11,8 @@ fn child_state() -> bool {
 	return cancelled()
 }
 
-fn check_parts(start: chan[int]) -> long {
-	assert (receive(start)??0)==1
+fn check_parts(start: atomic) -> long {
+	while atomic_get(start)==0 { }
 	if !cancelled() { return -1 }
 	let child = spawn child_state()
 	if wait(child) { return -2 }
@@ -52,11 +52,11 @@ test "a running task sees a request and releases its state once" {
 }
 
 test "a request before work follows parallel parts but not child tasks" {
-	let start: chan[int] = channel(1)
+	let start = atomic(0)
 	let t = spawn check_parts(start)
 	assert cancel(t)
 	assert !cancel(t)
-	send(start, 1)
+	atomic_set(start, 1)
 	assert wait(t)==4096
 	assert !cancelled()
 	let clean = spawn child_state()
