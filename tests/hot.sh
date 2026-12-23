@@ -190,6 +190,22 @@ PY
     touch stop
     wait $watcher
     watcher=
+    # many reloads of a program that uses simd, whose file has an operator for each vector type (`fn +` many times):
+    # each operator keeps its place, so no reload adds functions and the room for them lasts
+    rm -f state out err stop
+    part 1 > part.fdg
+    printf 'use time\nuse simd\nuse part\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\tlet v = simd.f64x4(1.0, 2.0, 3.0, 4.0)+simd.f64x4(f64(part.step()))\n\t\twrite_file("state", $"{rounds} {int(v[1]-v[0])+part.step()}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+    FLEDGE_HOT_ROOM=2000 "$fledge" run --hot $flag w.fdg > out 2> err &
+    watcher=$!
+    until_ '[ "$t" = 2 ]'
+    for n in $(seq 2 21); do
+        part $n > part.fdg
+        until_ "[ \"\$t\" = $((n + 1)) ]" || break
+    done
+    [ "$(grep -c '"hot":"reloaded","changed":\["step"\],"added":\[\],"removed":\[\]' err)" = 20 ] || fail "$mode: simd reloads: $(head -c 600 err)"
+    touch stop
+    wait $watcher
+    watcher=
     # fledge watch --hot: a fix saved while the program with the error is still compiled starts a new run
     printf 'use big\n\nfn main() {\n\tprint(nosuch)\n\tprint(big.all(0))\n}\n' > e.fdg
     "$fledge" watch --hot $flag e.fdg > out 2> err &
