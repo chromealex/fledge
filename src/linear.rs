@@ -1950,7 +1950,10 @@ fn simple(e: &Expr) -> bool {
 /// The functions that code calls which is not looked at: functions as values, and calls in parallel code
 fn unseen(b: &[Stmt], conc: bool, f: &mut dyn FnMut(usize)) {
     fn expr(e: &Expr, conc: bool, f: &mut dyn FnMut(usize)) {
+        // what a function value does is not looked at; the body of a lambda stands in the expression
+        let conc = conc || matches!(e.k, EK::Closure(..) | EK::Fun(..));
         match &e.k {
+            EK::Closure(LAMBDA, _) => {}
             EK::Func(g) | EK::Closure(g, _) => f(*g),
             EK::Call(_, _, _, Callee::User(g)) if conc => f(*g),
             EK::Match(m) => m.arms.iter().for_each(|a| unseen(&a.body, conc, f)),
