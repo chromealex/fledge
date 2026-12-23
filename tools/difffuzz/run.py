@@ -369,6 +369,19 @@ def show(res):
     return "\n".join(lines)
 
 
+def as_print(m):
+    """The line `assert x // note` as `print(x) // note`; one whose text or brackets go on in the next line stays."""
+    code, note = m[2], ""
+    for c in re.finditer(r"\s*//", m[2]):
+        if len(re.findall(r'(?<!\\)"', m[2][:c.start()])) % 2 == 0:
+            code, note = m[2][:c.start()], " " + m[2][c.start():].strip()
+            break
+    bare = re.sub(r'"(\\.|[^"\\])*"', "", code)
+    if len(re.findall(r'(?<!\\)"', code)) % 2 or any(bare.count(a) != bare.count(b) for a, b in ("()", "[]", "{}")):
+        return m[0]
+    return f"{m[1]}print({code}){note}"
+
+
 def load_seeds(pattern):
     """Programs of the repository to mutate: tests become functions called from main, as tests/run.sh does."""
     import glob
@@ -383,6 +396,8 @@ def load_seeds(pattern):
             continue
         if "random." in src and "random.seed" not in src:
             continue
+        if not re.search(r"^fn main\(", src, re.M) and re.search(r"^[a-z]\w*\(", src, re.M):
+            continue  # a script: its statements are main (spec/short.md)
         n = [0]
 
         def t(m):
@@ -390,7 +405,7 @@ def load_seeds(pattern):
             return f"fn t{n[0]}() -> ! {{"
         src = re.sub(r'^test ".*" \{', t, src, flags=re.M)
         # asserts become prints, so that a changed number does not end the program at the first one
-        src = re.sub(r"^(\s*)assert (.*)$", r"\1print(\2)", src, flags=re.M)
+        src = re.sub(r"^([ \t]*)assert (.*)$", as_print, src, flags=re.M)
         if "fn main() {" not in src:
             src += "\nfn main() {\n}\n"
         src = src.replace("fn main() {\n", "fn main() {\n" + "".join(f"\tt{i}()?\n" for i in range(1, n[0] + 1)), 1)

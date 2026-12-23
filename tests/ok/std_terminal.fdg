@@ -38,6 +38,16 @@ test "strip keeps text without codes" {
 	assert terminal.strip(chr(ESC)+"[1m")==""
 }
 
+test "strip keeps zero bytes and an ESC that starts no code" {
+	let z = chr(0)
+	assert terminal.strip("a"+z+chr(ESC)+"[31mb"+z)=="a"+z+"b"+z
+	assert terminal.strip(z+chr(ESC)+"[0m")==z
+	assert terminal.strip("a"+z+"b")=="a"+z+"b"
+	assert terminal.strip(chr(ESC)+"x"+chr(ESC))==chr(ESC)+"x"+chr(ESC)
+	assert terminal.strip("x"+chr(ESC)+"x"+chr(ESC)+"[1my")=="x"+chr(ESC)+"xy"
+	assert terminal.strip("tail"+chr(ESC)+"[")=="tail"
+}
+
 test "progress bar" {
 	assert terminal.progress(5, 10, 10)=="[=====     ]  50%"
 	assert terminal.progress(0, 0, 4)=="[    ]   0%"

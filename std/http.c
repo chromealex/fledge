@@ -1114,11 +1114,23 @@ typedef struct {
     int fd;
     void *ssl;
     char key[1024];          // url, user and password of the connection
-    char in[32768];          // read but not used yet
+    char *in;                // M_IN bytes: read but not used yet; 0 while the connection is only kept (m_rest)
     size_t at, n;
     int64_t deadline;        // in ms of tn_monotonic, for the present step
 } m_conn;
+#define M_IN 32768
 static __thread m_conn *m_kept;
+// the buffer of c, made for its first read; 0 and ENOMEM when there is no memory
+static char *m_in(m_conn *c) {
+    if (!c->in && !(c->in = malloc(M_IN))) errno = ENOMEM;
+    return c->in;
+}
+// Before c is kept for later: each thread keeps some, so a buffer for each would add up. What was read is used up.
+static void m_rest(m_conn *c) {
+    free(c->in);
+    c->in = 0;
+    c->at = c->n = 0;
+}
 static void *m_tls_ctx;
 static char m_tls_err[256];
 static pthread_once_t m_tls_once = PTHREAD_ONCE_INIT;
@@ -1129,6 +1141,7 @@ H_SMALL static void m_close(m_conn *c, int polite) {
     if (!c) return;
     if (c->ssl) h_tls_free(c->ssl, polite);
     if (c->fd >= 0) nc_close(c->fd);
+    free(c->in);
     free(c);
 }
 // Waits until the socket can be read (-2) or written (-3); 0 when the time is up.
@@ -1159,7 +1172,8 @@ static int m_line(m_conn *c, char *out, size_t cap) {
             if (ch == '\n') { if (k && out[k - 1] == '\r') k--; out[k] = 0; return 1; }
             if (k + 1 < cap) out[k++] = ch;
         }
-        ssize_t r = c->ssl ? h_tls_read(c->ssl, c->in, sizeof c->in) : nc_recv(c->fd, c->in, sizeof c->in);
+        if (!m_in(c)) return 0;
+        ssize_t r = c->ssl ? h_tls_read(c->ssl, c->in, M_IN) : nc_recv(c->fd, c->in, M_IN);
         if (r > 0) { c->at = 0; c->n = (size_t)r; continue; }
         if (r == -2 || r == -3 || (r < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
             if (!m_wait(c, r == -3 ? -3 : -2)) return 0;
@@ -1358,6 +1372,7 @@ H_SMALL static const char *m_send(const char *server, const char *user, const ch
     // a refusal leaves the connection usable (RSET comes first next time); a broken one is closed
     if (ok || strcmp(last, "no answer from the server") != 0) {
         m_close(m_kept, 1); // of a handler that sent a message while this one waited
+        if (c->at == c->n) m_rest(c);
         m_kept = c;
     }
     else m_close(c, 0);
@@ -1503,7 +1518,7 @@ static m_conn *hc_take(const char *key) {
 }
 static void hc_give(m_conn *c) {
     if (c->at < c->n) { m_close(c, 0); return; } // more than the answer came
-    c->at = c->n = 0; // empty: hc_read_head tells by it that a closed kept connection gave no byte of the next answer
+    m_rest(c); // empty: hc_read_head tells by it that a closed kept connection gave no byte of the next answer
     int i = 0;
     while (i < HC_KEPT && hc_kept[i]) i++;
     if (i == HC_KEPT) { m_close(hc_kept[0], 1); memmove(hc_kept, hc_kept + 1, (HC_KEPT - 1) * sizeof *hc_kept); i = HC_KEPT - 1; }
@@ -1541,11 +1556,12 @@ static int64_t hc_get(m_conn *c, char *p, size_t n, volatile int *closed) {
         c->at += k;
         return (int64_t)k;
     }
-    int direct = n >= sizeof c->in;
+    int direct = n >= M_IN;
+    if (!direct && !m_in(c)) return -1;
     for (;;) {
         if (!c->ssl && !hc_wait(c, -2, closed)) return -1; // a plain socket blocks: it is read once it has bytes
         char *to = direct ? p : c->in;
-        size_t cap = direct ? (n > (1u << 30) ? 1u << 30 : n) : sizeof c->in;
+        size_t cap = direct ? (n > (1u << 30) ? 1u << 30 : n) : M_IN;
         ssize_t r = c->ssl ? h_tls_read(c->ssl, to, cap) : nc_recv(c->fd, to, cap);
         if (r > 0) {
             if (direct) return (int64_t)r;

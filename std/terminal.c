@@ -277,6 +277,15 @@ const char *fdg_terminal_progress(int64_t done, int64_t total, int32_t width) {
     return buf;
 }
 
+// For terminal.strip, in one call: 0 when s[0..n) has no ESC [, 2 when it has one and a zero byte (which the text
+// of fdg_terminal_strip cannot hold), else 1.
+int64_t fdg_terminal_codes(const char *s, int64_t n) {
+    const char *e = s + n, *p = s;
+    while ((p = memchr(p, 27, (size_t)(e - p))) && !(p + 1 < e && p[1] == '[')) p++;
+    if (!p) return 0;
+    return memchr(s, 0, (size_t)n) ? 2 : 1;
+}
+
 // s[0..n) without escape codes (ESC [ ... final byte), for terminal.strip; s has no zero byte.
 const char *fdg_terminal_strip(const char *s, int64_t n) {
     static _Thread_local char *buf;

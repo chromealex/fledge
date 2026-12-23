@@ -150,7 +150,7 @@
 <polygon points="581.7,160.3 587.8,160.3 587.8,166.4 581.7,166.4" fill="#8fbf77" stroke="#0d1117" stroke-width="1"/>
 <polygon points="613.4,157.7 619.5,157.7 619.5,163.8 613.4,163.8" fill="#8fbf77" stroke="#0d1117" stroke-width="1"/>
 <polygon points="645.1,96.0 651.2,96.0 651.2,102.2 645.1,102.2" fill="#8fbf77" stroke="#0d1117" stroke-width="1"/>
-<path d="M77.8 343.6L109.5 294.8L141.2 202.1L172.9 225.2L204.6 161.5L236.3 232.1L267.9 339.5L299.6 172.0L331.3 276.4L363.0 342.6L394.7 342.6M458.1 287.4L489.7 300.0L521.4 234.8L553.1 234.1L584.8 301.7L616.5 235.4L648.2 127.4" fill="none" stroke="#ff8a3d" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3" stroke-opacity=".8"/>
+<path d="M77.8 343.6L109.5 294.8L141.2 202.1L172.9 225.2L204.6 161.5L236.3 232.1L267.9 339.5L299.6 172.0L331.3 276.4L363.0 342.6L394.7 342.6M458.1 287.4L489.7 300.0L521.4 234.8L553.1 252.9L584.8 301.7L616.5 235.4L648.2 127.4" fill="none" stroke="#ff8a3d" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3" stroke-opacity=".8"/>
 <circle cx="77.8" cy="343.6" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="109.5" cy="294.8" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="141.2" cy="202.1" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
@@ -165,12 +165,12 @@
 <circle cx="458.1" cy="287.4" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="489.7" cy="300.0" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="521.4" cy="234.8" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
-<circle cx="553.1" cy="234.1" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
+<circle cx="553.1" cy="252.9" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="584.8" cy="301.7" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="616.5" cy="235.4" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
 <circle cx="648.2" cy="127.4" r="3.6" fill="#0d1117" stroke="#ff8a3d" stroke-width="1.6"/>
-<path d="M77.8 332.5L109.5 289.8L141.2 201.2L172.9 224.1L204.6 182.1L236.3 230.8L267.9 326.3L299.6 197.2L331.3 272.4L363.0 328.1L394.7 329.3M458.1 302.9L489.7 313.9L521.4 237.6L553.1 236.3L584.8 310.2L616.5 251.6L648.2 127.9" fill="none" stroke="#0d1117" stroke-width="7" stroke-linejoin="round"/>
-<path d="M77.8 332.5L109.5 289.8L141.2 201.2L172.9 224.1L204.6 182.1L236.3 230.8L267.9 326.3L299.6 197.2L331.3 272.4L363.0 328.1L394.7 329.3M458.1 302.9L489.7 313.9L521.4 237.6L553.1 236.3L584.8 310.2L616.5 251.6L648.2 127.9" fill="none" stroke="#ff8a3d" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M77.8 332.5L109.5 289.8L141.2 201.2L172.9 224.1L204.6 182.1L236.3 230.8L267.9 326.3L299.6 197.2L331.3 272.4L363.0 328.1L394.7 329.3M458.1 302.9L489.7 313.9L521.4 237.6L553.1 256.5L584.8 310.2L616.5 251.6L648.2 127.9" fill="none" stroke="#0d1117" stroke-width="7" stroke-linejoin="round"/>
+<path d="M77.8 332.5L109.5 289.8L141.2 201.2L172.9 224.1L204.6 182.1L236.3 230.8L267.9 326.3L299.6 197.2L331.3 272.4L363.0 328.1L394.7 329.3M458.1 302.9L489.7 313.9L521.4 237.6L553.1 256.5L584.8 310.2L616.5 251.6L648.2 127.9" fill="none" stroke="#ff8a3d" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="77.8" cy="332.5" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="109.5" cy="289.8" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="141.2" cy="201.2" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
@@ -185,7 +185,7 @@
 <circle cx="458.1" cy="302.9" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="489.7" cy="313.9" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="521.4" cy="237.6" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
-<circle cx="553.1" cy="236.3" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
+<circle cx="553.1" cy="256.5" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="584.8" cy="310.2" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="616.5" cy="251.6" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
 <circle cx="648.2" cy="127.9" r="5.2" fill="#ff8a3d" stroke="#0d1117" stroke-width="1"/>
@@ -200,8 +200,8 @@
 <line x1="682" y1="258" x2="706" y2="258" stroke="#9ba5de" stroke-width="1.5"/><polygon points="694.0,253.4 698.6,258.0 694.0,262.6 689.4,258.0" fill="#9ba5de" stroke="#0d1117" stroke-width="1"/><text x="713" y="262" fill="#f0f6fc">PHP</text><text x="860" y="262" text-anchor="end"><tspan fill="#f0f6fc">3.29x</tspan> (11)</text>
 <line x1="682" y1="283" x2="706" y2="283" stroke="#9ba5de" stroke-width="1.5" stroke-dasharray="6 3"/><polygon points="694.0,278.4 698.6,283.0 694.0,287.6 689.4,283.0" fill="#0d1117" stroke="#9ba5de" stroke-width="1.6"/><text x="713" y="287" fill="#f0f6fc">PHP JIT</text><text x="860" y="287" text-anchor="end"><tspan fill="#f0f6fc">3.32x</tspan> (11)</text>
 <line x1="682" y1="308" x2="706" y2="308" stroke="#d6bb4a" stroke-width="1.5" stroke-dasharray="6 3"/><polygon points="694.0,303.8 698.2,311.4 689.8,311.4" fill="#0d1117" stroke="#d6bb4a" stroke-width="1.6"/><text x="713" y="312" fill="#f0f6fc">PyPy</text><text x="860" y="312" text-anchor="end"><tspan fill="#f0f6fc">4.20x</tspan> (11)</text>
-<line x1="682" y1="333" x2="706" y2="333" stroke="#8fbf77" stroke-width="1.5" stroke-dasharray="6 3"/><polygon points="690.8,329.8 697.2,329.8 697.2,336.2 690.8,336.2" fill="#0d1117" stroke="#8fbf77" stroke-width="1.6"/><text x="713" y="337" fill="#f0f6fc">Bun</text><text x="860" y="337" text-anchor="end"><tspan fill="#f0f6fc">5.03x</tspan> (18)</text>
-<line x1="682" y1="358" x2="706" y2="358" stroke="#8fbf77" stroke-width="1.5"/><polygon points="690.8,354.8 697.2,354.8 697.2,361.2 690.8,361.2" fill="#8fbf77" stroke="#0d1117" stroke-width="1"/><text x="713" y="362" fill="#f0f6fc">Node.js</text><text x="860" y="362" text-anchor="end"><tspan fill="#f0f6fc">5.78x</tspan> (18)</text>
+<line x1="682" y1="333" x2="706" y2="333" stroke="#8fbf77" stroke-width="1.5" stroke-dasharray="6 3"/><polygon points="690.8,329.8 697.2,329.8 697.2,336.2 690.8,336.2" fill="#0d1117" stroke="#8fbf77" stroke-width="1.6"/><text x="713" y="337" fill="#f0f6fc">Bun</text><text x="860" y="337" text-anchor="end"><tspan fill="#f0f6fc">5.16x</tspan> (18)</text>
+<line x1="682" y1="358" x2="706" y2="358" stroke="#8fbf77" stroke-width="1.5"/><polygon points="690.8,354.8 697.2,354.8 697.2,361.2 690.8,361.2" fill="#8fbf77" stroke="#0d1117" stroke-width="1"/><text x="713" y="362" fill="#f0f6fc">Node.js</text><text x="860" y="362" text-anchor="end"><tspan fill="#f0f6fc">5.92x</tspan> (18)</text>
 <text x="0" y="495" font-size="10">ten programs and hello: Apple M3 Ultra, macOS 15.6, 18 December 2026, load 8-11, median of 5</text>
-<text x="0" y="508" font-size="10">parallel programs, 28 threads: Apple M3 Ultra, macOS 15.6, 2026-12-18 – 2026-12-22, load 10-38, best of 3</text>
+<text x="0" y="508" font-size="10">parallel programs, 28 threads: Apple M3 Ultra, macOS 15.6, 2026-12-18 – 2026-12-23, load 10-38, best of 3</text>
 </svg>

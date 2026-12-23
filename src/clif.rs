@@ -2429,12 +2429,19 @@ impl<'a> G<'_, 'a> {
         let out: Vec<Value> = ty.map_or(vec![], |t| abi(self.p, t).into_iter().map(|c| self.b.append_block_param(end, c)).collect());
         let blocks: Vec<Block> = m.arms.iter().map(|_| self.b.create_block()).collect();
         if m.on.ty == Ty::Str {
+            // the length first, here: most keys have another one, and need no call of tn_streq
+            let len = self.load(Mem::StrLen, types::I32, x, 0);
             for (a, to) in m.arms.iter().zip(&blocks) {
                 for k in a.keys.iter().filter(|_| !a.rest) {
                     let Key::Str(s) = k else { unreachable!() };
+                    let (bytes, next) = (s.len() as i64, self.b.create_block());
+                    let fits = self.b.ins().icmp_imm_u(IntCC::Equal, len, bytes);
+                    let call = self.b.create_block();
+                    self.b.ins().brif(fits, call, &[], next, &[]);
+                    self.b.switch_to_block(call);
+                    self.b.seal_block(call);
                     let s = self.literal(Lit::Str(s));
                     let same = self.rt("tn_streq", &[x, s]).unwrap();
-                    let next = self.b.create_block();
                     self.b.ins().brif(same, *to, &[], next, &[]);
                     self.b.switch_to_block(next);
                     self.b.seal_block(next);
