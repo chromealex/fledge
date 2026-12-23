@@ -153,6 +153,10 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Matched tasks/model/budget across Fledge, Rust, Go, Python, TS, C++, Zig; tokens, first-pass, repairs, time, hallucinations, cost, regressions.
 - Workstream: `proposed: ai-benchmark`
 - State, 19 Dec: moved to 1.x by the owner (19 Dec).
+- State, 23 Dec: two trials on branch claude/ai-bench (9 tasks x 7 languages, Claude Code subagents): every language
+  solved all, Fledge once after one repair. Fledge's code is the third shortest; its thinking is 2.0–2.7 times that of
+  the others, where SPEC.md did not give a tool at hand (bench/ai/results/analysis-1.md there). SPEC.md now names the
+  collections, the shared nested arrays, compound assignment on items and the shortest forms of what is missing.
 
 ## 20. AIVERSE demo (P1)
 
@@ -161,6 +165,10 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: 1M entities, 10k scripts, jobs, SIMD, stable RSS, hot reload, C++, networking, serialization, graphics and debugger; no full port.
 - Workstream: `proposed: aiverse-acceptance`
 - State, 19 Dec: moved to 1.x by the owner (19 Dec).
+- State, 23 Dec: two trials on branch claude/ai-bench (9 tasks x 7 languages, Claude Code subagents): every language
+  solved all, Fledge once after one repair. Fledge's code is the third shortest; its thinking is 2.0–2.7 times that of
+  the others, where SPEC.md did not give a tool at hand (bench/ai/results/analysis-1.md there). SPEC.md now names the
+  collections, the shared nested arrays, compound assignment on items and the shortest forms of what is missing.
 
 ## 21. Developer tools (P1)
 
@@ -313,6 +321,12 @@ prototypes made by hand in generated C, 28 threads, M3 Ultra, 22 Dec: ptree 20 t
 DeltaBlue and Havlak use `T?` too and were not measured.
 
 Breaking changes wait for 2.0.
+
+1.1 also gets the helpers that the AI benchmark of 23 Dec missed (stage 19; SPEC.md shows how to write each meanwhile):
+`repeat(s, n)`, `pad_left(s, n, c)` and `pad_right`, `fields(s)` (split on any whitespace, no empty parts), and
+`is_digit(c)`, `is_alpha(c)`, `is_space(c)` on a byte. Two of its findings change the language and need their own
+decision: format specs in `$"..."` (width, zero padding, fixed decimals: `{n:02}`, `{f:.2}`), and an empty literal
+whose type follows from its first use, so that `let out = []` works.
 
 ## Packages of algorithms after 1.0
 
