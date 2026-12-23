@@ -1493,9 +1493,10 @@ fn job_values(p: &Prog, f: &Func, cl: &Expr, sp: Span, errs: &mut Vec<Diag>) {
     }
 }
 
-/// For each `job(g, f)`: which captured locals f may change, and whether it may also store memory into them
-/// (push, insert, a map entry, or a value of a type that holds pointers), for src/conc.rs. Added to the call as a
-/// text "id:grows ...", where id -1 stands for every captured value.
+/// For each `job(g, f)`: which captured locals f may change, and what memory it may store into them, for
+/// src/conc.rs. Added to the call as a text "id:what ...", where id -1 stands for every captured value and what is
+/// 0 (only plain values), 1 (memory: push, insert, a map entry, a string, an array...) or `s` and the ids of the
+/// structs it stores, "s3,5", which hold memory unless they are value structs (values::decide runs later).
 pub(crate) fn jobs(p: &mut Prog) {
     let any = p.funcs.iter().any(|f| {
         let mut y = false;
@@ -1522,29 +1523,31 @@ pub(crate) fn jobs(p: &mut Prog) {
             }
             let Some((caps, own, body)) = captured(cl) else { return };
             let one = [Stmt { k: SK::Expr(body.clone()), sp }];
-            let mut w: Vec<(i64, bool)> = vec![];
-            let mut add = |id: i64, g: bool| match w.iter_mut().find(|x| x.0 == id) {
-                Some(x) => x.1 |= g,
-                None => w.push((id, g)),
+            let mut w: Vec<(i64, Keep)> = vec![];
+            let mut add = |id: i64, g: &Keep| match w.iter_mut().find(|x| x.0 == id) {
+                Some(x) => {
+                    x.1.add(g);
+                }
+                None => w.push((id, g.clone())),
             };
             visit(&one, &mut |n| {
                 if fx.risky(n) {
-                    add(-1, true);
+                    add(-1, &Keep::MEM);
                 }
                 let mut hits = vec![];
-                changed(n, &ch, None, &mut |r, _, _| hits.push((r, false)));
-                grown(n, &gr, &mut |r| hits.push((r, true)));
+                changed(n, &ch, None, &mut |r, _, _| hits.push((r, Keep::default())));
+                grown(n, &gr, &mut |r, k| hits.push((r, k.clone())));
                 for (r, g) in hits {
                     if own.contains(&r) {
                         // a local of the inline function may be data of a captured value
-                        add(-1, g);
+                        add(-1, &g);
                     } else if caps.contains(&r) {
                         // other names of the same data are found when the graph runs
-                        add(r as i64, g);
+                        add(r as i64, &g);
                     }
                 }
             });
-            let text: Vec<String> = w.iter().map(|(id, g)| format!("{id}:{}", *g as u8)).collect();
+            let text: Vec<String> = w.iter().map(|(id, g)| format!("{id}:{}", g.text())).collect();
             found.push((fi, sp, text.join(" ")));
         });
     }
@@ -1566,9 +1569,47 @@ pub(crate) fn jobs(p: &mut Prog) {
     }
 }
 
-/// What each function may grow of its parameters (push, insert, a new entry of a map), for all functions together.
-fn grows(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
-    let mut gr: Vec<Vec<bool>> = p.funcs.iter().map(|f| vec![false; f.nparams]).collect();
+/// Memory that a function may store into data: `mem` for any memory (push, insert, a new entry of a map, a string,
+/// an array...), and the structs that it stores, which hold none in compiled code when they are value structs.
+#[derive(Clone, Default, PartialEq)]
+struct Keep {
+    mem: bool,
+    structs: Vec<usize>,
+}
+impl Keep {
+    const MEM: Keep = Keep { mem: true, structs: vec![] };
+    /// What a store of a value of type t keeps.
+    fn of(t: &Ty) -> Keep {
+        match t {
+            _ if crate::conc::bits(t) => Keep::default(),
+            Ty::Struct(i) => Keep { mem: false, structs: vec![*i] },
+            _ => Keep::MEM,
+        }
+    }
+    /// Adds o; whether that changed self.
+    fn add(&mut self, o: &Keep) -> bool {
+        let mut more = o.mem && !self.mem;
+        self.mem |= o.mem;
+        for &i in &o.structs {
+            if !self.structs.contains(&i) {
+                self.structs.push(i);
+                more = true;
+            }
+        }
+        more
+    }
+    fn text(&self) -> String {
+        match (self.mem, self.structs.is_empty()) {
+            (true, _) => "1".into(),
+            (false, true) => "0".into(),
+            _ => format!("s{}", self.structs.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")),
+        }
+    }
+}
+
+/// What memory each function may store into its parameters, for all functions together.
+fn grows(p: &Prog, ls: &[Locals]) -> Vec<Vec<Keep>> {
+    let mut gr: Vec<Vec<Keep>> = p.funcs.iter().map(|f| vec![Keep::default(); f.nparams]).collect();
     loop {
         let mut more = false;
         for (fi, f) in p.funcs.iter().enumerate() {
@@ -1577,12 +1618,11 @@ fn grows(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
             }
             let l = &ls[fi];
             let mut hit = vec![];
-            visit(&f.body, &mut |n| grown(n, &gr, &mut |r| hit.push(r)));
-            for r in hit {
+            visit(&f.body, &mut |n| grown(n, &gr, &mut |r, k| hit.push((r, k.clone()))));
+            for (r, k) in hit {
                 for &b in &l.of[r] {
-                    if b < f.nparams && !gr[fi][b] {
-                        gr[fi][b] = true;
-                        more = true;
+                    if b < f.nparams {
+                        more |= gr[fi][b].add(&k);
                     }
                 }
             }
@@ -1592,26 +1632,37 @@ fn grows(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
         }
     }
 }
-/// The data that node n may grow: push and insert, an entry of a map, and calls that do so to an argument. (Stores
-/// of values that hold pointers can only go into data whose type holds pointers, which src/conc.rs looks at.)
-fn grown(n: Node, gr: &[Vec<bool>], f: &mut dyn FnMut(usize)) {
+/// The data that node n may store memory into, and what: push and insert, an entry of a map, a store of a value
+/// that is not plain (a string, an array, a struct...), and calls that do so to an argument.
+fn grown(n: Node, gr: &[Vec<Keep>], f: &mut dyn FnMut(usize, &Keep)) {
     match n {
-        Node::S(Stmt { k: SK::Assign(l, _, _), .. }) if matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) => {
-            if let Some(x) = root(l) {
-                f(x)
+        Node::S(Stmt { k: SK::Assign(l, _, r), .. }) => {
+            let k = if matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) { Keep::MEM } else { Keep::of(&r.ty) };
+            if k != Keep::default() {
+                if let Some(x) = root(l) {
+                    f(x, &k)
+                }
             }
         }
         Node::E(Expr { k: EK::Call(_, _, a, c), .. }) => match c {
             Callee::Builtin(B::Push | B::Insert) if !a.is_empty() => {
                 if let Some(r) = root(&a[0]) {
-                    f(r)
+                    f(r, &Keep::MEM)
+                }
+            }
+            // ring_read(r, out) fills out
+            Callee::Builtin(B::Conc) if matches!(a[0].k, EK::Int(op::RING_READ)) && a.len() > 2 => {
+                if let Some(r) = root(&a[2]) {
+                    if !matches!(&a[2].ty, Ty::Arr(x) if crate::conc::bits(x)) {
+                        f(r, &Keep::MEM)
+                    }
                 }
             }
             Callee::User(g) if *g < gr.len() => {
                 for (k, x) in a.iter().enumerate() {
-                    if gr[*g].get(k) == Some(&true) {
+                    if let Some(w) = gr[*g].get(k).filter(|w| **w != Keep::default()) {
                         if let Some(r) = root(x) {
-                            f(r)
+                            f(r, w)
                         }
                     }
                 }
