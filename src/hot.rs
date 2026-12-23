@@ -92,16 +92,27 @@ fn signature(f: &Func) -> String {
     format!("{:?} {:?} {:?}", &f.locals[..f.nparams.min(f.locals.len())], f.ret_ty, f.ext.as_ref().map(|x| (&x.sym, &x.params, &x.ret)))
 }
 
-/// A function is the same one when its file and its name are.
+/// A function is the same one when its file and its name are; for a name that the file gives several functions
+/// (an operator of each simd vector type, `fn +(x: f64x2, ...)`), when also the types of its parameters are.
 type Key = (std::sync::Arc<str>, String);
-fn key(p: &Prog, i: usize) -> Key {
-    (p.homes.get(i).cloned().unwrap_or_default(), p.funcs[i].name.clone())
+fn keys(p: &Prog) -> Vec<Key> {
+    let home = |i: usize| p.homes.get(i).cloned().unwrap_or_default();
+    let mut count: HashMap<Key, usize> = HashMap::new();
+    for i in (0..p.funcs.len()).filter(|&i| named(&p.funcs[i])) {
+        *count.entry((home(i), p.funcs[i].name.clone())).or_default() += 1;
+    }
+    (0..p.funcs.len())
+        .map(|i| {
+            let (f, k) = (&p.funcs[i], (home(i), p.funcs[i].name.clone()));
+            if count.get(&k).is_some_and(|n| *n > 1) { (k.0, format!("{} {:?}", f.name, &f.locals[..f.nparams.min(f.locals.len())])) } else { k }
+        })
+        .collect()
 }
-/// The functions that occur once among those matched by file and name, with their index.
-fn names(p: &Prog) -> HashMap<Key, usize> {
+/// The functions that occur once among those matched by `keys`, with their index.
+fn names(p: &Prog, keys: &[Key]) -> HashMap<Key, usize> {
     let mut seen: HashMap<Key, Option<usize>> = HashMap::new();
     for (i, _) in p.funcs.iter().enumerate().filter(|f| named(f.1)) {
-        seen.entry(key(p, i)).and_modify(|x| *x = None).or_insert(Some(i));
+        seen.entry(keys[i].clone()).and_modify(|x| *x = None).or_insert(Some(i));
     }
     seen.into_iter().filter_map(|(n, i)| Some((n, i?))).collect()
 }
@@ -154,11 +165,12 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     if link(&old.native) != link(&new.native) {
         return Err(why("link", "", "C libraries or C files changed"));
     }
-    let (was, now) = (names(old), names(&new));
+    let (ko, kn) = (keys(old), keys(&new));
+    let (was, now) = (names(old, &ko), names(&new, &kn));
     // the index of each new function in the running program
     let mut next = old.funcs.len();
     let mut at = vec![0; new.funcs.len()];
-    let matched: Vec<Option<usize>> = (0..new.funcs.len()).map(|j| Some(key(&new, j)).filter(|k| now.contains_key(k)).and_then(|k| was.get(&k).copied())).collect();
+    let matched: Vec<Option<usize>> = (0..new.funcs.len()).map(|j| Some(&kn[j]).filter(|k| now.contains_key(*k)).and_then(|k| was.get(k).copied())).collect();
     // the running functions that the compiler made, by what they do; the first ones are taken first
     let (mut ids, mut made): (_, HashMap<usize, Vec<usize>>) = Default::default();
     let itself: Vec<Option<usize>> = (0..old.funcs.len()).map(|i| Some(i).filter(|_| named(&old.funcs[i]) || old.funcs[i].is_test)).collect();
