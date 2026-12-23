@@ -1,0 +1,136 @@
+// A cache in a struct field (src/own.rs `moved_params`): a function that only hands its value on into the data of
+// another parameter gets a new value from a keep loop, which moves to the arena of the cache; what the store
+// replaces and what `remove` evicts is freed at the next round. A value given out or still named elsewhere must stay.
+use collections
+
+struct Cache {
+	m: {int: [int]}
+	slots: [[int]]
+	n: int
+}
+
+fn put(c: Cache, k: int, v: [int]) {
+	if len(c.m)>=8 {
+		remove(c.m, (k+5)%10)
+	}
+	c.m[k] = v
+	c.n += 1
+}
+
+// hands the value on to put: also a new one for it
+fn put_again(c: Cache, k: int, v: [int]) { put(c, k, v) }
+
+// one store on each way through
+fn either(c: Cache, k: int, v: [int]) {
+	if k%2==0 {
+		c.m[k] = v
+		return
+	}
+	c.slots[k%len(c.slots)] = v
+}
+
+fn look(c: Cache, k: int) -> [int] {
+	if has(c.m, k) {
+		return c.m[k]
+	}
+	return []
+}
+
+fn cache() -> Cache {
+	return Cache { m: {}, slots: array(3, [0]), n: 0 }
+}
+
+fn sum(c: Cache) -> int {
+	var t = 0
+	for k in keys(c.m) {
+		t += c.m[k][0]*(k+1)+len(c.m[k])
+	}
+	for s in c.slots {
+		t += s[0]
+	}
+	return t
+}
+
+test "new values: the cache holds the last of each key" {
+	let c = cache()
+	for i in 0..1000 {
+		put(c, i%10, [i, i+1])
+	}
+	assert c.n==1000&&len(c.m)<=8
+	assert c.m[9][0]==999&&c.m[9][1]==1000
+}
+
+test "values passed on and on both ways" {
+	let c = cache()
+	for i in 0..1000 {
+		put_again(c, i%10, [i])
+		either(c, i%7, [i*2])
+	}
+	assert c.m[9][0]==999&&c.slots[0][0]==1994&&c.slots[1][0]==1990&&c.slots[2][0]==1998
+}
+
+test "a value given out and kept in older data stays" {
+	let c = cache()
+	let seen: [[int]] = []
+	for i in 0..1000 {
+		put(c, i%10, [i, 7])
+		let v = look(c, (i+1)%10)
+		if i%100==99&&len(v)>0 {
+			push(seen, v)
+		}
+	}
+	assert len(seen)==7
+	for s in seen {
+		assert s[1]==7&&s[0]%100==90
+	}
+}
+
+test "a value read before the store that replaces it, in the same round" {
+	let c = cache()
+	var t = 0
+	for i in 0..1000 {
+		let old = look(c, i%10)
+		put(c, i%10, [i, i])
+		if len(old)>0 {
+			t += old[0]-old[1]+1
+		}
+	}
+	assert t==495
+}
+
+test "a named value: the loop frees nothing, the value is shared" {
+	let c = cache()
+	for i in 0..100 {
+		let v = [i, 0]
+		put(c, i%10, v)
+		v[1] = 5
+	}
+	assert c.m[9][0]==99&&c.m[9][1]==5
+	let w = [1, 2]
+	put(c, 0, w)
+	w[0] = 9
+	assert c.m[0][0]==9
+}
+
+test "an LRU in a loop" {
+	let l = collections.lru[int, [int]](5)
+	var hits = 0
+	for i in 0..1000 {
+		put(l, i%12, [i, 1])
+		if let v = get(l, (i+11)%12) {
+			hits += v[1]
+		}
+	}
+	assert len(l)==5&&hits==999
+	let last = get(l, 999%12)??[]
+	assert last[0]==999&&last[1]==1
+}
+
+fn main() {
+	let c = cache()
+	for i in 0..100000 {
+		put(c, i%10, [i, i+1])
+		either(c, i%7, [i])
+	}
+	print(sum(c))
+}
