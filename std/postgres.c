@@ -378,17 +378,16 @@ static void *pg_any_fn(const char *name) {
     }
     return 0;
 }
+#define pg_fn(name) pg_any_fn(name)
+#else
+#define pg_fn(name) dlsym(RTLD_DEFAULT, name)
 #endif
 // The work that opened the pool is over and did not close or keep it: as postgres.close (std/postgres.fdg) does. What
 // that work itself still has (a transaction a runtime error ended) is not waited for: it is over.
 static void pg_close_left(void *p, int64_t gen) {
     (void)gen;
     void (*finish)(void *) = 0;
-#ifdef _WIN32
-    *(void **)&finish = pg_any_fn("PQfinish");
-#else
-    *(void **)&finish = dlsym(RTLD_DEFAULT, "PQfinish");
-#endif
+    *(void **)&finish = pg_fn("PQfinish");
     if (!finish) return; // left open: no libpq loaded
     void *me = tn_work_now();
     pg_lock();
@@ -452,7 +451,7 @@ void fdg_postgres_give(void *p, int64_t i) {
 // Runs prepared statement name k times on connection c, with values [i*n, i*n+n) the i-th time, all sent at once
 // in pipeline mode (libpq 14 or newer; one wait for the server instead of k), each followed by a sync: the results go to out[0..k), NULL for
 // one the server did not answer, and out[k] is set when c had to be connected again (its prepared statements are
-// gone). 0 when pipeline mode is missing (Windows, an older libpq), and the caller runs them one by one.
+// gone). 0 when pipeline mode is missing (an older libpq), and the caller runs them one by one.
 // libpq, looked up when first called: the runtime is also built without it (it is linked into the program)
 static struct {
     int (*enter)(void *), (*leave)(void *), (*sync)(void *);
@@ -473,26 +472,24 @@ static struct {
 } pq;
 static int pq_looked, pq_all;
 static int pq_find(void) {
-#ifndef _WIN32
     if (!__atomic_load_n(&pq_looked, __ATOMIC_ACQUIRE)) {
         static const char *const names[] = {"PQenterPipelineMode", "PQexitPipelineMode", "PQpipelineSync",
             "PQsendQueryPrepared", "PQgetResult", "PQresultStatus", "PQclear", "PQreset"};
         void **f = (void **)&pq;
         int all = 1;
-        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = dlsym(RTLD_DEFAULT, names[i])) != NULL;
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = pg_fn(names[i])) != NULL;
         pq_all = all;
-        *(void **)&pq.send_sync = dlsym(RTLD_DEFAULT, "PQsendPipelineSync");
-        *(void **)&pq.flush = dlsym(RTLD_DEFAULT, "PQflush");
+        *(void **)&pq.send_sync = pg_fn("PQsendPipelineSync");
+        *(void **)&pq.flush = pg_fn("PQflush");
         if (!pq.flush) pq.send_sync = NULL;
         static const char *const more[] = {"PQmakeEmptyPGresult", "PQsetResultAttrs", "PQsetvalue", "PQnfields",
             "PQntuples", "PQftype", "PQfsize", "PQfmod", "PQfformat", "PQftablecol", "PQgetlength", "PQgetisnull",
             "PQfname", "PQgetvalue", "PQftable"};
         void **g = (void **)&pq.empty;
-        for (size_t i = 0; i < sizeof more / sizeof *more; i++) all &= (g[i] = dlsym(RTLD_DEFAULT, more[i])) != NULL;
+        for (size_t i = 0; i < sizeof more / sizeof *more; i++) all &= (g[i] = pg_fn(more[i])) != NULL;
         pq_all = all;
         __atomic_store_n(&pq_looked, 1, __ATOMIC_RELEASE);
     }
-#endif
     return pq_all;
 }
 // Waiting for the server without the thread: in a coroutine of the event loop of http (tn_can_wait), a call sends with
@@ -511,17 +508,15 @@ static struct {
 } pa;
 static int pa_looked, pa_all;
 static int pa_find(void) {
-#ifndef _WIN32
     if (!__atomic_load_n(&pa_looked, __ATOMIC_ACQUIRE)) {
         static const char *const names[] = {"PQsetnonblocking", "PQsocket", "PQconsumeInput", "PQisBusy", "PQsendQuery",
             "PQsendPrepare", "PQconnectStart", "PQconnectPoll", "PQresetStart", "PQresetPoll", "PQstatus", "PQconninfo", "PQconninfoFree"};
         void **f = (void **)&pa;
         int all = pq_find() && pq.flush;
-        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = dlsym(RTLD_DEFAULT, names[i])) != NULL;
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = pg_fn(names[i])) != NULL;
         pa_all = all;
         __atomic_store_n(&pa_looked, 1, __ATOMIC_RELEASE);
     }
-#endif
     return pa_all;
 }
 // whether calls on this connection should wait without the thread now
@@ -593,11 +588,7 @@ void *fdg_postgres_connect(const char *info) {
     void *c = pa.connect_start(info);
     if (c && pa.status_of(c) != 1 && !pa_connecting(c, pa.connect_poll)) { // not CONNECTION_BAD; then the time ran out
         void (*finish)(void *) = 0;
-#ifdef _WIN32
-        *(void **)&finish = pg_any_fn("PQfinish");
-#else
-        *(void **)&finish = dlsym(RTLD_DEFAULT, "PQfinish");
-#endif
+        *(void **)&finish = pg_fn("PQfinish");
         if (finish) finish(c);
         return (void *)1; // see fdg_postgres_late
     }
