@@ -6,9 +6,12 @@ here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
 [ "$(uname -s)" = Darwin ] || { echo "SKIP objc: macOS only"; exit 0; }
 dir=$(mktemp -d)
-# `leaks` leaves the program it has checked behind, stopped, on Intel Macs with macOS 15: no signal but KILL ends it, and the
-# runner of CI waits for it without end. Only programs of this folder are ended.
-# On an Intel Mac this script gets a SIGHUP when the stopped programs end, and would end with an error after "passed".
+# `leaks` leaves the program it has checked behind, stopped, on Intel Macs with macOS 15: no signal but KILL ends it. The
+# Intel runner of CI (a virtual machine) froze in about a third of runs since 20 Dec 2026, with no step timeout and no log,
+# once also during the section with `leaks` (run 51119113409), so `leaks` runs only on Apple chips; ASan runs on both.
+# Programs of this folder that are still there are ended.
+leaks_here=$([ "$(uname -m)" = arm64 ] && echo 1)
+[ -n "$leaks_here" ] || echo "SKIP objc leaks: \`leaks\` leaves stopped programs on Intel Macs, and the CI machine froze around them"
 clean() { trap '' HUP; pkill -KILL -f "^$dir/"; rm -rf "$dir"; }
 trap clean EXIT
 # OBJC_PART=NAME runs one section: objects, lib, embed, grow_memory, frames, bindgen or metal. CI on Intel Macs runs
@@ -30,8 +33,10 @@ for t in basic own keep grow held; do
         "$dir/$t" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "build $mode objc/$t: $(cat "$dir/out")"
     done
     # objects that nothing holds and nobody released
-    (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "$dir/$t") > "$dir/out" 2>&1
-    grep -q ' 0 leaks for 0 total leaked bytes' "$dir/out" || fail "leaks objc/$t: $(grep -A20 'leaks for\|cannot\|rror' "$dir/out" | head -30)"
+    if [ -n "$leaks_here" ]; then
+        (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "$dir/$t") > "$dir/out" 2>&1
+        grep -q ' 0 leaks for 0 total leaked bytes' "$dir/out" || fail "leaks objc/$t: $(grep -A20 'leaks for\|cannot\|rror' "$dir/out" | head -30)"
+    fi
     # a use of freed memory, of objects too
     xcrun clang -O1 -g -w -fsanitize=address $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$dir/$t.c" -o "$dir/$t.asan" -framework Foundation -lobjc > "$dir/log" 2>&1 || { fail "asan build objc/$t: $(head -20 "$dir/log")"; continue; }
     "$dir/$t.asan" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "asan objc/$t: $(head -40 "$dir/out")"

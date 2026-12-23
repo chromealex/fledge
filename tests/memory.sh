@@ -70,7 +70,7 @@ one() {
     ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 limit $secs "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
         { fail "asan $f: exit $?, stderr: $(head -c 1500 "$tmp/$n.err")"; echo "  the end of its output: $(tail -c 600 "$tmp/$n.got")"; return; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
-    if [ "$(uname)" = Darwin ] && command -v leaks >/dev/null; then
+    if [ "$(uname -sm)" = "Darwin arm64" ] && command -v leaks >/dev/null; then # not on Intel Macs: see tests/objc.sh
         # leaks itself sometimes fails under load and gives no verdict: then once more (a real leak always has one)
         for _ in 1 2; do
             limit $secs leaks --atExit -- "$tmp/$n" >"$tmp/$n.leaks" 2>&1
@@ -85,6 +85,7 @@ export secs fledge cc san leak_opt link="${libs[*]}" # bash does not export arra
 printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 
 [ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"
+[ "$(uname -sm)" = "Darwin x86_64" ] && echo "SKIP memory leaks: \`leaks\` leaves stopped programs on Intel Macs, and the CI machine froze around them (see tests/objc.sh)"
 # peak memory in MB of a program
 peak() {
     python3 - "$@" <<'EOF'
