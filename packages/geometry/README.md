@@ -87,6 +87,13 @@ as its material, and each point may have values, such as its place in a texture,
 | `box(points)` | a small box around them, turned as it fits |
 | `convex_parts(m, cells, most, gap)` | convex bodies that together are about as large as a closed mesh |
 
+`use geometry/delaunay`: triangles between points in the plane and tetrahedra between points in space, without gaps.
+
+| | Result |
+|---|---|
+| `triangles(points)`, `tetrahedra(points)` | the cells of Delaunay with their neighbours; no point is inside the circle or sphere of another cell |
+| `locate(net, p, from)` | the cell around a place and how much each corner counts there |
+
 `use geometry/exact`: on which side a point lies, decided without rounding: `turn(a, b, c)` and `in_circle(a, b, c, p)`
 in the plane, `side(a, b, c, p)` and `in_sphere(a, b, c, d, p)` in space. Each gives 1, -1, or 0 on the line itself.
 

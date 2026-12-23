@@ -1,0 +1,452 @@
+// Delaunay's triangles in the plane and tetrahedra in space: `use geometry/delaunay`. No point is inside the circle or
+// sphere through the corners of another cell. Nothing is rounded, see geometry/exact: there are no gaps, and the same
+// points always give the same cells, in whatever order they come. Where more points are on one circle or sphere than a
+// cell has corners, the points with smaller coordinates decide.
+use exact
+use math
+use plane
+use space
+
+struct Net {
+	size: int                // corners of a cell: 3 for triangles, 4 for tetrahedra
+	points: [space.Vec]      // z is 0 for triangles
+	corners: [int]           // `size` indices of points for each cell, in the order for which `exact.turn` or `side` is 1
+	next: [int]              // for each corner the cell behind the side across from it, or -1
+}
+
+const _FAR = -1    // a corner that is nowhere: cells with it lie behind the sides of the hull
+
+struct _Build {
+	size: int
+	points: [space.Vec]
+	rank: [int]        // the order of the points by x, y and z
+	corners: [int]
+	next: [int]
+	state: [int]       // twice the number of the round that saw the cell, plus 1 if it has to go; -1 for a free cell
+	free: [int]
+	last, round: int
+}
+
+// Points that are the same count as the first of them. None if all points are on one line.
+fn triangles(points: [plane.Vec]) -> Net? {
+	return _net(map(points, p => space.vec(p.x, p.y, 0.0)), 3)
+}
+
+// None if all points are in one plane.
+fn tetrahedra(points: [space.Vec]) -> Net? {
+	return _net(points, 4)
+}
+
+fn _before(a, b: space.Vec) -> bool {
+	return a.x<b.x||a.x==b.x&&(a.y<b.y||a.y==b.y&&a.z<b.z)
+}
+
+fn _turn(a, b, c: space.Vec) -> int {
+	return exact.turn(plane.Vec { x: a.x, y: a.y }, plane.Vec { x: b.x, y: b.y }, plane.Vec { x: c.x, y: c.y })
+}
+
+fn _line(a, b, c: space.Vec) -> bool {
+	let k = space.vec(a.y, a.z, a.x)
+	let l = space.vec(b.y, b.z, b.x)
+	let m = space.vec(c.y, c.z, c.x)
+	return _turn(a, b, c)==0&&_turn(k, l, m)==0&&_turn(space.vec(k.y, k.z, 0.0), space.vec(l.y, l.z, 0.0), space.vec(m.y, m.z, 0.0))==0
+}
+
+fn _net(points: [space.Vec], size: int) -> Net? {
+	if !all(points, p => space.valid(p)) { return none }
+	let sorted = range(0, len(points))
+	sort_by(sorted, (i, j) => _before(points[i], points[j])||!_before(points[j], points[i])&&i<j)
+	let b = _Build { size: size, points: points, rank: array(len(points), 0), corners: [], next: [], state: [], free: [], last: 0, round: 0 }
+	let distinct: [int] = []
+	for i in sorted {
+		if len(distinct)>0&&!_before(points[distinct[len(distinct)-1]], points[i]) { continue }
+		b.rank[i] = len(distinct)
+		push(distinct, i)
+	}
+	if len(distinct)<size { return none }
+	let order = _near_each_other(points, distinct)
+	let first = [order[0], order[1]]
+	for i in order {
+		if !_line(points[first[0]], points[first[1]], points[i]) {
+			push(first, i)
+			break
+		}
+	}
+	if len(first)<3 { return none }
+	if size==4 {
+		for i in order {
+			if exact.side(points[first[0]], points[first[1]], points[first[2]], points[i])!=0 {
+				push(first, i)
+				break
+			}
+		}
+		if len(first)<4 { return none }
+	}
+	_begin(b, first)
+	for i in order {
+		if !any(first, f => f==i) { _insert(b, i) }
+	}
+	return _finished(b)
+}
+
+// The points along a curve that fills space, so that each is near the last.
+fn _near_each_other(points: [space.Vec], which: [int]) -> [int] {
+	var low = points[which[0]]
+	var high = low
+	for i in which {
+		let p = points[i]
+		low = space.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+		high = space.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+	}
+	let size = max(high.x-low.x, max(high.y-low.y, high.z-low.z))
+	let key = map(points, p => long(0))
+	for i in which {
+		let p = (points[i]-low)*(1048575.0/size)
+		key[i] = _spread(long(p.x))|_spread(long(p.y))<<1|_spread(long(p.z))<<2
+	}
+	let out = copy(which)
+	sort_by(out, (i, j) => key[i]<key[j]||key[i]==key[j]&&i<j)
+	return out
+}
+
+fn _spread(x: long) -> long {
+	var out = long(0)
+	for bit in 0..20 { out = out|(x>>bit&1)<<(3*bit) }
+	return out
+}
+
+// 1 if the corners turn as they should with p in place of corner `at`.
+fn _with(b: _Build, cell, at, p: int) -> int {
+	let a = b.points[at==0 ? p : b.corners[cell]]
+	let c = b.points[at==1 ? p : b.corners[cell+1]]
+	let d = b.points[at==2 ? p : b.corners[cell+2]]
+	if b.size==3 { return _turn(a, c, d) }
+	return exact.side(a, c, d, b.points[at==3 ? p : b.corners[cell+3]])
+}
+
+fn _cell(b: _Build, corners: [int]) -> int {
+	if len(b.free)>0 {
+		let cell = pop(b.free)
+		for i in 0..b.size { b.corners[cell+i] = corners[i] }
+		b.state[cell/b.size] = 0
+		return cell
+	}
+	let cell = len(b.corners)
+	for c in corners {
+		push(b.corners, c)
+		push(b.next, -1)
+	}
+	push(b.state, 0)
+	return cell
+}
+
+fn _begin(b: _Build, first: [int]) {
+	let last = b.size-1
+	let root = _cell(b, first)
+	if _with(b, root, 0, first[0])<0 {
+		b.corners[root+last] = first[last-1]
+		b.corners[root+last-1] = first[last]
+	}
+	let made: [int] = []
+	for at in 0..b.size {
+		let corners = b.corners[root..root+b.size]
+		corners[at] = _FAR
+		let i = at==0 ? 1 : 0
+		let j = at<2 ? 2 : 1
+		let kept = corners[i]    // seen from behind the side, the others turn the other way
+		corners[i] = corners[j]
+		corners[j] = kept
+		let cell = _cell(b, corners)
+		b.next[cell+at] = root
+		b.next[root+at] = cell
+		push(made, cell)
+	}
+	_join(b, made, _FAR)
+	b.last = root
+}
+
+value struct _Side {
+	key: long
+	at: int
+}
+
+// Joins new cells, which all have the corner `hub`, at the sides that have it too.
+fn _join(b: _Build, made: [int], hub: int) {
+	let sides: [_Side] = []
+	let n = long(len(b.points)+1)
+	for cell in made {
+		for i in 0..b.size {
+			if b.corners[cell+i]==hub { continue }
+			var low = n
+			var high = long(0)
+			for k in 0..b.size {
+				let c = b.corners[cell+k]
+				if k==i||c==hub { continue }
+				low = min(low, long(c+1))
+				high = max(high, long(c+1))
+			}
+			push(sides, _Side { key: low*n+high, at: cell+i })
+		}
+	}
+	sort_by(sides, (s, t) => s.key<t.key||s.key==t.key&&s.at<t.at)
+	for i in 0..len(sides)/2 {
+		let s = sides[2*i].at
+		let t = sides[2*i+1].at
+		b.next[s] = t-t%b.size
+		b.next[t] = s-s%b.size
+	}
+}
+
+fn _far_corner(b: _Build, cell: int) -> int {
+	for i in 0..b.size {
+		if b.corners[cell+i]==_FAR { return i }
+	}
+	return -1
+}
+
+// Whether p is inside the circle or sphere of a cell; for one behind a side of the hull, whether p sees that side.
+fn _spoils(b: _Build, cell, p: int) -> bool {
+	let far = _far_corner(b, cell)
+	if far<0 { return _within(b, cell, p) }
+	let o = _with(b, cell, far, p)
+	return o>0||o==0&&_within(b, b.next[cell+far], p)
+}
+
+fn _within(b: _Build, cell, p: int) -> bool {
+	let five = b.corners[cell..cell+b.size]
+	push(five, p)
+	let q = map(five, i => b.points[i])
+	var found = 0
+	if b.size==3 {
+		let f = map(q, v => plane.Vec { x: v.x, y: v.y })
+		found = exact.in_circle(f[0], f[1], f[2], f[3])
+	} else { found = exact.in_sphere(q[0], q[1], q[2], q[3], q[4]) }
+	if found!=0 { return found>0 }
+	// As if each point were higher than it is by a tiny number, much larger for each point before it in rank.
+	let order = range(0, b.size+1)
+	sort_by(order, i => b.rank[five[i]])
+	for i in order {
+		let r = filter(range(0, b.size+1), k => k!=i)
+		let o = b.size==3 ? _turn(q[r[0]], q[r[1]], q[r[2]]) : exact.side(q[r[0]], q[r[1]], q[r[2]], q[r[3]])
+		if o!=0 { return (i%2==b.size%2 ? -o : o)>0 }
+	}
+	return false
+}
+
+// A cell that p spoils: the one it is in, or one behind the hull.
+fn _place(b: _Build, p: int) -> int {
+	var cell = b.last
+	let far = _far_corner(b, cell)
+	if far>=0 { cell = b.next[cell+far] }
+	while _far_corner(b, cell)<0 {
+		var way = -1
+		for i in 0..b.size {
+			if _with(b, cell, i, p)<0 {
+				way = i
+				break
+			}
+		}
+		if way<0 { break }
+		cell = b.next[cell+way]
+	}
+	return cell
+}
+
+fn _insert(b: _Build, p: int) {
+	b.round++
+	let gone = [_place(b, p)]
+	b.state[gone[0]/b.size] = 2*b.round+1
+	let rim: [int] = []
+	var i = 0
+	while i<len(gone) {
+		for k in 0..b.size {
+			let other = b.next[gone[i]+k]
+			let at = other/b.size
+			if b.state[at]<2*b.round {
+				b.state[at] = 2*b.round
+				if _spoils(b, other, p) {
+					b.state[at]++
+					push(gone, other)
+				}
+			}
+			if b.state[at]==2*b.round { push(rim, gone[i]+k) }
+		}
+		i++
+	}
+	let made: [int] = []
+	for side in rim {
+		let k = side%b.size
+		let old = side-k
+		let corners = b.corners[old..old+b.size]
+		corners[k] = p
+		let cell = _cell(b, corners)
+		let other = b.next[side]
+		b.next[cell+k] = other
+		for j in 0..b.size {
+			if b.next[other+j]==old&&_same_side(b, other, j, corners, k) { b.next[other+j] = cell }
+		}
+		push(made, cell)
+	}
+	_join(b, made, p)
+	for cell in gone {
+		b.state[cell/b.size] = -1
+		push(b.free, cell)
+	}
+	b.last = made[0]
+}
+
+// Two cells may share more than one side, one of them behind the hull.
+fn _same_side(b: _Build, cell, at: int, corners: [int], k: int) -> bool {
+	for i in 0..b.size {
+		if i!=at&&!any(corners, c => c==b.corners[cell+i]) { return false }
+	}
+	return corners[k]!=b.corners[cell+at]
+}
+
+fn _finished(b: _Build) -> Net {
+	let cells: [[int]] = []    // the corners in order, then the cell
+	for i in 0..len(b.state) {
+		let cell = i*b.size
+		if b.state[i]<0||_far_corner(b, cell)>=0 { continue }
+		let c = b.corners[cell..cell+b.size]
+		var odd = false
+		for m in 0..b.size {
+			for k in 0..b.size-1-m {
+				if c[k]<c[k+1] { continue }
+				let kept = c[k]
+				c[k] = c[k+1]
+				c[k+1] = kept
+				odd = !odd
+			}
+		}
+		if odd {
+			let kept = c[b.size-1]
+			c[b.size-1] = c[b.size-2]
+			c[b.size-2] = kept
+		}
+		push(c, cell)
+		push(cells, c)
+	}
+	sort_by(cells, (c, d) => _less(c, d))
+	let place = array(len(b.state), -1)
+	for i in 0..len(cells) { place[cells[i][b.size]/b.size] = i }
+	let out = Net { size: b.size, points: b.points, corners: [], next: [] }
+	for c in cells {
+		let cell = c[b.size]
+		for i in 0..b.size {
+			push(out.corners, c[i])
+			for k in 0..b.size {
+				if b.corners[cell+k]==c[i] { push(out.next, place[b.next[cell+k]/b.size]) }
+			}
+		}
+	}
+	return out
+}
+
+fn _less(c, d: [int]) -> bool {
+	for i in 0..len(c) {
+		if c[i]!=d[i] { return c[i]<d[i] }
+	}
+	return false
+}
+
+// Where a point is among the cells, such as to mix values that belong to the points.
+struct Place {
+	cell: int            // the cell around it, or the nearest one
+	corners: [int]       // the corners of the cell, or those of the nearest side of the hull
+	weights: [f64]       // how much each corner counts: at least 0, together 1
+	distance: f64        // 0 inside
+}
+
+// Begins at cell `from`, best one near p, such as that of the last search; 0 will do. None if p is not valid.
+fn locate(net: Net, p: space.Vec, from: int) -> Place? {
+	let count = len(net.corners)/net.size
+	if !space.valid(p)||count==0 { return none }
+	var at = from>=0&&from<count ? from : 0
+	while true {
+		var way = -1
+		for i in 0..net.size {
+			if _to(net, at, i, p)<0 {
+				way = i
+				break
+			}
+		}
+		if way<0 {
+			let corners = net.corners[at*net.size..at*net.size+net.size]
+			let parts = map(range(0, net.size), i => max(0.0, _room(net, at, i, p)))
+			let all = sum(parts)
+			return Place { cell: at, corners: corners, weights: map(parts, x => all>0.0 ? x/all : 1.0/f64(net.size)), distance: 0.0 }
+		}
+		if net.next[at*net.size+way]<0 { break }
+		at = net.next[at*net.size+way]
+	}
+	var best = Place { cell: -1, corners: [], weights: [], distance: 0.0 }
+	for i in 0..len(net.next) {
+		if net.next[i]>=0 { continue }
+		let cell = i/net.size
+		let corners = filter(net.corners[cell*net.size..cell*net.size+net.size], c => c!=net.corners[i])
+		let q = map(corners, c => net.points[c])
+		let found = net.size==4 ? space.nearest_on_triangle(space.Triangle { a: q[0], b: q[1], c: q[2] }, p) : space.nearest_on_segment(space.Segment { a: q[0], b: q[1] }, p)
+		let far = math.sqrt(space.squared_distance(found, p))
+		if best.cell>=0&&far>=best.distance { continue }
+		best = Place { cell: cell, corners: corners, weights: _weights(q, found), distance: far }
+	}
+	return best
+}
+
+fn _corner(net: Net, cell, i, at: int, p: space.Vec) -> space.Vec {
+	return i==at ? p : net.points[net.corners[cell*net.size+i]]
+}
+
+fn _to(net: Net, cell, at: int, p: space.Vec) -> int {
+	let a = _corner(net, cell, 0, at, p)
+	let b = _corner(net, cell, 1, at, p)
+	let c = _corner(net, cell, 2, at, p)
+	return net.size==3 ? _turn(a, b, c) : exact.side(a, b, c, _corner(net, cell, 3, at, p))
+}
+
+// The area or volume with p in place of a corner, times a number.
+fn _room(net: Net, cell, at: int, p: space.Vec) -> f64 {
+	let a = _corner(net, cell, 0, at, p)
+	let n = space.cross(_corner(net, cell, 1, at, p)-a, _corner(net, cell, 2, at, p)-a)
+	return net.size==3 ? n.z : space.dot(n, _corner(net, cell, 3, at, p)-a)
+}
+
+// Of a point on a segment or triangle.
+fn _weights(q: [space.Vec], p: space.Vec) -> [f64] {
+	var parts: [f64] = []
+	if len(q)==2 { parts = [math.sqrt(space.squared_distance(p, q[1])), math.sqrt(space.squared_distance(p, q[0]))] } else {
+		let n = space.cross(q[1]-q[0], q[2]-q[0])
+		for i in 0..3 { push(parts, max(0.0, space.dot(n, space.cross(q[(i+1)%3]-p, q[(i+2)%3]-p)))) }
+	}
+	let all = sum(parts)
+	return map(parts, x => all>0.0 ? x/all : 1.0/f64(len(q)))
+}
+
+fn _text(xs: [int]) -> str {
+	return join(map(xs, i => str(i)), " ")
+}
+
+test "triangles" {
+	let points = map([0, 4, 34, 40, 12], i => plane.Vec { x: f64(i%10), y: f64(i/10) })
+	let net = triangles(points)?
+	assert _text(net.corners)=="0 1 4 0 4 3 1 2 4 2 3 4"&&_text(net.next)=="2 1 -1 3 -1 0 3 0 -1 1 2 -1"
+	assert triangles(points[0..2])==none&&triangles([points[0], points[0], points[1]])==none
+	let grid = map(range(0, 49), i => plane.Vec { x: f64(i%7), y: f64(i/7) })
+	assert len(triangles(grid)?.corners)==3*72
+}
+
+test "tetrahedra" {
+	let grid = map(range(0, 27), i => space.vec(f64(i%3), f64(i/3%3), f64(i/9)))
+	let net = tetrahedra(grid)?
+	var six = 0.0
+	for i in 0..len(net.corners)/4 { six += _room(net, i, 0, net.points[net.corners[4*i]]) }
+	assert six==48.0&&tetrahedra(grid[0..9])==none
+	let other = tetrahedra(map(range(0, 27), i => grid[26-i]))?    // the same cells with other numbers
+	assert len(other.corners)==len(net.corners)
+	let found = locate(net, space.vec(0.25, 1.5, 1.75), 0)?
+	let mixed = map(range(0, 4), i => net.points[found.corners[i]]*found.weights[i])
+	assert abs(sum(map(mixed, v => v.x))-0.25)<1e-12&&abs(sum(map(mixed, v => v.z))-1.75)<1e-12
+	let out = locate(net, space.vec(1.5, 1.25, 5.0), 3)?
+	assert out.distance==3.0&&len(out.corners)==3&&all(out.corners, i => net.points[i].z==2.0)
+}
