@@ -445,8 +445,14 @@ class Gen:
         """An index into something of length n, usually in range."""
         e = self.expr(INT, d + 1)
         if self.chance(0.02):
-            return e
+            return self.unknown(e)
         return f"(({e}) % max({n}, 1) + max({n}, 1)) % max({n}, 1)"
+
+    def unknown(self, e):
+        """The compiler refuses an index that is always out of range (FDG0030). Where only constants decide, the value
+        comes from a call, which it does not look into: then the program stops when it runs. Variables stay as they are."""
+        names = set(re.findall(r"[A-Za-z_]\w*", re.sub(r'"(\\.|[^"\\])*"', "", e)))
+        return e if any(v["n"] in names and not v["n"].startswith("C") for s in self.scopes for v in s) else f"g_int({e})"
 
     def divisor(self, e, one):
         return e if self.chance(0.04) else f"({e} | {one})"
@@ -1469,8 +1475,8 @@ class Gen:
         a, w, i, s = self.name("wa"), self.name("w"), self.name("i"), self.name("s")
         k = self.r.randint(1, 9)
         self.emit(f"let {a} = array({k}, {self.r.randint(0, 9)})")
-        x = self.flush(lambda: self.expr(INT, 2))
-        y = self.flush(lambda: self.expr(INT, 2))
+        x = self.unknown(self.flush(lambda: self.expr(INT, 2)))
+        y = self.unknown(self.flush(lambda: self.expr(INT, 2)))
         big = self.pick(["2147483647", "2147483600", "65536", "-2147483647", "46341", "1", "3"])
         e = self.pick([f"{x}+{big}", f"({x})*{big}", f"({x})*({y})+{big}", f"{big}-({x})", f"-(({x})-{big})",
                        f"abs(({x})*{big})", f"int(long({x})*long({big}))", f"({x})*31+({y})", f"(({x})&7)+{big}"])
@@ -1520,7 +1526,7 @@ class Gen:
         elif c == 9:
             # a check of the range, and after it the same value wrapped once more
             self.emit(f"if {w} >= 0 && {w} < {k} {{")
-            self.emit(f"\tprint({a}[unchecked({w}+{self.pick(['2147483647', '1', '-1', '4'])})])")
+            self.emit(f"\tprint({a}[unchecked({w}+{self.pick(['g_int(2147483647)', '1', '-1', '4'])})])")
             self.emit("}")
         else:
             self.emit(f"print(\"abcdef\"[unchecked({w}{low}+1)])")
@@ -4330,12 +4336,13 @@ class Gen:
             else:
                 self.uses.add("vector")
                 a = self.flush(lambda: self.expr(F32, 2))
-                self.emit(f"let mv = vector.translation(vec3({a}, 1.0, -2.0)) * vector.scaling(vec3(2.0))")
-                self.emit(f"let pv = vector.transform_point(mv, vec3(1.0, {a}, 0.5))")
-                self.emit("print($\"{pv.x} {pv.y} {pv.z}\")")
-                self.emit(f"let qv = vector.quat_axis_angle(normalize(vec3(0.0, 1.0, {a})), {a})")
-                self.emit("let rv = vector.rotate(qv, vec3(1.0, 0.0, 0.0))")
-                self.emit("print($\"{rv.x} {rv.y} {rv.z} {length(rv)}\")")
+                mv, pv, qv, rv = (self.name(x) for x in ("mv", "pv", "qv", "rv"))
+                self.emit(f"let {mv} = vector.translation(vec3({a}, 1.0, -2.0)) * vector.scaling(vec3(2.0))")
+                self.emit(f"let {pv} = vector.transform_point({mv}, vec3(1.0, {a}, 0.5))")
+                self.emit(f"print($\"{{{pv}.x}} {{{pv}.y}} {{{pv}.z}}\")")
+                self.emit(f"let {qv} = vector.quat_axis_angle(normalize(vec3(0.0, 1.0, {a})), {a})")
+                self.emit(f"let {rv} = vector.rotate({qv}, vec3(1.0, 0.0, 0.0))")
+                self.emit(f"print($\"{{{rv}.x}} {{{rv}.y}} {{{rv}.z}} {{length({rv})}}\")")
         else:
             self.uses.add("random")
             self.emit(f"random.seed(long({self.r.randint(0, 1000)}))")
@@ -4486,7 +4493,8 @@ class Gen:
         return [f"fn {f['name']}({head}){ret} {{"] + self.lines + ["}"]
 
 
-GENERICS = """enum Bad { TooBig(int), Negative }
+GENERICS = """fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
 fn small(x: int) -> int!Bad {
 	if x < 0 {
 		fail(Negative)

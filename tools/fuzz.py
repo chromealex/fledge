@@ -112,7 +112,7 @@ class Gen:
         self.in_index = True  # an index inside an index is a literal, so this ends
         e = self.expr(INT, d)
         self.in_index = False
-        return e if x < 0.51 else f"({self.expr(LONG, 0) if x > 0.9 else e}) & 3"
+        return f"at({e})" if x < 0.51 else f"({self.expr(LONG, 0) if x > 0.9 else e}) & 3"
 
     def call(self, t, d):
         fs = [f for f in self.funcs if f[2] == t and f[3] * self.mult <= BUDGET - self.cost]
@@ -256,7 +256,7 @@ class Gen:
         if t[0] == "[":
             el = t[1:-1]
             if self.chance(0.3):
-                return f"array({self.r.randrange(4, 7)}, {self.put(el, d)})"
+                return self.repeat(el, d)
             return "[" + ", ".join(self.put(el, d) for _ in range(self.r.randrange(4, 6))) + "]"
         if t[0] == "{":
             k, v = t[1:-1].split(": ", 1)
@@ -267,6 +267,23 @@ class Gen:
         fs = list(self.structs[t])
         self.r.shuffle(fs)  # values are evaluated in the written order
         return t + " { " + ", ".join(f"{f}: {self.put(ft, d)}" for f, ft in fs) + " }"
+
+    def repeat(self, el, d):
+        """An array of one value written once. `array(n, x)` is refused when all places would share x (FDG0032)."""
+        n = self.r.randrange(4, 7)
+        if val(el) in SCALARS + self.plain():
+            return f"array({n}, {self.put(el, d)})"
+        old = self.mult
+        self.mult *= n  # from here on the value is made for each place
+        x = self.r.random()
+        if x < 0.3 and el[0] in "[{" and self.vars(el):
+            e = f"array({n}, copy({self.pick(self.vars(el))}))"
+        elif x < 0.6 and el[0] == "[" and val(el[1:-1]) in SCALARS:
+            e = f"array({n}, [{', '.join(self.put(el[1:-1], d) for _ in range(self.r.randrange(4, 6)))}])"
+        else:
+            e = f"map(range(0, {n}), {self.name('x')} => {self.put(el, d)})"
+        self.mult = old
+        return e
 
     def expr(self, t, d):
         if d <= 0 or self.chance(0.12):
@@ -365,7 +382,7 @@ class Gen:
                 return f"str({e(self.pick(SCALARS))})"
             if k == 4:
                 if self.chance(0.06):
-                    return f"slice({e(STR)}, {self.r.randrange(-1, 3)}, {self.r.randrange(-1, 6)})"
+                    return f"slice({e(STR)}, at({self.r.randrange(-1, 3)}), at({self.r.randrange(-1, 6)}))"
                 return f"slice({e(STR)} + \"....\", {self.r.randrange(3)}, {self.r.randrange(2, 5)})"
             if k == 5:
                 return f"chr({e(INT)}" + ("" if self.chance(0.06) else " & 255") + ")"
@@ -769,7 +786,9 @@ class Gen:
             for f, t in fs:
                 self.line(f"    {f}: {t}")
             self.line("}")
-        self.out += ["fn cut(s: str) -> str {", "    if len(s) > 40 {", "        return slice(s, 0, 40)", "    }", "    return s", "}",
+        # at: a number that the compiler does not know, as it refuses an index that is always out of range (FDG0030)
+        self.out += ["fn at(i: int) -> int {", "    return i", "}",
+                     "fn cut(s: str) -> str {", "    if len(s) > 40 {", "        return slice(s, 0, 40)", "    }", "    return s", "}",
                      "fn tick(a: [int]) -> int {", "    if len(a) < 24 {", "        push(a, len(a))", "    }", "    a[0] = (a[0] & 1023) + 1", "    return a[0]", "}"]
         for _ in range(self.r.randrange(1, 6)):
             ps = [self.type() for _ in range(self.r.randrange(0, 9 if self.chance(0.2) else 4))]
