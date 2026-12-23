@@ -34,6 +34,7 @@ extern fn _nb_result(c: ptr) -> ptr = "fdg_postgres_get_result"
 extern fn _nb_connect(info: str) -> ptr = "fdg_postgres_connect"
 extern fn _nb_reset(c: ptr) = "fdg_postgres_reset"
 extern fn _late(c: ptr) -> bool = "fdg_postgres_late"
+extern fn _unnamed(c: ptr) -> bool = "fdg_postgres_unnamed"
 extern fn _null() -> ptr = "fdg_postgres_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_postgres_is_null"
 extern fn _params(n: long) -> ptr = "fdg_postgres_params"
@@ -114,6 +115,7 @@ fn _ready(db: Db, i: int) -> ! {
 	_allow(db.url)
 	if _can_wait() { c = _nb_connect(db.url) } else { c = PQconnectdb(db.url) }
 	if _late(c) { fail("postgres: the server did not answer within connect_timeout") }
+	if _unnamed(c) { fail("postgres: the name of the server was not found within connect_timeout") }
 	if _is_null(c) { fail("postgres: out of memory") }
 	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))

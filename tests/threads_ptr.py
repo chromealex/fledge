@@ -184,7 +184,8 @@ STAYS = {"fdg_js_callback", "fdg_js_then", "fdg_js_frames", "fdg_js_later", "fdg
 THREADS = {"src/runtime.c": {"tn_worker": "parallel for", "tn_task_thread": "spawn", "tn_helper": "", "tn_helper_win": "", "tn_thread_start": "", "f": ""},
            "std/http.c": {"h_work": "http handler", "nc_run": "", "f": ""}, "std/websocket.c": {"w_connection": "websocket handler", "w_accepting": "", "nc_run": "", "f": ""},
            "std/jobs.c": {"j_loop": "timer", "j_loop_win": "timer"}, "std/process.c": {"p_writer": "", "p_reader": ""},
-           "std/lib/pngsmall.c": {"fdg_small_work": ""}}  # compresses rows of pixels, which the caller holds while it waits
+           "std/lib/pngsmall.c": {"fdg_small_work": ""},  # compresses rows of pixels, which the caller holds while it waits
+           "std/postgres.c": {"pa_look_thread": ""}}  # looks up names of servers: copies of C texts, no value of the program
 
 
 def entries():
