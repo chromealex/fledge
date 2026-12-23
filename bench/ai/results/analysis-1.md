@@ -66,7 +66,7 @@ From the nine Fledge answers (helpers they wrote, and constructs used instead of
 | a digit test, written as a function each time | 3 of 9 answers | `str.isdigit`, `unicode.IsDigit` |
 | splitting on whitespace by hand (a loop over bytes, or `replace` tabs then `split(" ")` and drop empty parts) | 3 | `s.split()`, `strings.Fields` |
 | repeating a string: a loop of `s = s + " "`, or `join(array(n+1, ""), c)` | 2 | `" " * n`, `strings.Repeat` |
-| zero padding and money formatting by hand (`two_digits`, `fmt_money`) | 2 | `f"{x:02d}"`, `fmt.Sprintf("%02d")` |
+| zero padding and fixed decimals by hand (`two_digits` and the like) | 2 | `f"{x:02d}"`, `fmt.Sprintf("%02d")` |
 | sets as `{str: bool}` with a string key such as `$"{a} {b}"`, and an O(n²) scan instead of a heap | toposort | `set`, `heapq`; Go writes the same loops, which is why Go is as long |
 | a type on every empty literal (`let out: [str] = []`), up to 7 in one program | 6 of 9 | none / `var out []string` |
 | a nested array pushed through a temporary (`let row = adj[i]` then `push(row, x)`) | toposort | `adj[i].append(x)` |
