@@ -440,6 +440,34 @@ def slips(text, r):
     return SLIPS + "\n".join(done)
 
 
+def spots(text, r):
+    """The same program that also deletes the arrays and maps around the nodes by hand, empty ones and full ones.
+    No statement of Gen.stmt keeps a second reference to a whole array or map, so none is used after its delete."""
+    lists = [x for x in ("xs", "ys") if f"\t{x}: [Node]" in text]
+    maps = ["m"] if "\tm: {int: Node}" in text else []
+
+    def step(k):
+        c = [[f"let {k} = [i, i+1]", f"push({k}, i+2)", f"mix(w, {k}[2])", f"delete {k}"],
+             [f"let {k} = {{i: \"a\", i+1: \"b\"}}", f"see_text(w, {k}[i+1])", f"delete {k}"]]
+        for x in lists:
+            y = r.choice(lists)
+            c += [[f"let {k} = w.{x}", f"w.{x} = []", f"delete {k}"]]
+            c += [[f"let {k} = w.{x}", f"w.{x} = []", f"while len({k})>0 {{", f"\tpush(w.{y}, pop({k}))", "}", f"delete {k}"]] * 2
+        for m in maps:
+            c += [[f"let {k} = w.{m}", f"w.{m} = {{}}", f"delete {k}"]] * 2
+        return r.choice(c)
+
+    done, n = [], 0
+    for l in text.split("\n"):
+        if l.strip() == "print(digest(w))":
+            ind = l[:len(l) - len(l.lstrip("\t"))]
+            for _ in range(r.randrange(1, 4)):
+                n += 1
+                done += [ind + x for x in step(f"gone{n}")]
+        done.append(l)
+    return "\n".join(done)
+
+
 def out(cmd, limit=60, env=None):
     try:
         p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
@@ -453,6 +481,8 @@ def one(a, seed):
     src = Gen(seed).program(a.rounds)
     if a.slips:
         src = slips(src, random.Random(seed))
+    if a.spots:
+        src = spots(src, random.Random(seed + 1))
     b = f"{a.out}/m{seed}"
     with open(b + ".fdg", "w") as f:
         f.write(src)
@@ -496,6 +526,7 @@ def main():
     p.add_argument("--out", default="/tmp/movefuzz")
     p.add_argument("--release", action="store_true")
     p.add_argument("--asan", action="store_true", help="also release")
+    p.add_argument("--spots", action="store_true", help="also delete arrays and maps of nodes by hand")
     p.add_argument("--slips", action="store_true", help="also a list whose items the program deletes by hand")
     a = p.parse_args()
     a.fledge = os.path.abspath(a.fledge)
