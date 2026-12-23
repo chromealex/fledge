@@ -30,7 +30,7 @@ test, with `"not_run"`, the number of tests after it. A full stack is another er
 - variables, parameters and fields have their Fledge names (one that C reserves gets a `_`: `int_`);
   temporaries of the generated C are hidden; functions are `f_NAME`;
 - types say what is inside: `A_i` is an `[int]`, `M_zi` a `{str: int}`, `En3` an enum or `T?`, `tn_bool` a bool;
-  a `T?` of a str, array, map or struct has the type of the T, and `none` is a null pointer.
+  a `T?` of a str, array, map or struct has the type of the T, and `none` is a null pointer, which lldb prints as NULL.
 
 `fledge build --release -g FILE` is optimised as `--release`, with the same information: lines can jump
 and some variables show as optimised out. `--emit-c C` keeps the C of either. On macOS the debug information

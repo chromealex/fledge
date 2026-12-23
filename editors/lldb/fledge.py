@@ -7,7 +7,7 @@ array as its items, a map as its entries, an enum or `T?` as its variant and val
 
 The C of a debug build names what is inside each array, map and enum in the name of its type (see `code` in
 src/debuginfo.rs): `A_i` is an [int], `M_zi` a {str: int}, `En3` enum number 3 behind a pointer.
-A `T?` of a str, array, map or struct has the type of the T: the T itself, or null, shown as none.
+A `T?` of a str, array, map or struct has the type of the T: the T itself, or null (lldb writes NULL, `fledge dap` none).
 """
 
 import lldb

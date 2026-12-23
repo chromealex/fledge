@@ -100,7 +100,7 @@ if not release:
     expect(v, r"found = some\(1\)$")
     expect(v, r"missing = none$")
     expect(v, r'word = "yes"$')
-    expect(v, r"gone = none$")
+    expect(v, r"gone = (none|NULL)$")
     expect(v, r"c = Green$")
     expect(v, r"s = Rect\(2, 3\)")
     # temporaries of the generated C are hidden

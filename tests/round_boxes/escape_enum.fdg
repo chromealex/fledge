@@ -1,0 +1,57 @@
+// as escape.fdg, with an enum of the program, which compiled code keeps in a box (a `T?` has none)
+enum Link { At(Entry), End }
+
+struct Entry {
+	x: int
+	next: Link
+}
+
+struct Job {
+	head: Link
+	eval: fn(int) -> int
+}
+
+fn up(i: int) -> int { return i+1 }
+
+fn wrap(e: Entry) -> Link { return At(e) }
+
+fn pass(e: Link, n: int) -> Link {
+	if n==0 { return e }
+	return pass(e, n-1)
+}
+
+fn publish(j: Job, e: Link) {
+	let v = pass(e, 2)
+	j.head = v
+}
+
+fn fresh(e: Entry) -> Link { return At(e) }
+
+fn payload(e: Link) -> Entry {
+	match e {
+		At(x) => return x
+		End => exit(1)
+	}
+}
+
+fn step(j: Job, i: int) {
+	let scratch = array(4096, i)
+	if i>0 {
+		let old = payload(j.head)
+		assert payload(fresh(old)).x==i
+	}
+	let e = Entry { x: j.eval(scratch[0]), next: j.head }
+	publish(j, wrap(e))
+}
+
+fn collect(n: int) -> int {
+	let j = Job { head: End, eval: up }
+	for i in 0..n {
+		step(j, i)
+	}
+	return payload(j.head).x
+}
+
+fn main() {
+	assert collect(2000)==2000
+}

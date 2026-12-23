@@ -47,7 +47,7 @@ for src in "$round_boxes"/*.fdg; do
     "$fledge" build --release --emit-c "$name.c" "$src" -o "$name" > /dev/null || { fail "build $name"; continue; }
     "./$name" || fail "run $name"
     case "$name" in
-        cycles|escape|pressure)
+        cycles|escape|escape_enum|pressure)
             grep -Fq 'tn_release(round_mark)' "$name.c" || fail "no round cleanup in $name"
             grep -Fq 'tn_alloc_in(tn_sides, sizeof(S_Entry))' "$name.c" || fail "lost record in $name"
             ;;
@@ -55,7 +55,9 @@ for src in "$round_boxes"/*.fdg; do
             grep -Fq 'tn_release(round_mark)' "$name.c" && fail "unexpected round cleanup in $name"
             ;;
     esac
-    if [ "$name" = escape ]; then
+    # a `T?` of a struct is the struct itself: no box is made at all
+    [ "$name" = escape ] && grep -Eq 'alloc(_in)?\([^;]*sizeof\(V' "$name.c" && fail "a box in $name"
+    if [ "$name" = escape_enum ]; then
         grep -A1 ' f_wrap(.*) {$' "$name.c" | grep -Fq 'tn_alloc_in(tn_sides, sizeof(V' || fail "lost returned box"
         grep -A1 ' f_fresh(.*) {$' "$name.c" | grep -Fq 'tn_alloc(sizeof(V' || fail "retained a temporary box"
     fi

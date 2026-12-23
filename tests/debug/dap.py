@@ -124,7 +124,7 @@ else:
     for k, v in want.items():
         if k not in vs or vs[k]["value"] != v:
             fail("variable %s is %s, not %s" % (k, vs.get(k, {}).get("value"), v))
-    for k, v in {"greeting": '"hello"', "found": "some(1)", "missing": "none", "s": "Rect(2, 3)", "nums": "len=3"}.items():
+    for k, v in {"greeting": '"hello"', "found": "some(1)", "word": '"yes"', "gone": "none", "missing": "none", "s": "Rect(2, 3)", "nums": "len=3"}.items():
         if k not in vs or v not in vs[k]["value"]:
             fail("variable %s is %s, should show %s" % (k, vs.get(k, {}).get("value"), v))
     if any(n.startswith("t") and n[1:].isdigit() for n in vs):
