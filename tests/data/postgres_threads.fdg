@@ -4,6 +4,7 @@
 use postgres
 use http
 use time
+use process
 
 fn answer(db: postgres.Db, r: http.Request) -> http.Response {
 	let k = long(http.query(r, "k"))
@@ -47,8 +48,26 @@ fn client(port: int, from: int) -> long {
 
 // A request that waits for the server: on one thread of http.serve the others go on meanwhile (std/postgres.c waits
 // without the thread there), also for a connection of a pool smaller than the requests.
-fn slow(db: postgres.Db, silent: int, r: http.Request) -> http.Response {
+fn slow(db: postgres.Db, silent: int, named: str, r: http.Request) -> http.Response {
 	if r.path=="/fast" { return http.text(200, "fast") }
+	// the name of the server is looked up as slowly as FLEDGE_TEST_DNS_DELAY_MS says (tests/data.sh)
+	if r.path=="/named" {
+		if let n = postgres.open_pool(named, 1) {
+			var got = ""
+			if let rs = postgres.rows(n, "select 1", []) { got = str(postgres.as_int(rs[0][0])) } else e { got = e }
+			postgres.close(n)
+			return http.text(200, got)
+		} else e {
+			return http.text(500, e)
+		}
+	}
+	if r.path=="/unnamed" { // the lookup takes longer than connect_timeout
+		if let _ = postgres.open_pool($"host=localhost port={silent} user=u dbname=x connect_timeout=2", 1) {
+			return http.text(200, "connected")
+		} else e {
+			return http.text(503, e)
+		}
+	}
 	if r.path=="/down" { // a server that takes the connection and says nothing: the request waits for it alone
 		if let _ = postgres.open_pool($"postgres://u@127.0.0.1:{silent}/x?connect_timeout=2", 1) {
 			return http.text(200, "connected")
@@ -76,13 +95,33 @@ fn get_down(port: int) -> int {
 
 fn quiet(r: http.Request) -> http.Response = http.text(200, "")
 
+fn get_ms(port: int, path: str) -> long {
+	let t0 = time.monotonic()
+	if let a = http.get($"http://127.0.0.1:{port}{path}") {
+		let ms = (time.monotonic()-t0)/1000000
+		if path=="/named"&&a.body=="1" { return ms }
+		if path=="/unnamed"&&a.status==503&&contains(a.body, "name of the server") { return ms }
+		print($"{path}: {a.status} {a.body}")
+	}
+	return -1
+}
+
+// the port of the test server, from its url: host=... port=N ...
+fn port_of(url: str) -> str {
+	for w in split(url, " ") {
+		if starts_with(w, "port=") { return slice(w, 5, len(w)) }
+	}
+	return "5432"
+}
+
 fn check_one_thread(url: str) -> bool! {
 	let db = postgres.open_pool(url, 4)?
 	let o = http.options()
 	o.threads = 1
 	// what postgres sends first is no HTTP request: this server waits for the rest of it, and says nothing
 	let silent = http.start(0, quiet)?
-	let s = http.start_with(0, o, r => slow(db, silent.port, r))?
+	let named = $"host=localhost port={port_of(url)} user=fledge dbname=postgres connect_timeout=10"
+	let s = http.start_with(0, o, r => slow(db, silent.port, named, r))?
 	// the same answers as on many threads
 	let tasks: [task[long]] = []
 	for t in 0..8 {
@@ -120,6 +159,16 @@ fn check_one_thread(url: str) -> bool! {
 	for t in downs {
 		down += wait(t)
 	}
+	// names looked up slowly, by a thread of their own: meanwhile the thread of the handlers answers
+	let delay = long(process.env("FLEDGE_TEST_DNS_DELAY_MS")??"0")
+	let a = spawn get_ms(s.port, "/named")
+	let b = spawn get_ms(s.port, "/unnamed")
+	time.sleep(300)
+	let t1 = time.monotonic()
+	let fast2 = http.get($"http://127.0.0.1:{s.port}/fast")?.body
+	let fast2_ms = (time.monotonic()-t1)/1000000
+	let named_ms = wait(a)
+	let unnamed_ms = wait(b)
 	http.stop(silent)
 	http.stop(s)
 	postgres.close(db)
@@ -129,6 +178,10 @@ fn check_one_thread(url: str) -> bool! {
 	}
 	if fast!="fast"||fast_ms>1000||down!=3 {
 		print($"a request in {fast_ms} ms while 3 connected; {down} of 3 gave up")
+		return false
+	}
+	if delay<1000||fast2!="fast"||fast2_ms>1000||named_ms<delay-100||unnamed_ms<1900||unnamed_ms>=delay {
+		print($"DNS of {delay} ms: a request in {fast2_ms} ms meanwhile, a name found in {named_ms} ms, one given up in {unnamed_ms} ms")
 		return false
 	}
 	return total==want

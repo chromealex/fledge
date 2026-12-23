@@ -5,10 +5,14 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <netdb.h>
 #include <pthread.h>
+#include <sys/socket.h>
 #ifndef RTLD_DEFAULT
 #define RTLD_DEFAULT ((void *)0) // glibc defines it only with _GNU_SOURCE
 #endif
@@ -621,12 +625,16 @@ static struct {
     int (*connect_poll)(void *), (*reset_start)(void *), (*reset_poll)(void *), (*status_of)(const void *);
     void *(*conninfo)(void *);
     void (*conninfo_free)(void *);
+    void *(*conninfo_parse)(const char *, char **);
+    void *(*connect_start_params)(const char *const *, const char *const *, int);
+    void (*freemem)(void *);
 } pa;
 static int pa_looked, pa_all;
 static int pa_find(void) {
     if (!__atomic_load_n(&pa_looked, __ATOMIC_ACQUIRE)) {
         static const char *const names[] = {"PQsetnonblocking", "PQsocket", "PQconsumeInput", "PQisBusy", "PQsendQuery",
-            "PQsendPrepare", "PQconnectStart", "PQconnectPoll", "PQresetStart", "PQresetPoll", "PQstatus", "PQconninfo", "PQconninfoFree"};
+            "PQsendPrepare", "PQconnectStart", "PQconnectPoll", "PQresetStart", "PQresetPoll", "PQstatus", "PQconninfo", "PQconninfoFree",
+            "PQconninfoParse", "PQconnectStartParams", "PQfreemem"};
         void **f = (void **)&pa;
         int all = pq_find() && pq.flush;
         for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = pg_fn(names[i])) != NULL;
@@ -700,8 +708,280 @@ static int pa_connecting(void *c, int (*poll_)(void *)) {
     return 1;
 }
 
+// ---- the address of the server, found without the thread ----
+// libpq looks up the name of the server (getaddrinfo) inside PQconnectStart, which holds the thread of the event loop
+// as long as DNS takes. So a connection made in a coroutine looks the names up first in a thread of its own, sleeping
+// meanwhile (at most connect_timeout), and gives libpq each address as hostaddr, with host as it was (for TLS and
+// passwords): host=a,a hostaddr=10.0.0.1,10.0.0.2. A name that is not found is left to libpq, which then says why. Not
+// looked up: socket folders, addresses in numbers, a hostaddr or service that the info already has.
+typedef struct { char *keyword, *envvar, *compiled, *val, *label, *dispchar; int dispsize; } pa_opt;
+typedef struct pa_look {
+    int refs, done;      // under pg_lock: 2 at first (the thread and the waiter), freed by the last
+    tn_sleeper *who;     // who sleeps on it, woken under pg_lock
+    int n;               // names
+    char **name, **addr; // addr[i]: "a1,a2" for name i, or NULL: not found
+} pa_look;
+static void pa_look_free(pa_look *l) {
+    for (int i = 0; i < l->n; i++) free(l->name[i]), free(l->addr[i]);
+    free(l->name), free(l->addr), free(l);
+}
+#ifdef _WIN32
+// from ws2_32.dll when first used: a program that only uses postgres does not link it
+static int(WSAAPI *pa_gai)(const char *, const char *, const struct addrinfo *, struct addrinfo **);
+static void(WSAAPI *pa_fai)(struct addrinfo *);
+static int(WSAAPI *pa_gni)(const struct sockaddr *, socklen_t, char *, DWORD, char *, DWORD, int);
+static int pa_ws(void) {
+    static int ok = -1;
+    if (ok < 0) {
+        HMODULE m = LoadLibraryA("ws2_32.dll");
+        WSADATA d;
+        int(WSAAPI * start)(WORD, LPWSADATA) = m ? (void *)GetProcAddress(m, "WSAStartup") : 0;
+        *(void **)&pa_gai = m ? (void *)GetProcAddress(m, "getaddrinfo") : 0;
+        *(void **)&pa_fai = m ? (void *)GetProcAddress(m, "freeaddrinfo") : 0;
+        *(void **)&pa_gni = m ? (void *)GetProcAddress(m, "getnameinfo") : 0;
+        ok = start && pa_gai && pa_fai && pa_gni && start(MAKEWORD(2, 2), &d) == 0;
+    }
+    return ok;
+}
+#else
+#define pa_gai getaddrinfo
+#define pa_fai freeaddrinfo
+#define pa_gni getnameinfo
+static int pa_ws(void) { return 1; }
+#endif
+// the addresses of name as text, joined with ','; NULL if not found
+static char *pa_addrs(const char *name) {
+    struct addrinfo hints = {0}, *ai = 0;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (!pa_ws() || pa_gai(name, NULL, &hints, &ai) != 0) return NULL;
+    size_t len = 0, cap = 64;
+    char *out = malloc(cap);
+    for (struct addrinfo *a = ai; a && out; a = a->ai_next) {
+        char t[64];
+        if (pa_gni(a->ai_addr, (socklen_t)a->ai_addrlen, t, sizeof t, NULL, 0, NI_NUMERICHOST) != 0) continue;
+        size_t k = strlen(t);
+        if (len + k + 2 > cap) {
+            char *more = realloc(out, cap = (len + k + 2) * 2);
+            if (!more) { free(out); out = NULL; break; }
+            out = more;
+        }
+        if (len) out[len++] = ',';
+        memcpy(out + len, t, k + 1);
+        len += k;
+    }
+    pa_fai(ai);
+    if (out && !len) { free(out); out = NULL; }
+    return out;
+}
+static void pa_look_run(pa_look *l) {
+    const char *slow = getenv("FLEDGE_TEST_DNS_DELAY_MS"); // tests/data/postgres_threads.fdg: DNS that takes this long
+    if (slow && atoi(slow) > 0) {
+#ifdef _WIN32
+        Sleep((DWORD)atoi(slow));
+#else
+        struct timespec t = {atoi(slow) / 1000, (long)(atoi(slow) % 1000) * 1000000};
+        nanosleep(&t, NULL);
+#endif
+    }
+    for (int i = 0; i < l->n; i++) l->addr[i] = pa_addrs(l->name[i]);
+    pg_lock();
+    l->done = 1;
+    if (l->who) tn_sleeper_wake(l->who);
+    int last = --l->refs == 0;
+    pg_unlock();
+    if (last) pa_look_free(l);
+}
+#ifdef _WIN32
+static DWORD WINAPI pa_look_thread(void *a) { pa_look_run(a); return 0; }
+static int pa_look_start(pa_look *l) {
+    HANDLE h = CreateThread(NULL, 256 << 10, pa_look_thread, l, 0, NULL);
+    if (h) CloseHandle(h);
+    return h != NULL;
+}
+#else
+static void *pa_look_thread(void *a) { pa_look_run(a); return NULL; }
+static int pa_look_start(pa_look *l) {
+    pthread_t t;
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&at, 256 << 10);
+    int r = pthread_create(&t, &at, pa_look_thread, l);
+    pthread_attr_destroy(&at);
+    return r == 0;
+}
+#endif
+// a part of a list of libpq ("a,b,c"): its i-th entry as a new text, or the only one for all
+static char *pa_part(const char *list, int i) {
+    int k = 0;
+    const char *p = list;
+    for (; k < i && (p = strchr(p, ',')); k++) p++;
+    if (k < i || !p) {
+        if (!strchr(list, ',')) p = list; // one for all, as libpq does with one port
+        else return NULL;
+    }
+    size_t n = strcspn(p, ",");
+    char *t = malloc(n + 1);
+    if (t) memcpy(t, p, n), t[n] = 0;
+    return t;
+}
+static int pa_count(const char *list) {
+    int n = 1;
+    for (const char *p = list; (p = strchr(p, ',')); p++) n++;
+    return n;
+}
+// whether libpq would look name up: not empty, not a socket folder, not an address in numbers
+static int pa_named(const char *name) {
+    if (!*name || name[0] == '/' || name[0] == '@') return 0;
+#ifdef _WIN32
+    if (name[0] && name[1] == ':') return 0; // C:\folder
+#endif
+    if (strchr(name, ':')) return 0; // IPv6; a name has no ':'
+    for (const char *p = name; *p; p++)
+        if ((*p < '0' || *p > '9') && *p != '.') return 1;
+    return 0; // IPv4
+}
+int64_t tn_monotonic(void);
+static int64_t pa_timeout_of(pa_opt *o) {
+    for (; o && o->keyword; o++)
+        if (!strcmp(o->keyword, "connect_timeout") && o->val && atoi(o->val) > 0) return (atoi(o->val) < 2 ? 2 : atoi(o->val)) * 1000LL;
+    return -1;
+}
+static char *pa_join(char *a, const char *b) { // a + "," + b, a freed
+    size_t n = a ? strlen(a) : 0, k = strlen(b);
+    char *t = realloc(a, n + k + 2);
+    if (!t) { free(a); return NULL; }
+    if (n) t[n++] = ',';
+    memcpy(t + n, b, k + 1);
+    return t;
+}
+// PQconnectStart(info), with the names of the servers looked up first in a thread of its own; (void *)2 when that took
+// longer than connect_timeout
+static void *pa_start(const char *info) {
+    char *err = NULL;
+    pa_opt *all = pa.conninfo_parse(info, &err), *host = 0, *port = 0;
+    if (err) pa.freemem(err);
+    if (!all) return pa.connect_start(info); // libpq says what is wrong with it
+    const char *hosts = NULL;
+    int other = 0; // hostaddr or service: left to libpq
+    for (pa_opt *o = all; o->keyword; o++) {
+        if (!strcmp(o->keyword, "host")) host = o;
+        else if (!strcmp(o->keyword, "port")) port = o;
+        else if ((!strcmp(o->keyword, "hostaddr") || !strcmp(o->keyword, "service")) && o->val && *o->val) other = 1;
+    }
+    hosts = host && host->val && *host->val ? host->val : getenv("PGHOST");
+    const char *ports = port && port->val && *port->val ? port->val : getenv("PGPORT");
+    pa_look *l = NULL;
+    int n = hosts && !other ? pa_count(hosts) : 0, named = 0;
+    if (n) {
+        l = calloc(1, sizeof *l);
+        if (l) l->name = calloc(n, sizeof *l->name), l->addr = calloc(n, sizeof *l->addr), l->n = n, l->refs = 2;
+        for (int i = 0; l && l->name && l->addr && i < n; i++) {
+            char *h = pa_part(hosts, i);
+            if (h && pa_named(h)) named = 1;
+            l->name[i] = h;
+        }
+    }
+    if (!named || !l || !l->name || !l->addr) { // nothing to look up
+        if (l) l->n = l->name && l->addr ? n : 0, pa_look_free(l);
+        pa.conninfo_free(all);
+        return pa.connect_start(info);
+    }
+    for (int i = 0; i < n; i++) // the names alone, that are looked up
+        if (l->name[i] && !pa_named(l->name[i])) free(l->name[i]), l->name[i] = NULL;
+    // the thread looks up l->name[i] that are set; it skips NULL ones
+    int64_t ms = pa_timeout_of(all), end = ms < 0 ? 0 : tn_monotonic() + ms * 1000000;
+    int done = 0;
+    if (pa_look_start(l)) {
+        pg_lock();
+        while (!l->done) {
+            int64_t left = ms < 0 ? -1 : (end - tn_monotonic()) / 1000000;
+            if (ms >= 0 && left <= 0) break;
+            tn_sleeper *s = tn_sleeper_me();
+            if (!s) { // not in a coroutine after all: wait here
+                pg_unlock();
+#ifdef _WIN32
+                Sleep(1);
+#else
+                struct timespec t = {0, 1000000};
+                nanosleep(&t, NULL);
+#endif
+                pg_lock();
+                continue;
+            }
+            l->who = s;
+            pg_unlock();
+            tn_sleeper_sleep(s, left);
+            pg_lock();
+            l->who = NULL;
+        }
+        done = l->done;
+        int last = --l->refs == 0;
+        pg_unlock();
+        if (!done) {
+            if (last) pa_look_free(l);
+            pa.conninfo_free(all);
+            return (void *)2;
+        }
+    } else { // no thread: as libpq would
+        for (int i = 0; i < n; i++) if (l->name[i]) l->addr[i] = pa_addrs(l->name[i]);
+        l->refs = 0;
+    }
+    // host, hostaddr and port again: one entry for each address of a name
+    char *h2 = NULL, *a2 = NULL, *p2 = NULL;
+    int bad = 0;
+    for (int i = 0; i < n && !bad; i++) {
+        char *h = pa_part(hosts, i), *p = ports ? pa_part(ports, i) : NULL;
+        const char *addrs = l->addr[i];
+        if (!h || (ports && !p)) bad = 1;
+        else if (l->name[i] && !addrs) bad = 2; // not found: libpq looks again and says so
+        else if (!addrs) { // as it was
+            h2 = pa_join(h2, h), a2 = pa_join(a2, ""), p2 = pa_join(p2, p ? p : "");
+        } else {
+            for (const char *x = addrs; x;) {
+                size_t k = strcspn(x, ",");
+                char one[64];
+                if (k >= sizeof one) { bad = 1; break; }
+                memcpy(one, x, k), one[k] = 0;
+                h2 = pa_join(h2, h), a2 = pa_join(a2, one), p2 = pa_join(p2, p ? p : "");
+                x = x[k] ? x + k + 1 : NULL;
+            }
+        }
+        if (!h2 || !a2 || !p2) bad = 1;
+        free(h), free(p);
+    }
+    pa_look_free(l); // both are done with it
+    void *c;
+    if (bad) {
+        c = pa.connect_start(info);
+    } else {
+        int k = 0;
+        for (pa_opt *o = all; o->keyword; o++) k++;
+        const char **kw = calloc(k + 4, sizeof *kw), **val = calloc(k + 4, sizeof *val);
+        int j = 0;
+        for (pa_opt *o = all; kw && val && o->keyword; o++) {
+            if (!strcmp(o->keyword, "host") || !strcmp(o->keyword, "hostaddr") || !strcmp(o->keyword, "port")) continue;
+            if (o->val) kw[j] = o->keyword, val[j++] = o->val;
+        }
+        if (kw && val) {
+            kw[j] = "host", val[j++] = h2;
+            kw[j] = "hostaddr", val[j++] = a2;
+            kw[j] = "port", val[j++] = p2;
+            c = pa.connect_start_params(kw, val, 0);
+        } else {
+            c = pa.connect_start(info);
+        }
+        free(kw), free(val);
+    }
+    free(h2), free(a2), free(p2);
+    pa.conninfo_free(all);
+    return c;
+}
+
 void *fdg_postgres_connect(const char *info) {
-    void *c = pa.connect_start(info);
+    void *c = pa_start(info);
+    if (c == (void *)2) return c; // see fdg_postgres_unnamed
     if (c && pa.status_of(c) != 1 && !pa_connecting(c, pa.connect_poll)) { // not CONNECTION_BAD; then the time ran out
         void (*finish)(void *) = 0;
         *(void **)&finish = pg_fn("PQfinish");
@@ -713,8 +993,9 @@ void *fdg_postgres_connect(const char *info) {
 void fdg_postgres_reset(void *c) {
     if (pa.reset_start(c)) pa_connecting(c, pa.reset_poll); // the time ran out: not CONNECTION_OK, so it fails
 }
-// whether fdg_postgres_connect gave up after connect_timeout
+// whether fdg_postgres_connect gave up after connect_timeout: waiting for the server, or for the lookup of its name
 _Bool fdg_postgres_late(void *c) { return c == (void *)1; }
+_Bool fdg_postgres_unnamed(void *c) { return c == (void *)2; }
 // PQexec, PQexecPrepared and PQprepare that wait without the thread; only where fdg_postgres_can_wait.
 void *fdg_postgres_exec(void *c, const char *sql) {
     pa.nonblocking(c, 1);
