@@ -21,9 +21,9 @@ pub const MARK: i64 = 16;
 pub const DELAY: i64 = 1000;
 
 /// Sets `Struct::del` and `Prog::deleted`. After checking and before `values::decide`, which makes room for the mark.
-pub fn mark(p: &mut Prog, frees: bool) {
+pub fn mark(p: &mut Prog, frees: Option<fn(&mut Prog) -> Vec<usize>>) {
     let mut found = vec![];
-    if frees && std::env::var_os("FLEDGE_TEST_NO_LINEAR").is_none() {
+    if let Some(insert) = frees.filter(|_| std::env::var_os("FLEDGE_TEST_NO_LINEAR").is_none()) {
         for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
             block(&f.body, &mut found);
         }
@@ -33,7 +33,7 @@ pub fn mark(p: &mut Prog, frees: bool) {
             }
         }
         let by_hand: Vec<bool> = p.structs.iter().map(|s| s.del).collect();
-        for t in crate::linear::insert(p) {
+        for t in insert(p) {
             p.structs[t].own = !by_hand[t];
         }
     }
