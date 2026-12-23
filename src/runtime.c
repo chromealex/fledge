@@ -1566,26 +1566,26 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
         tn_text_made(record);
         return p;
     }
-    // In a loan only a spare chunk of up to 1 MB with room for n: what a loop in the same part gave back. The other
-    // spare chunks of this thread may be large ones.
+    // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
+    // by 256 KB, and from 16 MB on by 1 MB: most loans keep a few hundred KB, and what is left of their last
+    // chunk is lost while they live (binary trees built in parallel took twice their size)
+    size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
+    int large = !tn_loaning && now >= (1 << 20), few = tn_loaning && now < (1 << 20);
+    if (few) {
+        int chunks = 0;
+        for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
+        few = chunks < 64;
+    }
+    size_t size = large ? (size_t)32 << 20 : few ? TN_LOAN_FIRST * 4 : (size_t)1 << 20;
+    // In a loan only a spare chunk with room for n that is no larger than the one it would get anew: what a loop in the
+    // same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
     tn_chunk **at = &tn_spare;
     if (tn_loaning)
-        while (*at && ((*at)->end - (char *)*at > (1 << 20) || (*at)->end - (char *)(*at + 1) < n)) at = &(*at)->before;
+        while (*at && ((size_t)((*at)->end - (char *)*at) > size || (*at)->end - (char *)(*at + 1) < n)) at = &(*at)->before;
     tn_chunk *c = *at;
     if (c) *at = c->before;
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
     else {
-        // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
-        // by 256 KB, and from 16 MB on by 1 MB: most loans keep a few hundred KB, and what is left of their last
-        // chunk is lost while they live (binary trees built in parallel took twice their size)
-        size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
-        int large = !tn_loaning && now >= (1 << 20), few = tn_loaning && now < (1 << 20);
-        if (few) {
-            int chunks = 0;
-            for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
-            few = chunks < 64;
-        }
-        size_t size = large ? (size_t)32 << 20 : few ? TN_LOAN_FIRST * 4 : (size_t)1 << 20;
         int k = size == (size_t)1 << 20 ? 0 : size == TN_LOAN_FIRST * 4 ? 1 : -1;
         if ((!tn_now_chunk || tn_loaning) && k >= 0 && (c = tn_gspare_take(k))) goto got;
         c = large ? tn_big(size) : malloc(size);
