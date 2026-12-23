@@ -16,7 +16,6 @@ extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
 extern fn msg_obj(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
 extern fn msg_regs_out(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: ptr) = "fdg_objc_msg_regs"
 extern fn msg_regs_out_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: ptr) = "fdg_objc_msg_regs"
-extern fn msg_rect(o: objc.id, s: ptr, x: f64, y: f64, w: f64, h: f64) -> ptr = "objc_msgSend"
 extern fn range_value(o: objc.id, s: ptr) -> NSRange = "objc_msgSend"
 extern fn size_value(o: objc.id, s: ptr) -> CGSize = "objc_msgSend"
 extern fn rect_value(o: objc.id, s: ptr) -> CGRect = "objc_msgSend"
@@ -142,7 +141,8 @@ test "extern fn takes a struct result by value: two words, two floats, four floa
 		let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
 		let s = size_value(z, objc.sel("sizeValue"))
 		assert s.width==3.5&&s.height==4.25
-		let q = objc.take(msg_rect(objc.cls("NSValue"), objc.sel("valueWithRect:"), 1.0, 2.0, 3.0, f64(i)))
+		// valueWithRect: would take the rect in v0..v3 on arm64 but on the stack on x86-64: the bytes instead
+		let q = objc.take(msg_bytes(objc.cls("NSValue"), objc.sel("valueWithBytes:objCType:"), [1.0, 2.0, 3.0, f64(i)], "{CGRect={CGPoint=dd}{CGSize=dd}}"))
 		let g = rect_of(q)
 		assert g.origin.x==1.0&&g.origin.y==2.0&&g.size.width==3.0&&g.size.height==f64(i)
 	}
