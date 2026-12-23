@@ -156,5 +156,63 @@ test "a job copies them" {
 	assert wait(u)==none
 }
 
+// nothing changes a Leaf, so all of its empty ones are one constant (Prog::nil in src/ast.rs)
+struct Leaf {
+	a: Leaf?
+	b: Leaf?
+	n: int
+}
+
+// the same fields, but `n` is assigned below
+struct Slot {
+	a: Leaf?
+	b: Slot?
+	n: int
+}
+
+fn leaves(d: int) -> Leaf {
+	if d==0 {
+		return Leaf { a: none, b: none, n: 0 }
+	}
+	return Leaf { a: leaves(d-1), b: leaves(d-1), n: 1 }
+}
+
+fn count(l: Leaf?) -> int {
+	if let x = l {
+		return 1+count(x.a)+count(x.b)
+	}
+	return 0
+}
+
+fn empty() -> Slot {
+	return Slot { a: none, b: none, n: 0 }
+}
+
+test "empty structs" {
+	assert count(leaves(8))==511
+	let a = empty()
+	let b = empty()
+	a.n = 5
+	b.b = a
+	assert a.n==5&&b.n==0
+	assert a.b==none&&b.b!=none
+	let kept: [Leaf] = []
+	for i in 0..300 {
+		push(kept, leaves(i%3))
+		kept[i/2] = leaves(0)
+	}
+	var n = 0
+	for l in kept { n += count(l) }
+	assert n==700
+	let c: chan[Leaf] = channel(3)
+	send(c, leaves(0))
+	send(c, leaves(2))
+	assert count(receive(c))==1
+	assert count(receive(c))==7
+	let t = spawn count(leaves(3))
+	assert wait(t)==15
+	assert count(freeze(leaves(2)))==7
+}
+
 fn main() {
 }

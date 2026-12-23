@@ -838,6 +838,14 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
 // are made; a write there stops with FDG1029 (see tn_segv_info), and copies for other threads give the address.
 TN_VAR char *tn_fz_lo, *tn_fz_hi;
 static inline int tn_frozen(const void *p) { return (const char *)p >= tn_fz_lo && (const char *)p < tn_fz_hi; }
+// Every struct whose bytes are all 0, of a type that nothing changes (Prog::nil in src/ast.rs). Machine code takes its address.
+#if defined(TN_UNIT) || defined(TN_ONE) || defined(TN_UNIT_RT)
+TN_VAR const _Alignas(16) char tn_nil[256];
+#else
+const _Alignas(16) char tn_nil[256];
+#endif
+// a value that no copy needs: nothing writes to it, and it outlives every region
+static inline int tn_fixed(const void *p) { return tn_frozen(p) || (uintptr_t)p - (uintptr_t)tn_nil < sizeof tn_nil; }
 __attribute__((noreturn, noinline, cold)) static void tn_frozen_fault(void) {
     TN_IN_PART();
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1029\",\"message\":\"a frozen value was changed: a value made by freeze() can only be read; change a copy: copy(x)\",\"line\":0}");
@@ -5387,7 +5395,7 @@ TN void tn_map_del_ks(tn_map *m, int64_t k, int64_t s, tn_side *ks, int64_t ksd,
 // Its texts are copied without asking where they are: a copy is always safe, and with many loans of `parallel for`
 // (tn_young_lent) asking cost more than copying.
 static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
-    if (!i || !p || tn_frozen(p)) return p; // a frozen value, or a frozen part of a new one, is shared as it is
+    if (!i || !p || tn_fixed(p)) return p; // a frozen value, or a frozen part of a new one, is shared as it is
     switch (d[i]) {
     case 1: return tn_keep_str_slow(p, s);
     case 2: {
@@ -6624,7 +6632,7 @@ static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
 }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
     const int *x = d->ent[t];
-    if (!v || tn_frozen((void *)v)) return v; // the none of a `T?`; read only: shared as it is
+    if (!v || tn_fixed((void *)v)) return v; // the none of a `T?`; read only: shared as it is
     if (d->memo) { int64_t was = tn_memo_get(d->memo, v); if (was) return was; }
     switch (x[0]) {
     case 's': { tn_str *s = (tn_str *)v; return (int64_t)tn_mk(s->d, s->len); }
@@ -7986,7 +7994,7 @@ static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
     tn_slot s;
     memset(&s, 0, sizeof s);
     if (tn_plain(d, 0) && !tn_boxed(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
-    if (!tn_boxed(d, 0) && tn_frozen(*(void *const *)p)) { s.v[0] = tn_ptr_get(p); return s; } // shared as it is
+    if (!tn_boxed(d, 0) && tn_fixed(*(void *const *)p)) { s.v[0] = tn_ptr_get(p); return s; } // shared as it is
     tn_arena own, a;
     s.a = malloc(sizeof(tn_arena)); // first: without memory there is no arena that is lost
     if (!s.a) tn_panic(10, 0, 0, 0);
@@ -8192,7 +8200,7 @@ static int64_t tn_fz_fields(const tn_desc *d, const int *y, int64_t v) {
     return (int64_t)p;
 }
 static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
-    if (!v || tn_frozen((void *)v)) return v;
+    if (!v || tn_fixed((void *)v)) return v;
     const int *x = d->ent[t];
     switch (x[0]) {
     case 's': {
@@ -8580,7 +8588,7 @@ static void tn_reach_fields(tn_reach *r, const tn_desc *d, const int *y, int64_t
     for (int k = 0; k < y[1]; k++) tn_reach_item(r, d, y[3 + 2 * k], (char *)v + y[2 + 2 * k], job, w);
 }
 static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int job, int w) {
-    if (!v || tn_frozen((void *)v)) return;
+    if (!v || tn_fixed((void *)v)) return;
     const int *x = d->ent[t];
     switch (x[0]) {
     case 'a': {

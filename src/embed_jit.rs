@@ -48,6 +48,7 @@ extern "C" {
     static fdg_random_s: u64;
     static fdg_random_on: i32;
     static tn_call_line: i64;
+    static tn_nil: [u8; crate::ast::NIL as usize];
 }
 
 pub struct Jit {
@@ -105,6 +106,7 @@ impl Jit {
         b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
         b.symbol("fdg_random_on", std::ptr::addr_of!(fdg_random_on) as *const u8);
         b.symbol("tn_call_line", std::ptr::addr_of!(tn_call_line) as *const u8);
+        b.symbol("tn_nil", std::ptr::addr_of!(tn_nil) as *const u8);
         b.symbol("fledge_jit_host", fledge_jit_host as *const u8);
         for (&i, &cap) in &deny.funcs {
             if let Some(x) = &prog.funcs[i].ext {

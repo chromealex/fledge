@@ -59,6 +59,9 @@ pub fn decide(p: &mut Prog) {
         ch.into_iter().for_each(|i| changed[i] = true);
         en.into_iter().for_each(|i| seen_enums[i] = true);
     }
+    for (s, c) in p.structs.iter_mut().zip(&changed) {
+        s.fixed = !c && !s.by_value && s.name != GLOBALS;
+    }
     let scalar = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32) || t.is_plain_enum();
     // grows from nothing, so that a struct that holds itself never qualifies
     let mut value = vec![false; n];

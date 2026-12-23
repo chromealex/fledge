@@ -506,6 +506,8 @@ pub struct Struct {
     pub c: bool,
     /// the program deletes values of this type (src/delete.rs): each has a mark behind its fields
     pub del: bool,
+    /// no code writes into one after it was made, and C sees none (src/values.rs): literals may share one constant
+    pub fixed: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -815,6 +817,9 @@ impl Ty {
     }
 }
 
+/// Bytes of `tn_nil` in src/runtime.c
+pub const NIL: i64 = 256;
+
 impl Prog {
     /// Does the program delete values of this type somewhere (spec/delete.md)?
     pub fn deletes(&self, t: &Ty) -> bool {
@@ -866,6 +871,20 @@ impl Prog {
             },
             _ => None,
         }
+    }
+    /// Is this struct literal the constant `tn_nil` of the runtime in compiled code: all bytes 0, of a type that nothing
+    /// changes? Nobody can tell two of them apart, so all are one, and none takes memory.
+    pub fn nil(&self, e: &Expr) -> bool {
+        let (EK::Struct(_, inits), Ty::Struct(s)) = (&e.k, &e.ty) else { return false };
+        let s = &self.structs[*s];
+        s.fixed && !s.value && s.vat.size <= NIL && inits.len() == s.tys.len() && inits.iter().all(|i| match &i.val.k {
+            EK::Int(v) => *v == 0,
+            EK::Float(v) => v.to_bits() == 0,
+            EK::Bool(v) => !v,
+            EK::Variant(_, v, _) if i.val.ty.is_plain_enum() => *v == 0,
+            EK::Variant(e, _, a) => a.is_empty() && self.null_enum(*e).is_some(),
+            _ => false,
+        })
     }
     /// The struct of `t` when it is a value struct (spec/values.md).
     pub fn value(&self, t: &Ty) -> Option<usize> {

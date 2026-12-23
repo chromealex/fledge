@@ -2965,6 +2965,9 @@ impl<'a> C<'a> {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
                 let to = self.keep_to.take();
                 let slot = self.slot.take();
+                if slot.is_none() && self.p.nil(e) {
+                    return format!("((S_{} *)tn_nil)", self.p.structs[si].name);
+                }
                 let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.value(&i.val, &self.p.structs[si].tys[i.idx], to))).collect();
                 let alloc = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) {
                     "tn_alloc_in(tn_sides, ".to_string()

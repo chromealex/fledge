@@ -109,6 +109,8 @@ struct Env<'a> {
     hot: Option<usize>,
     /// tn_call_line of src/runtime.c: the line of a call of a function with `requires` (src/contracts.rs)
     call_line: DataId,
+    /// tn_nil of src/runtime.c, see `Prog::nil`
+    nil: DataId,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -220,7 +222,8 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, 
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap(), on, state)
     });
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, std: crate::inline::in_std(p), facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
+    let nil = m.declare_data("tn_nil", Linkage::Import, false, false).unwrap();
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, std: crate::inline::in_std(p), facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line, nil };
     env.inl = bodies(p, &env);
     let mut codes = generate(p, &env);
     codes.retain(|c| !outside.contains(&c.0));
@@ -3361,6 +3364,11 @@ impl<'a> G<'_, 'a> {
             EK::Struct(_, inits) => {
                 let to = self.keep_to.take();
                 let Ty::Struct(s) = e.ty else { unreachable!() };
+                if self.env.hot.is_none() && self.p.nil(e) {
+                    // not with --hot: a changed function may write into structs of this type
+                    let gv = self.data_gv(self.env.nil);
+                    return Some(self.b.ins().symbol_value(I, gv));
+                }
                 let of = &self.p.structs[s];
                 let vs: Vec<(usize, Vec<Value>)> =
                     inits.iter().map(|i| (i.idx, if self.p.is_value(&of.tys[i.idx]) { self.vexpr(&i.val) } else { vec![self.value(&i.val, &of.tys[i.idx], to)] })).collect();
