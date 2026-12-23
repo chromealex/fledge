@@ -1,0 +1,50 @@
+add date 130
+add apple 88
+add nut_2 215
+remove apple 941
+remove date 1014
+remove date 184
+remove apple 1436
+add date 486
+report
+add pear 679
+add pear 396
+remove date 221
+remove lime 481
+remove nut_1 1331
+remove kiwi 1191
+undo
+remove nut_2 77
+remove kiwi 304
+report
+remove nut_1 586
+remove date 277
+add pear 545
+remove lime 1319
+undo
+remove kiwi 633
+add nut_2 292
+remove pear 1040
+report
+remove lime 500
+report
+add kiwi 274
+add plum 386
+add date 180
+remove pear 341
+report
+report
+add fig 308
+add date 351
+undo
+remove kiwi 285
+remove nut_1 834
+remove pear 592
+undo
+add pear 783
+remove lime 315
+undo
+remove fig 1238
+add apple 935
+add date 675
+remove plum 720

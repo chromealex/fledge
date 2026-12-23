@@ -1,0 +1,40 @@
+fn main() {
+	let lines = split(read_input(), "\n")
+	let wh = split(trim(lines[0]), " ")
+	let w = int(wh[0])
+	let h = int(wh[1])
+	let g = lines[1..1+h]
+	let dist = array(w*h, -1)
+	let q: [int] = []
+	for y in 0..h {
+		for x in 0..w {
+			if g[y][x]=='S' {
+				dist[y*w+x] = 0
+				push(q, y*w+x)
+			}
+		}
+	}
+	var head = 0
+	var answer = -1
+	while head<len(q) {
+		let c = q[head]
+		head++
+		let x = c%w
+		let y = c/w
+		if g[y][x]=='E' {
+			answer = dist[c]
+			break
+		}
+		let nx = [x+1, x-1, x, x]
+		let ny = [y, y, y+1, y-1]
+		for k in 0..4 {
+			let a = nx[k]
+			let b = ny[k]
+			if a>=0&&a<w&&b>=0&&b<h&&g[b][a]!='#'&&dist[b*w+a]<0 {
+				dist[b*w+a] = dist[c]+1
+				push(q, b*w+a)
+			}
+		}
+	}
+	print(answer)
+}

@@ -1,0 +1,10 @@
+add apple 5
+add pear 2
+report
+remove apple 5
+report
+undo
+undo
+report
+undo
+undo

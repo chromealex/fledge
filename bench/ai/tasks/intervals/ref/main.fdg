@@ -1,0 +1,32 @@
+struct Iv {
+	a: long
+	b: long
+}
+
+fn main() {
+	let ivs: [Iv] = []
+	for line in split(read_input(), "\n") {
+		let ps = filter(split(trim(line), " "), p => p!="")
+		if len(ps)==2 {
+			push(ivs, Iv { a: long(ps[0]), b: long(ps[1]) })
+		}
+	}
+	sort_by(ivs, (x, y) => x.a<y.a||(x.a==y.a&&x.b<y.b))
+	let merged: [Iv] = []
+	for iv in ivs {
+		let n = len(merged)
+		if n>0&&iv.a<=merged[n-1].b {
+			merged[n-1].b = max(merged[n-1].b, iv.b)
+		} else {
+			push(merged, Iv { a: iv.a, b: iv.b })
+		}
+	}
+	let out: [str] = []
+	var total: long = 0
+	for m in merged {
+		push(out, str(m.a)+" "+str(m.b))
+		total += m.b-m.a
+	}
+	push(out, "total "+str(total))
+	print(join(out, "\n"))
+}

@@ -1,0 +1,71 @@
+fn words_of(line: str) -> [str] {
+	let ws: [str] = []
+	var start = -1
+	for i in 0..len(line)+1 {
+		let c = i<len(line) ? line[i] : ' '
+		let space = c==' '||c=='\t'||c=='\r'
+		if !space&&start<0 {
+			start = i
+		} else if space&&start>=0 {
+			push(ws, line[start..i])
+			start = -1
+		}
+	}
+	return ws
+}
+
+fn justify(words: [str], width: int) -> str {
+	var lines: [[str]] = []
+	var line: [str] = []
+	var size = 0
+	for w in words {
+		if len(line)>0&&size+1+len(w)>width {
+			push(lines, line)
+			line = []
+			size = 0
+		}
+		size += len(w)+(len(line)>0 ? 1 : 0)
+		push(line, w)
+	}
+	push(lines, line)
+	let out: [str] = []
+	for i in 0..len(lines) {
+		let l = lines[i]
+		if i==len(lines)-1||len(l)==1 {
+			push(out, join(l, " "))
+			continue
+		}
+		let gaps = len(l)-1
+		let spaces = width-int(sum(l, w => len(w)))
+		var s = ""
+		for j in 0..gaps {
+			let n = spaces/gaps+(j<spaces%gaps ? 1 : 0)
+			s = s+l[j]+join(array(n+1, ""), " ")
+		}
+		push(out, s+l[gaps])
+	}
+	return join(out, "\n")
+}
+
+fn main() {
+	let width = int(args()[0])
+	let paras: [str] = []
+	var cur: [str] = []
+	for line in split(read_input(), "\n") {
+		let ws = words_of(line)
+		if len(ws)>0 {
+			for w in ws {
+				push(cur, w)
+			}
+		} else if len(cur)>0 {
+			push(paras, justify(cur, width))
+			cur = []
+		}
+	}
+	if len(cur)>0 {
+		push(paras, justify(cur, width))
+	}
+	if len(paras)>0 {
+		print(join(paras, "\n\n"))
+	}
+}

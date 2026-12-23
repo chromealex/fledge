@@ -1,0 +1,60 @@
+use collections
+
+fn main() {
+	let deps: {str: [str]} = {}
+	for line in split(read_input(), "\n") {
+		if trim(line)=="" {
+			continue
+		}
+		let c = find(line, ":")
+		let name = trim(line[..c])
+		if !has(deps, name) {
+			deps[name] = []
+		}
+		for d in split(line[c+1..], " ") {
+			let t = trim(d)
+			if t=="" {
+				continue
+			}
+			if !has(deps, t) {
+				deps[t] = []
+			}
+			if !contains(deps[name], t) {
+				push(deps[name], t)
+			}
+		}
+	}
+	let users: {str: [str]} = {}
+	let waiting: {str: int} = {}
+	for n in keys(deps) {
+		users[n] = []
+	}
+	for n in keys(deps) {
+		waiting[n] = len(deps[n])
+		for d in deps[n] {
+			push(users[d], n)
+		}
+	}
+	let ready = collections.heap[str]()
+	for n in keys(deps) {
+		if waiting[n]==0 {
+			push(ready, n)
+		}
+	}
+	let order: [str] = []
+	while len(ready)>0 {
+		let n = pop(ready)??""
+		push(order, n)
+		for u in users[n] {
+			waiting[u] -= 1
+			if waiting[u]==0 {
+				push(ready, u)
+			}
+		}
+	}
+	if len(order)!=len(deps) {
+		print("cycle")
+	} else if len(order)>0 {
+		print(join(order, "\n"))
+	}
+}

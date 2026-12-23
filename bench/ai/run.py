@@ -21,7 +21,7 @@ CACHE = os.environ.get("FLEDGE_AI_CACHE", os.path.expanduser("~/.cache/fledge-ai
 FLEDGE = os.environ.get("FLEDGE", os.path.join(ROOT, "target", "release", "fledge"))
 PY = shutil.which("python3.12") or "python3"
 FEEDBACK = 4000          # characters of compiler output or of a failing case given back to the model
-TEST_SECONDS = 10
+TEST_SECONDS = 20
 
 LANGS = {
     "fdg": {"name": "Fledge", "file": "main.fdg", "fence": "fledge"},

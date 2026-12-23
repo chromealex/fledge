@@ -1,0 +1,10 @@
+add b 2
+
+add a 2
+report
+undo
+add c 1
+undo
+undo
+undo
+report

@@ -1,0 +1,57 @@
+struct Change {
+	item: str
+	n: int
+}
+
+fn main() {
+	let stock: {str: int} = {}
+	let done: [Change] = []
+	for line in split(read_input(), "\n") {
+		let parts = filter(split(trim(line), " "), p => p!="")
+		if len(parts)==0 {
+			continue
+		}
+		let cmd = parts[0]
+		if cmd=="report" {
+			var items = 0
+			var units = 0
+			for k in keys(stock) {
+				if stock[k]>0 {
+					items++
+					units += stock[k]
+				}
+			}
+			print($"report: {items} items, {units} units")
+			continue
+		}
+		if cmd=="undo" {
+			if len(done)==0 {
+				print("error: nothing to undo")
+			} else {
+				let c = pop(done)
+				stock[c.item] -= c.n
+			}
+			continue
+		}
+		let item = parts[1]
+		let n = int(parts[2])
+		if cmd=="add" {
+			stock[item] = get(stock, item, 0)+n
+			push(done, Change { item: item, n: n })
+		} else if cmd=="remove" {
+			if get(stock, item, 0)<n {
+				print("error: not enough "+item)
+			} else {
+				stock[item] -= n
+				push(done, Change { item: item, n: -n })
+			}
+		}
+	}
+	let names = keys(stock)
+	sort(names)
+	for item in names {
+		if stock[item]>0 {
+			print(item+" "+str(stock[item]))
+		}
+	}
+}
