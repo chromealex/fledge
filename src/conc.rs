@@ -751,10 +751,15 @@ impl Low<'_> {
             }
         });
         let st = sums.first().map_or(Ty::Long, |v| self.ty(*v));
-        let mut keeps = false;
+        // a store of memory into data from outside keeps the part's memory: in compiled code (1) a value struct, as a
+        // simd vector, is in place and holds none; the interpreter (2) keeps it on the heap
+        let mut keeps = 0u8;
+        let p = &*self.p;
         each_stmt(&body, &mut |s| {
             if let SK::Assign(l, _, r) = &s.k {
-                keeps |= root(l).is_some_and(|v| !decl.contains(&v)) && !bits(&r.ty);
+                if root(l).is_some_and(|v| !decl.contains(&v)) && !bits(&r.ty) {
+                    keeps |= if p.is_value(&r.ty) { 2 } else { 3 };
+                }
             }
         });
         let (lo, hi, acc) = (self.local(Ty::Long), self.local(Ty::Long), self.local(Ty::Arr(Box::new(st.clone()))));
@@ -845,7 +850,7 @@ impl Low<'_> {
         });
         // a slot of data keeps it in both; what goes into the item itself may be memory in the interpreter only
         let stores = self.stores.0.get(&id).copied().unwrap_or(0);
-        let keeps = both(if keeps { 3 } else { stores }, seen, sp);
+        let keeps = both(keeps | stores, seen, sp);
         let mut flags = int(sums.len() as i128 | (keeps as i128) << 8, sp);
         for &o in &slot_arrs {
             let t = self.ty(o);
