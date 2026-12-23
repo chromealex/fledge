@@ -30,6 +30,9 @@ EVIDENCE.json is made for one commit and is not kept in git (a file cannot name 
                                                   names the scripts for another system: {"win_align": "Windows"}.
                                                   One that failed first on the commit needs its reason here:
                                                   "reruns": {"net": "port 80 was taken by another program"}
+  {"kind": "run", "record": "install-windows-arm64.json", "from": {"run": 123, "artifact": "evidence-install-windows-arm64"}}
+                                                  the same, recorded by a job of a CI run of this commit and uploaded
+                                                  there (ci.yml): downloaded from GitHub into .ci/ next to EVIDENCE.json
   {"kind": "ci", "run": 123, "jobs": ["linux-x86-64"]}   a GitHub Actions run; asked from GitHub with `gh`. An item with
                                                   "jobs": "release" needs one run with all jobs that "job_lists" of
                                                   the checklist has under that name
@@ -243,6 +246,16 @@ def gh_run(n):
     return load(p.stdout.decode(), f"CI run {n}")
 
 
+def gh_artifact(run, name, dest):
+    """Downloads artifact `name` of CI run `run` into the folder `dest` (made here)."""
+    p = subprocess.run(["gh", "run", "download", str(run), "--name", name, "--dir", str(dest)], capture_output=True, cwd=ROOT)
+    if p.returncode:
+        raise Bad(f"CI run {run}: artifact {name}: {p.stderr.decode(errors='replace').strip()}")
+
+
+DOWNLOAD = gh_artifact  # the tests put their own here
+
+
 def gh_runs(commit):
     p = subprocess.run(["gh", "run", "list", "--workflow", "ci.yml", "--commit", commit, "--limit", "100", "--json", "databaseId"], capture_output=True, cwd=ROOT)
     if p.returncode:
@@ -308,8 +321,25 @@ def proof(p, commit, base, read, ci, names=None, elsewhere=None):
             if type(r.get("unresolved")) is not int or r["unresolved"] != 0:
                 raise Bad(f"{p['record']}: {r.get('unresolved')} findings are not resolved")
             return kind, r["seconds"], r["log_sha256"]
-        passed(base, str(p.get("record")), commit)
+        passed(from_ci(p, commit, base, ci) if "from" in p else base, str(p.get("record")), commit)
     return kind, 0, None
+
+
+def from_ci(p, commit, base, ci):
+    """The folder of a record that a job of a CI run of `commit` made with `run` and uploaded as an artifact
+    (ci.yml, `evidence-install-...`): downloaded from that run into .ci/ next to EVIDENCE.json, once."""
+    f = p["from"]
+    if not isinstance(f, dict) or type(f.get("run")) is not int or not isinstance(f.get("artifact"), str) or not f["artifact"]:
+        raise Bad("`from` of a record names the CI run and its artifact")
+    if "/" in f["artifact"] or "\\" in f["artifact"] or f["artifact"].startswith("."):
+        raise Bad(f"artifact {f['artifact']}: not a name")
+    r = ci(f["run"])
+    if r.get("headSha") != commit:
+        raise Bad(f"CI run {f['run']}: is of commit {str(r.get('headSha'))[:12]}, not of {commit[:12]}")
+    dest = base / ".ci" / f"{f['run']}-{f['artifact']}"
+    if not dest.is_dir():
+        DOWNLOAD(f["run"], f["artifact"], dest)
+    return dest
 
 
 def validate(plan, road, ev, commit, base, read, ci=gh_run, names=None, tag=None):

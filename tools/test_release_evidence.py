@@ -88,6 +88,33 @@ class Evidence(unittest.TestCase):
             self.ev["items"]["02.1"] = [{"kind": "ci", **p}]
             self.refused(want)
 
+    def test_ci_artifact(self):
+        got = []
+        def download(run, name, dest):  # what a job of run 1 uploaded: the record of `run` of commit A ("other": of B)
+            got.append((run, name))
+            dest.mkdir(parents=True)
+            text = "install ok"
+            (dest / "inst.log").write_text(text)
+            (dest / "inst.json").write_text(json.dumps({"commit": B if name == "other" else A, "command": ["x"], "exit": 0, "log": "inst.log", "log_sha256": hashlib.sha256(text.encode()).hexdigest()}))
+        old, re_.DOWNLOAD = re_.DOWNLOAD, download
+        try:
+            x = self.ev["items"]["05.1"] = [{"kind": "run", "record": "inst.json", "from": {"run": 1, "artifact": "evidence-linux"}}]
+            self.assertEqual(self.errors(), [])
+            self.assertEqual(self.errors(), [])
+            self.assertEqual(got, [(1, "evidence-linux")])  # downloaded once
+            x[0]["from"] = {"run": 1, "artifact": "other"}
+            self.refused("inst.json: is of commit bbbb")
+            x[0]["from"] = {"run": 2, "artifact": "evidence-linux"}
+            self.refused("CI run 2: is of commit bbbb")
+            x[0].update(record="nosuch.json", **{"from": {"run": 1, "artifact": "evidence-linux"}})
+            self.refused("nosuch.json")
+            x[0].update(record="inst.json", **{"from": {"run": 1, "artifact": "../up"}})
+            self.refused("not a name")
+            x[0]["from"] = "evidence-linux"
+            self.refused("names the CI run and its artifact")
+        finally:
+            re_.DOWNLOAD = old
+
     def test_records(self):
         self.rec("ok", exit=1)
         self.refused("the command failed")
