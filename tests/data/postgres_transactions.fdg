@@ -1,0 +1,92 @@
+// Handlers of http share one Db, and each request has its own transactions: they belong to the request, not to the Db
+// or to its thread. Every request inserts its number twice with a wait between; what it does then says the number:
+// commit, rollback, a runtime error, an end without commit, or an end with rows of a query unread. Only the committed
+// ones may be there afterwards, and no connection may be lost. Run by tests/data.sh; argument: the url file.
+use postgres
+use http
+use time
+
+const N = 300
+
+// k%5: 0 commits, 1 rolls back, 2 stops with an error, 3 forgets to commit, 4 leaves rows unread
+fn work(db: postgres.Db, k: int) -> ! {
+	let v = [postgres.Int(long(k))]
+	postgres.begin(db)?
+	postgres.run(db, "insert into tx values ($1)", v)?
+	// on the way both waits of a request: its own, and one for the server
+	time.sleep(long(k%4))
+	if k%7==0 { postgres.rows(db, "select pg_sleep(0.005)", [])? }
+	postgres.run(db, "insert into tx values ($1)", v)?
+	let mine = postgres.rows(db, "select count(*) from tx where k = $1", v)?
+	if postgres.as_int(mine[0][0])!=2 { fail("the transaction does not see its own rows") }
+	match k%5 {
+		0 => postgres.commit(db)?
+		1 => postgres.rollback(db)?
+		2 => {
+			let none_there: [int] = []
+			print(none_there[k])
+		}
+		3 => {}
+		_ => {
+			let q = postgres.query(db, "select generate_series(1, 100000)", [])?
+			let _ = postgres.next(q)
+		}
+	}
+}
+
+fn handle(db: postgres.Db, r: http.Request) -> http.Response {
+	if let _ = work(db, int(http.query(r, "k"))) { return http.text(200, "ok") } else e { return http.text(400, e) }
+}
+
+fn call(port: int, k: int) -> str {
+	if let a = http.get($"http://127.0.0.1:{port}/?k={k}") {
+		if a.status==(k%5==2 ? 500 : 200) { return "" }
+		return $"request {k}: {a.status} {a.body}"
+	} else e {
+		return e
+	}
+}
+
+fn number(db: postgres.Db, sql: str) -> long! {
+	return postgres.as_int(postgres.rows(db, sql, [])?[0][0])
+}
+
+fn check(url: str, threads: int, size: int) -> ! {
+	let db = postgres.open_pool(url, size)?
+	postgres.run(db, "drop table if exists tx; create table tx(k int)", [])?
+	let o = http.options()
+	o.threads = threads
+	let s = http.start_with(0, o, r => handle(db, r))?
+	let calls = map(range(0, N), k => spawn call(s.port, k))
+	for c in calls {
+		let bad = wait(c)
+		if bad!="" { fail(bad) }
+	}
+	http.stop(s)
+	let all = number(db, "select count(*) from tx")?
+	let odd = number(db, "select count(*) from tx where k % 5 <> 0")?
+	let open = number(db, "select count(*) from pg_stat_activity where state like 'idle in transaction%'")?
+	if all!=long(2*N/5)||odd!=0||open!=0 { fail($"{all} rows, {odd} of them not committed, {open} transactions open") }
+	// every connection of the pool is free again: a transaction and queries on all the others at once
+	postgres.begin(db)?
+	if let _ = postgres.begin(db) { fail("begin twice") } else e {
+		if !contains(e, "inside a transaction") { fail(e) }
+	}
+	postgres.rollback(db)?
+	var open_rows: [postgres.Rows] = []
+	for _ in 0..size { push(open_rows, postgres.query(db, "select generate_series(1, 3)", [])?) }
+	for q in open_rows { postgres.stop(q) }
+	postgres.close(db)
+}
+
+fn main() {
+	let url = trim(read_file(args()[0]))
+	// one thread: the requests take turns on it while they wait; a pool of one: they stand in line for the connection
+	for t in [[1, 4], [8, 4], [8, 1]] {
+		if let _ = check(url, t[0], t[1]) { } else e {
+			print($"{t[0]} threads, {t[1]} connections: {e}")
+			return
+		}
+	}
+	print(true)
+}

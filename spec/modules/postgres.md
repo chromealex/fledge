@@ -28,8 +28,12 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
   (numeric, dates, json, uuid) is `Text` as the server writes it. Give such values as `Text("2026-12-18")`.
 - Threads may share one Db, for example an http handler that captured it: each call takes a free connection of
   the pool for itself and waits while all are in use. A `query` keeps its connection until its last row or
-  `stop`. A transaction (`begin` to `commit`) holds one connection
-  and is meant for a Db that only one thread uses.
+  `stop`. A Db cannot be an argument of `spawn`, go through a channel or be used in parallel code (`fledge spec concurrency`).
+- **Transactions never mix.** From `begin` to `commit` or `rollback` the calls of the handler call or task that
+  began use one connection; other work with the same Db uses others. A second `begin` inside is an error. A transaction that
+  is still open when its handler call or task ends, also by a runtime error, is rolled back, and a query with rows left is ended.
+  Work that waits for a connection while it holds one may wait for ever if all others do the same, so do not keep a
+  `query` open around a `begin`.
 - Each SQL text is prepared once per connection. A broken connection is opened again on the next call.
 - There is no last_id: write `INSERT ... RETURNING id` and use `rows`.
 - Errors carry the server's message and the SQL.

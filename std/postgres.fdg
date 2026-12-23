@@ -51,7 +51,13 @@ extern fn _find(s: ptr, i: long, sql: str) -> long = "fdg_postgres_find"
 extern fn _number(s: ptr) -> long = "fdg_postgres_number"
 extern fn _mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
 extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
-extern fn _all_closed(s: ptr, tx: long) -> bool = "fdg_postgres_closed"
+extern fn _all_closed(s: ptr) -> bool = "fdg_postgres_closed"
+// the connection of the transaction that the running handler call, task or main has open, or -1; whether a query of
+// it still has rows to read
+extern fn _tx(s: ptr) -> long = "fdg_postgres_tx"
+extern fn _tx_reading(s: ptr) -> bool = "fdg_postgres_tx_reading"
+extern fn _tx_begin(s: ptr, i: long) -> bool = "fdg_postgres_tx_begin"
+extern fn _tx_end(s: ptr) = "fdg_postgres_tx_end"
 extern fn _conn_is(s: ptr, i: long, c: ptr) = "fdg_postgres_conn_is"
 extern fn _keep_pool(s: ptr) = "fdg_postgres_keep_pool"
 extern fn _resume(s: ptr, i: long) -> bool = "fdg_postgres_resume"
@@ -70,9 +76,6 @@ struct Db {
 	url: str
 	_conns: [ptr]
 	_slots: ptr
-	_tx: int
-	// a query of the open transaction still has rows to read
-	_reading: bool
 }
 
 const _MAX = 8
@@ -89,7 +92,7 @@ fn open(url: str) -> Db! {
 fn open_pool(url: str, size: int) -> Db! {
 	if size<1||size>1000 { fail("postgres: a pool has 1 to 1000 connections, not "+str(size)) }
 	let conns: [ptr] = array(size, _null())
-	let db = Db { url: url, _conns: conns, _slots: _slots(long(size)), _tx: -1, _reading: false }
+	let db = Db { url: url, _conns: conns, _slots: _slots(long(size)) }
 	if _is_null(db._slots) { fail("postgres: out of memory") }
 	if let _ = _ready(db, 0) { } else e {
 		close(db)
@@ -133,7 +136,7 @@ fn keep(db: Db) {
 
 // Closes all connections; db cannot be used after this.
 fn close(db: Db) {
-	if !_all_closed(db._slots, long(db._tx)) { return }
+	if !_all_closed(db._slots) { return }
 	for i in 0..len(db._conns) {
 		if !_is_null(db._conns[i]) {
 			PQfinish(db._conns[i])
@@ -169,10 +172,11 @@ fn _digit(c: int) -> int {
 
 // The connection of a call: the one of the open transaction, else a free one, which _release gives back.
 fn _conn(db: Db) -> int! {
-	if db._tx>=0 {
-		if !_resume(db._slots, long(db._tx)) { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
-		if db._reading { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
-		return db._tx
+	let i = _tx(db._slots)
+	if i>=0 {
+		if _tx_reading(db._slots) { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
+		if !_resume(db._slots, i) { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
+		return int(i)
 	}
 	return _free(db)?
 }
@@ -185,7 +189,7 @@ fn _free(db: Db) -> int! {
 }
 
 fn _release(db: Db, i: int) {
-	if i!=db._tx { _give(db._slots, long(i)) }
+	_give(db._slots, long(i))
 }
 
 // Runs sql with values and gives the result; the caller clears it.
@@ -379,7 +383,7 @@ fn query(db: Db, sql: str, values: [Value]) -> Rows! {
 		_release(db, i)
 		fail(e)
 	}
-	if i==db._tx { db._reading = true } else { _hold(db._slots, long(i)) }
+	_hold(db._slots, long(i))
 	return Rows { _db: db, _sql: sql, _i: i, _done: false, _bad: 0, _text: array(_TEXT, 0), _len: 0, _r: _null(), _at: 0, _n: 0 }
 }
 
@@ -423,7 +427,7 @@ fn next(q: Rows) -> [Value]? {
 		q._r = r
 		q._at = 0
 		q._n = PQntuples(r)
-		if q._i!=q._db._tx { _hold(q._db._slots, long(q._i)) }
+		_hold(q._db._slots, long(q._i))
 		return _row(q)
 	}
 	if st!=1&&st!=2 {
@@ -488,7 +492,7 @@ fn _drain(q: Rows) {
 
 fn _finish(q: Rows) {
 	q._done = true
-	if q._i==q._db._tx { q._db._reading = false } else { _give(q._db._slots, long(q._i)) }
+	_give(q._db._slots, long(q._i))
 }
 
 // A float as Postgres writes it: these three words, else a number.
@@ -533,27 +537,36 @@ fn columns(db: Db, sql: str) -> [str]! {
 	return out
 }
 
-// Starts a transaction on one connection of the pool, which all calls use until commit or rollback.
-// A transaction belongs to the Db, not to a thread: threads that share a Db should not use transactions.
+// Starts a transaction on one connection of the pool, which the calls of this work (a call of a handler, a task, main)
+// use until commit or rollback. Other work with the same Db has its own transactions, on other connections. One that is
+// still open when its handler call or task ends is rolled back.
 fn begin(db: Db) -> ! {
+	if _tx(db._slots)>=0 {
+		let i = _conn(db)?
+		_release(db, i)
+		fail("postgres: begin inside a transaction: commit or roll back the open one first")
+	}
 	let i = _free(db)?
-	db._tx = i
-	if let _ = run(db, "BEGIN", []) { } else e {
+	if !_tx_begin(db._slots, long(i)) {
+		_release(db, i)
+		fail("postgres: out of memory")
+	}
+	if let r = _exec_on(db, i, "BEGIN", []) {
+		PQclear(r)
+		_release(db, i)
+	} else e {
 		_end(db)
 		fail(e)
 	}
 }
 
 fn _end(db: Db) {
-	let i = db._tx
-	if i<0 { return }
-	db._tx = -1
-	_give(db._slots, long(i))
+	_tx_end(db._slots)
 }
 
 // Fails while a query of the transaction has rows to read: its connection cannot end the transaction yet.
 fn _idle(db: Db) -> ! {
-	if db._tx>=0&&db._reading { _conn(db)? }
+	if _tx_reading(db._slots) { _conn(db)? }
 }
 
 fn commit(db: Db) -> ! {

@@ -11,6 +11,8 @@ int32_t tn_caps_limited(void) { return 0; }
 int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) { return 0; } // as in main: nothing to close
 void tn_work_closed(void *p, int64_t gen) {}
 void *tn_work_now(void) { return 0; }
+static _Thread_local void *of_work[2];
+void **tn_work_slot(int32_t which, void (*end)(void *)) { return &of_work[which]; }
 int32_t tn_can_wait(void) { return 0; } // no event loop: waits hold the thread
 int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { return -1; }
 struct tn_co *tn_sleeper_me(void) { return 0; }
@@ -22,7 +24,7 @@ static void is(const char *what, int64_t got, int64_t want) {
     if (got != want) { printf("FAIL %s: %lld, want %lld\n", what, (long long)got, (long long)want); bad = 1; }
 }
 static void *close_pool(void *p) {
-    return fdg_postgres_closed(p, 2) ? p : NULL;
+    return fdg_postgres_closed(p) ? p : NULL;
 }
 static void *take_slot(void *p) {
     return fdg_postgres_take(p) == -2 ? p : NULL;
@@ -52,6 +54,11 @@ int main(void) {
     // closing the pool forgets the statements, but not those of a connection that a call is using: the call does it
     for (int64_t i = 0; i < 3; i++) is("take", fdg_postgres_take(p), i);
     fdg_postgres_hold(p, 1); // a query that still has rows
+    is("no transaction", fdg_postgres_tx(p), -1);
+    is("begin", fdg_postgres_tx_begin(p, 2), 1);
+    fdg_postgres_give(p, 2); // a transaction between two calls keeps its connection
+    is("in a transaction", fdg_postgres_tx(p), 2);
+    is("of another pool", fdg_postgres_tx(s), -1);
     for (int64_t i = 0; i < 4; i++) fdg_postgres_mark(p, i, fdg_postgres_number(p), a);
     pthread_t closer;
     if (pthread_create(&closer, NULL, close_pool, p)) return 1;
@@ -65,8 +72,8 @@ int main(void) {
     void *result;
     if (pthread_join(closer, &result) || result != p) return 1;
     is("the call is over", fdg_postgres_find(p, 0, a), 0);
-    is("already closed", fdg_postgres_closed(p, -1), 0);
-    is("drop other pool", fdg_postgres_closed(s, -1), 1);
+    is("already closed", fdg_postgres_closed(p), 0);
+    is("drop other pool", fdg_postgres_closed(s), 1);
     for (int k = 0; k < 1000; k++) {
         void *q = fdg_postgres_slots(1);
         is("stale handle", fdg_postgres_take(p), -2);
@@ -76,7 +83,7 @@ int main(void) {
         fdg_postgres_hold(q, 0);
         pthread_t waiter;
         if (k == 0 && pthread_create(&waiter, NULL, take_slot, q)) return 1;
-        is("close paused query", fdg_postgres_closed(q, -1), 1);
+        is("close paused query", fdg_postgres_closed(q), 1);
         if (k == 0 && (pthread_join(waiter, &result) || result != q)) return 1;
         is("paused after close", fdg_postgres_resume(q, 0), 0);
         p = q;
