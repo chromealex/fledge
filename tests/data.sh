@@ -77,5 +77,14 @@ if [ -f "$url_file" ]; then
             fail "build $mode tests/data/postgres_threads.fdg: $(head -c 600 "$tmp/log")"
         fi
     done
+    # transactions of requests; some of them stop with a runtime error, which the server writes to stderr
+    for mode in "" --release; do
+        if "$fledge" build $mode tests/data/postgres_transactions.fdg -o "$tmp/transactions" >"$tmp/log" 2>&1; then
+            out=$("$tmp/transactions" "$url_file" 2>"$tmp/log")
+            [ "$out" = true ] || fail "build $mode tests/data/postgres_transactions.fdg: $out $(tail -c 600 "$tmp/log")"
+        else
+            fail "build $mode tests/data/postgres_transactions.fdg: $(head -c 600 "$tmp/log")"
+        fi
+    done
 fi
 exit $bad

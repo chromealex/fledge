@@ -195,6 +195,53 @@ static uint64_t pg_me(void) {
     return w ? (uint64_t)(uintptr_t)w : pg_thread();
 }
 
+// What one piece of work (a call of a handler, a task, a part of `parallel`, a job; else main) has of the pools: a
+// transaction belongs to the work that began it, not to its Db, which others share, and not to its thread, which a
+// request in a coroutine may change. Only the work itself uses this, so it needs no lock.
+typedef struct pg_tx { struct pg_tx *next; uintptr_t pool; int64_t i; int reading; } pg_tx; // reading: a query of it has rows left
+typedef struct { void *me; int64_t held; pg_tx *tx; } pg_work; // held: connections it took and did not give back
+void **tn_work_slot(int32_t which, void (*end)(void *));
+static void pg_work_end(void *p);
+static pg_work *pg_mine(int make) {
+    void **slot = tn_work_slot(1, pg_work_end);
+    if (!*slot && make && (*slot = calloc(1, sizeof(pg_work)))) ((pg_work *)*slot)->me = tn_work_now();
+    return *slot;
+}
+static void pg_took(int64_t n) {
+    pg_work *w = pg_mine(n > 0);
+    if (w) w->held += n;
+}
+// its transaction in pool p, or null
+static pg_tx *pg_tx_of(void *p) {
+    pg_work *w = pg_mine(0);
+    pg_tx *x = w ? w->tx : NULL;
+    while (x && x->pool != (uintptr_t)p) x = x->next;
+    return x;
+}
+static void pg_tx_drop(void *p) {
+    pg_work *w = pg_mine(0);
+    for (pg_tx **at = w ? &w->tx : NULL, *x; at && (x = *at); at = &x->next)
+        if (x->pool == (uintptr_t)p) { *at = x->next; free(x); return; }
+}
+// The connection of the open transaction of this work, or -1.
+int64_t fdg_postgres_tx(void *p) {
+    pg_tx *x = pg_tx_of(p);
+    return x ? x->i : -1;
+}
+_Bool fdg_postgres_tx_reading(void *p) {
+    pg_tx *x = pg_tx_of(p);
+    return x && x->reading;
+}
+// The work has connection i for its transaction from now on; 0 without memory.
+_Bool fdg_postgres_tx_begin(void *p, int64_t i) {
+    pg_work *w = pg_mine(1);
+    pg_tx *x = w ? malloc(sizeof *x) : NULL;
+    if (!x) return 0;
+    *x = (pg_tx){w->tx, (uintptr_t)p, i, 0};
+    w->tx = x;
+    return 1;
+}
+
 static pg_pool *pg_lookup(void *id) {
     for (pg_pool *s = pg_pools; s; s = s->next)
         if (s->id == (uintptr_t)id) return s;
@@ -272,13 +319,14 @@ int64_t fdg_postgres_take(void *p) {
                 s->c[i].busy = 1;
                 s->c[i].work = tn_work_now();
                 pg_unlock();
+                pg_took(1);
                 return i;
             }
         int64_t mine = 0;
         while (mine < s->n && s->c[mine].holder == pg_me()) mine++;
         if (mine == s->n) { pg_unlock(); return -1; }
         int64_t got = pg_take_asleep(s);
-        if (got >= 0) { pg_unlock(); return got; }
+        if (got >= 0) { pg_unlock(); pg_took(1); return got; }
         if (got == -1) pg_wait();
     }
 }
@@ -336,10 +384,10 @@ static void pg_forget(pg_slot *c) {
 void fdg_postgres_forget(void *p, int64_t i) {
     pg_forget(&pg_taken(p)->c[i]);
 }
-// The first closer stops new calls. A paused query and a transaction on
-// this thread need no waiting. Only finish libpq connections after the
+// The first closer stops new calls. A paused query and a transaction between two calls
+// need no waiting. Only finish libpq connections after the
 // last active call has returned or paused between rows.
-_Bool fdg_postgres_closed(void *p, int64_t tx) {
+_Bool fdg_postgres_closed(void *p) {
     pg_lock();
     pg_pool *s = pg_lookup(p);
     if (!s || s->closed) { pg_unlock(); return 0; }
@@ -350,7 +398,7 @@ _Bool fdg_postgres_closed(void *p, int64_t tx) {
         int active = 0;
         for (int64_t i = 0; i < s->n; i++) {
             pg_slot *c = &s->c[i];
-            if (c->busy && !c->holder && i != tx) active = 1;
+            if (c->busy && !c->holder) active = 1;
             else pg_forget(c);
         }
         if (!active) break;
@@ -361,6 +409,7 @@ _Bool fdg_postgres_closed(void *p, int64_t tx) {
     *link = s->next;
     pg_unlock();
     free(s);
+    pg_tx_drop(p);
     tn_work_closed(p, 0);
     return 1;
 }
@@ -414,7 +463,7 @@ static void pg_close_left(void *p, int64_t gen) {
         if (s->c[i].conn) finish(s->c[i].conn);
     free(s);
 }
-// Claim a paused connection for next or stop. A transaction already owns it.
+// Claim a paused connection: for next or stop of a query, or for a call in a transaction. 0: the pool is closed.
 _Bool fdg_postgres_resume(void *p, int64_t i) {
     pg_lock();
     pg_pool *s = pg_lookup(p);
@@ -423,29 +472,96 @@ _Bool fdg_postgres_resume(void *p, int64_t i) {
     pg_unlock();
     return ok;
 }
-void fdg_postgres_hold(void *p, int64_t i) {
-    pg_lock();
-    pg_pool *s = pg_lookup(p);
-    s->c[i].holder = pg_me();
-    if (s->closed) pg_wake();
-    pg_unlock();
+// Under pg_mutex: connection i is free.
+static void pg_free(pg_pool *s, int64_t i) {
+    s->c[i].holder = 0;
+    s->c[i].work = NULL; // the next one puts its own there when it wakes
+    pg_queued *q = s->closed ? NULL : s->first;
+    if (q) { // straight to the first in line: it stays busy
+        if (!(s->first = q->next)) s->tail = &s->first;
+        q->got = i;
+        tn_sleeper_wake(q->s);
+    } else {
+        s->c[i].busy = 0;
+        pg_wake();
+    }
 }
-void fdg_postgres_give(void *p, int64_t i) {
+static void pg_pause(void *p, int64_t i) {
     pg_lock();
     pg_pool *s = pg_lookup(p);
     if (s) {
-        s->c[i].holder = 0;
-        pg_queued *q = s->closed ? NULL : s->first;
-        if (q) { // straight to the first in line: it stays busy
-            if (!(s->first = q->next)) s->tail = &s->first;
-            q->got = i;
-            tn_sleeper_wake(q->s);
-        } else {
-            s->c[i].busy = 0;
-            pg_wake();
-        }
+        s->c[i].holder = pg_me();
+        if (s->closed) pg_wake();
     }
     pg_unlock();
+}
+// A query has rows left on connection i.
+void fdg_postgres_hold(void *p, int64_t i) {
+    pg_tx *x = pg_tx_of(p);
+    if (x && x->i == i) x->reading = 1;
+    pg_pause(p, i);
+}
+// A call, or a query with its last row, is over: connection i is free, unless it has the transaction of this work.
+void fdg_postgres_give(void *p, int64_t i) {
+    pg_tx *x = pg_tx_of(p);
+    if (x && x->i == i) { x->reading = 0; pg_pause(p, i); return; }
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (s) pg_free(s, i);
+    pg_unlock();
+    pg_took(-1);
+}
+// The transaction of this work is over.
+void fdg_postgres_tx_end(void *p) {
+    int64_t i = fdg_postgres_tx(p);
+    pg_tx_drop(p);
+    if (i >= 0) fdg_postgres_give(p, i);
+}
+// Makes a connection that ended work left in the middle of something fit for others. This may run while a handler
+// ends in the event loop of http, so it never waits for more than the answer to ROLLBACK.
+static void pg_clean(void *c) {
+    int (*state)(const void *) = 0, (*restart)(void *) = 0;
+    void *(*exec)(void *, const char *) = 0;
+    void (*clear)(void *) = 0;
+    *(void **)&state = pg_fn("PQtransactionStatus");
+    *(void **)&restart = pg_fn("PQresetStart");
+    *(void **)&exec = pg_fn("PQexec");
+    *(void **)&clear = pg_fn("PQclear");
+    if (!c || !state || !restart || !exec || !clear) return;
+    int st = state(c);
+    if (st == 2 || st == 3) { // PQTRANS_INTRANS, PQTRANS_INERROR
+        void *r = exec(c, "ROLLBACK");
+        if (r) clear(r);
+        st = state(c);
+    }
+    // PQTRANS_ACTIVE: rows are left, perhaps many. This hangs up, so the server rolls back, and only starts to connect
+    // again: the next call finds the connection not ready and makes it (_ready in std/postgres.fdg).
+    if (st != 0) restart(c);
+}
+// The work is over: what it left open (a transaction, a query with rows, a call that a runtime error ended) is ended.
+static void pg_work_end(void *p) {
+    pg_work *w = p;
+    for (pg_tx *x = w->tx, *next; x; x = next) { next = x->next; free(x); }
+    pg_lock();
+    for (int found = w->held > 0; found;) {
+        found = 0;
+        for (pg_pool *s = pg_pools; s && !found; s = s->next)
+            for (int64_t i = 0; i < s->n; i++) {
+                pg_slot *c = &s->c[i];
+                if (!c->busy || c->work != w->me) continue;
+                if (s->closed && c->holder) continue; // who closes the pool ends it
+                c->holder = 0; // as a call: a closer waits for it, so the pool stays
+                void *conn = c->conn;
+                pg_unlock();
+                pg_clean(conn);
+                pg_lock();
+                pg_free(s, i);
+                found = 1; // the list may have changed meanwhile
+                break;
+            }
+    }
+    pg_unlock();
+    free(w);
 }
 
 // Runs prepared statement name k times on connection c, with values [i*n, i*n+n) the i-th time, all sent at once
