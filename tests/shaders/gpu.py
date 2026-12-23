@@ -214,8 +214,8 @@ for compare in compares:
         sys.exit(f"{name}: the GPU gave {len(got)} values of {compare[0]}, the CPU {len(want)}")
     bad = [i for i, (g, c) in enumerate(zip(got, want)) if not abs(g - c) <= tol * max(1.0, abs(c))]
     if len(bad) > frac * len(want):
-        i = bad[0]
-        sys.exit(f"{name}: {len(bad)} of {len(want)} values of {compare[0]} differ, first at {i}: GPU {got[i]}, CPU {want[i]}")
+        some = ", ".join(f"{i}: GPU {got[i]} CPU {want[i]}" for i in bad[:16])
+        sys.exit(f"{name}: {len(bad)} of {len(want)} values of {compare[0]} differ, the first ones at {some}")
     print(f"{name}: GPU and CPU agree on {compare[0]} ({len(want)} values, {len(bad)} beyond {tol})")
 if at != len(want_all):
     sys.exit(f"{name}: the CPU printed {len(want_all)} values, the GPU buffers hold {at}")
