@@ -266,12 +266,41 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: build
         run: cargo build --release
-      - name: objc and Metal
-        timeout-minutes: 8
+      - name: the GPU
         run: |
           [ "$(uname -m)" = x86_64 ]
           system_profiler SPDisplaysDataType | grep "Chipset Model"
-          bash tests/objc.sh
+      # tests/objc.sh a section a step: the runner froze in about a third of runs since 20 Dec 2026 during this test (no
+      # step timeout fired, no log kept), also with its sections run one after another in one step. The jobs API shows
+      # the step that is running while the runner answers nothing else
+      - name: objc objects
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=objects bash tests/objc.sh
+      - name: objc lib
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=lib bash tests/objc.sh
+      - name: objc embed
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=embed bash tests/objc.sh
+      - name: objc grow_memory
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=grow_memory bash tests/objc.sh
+      - name: objc frames
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=frames bash tests/objc.sh
+      - name: objc bindgen
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=bindgen bash tests/objc.sh
+      - name: objc metal
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: OBJC_PART=metal bash tests/objc.sh
       - name: shaders on the GPU
         if: ${{ !cancelled() }}
         timeout-minutes: 10
