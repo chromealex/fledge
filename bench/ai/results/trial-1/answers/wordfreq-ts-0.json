@@ -1,11 +1,11 @@
 {
  "text": "```ts\nconst args: string[] = Deno.args;\nconst nArg = args.length > 0 ? args[0].trim() : \"\";\nlet n = 0;\nif (/^\\d+$/.test(nArg)) n = parseInt(nArg, 10);\n\nconst bytes = await new Response(Deno.stdin.readable).bytes();\nconst counts = new Map<string, number>();\nconst decoder = new TextDecoder();\n\nlet start = -1;\nconst len = bytes.length;\nconst buf = new Uint8Array(len);\nfor (let i = 0; i <= len; i++) {\n  const c = i < len ? bytes[i] : 0;\n  const isUpper = c >= 65 && c <= 90;\n  const isLower = c >= 97 && c <= 122;\n  if (isUpper || isLower) {\n    buf[i] = isUpper ? c + 32 : c;\n    if (start < 0) start = i;\n  } else if (start >= 0) {\n    const w = decoder.decode(buf.subarray(start, i));\n    counts.set(w, (counts.get(w) ?? 0) + 1);\n    start = -1;\n  }\n}\n\nconst entries: [string, number][] = [...counts.entries()];\nentries.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));\n\nconst out: string[] = [];\nconst limit = Math.min(n, entries.length);\nfor (let i = 0; i < limit; i++) {\n  out.push(`${entries[i][0]} ${entries[i][1]}`);\n}\nif (out.length > 0) console.log(out.join(\"\\n\"));\n```",
- "total_tokens": 195709,
+ "total_tokens": 125240,
  "usage": {
-  "in": 6,
-  "cw": 46532,
-  "cr": 147776,
-  "out": 1395
+  "in": 4,
+  "cw": 31392,
+  "cr": 93100,
+  "out": 744
  },
  "tools": [
   "Read",

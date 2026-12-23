@@ -1,11 +1,11 @@
 {
  "text": "```typescript\nconst MONTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n\nfunction leap(y: number): boolean {\n  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;\n}\n\nfunction days(date: string): number {\n  const [y, m, d] = date.split(\"-\").map(Number);\n  let n = 0;\n  for (let year = 1; year < y; year++) n += leap(year) ? 366 : 365;\n  for (let month = 1; month < m; month++) {\n    n += MONTHS[month - 1];\n    if (month === 2 && leap(y)) n += 1;\n  }\n  return n + d - 1;\n}\n\nconst text = new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer());\nfor (const raw of text.split(\"\\n\")) {\n  const line = raw.trim();\n  if (line === \"\") continue;\n  const [a, b] = line.split(/\\s+/);\n  console.log(days(b) - days(a));\n}\n```",
- "total_tokens": 196594,
+ "total_tokens": 125740,
  "usage": {
-  "in": 6,
-  "cw": 47320,
-  "cr": 148012,
-  "out": 1256
+  "in": 4,
+  "cw": 31845,
+  "cr": 93218,
+  "out": 673
  },
  "tools": [
   "Read",

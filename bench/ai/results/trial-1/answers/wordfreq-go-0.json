@@ -1,11 +1,11 @@
 {
  "text": "```go\npackage main\n\nimport (\n\t\"bufio\"\n\t\"io\"\n\t\"os\"\n\t\"sort\"\n\t\"strconv\"\n\t\"strings\"\n)\n\ntype entry struct {\n\tword string\n\tn    int\n}\n\nfunc main() {\n\tout := bufio.NewWriter(os.Stdout)\n\tdefer out.Flush()\n\n\tn := 0\n\tif len(os.Args) > 1 {\n\t\tv, err := strconv.Atoi(strings.TrimSpace(os.Args[1]))\n\t\tif err == nil {\n\t\t\tn = v\n\t\t}\n\t}\n\tif n <= 0 {\n\t\treturn\n\t}\n\n\tdata, _ := io.ReadAll(os.Stdin)\n\tcounts := make(map[string]int)\n\tbuf := make([]byte, 0, 64)\n\tflush := func() {\n\t\tif len(buf) > 0 {\n\t\t\tcounts[string(buf)]++\n\t\t\tbuf = buf[:0]\n\t\t}\n\t}\n\tfor _, c := range data {\n\t\tif c >= 'A' && c <= 'Z' {\n\t\t\tbuf = append(buf, c+('a'-'A'))\n\t\t} else if c >= 'a' && c <= 'z' {\n\t\t\tbuf = append(buf, c)\n\t\t} else {\n\t\t\tflush()\n\t\t}\n\t}\n\tflush()\n\n\tes := make([]entry, 0, len(counts))\n\tfor w, c := range counts {\n\t\tes = append(es, entry{w, c})\n\t}\n\tsort.Slice(es, func(i, j int) bool {\n\t\tif es[i].n != es[j].n {\n\t\t\treturn es[i].n > es[j].n\n\t\t}\n\t\treturn es[i].word < es[j].word\n\t})\n\tif n > len(es) {\n\t\tn = len(es)\n\t}\n\tfor _, e := range es[:n] {\n\t\tout.WriteString(e.word)\n\t\tout.WriteByte(' ')\n\t\tout.WriteString(strconv.Itoa(e.n))\n\t\tout.WriteByte('\\n')\n\t}\n}\n```",
- "total_tokens": 195947,
+ "total_tokens": 125342,
  "usage": {
-  "in": 6,
-  "cw": 46727,
-  "cr": 147710,
-  "out": 1504
+  "in": 4,
+  "cw": 31473,
+  "cr": 93067,
+  "out": 798
  },
  "tools": [
   "Read",

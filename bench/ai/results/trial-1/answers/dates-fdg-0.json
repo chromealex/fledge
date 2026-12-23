@@ -1,11 +1,11 @@
 {
  "text": "```fledge\nfn leap(y: int) -> bool = y%4==0&&(y%100!=0||y%400==0)\n\nfn month_days() -> [int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n\nfn days(date: str) -> long {\n\tlet p = split(date, \"-\")\n\tlet y = int(p[0])\n\tlet m = int(p[1])\n\tlet d = int(p[2])\n\tlet months = month_days()\n\tvar n: long = 0\n\tfor year in 1..y {\n\t\tn += leap(year) ? 366 : 365\n\t}\n\tfor month in 1..m {\n\t\tn += months[month-1]\n\t\tif month==2&&leap(y) {\n\t\t\tn += 1\n\t\t}\n\t}\n\treturn n+d-1\n}\n\nfn main() {\n\tfor line in split(read_input(), \"\\n\") {\n\t\tlet l = trim(line)\n\t\tif l==\"\" {\n\t\t\tcontinue\n\t\t}\n\t\tlet ds = split(l, \" \")\n\t\tprint(days(ds[1])-days(ds[0]))\n\t}\n}\n```",
- "total_tokens": 198512,
+ "total_tokens": 126675,
  "usage": {
-  "in": 6,
-  "cw": 49437,
-  "cr": 147914,
-  "out": 1155
+  "in": 4,
+  "cw": 32879,
+  "cr": 93169,
+  "out": 623
  },
  "tools": [
   "Read",

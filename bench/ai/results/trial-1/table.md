@@ -1,13 +1,13 @@
-Model: python3 bench/ai/models/mailbox.py; hint: equal; 1 repeats; at most 4 repairs
+Model: Claude Code subagents (general-purpose, claude-opus-5-5) through models/mailbox.py; hint: equal; 1 repeats; at most 4 repairs
 
 | | Fledge | Rust | Go | Python | TypeScript | C++ | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | solved at the end | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 | solved at the first answer | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 | repairs, mean | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
-| tokens, median of a run | 198,512 | 198,834 | 197,165 | 197,235 | 196,594 | 197,135 | 199,918 |
-| tokens, all runs | 597,304 | 673,105 | 664,136 | 595,547 | 589,624 | 665,621 | 600,771 |
-| output tokens, all runs | 6,950 | 8,956 | 7,438 | 5,875 | 5,313 | 7,796 | 10,175 |
+| tokens, median of a run | 126,675 | 126,843 | 126,011 | 126,047 | 125,740 | 126,011 | 127,404 |
+| tokens, all runs | 380,807 | 456,314 | 450,747 | 452,088 | 377,054 | 451,714 | 382,593 |
+| output tokens, all runs | 3,613 | 5,516 | 4,498 | 3,812 | 2,793 | 4,717 | 5,224 |
 | model seconds, median of a run | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
 | build seconds, median of a run | 0.2 | 1.0 | 0.6 | 0.0 | 0.4 | 0.5 | 7.7 |
 | names that do not exist, all runs | 0 | 0 | 0 | 0 | 0 | 0 | 0 |

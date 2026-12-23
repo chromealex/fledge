@@ -104,13 +104,16 @@ Results in `results/trial-1/` (`table.md`, `runs.jsonl`, the dialogues and the t
 
 - 21 of 21 solved at the first answer; no repair, no unknown name, in every language. These three tasks are too easy to
   tell languages apart; the harder ones (wrap, toposort, ledger, roman, runlength, stats) have to do that.
-- Output tokens per language, the three tasks together: Fledge 6,950, Rust 8,956, Go 7,438, Python 5,875,
-  TypeScript 5,313, C++ 7,796, Zig 10,175.
-- All tokens: 4.39 M, of them 3.33 M cache reads and 1.00 M cache writes; 52,500 output. At Opus 5.5 API prices
-  ($4 / $20 per million, cache writes 2x, cache reads 0.05x) about $9.7, $0.46 a run, of which about $0.40 is the
-  fixed overhead of a subagent.
-- Full run (420 runs, with repairs on the harder tasks): about 90–110 M tokens counted this way, about $200–250 of
-  API-equivalent use. How much of a subscription's limit that is cannot be read from one trial while other work
+- Output tokens per language, the three tasks together: Fledge 3,613, Rust 5,516, Go 4,498, Python 3,812,
+  TypeScript 2,793, C++ 4,717, Zig 5,224.
+- All tokens: 2.95 M, of them 2.24 M cache reads and 0.68 M cache writes; 30,200 output. At Opus 5.5 API prices
+  ($4 / $20 per million, cache writes 2x, cache reads 0.05x) about $6.5, $0.31 a run, most of it the fixed
+  overhead of a subagent.
+- Full run (420 runs, with repairs on the harder tasks): about 65–80 M tokens counted this way, about $140–170 of
+  API-equivalent use.
+- Corrected on 23 December: the first count added a model call's usage once for each block of its answer (thinking,
+  text, tool call), which made every number above about 1.5 times too large. `models/subagent_answer.py` now counts
+  each call once. How much of a subscription's limit that is cannot be read from one trial while other work
   shares the limit; a full run should be done in parts, reading the limit before and after each.
 
 ## Trial 2, 23 December 2026
@@ -124,14 +127,16 @@ repository; only the totals are here.
 |---|---:|---:|---:|---:|---:|---:|---:|
 | solved at the end | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
 | solved at the first answer | 5/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
-| output tokens, all runs | 33,983 | 20,855 | 21,463 | 14,119 | 21,512 | 29,628 | 33,825 |
+| output tokens, all runs | 18,460 | 12,825 | 13,138 | 8,743 | 11,860 | 16,737 | 18,886 |
 | names that do not exist | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-The one miss: the Fledge ledger answer treated a line of only spaces as an
-unknown command; one repair fixed it. All tokens, cache reads included:
-10.95 M (out 175 K, cache write 2.18 M, cache read 8.59 M), about $23 at API
-prices. The Claude Code system prompt of each subagent is most of it.
+The one miss: a Fledge answer failed one hidden test; one repair fixed it.
+All tokens, cache reads included: 7.60 M (out 101 K, cache write 1.46 M,
+cache read 6.04 M), about $15 at API prices (counted once per model call, see
+the correction under trial 1). The Claude Code system prompt of each subagent
+is most of it.
 
 Both trials together: 63 runs, one repair, no hallucinated names. The tasks
 are still too easy to separate the languages by success; output tokens are
-the only signal so far (Python lowest, Fledge and Zig highest).
+the only signal so far (Python lowest, Fledge and Zig highest). Where those
+tokens go is in `results/analysis-1.md`.

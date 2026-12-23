@@ -1,11 +1,11 @@
 {
  "text": "```\nstruct P {\n\ts: str\n\tpos: int\n\terr: bool\n}\n\nfn skip(p: P) {\n\twhile p.pos<len(p.s) && (p.s[p.pos]==' '||p.s[p.pos]=='\\t') {\n\t\tp.pos += 1\n\t}\n}\n\nfn expr(p: P) -> long {\n\tvar v = term(p)\n\twhile !p.err {\n\t\tskip(p)\n\t\tif p.pos>=len(p.s) {\n\t\t\tbreak\n\t\t}\n\t\tlet c = p.s[p.pos]\n\t\tif c=='+' {\n\t\t\tp.pos += 1\n\t\t\tlet r = term(p)\n\t\t\tv = v+r\n\t\t} else if c=='-' {\n\t\t\tp.pos += 1\n\t\t\tlet r = term(p)\n\t\t\tv = v-r\n\t\t} else {\n\t\t\tbreak\n\t\t}\n\t}\n\treturn v\n}\n\nfn term(p: P) -> long {\n\tvar v = unary(p)\n\twhile !p.err {\n\t\tskip(p)\n\t\tif p.pos>=len(p.s) {\n\t\t\tbreak\n\t\t}\n\t\tlet c = p.s[p.pos]\n\t\tif c=='*' {\n\t\t\tp.pos += 1\n\t\t\tlet r = unary(p)\n\t\t\tv = v*r\n\t\t} else if c=='/' {\n\t\t\tp.pos += 1\n\t\t\tlet r = unary(p)\n\t\t\tif p.err {\n\t\t\t\treturn 0\n\t\t\t}\n\t\t\tif r==0 {\n\t\t\t\tp.err = true\n\t\t\t\treturn 0\n\t\t\t}\n\t\t\tv = v/r\n\t\t} else {\n\t\t\tbreak\n\t\t}\n\t}\n\treturn v\n}\n\nfn unary(p: P) -> long {\n\tif p.err {\n\t\treturn 0\n\t}\n\tskip(p)\n\tif p.pos>=len(p.s) {\n\t\tp.err = true\n\t\treturn 0\n\t}\n\tlet c = p.s[p.pos]\n\tif c=='-' {\n\t\tp.pos += 1\n\t\tlet v = unary(p)\n\t\treturn -v\n\t}\n\tif c=='(' {\n\t\tp.pos += 1\n\t\tlet v = expr(p)\n\t\tif p.err {\n\t\t\treturn 0\n\t\t}\n\t\tskip(p)\n\t\tif p.pos>=len(p.s) || p.s[p.pos]!=')' {\n\t\t\tp.err = true\n\t\t\treturn 0\n\t\t}\n\t\tp.pos += 1\n\t\treturn v\n\t}\n\tif c>='0' && c<='9' {\n\t\tvar n: long = 0\n\t\tvar digits = 0\n\t\twhile p.pos<len(p.s) && p.s[p.pos]>='0' && p.s[p.pos]<='9' {\n\t\t\tn = n*10+long(p.s[p.pos]-'0')\n\t\t\tdigits += 1\n\t\t\tp.pos += 1\n\t\t}\n\t\tif digits>12 {\n\t\t\tp.err = true\n\t\t\treturn 0\n\t\t}\n\t\treturn n\n\t}\n\tp.err = true\n\treturn 0\n}\n\nfn main() {\n\tlet lines = split(read_input(), \"\\n\")\n\tfor raw in lines {\n\t\tvar line = raw\n\t\tif ends_with(line, \"\\r\") {\n\t\t\tline = line[..len(line)-1]\n\t\t}\n\t\tif trim(line)==\"\" {\n\t\t\tcontinue\n\t\t}\n\t\tlet p = P { s: line, pos: 0, err: false }\n\t\tlet v = expr(p)\n\t\tif !p.err {\n\t\t\tskip(p)\n\t\t\tif p.pos!=len(p.s) {\n\t\t\t\tp.err = true\n\t\t\t}\n\t\t}\n\t\tif p.err {\n\t\t\tprint(\"error\")\n\t\t} else {\n\t\t\tprint(v)\n\t\t}\n\t}\n}\n```",
- "total_tokens": 200747,
+ "total_tokens": 127757,
  "usage": {
-  "in": 6,
-  "cw": 48902,
-  "cr": 147772,
-  "out": 4067
+  "in": 4,
+  "cw": 32576,
+  "cr": 93098,
+  "out": 2079
  },
  "tools": [
   "Read",

@@ -1,11 +1,11 @@
 {
  "text": "```cpp\n#include <cstdlib>\n#include <iostream>\n#include <sstream>\n#include <string>\n\nconst int MONTHS[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};\n\nbool leap(long y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }\n\nlong days(const std::string& date) {\n    long y = std::stol(date.substr(0, 4)), m = std::stol(date.substr(5, 2)), d = std::stol(date.substr(8, 2));\n    long n = 0;\n    for (long year = 1; year < y; year++) n += leap(year) ? 366 : 365;\n    for (long month = 1; month < m; month++) {\n        n += MONTHS[month - 1];\n        if (month == 2 && leap(y)) n += 1;\n    }\n    return n + d - 1;\n}\n\nint main() {\n    std::string line;\n    while (std::getline(std::cin, line)) {\n        std::istringstream in(line);\n        std::string a, b;\n        if (!(in >> a >> b)) continue;\n        std::cout << (days(b) - days(a)) << '\\n';\n    }\n}\n```",
- "total_tokens": 197135,
+ "total_tokens": 126011,
  "usage": {
-  "in": 6,
-  "cw": 47920,
-  "cr": 148012,
-  "out": 1197
+  "in": 4,
+  "cw": 32145,
+  "cr": 93218,
+  "out": 644
  },
  "tools": [
   "Read",
