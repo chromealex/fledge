@@ -1,0 +1,53 @@
+// Behaviours of the scripted entities. Each is a plain function of one entity's state; edit them while the demo runs
+// under `fledge run --hot main.fdg`, and the next frame calls the new code (spec/hot.md). The world is not touched.
+
+struct Steer {
+	x: f64
+	y: f64
+}
+
+const KINDS = 4
+
+// the new velocity of a scripted entity; kind is 0..KINDS-1, size the side of the square world
+fn think(kind: int, id: int, frame: int, x: f64, y: f64, vx: f64, vy: f64, hp: int, size: f64) -> Steer {
+	if kind==0 {
+		return wander(id, frame, vx, vy)
+	}
+	if kind==1 {
+		return seek(x, y, size/2.0, size/2.0, 40.0)
+	}
+	if kind==2 {
+		return orbit(x, y, size/2.0, size/2.0, 30.0)
+	}
+	return flee_when_hurt(x, y, vx, vy, hp, size)
+}
+
+// turns a little each frame, left or right by the entity and the frame
+fn wander(id: int, frame: int, vx: f64, vy: f64) -> Steer {
+	// a turn of 0.05 radians
+	let c = 0.9987502603949663
+	let s = (id+frame/30)%2==0 ? 0.04997916927067833 : -0.04997916927067833
+	return Steer { x: vx*c-vy*s, y: vx*s+vy*c }
+}
+
+fn seek(x: f64, y: f64, tx: f64, ty: f64, speed: f64) -> Steer {
+	let dx = tx-x
+	let dy = ty-y
+	let d = sqrt(dx*dx+dy*dy)+1.0
+	return Steer { x: dx/d*speed, y: dy/d*speed }
+}
+
+fn orbit(x: f64, y: f64, cx: f64, cy: f64, speed: f64) -> Steer {
+	let dx = x-cx
+	let dy = y-cy
+	let d = sqrt(dx*dx+dy*dy)+1.0
+	return Steer { x: -dy/d*speed, y: dx/d*speed }
+}
+
+fn flee_when_hurt(x: f64, y: f64, vx: f64, vy: f64, hp: int, size: f64) -> Steer {
+	if hp>50 {
+		return Steer { x: vx, y: vy }
+	}
+	let s = seek(x, y, size/2.0, size/2.0, 60.0)
+	return Steer { x: -s.x, y: -s.y }
+}
