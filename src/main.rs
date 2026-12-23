@@ -579,7 +579,9 @@ fn main() {
     }
     let mut files = read(file, &HashMap::new());
     files.lean = cmd == "run" && interpret && !hot && !fledge::profile::on();
-    files.frees = matches!(cmd, "run" | "test" | "build") && !interpret && !hot;
+    if matches!(cmd, "run" | "test" | "build") && !interpret && !hot {
+        files.frees = Some(fledge::linear::insert);
+    }
     let hot = hot.then(|| (file, fledge::hot::texts(&files)));
     // spec/contracts.md: a release build keeps only `requires` unless asked for all
     files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };

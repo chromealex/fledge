@@ -73,7 +73,7 @@ pub struct Files {
     pub lean: bool,
     /// The program becomes machine code, by `run`, `test` or `build`: the nodes of its linked structures are freed where
     /// that is proven (src/linear.rs). The interpreter does not do this.
-    pub frees: bool,
+    pub frees: Option<fn(&mut Prog) -> Vec<usize>>,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -307,7 +307,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: false };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
