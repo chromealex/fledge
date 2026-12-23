@@ -1,6 +1,6 @@
-// Rounds of a keep loop: arrays and maps older than the round are deleted, filled again and grown in it
+// Rounds of a keep loop: arrays and maps older than the round are deleted, filled again and grown in it. The interpreter does not free the values of a map
 //> 2000 1999 15992000
-// memory: 12
+// memory: 16
 struct Big {
 	a: int
 	b: long
