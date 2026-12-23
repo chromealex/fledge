@@ -112,3 +112,26 @@ Results in `results/trial-1/` (`table.md`, `runs.jsonl`, the dialogues and the t
 - Full run (420 runs, with repairs on the harder tasks): about 90–110 M tokens counted this way, about $200–250 of
   API-equivalent use. How much of a subscription's limit that is cannot be read from one trial while other work
   shares the limit; a full run should be done in parts, reading the limit before and after each.
+
+## Trial 2, 23 December 2026
+
+The six harder tasks (wrap, toposort, ledger, roman, runlength, stats) in all
+seven languages, the same way as trial 1: 42 runs, one subagent each. Four of
+the tasks are held out, so their answers and transcripts are kept outside the
+repository; only the totals are here.
+
+| | Fledge | Rust | Go | Python | TypeScript | C++ | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| solved at the end | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
+| solved at the first answer | 5/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
+| output tokens, all runs | 33,983 | 20,855 | 21,463 | 14,119 | 21,512 | 29,628 | 33,825 |
+| names that do not exist | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The one miss: the Fledge ledger answer treated a line of only spaces as an
+unknown command; one repair fixed it. All tokens, cache reads included:
+10.95 M (out 175 K, cache write 2.18 M, cache read 8.59 M), about $23 at API
+prices. The Claude Code system prompt of each subagent is most of it.
+
+Both trials together: 63 runs, one repair, no hallucinated names. The tasks
+are still too easy to separate the languages by success; output tokens are
+the only signal so far (Python lowest, Fledge and Zig highest).
