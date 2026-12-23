@@ -1,0 +1,26 @@
+// a vector made before `parallel for` and captured by its body: release builds box it like any value struct
+use simd
+
+fn wrap(px: [simd.f64x4], vx: [simd.f64x4], dt: f64) {
+	let size = simd.f64x4(100.0)
+	let zero = simd.f64x4(0.0)
+	parallel for c in 0..len(px) {
+		let x = px[c]+vx[c]*dt
+		px[c] = select(lt(x, zero), x+size, select(ge(x, size), x-size, x))
+	}
+}
+
+test "a captured vector in parallel for" {
+	let px = array(4, simd.f64x4(99.0))
+	let vx = array(4, simd.f64x4(2.0, 1.0, 0.0, -1.0))
+	wrap(px, vx, 0.5)
+	assert px[3][0]==0.0
+	assert px[3][1]==99.5
+	assert px[3][3]==98.5
+}
+
+fn main() {
+	let px = array(2, simd.f64x4(99.0))
+	wrap(px, array(2, simd.f64x4(4.0)), 0.5)
+	print(px[1][2])
+}
