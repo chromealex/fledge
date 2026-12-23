@@ -28,6 +28,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   `map`, `filter`, `sum`, `count`, `any` and `all` with a function take a stream too, in one pass and without an array
   of its items.
 - EXPERIMENTAL: `delete x` frees one struct, array or map by hand, for programs that keep changing linked data (`fledge spec delete`).
+- The nodes of lists, stacks, queues and trees that live as long as the program are freed one by one in built programs and
+  `fledge run`, where the compiler proves that each has one owner (`fledge spec memory`, "Linked structures").
+- EXPERIMENTAL: `delete x` frees one struct by hand, for programs that keep changing linked data (`fledge spec delete`).
   A use after it, or a second `delete`, stops the program with FDG1035 in every mode, and never corrupts memory. A program
   without `delete` costs nothing more.
 - `for n { }` runs a block n times; `;` separates two short statements on one line (`var a = 0; var b = 0`).
