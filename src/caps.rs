@@ -150,7 +150,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _dup _blank _copy _allow _limited sqlite3_limit _cache_get _cache_put _cache_take _cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
         db_cache db_row db_last rows_new rows_gen rows_st late db_keep", 0),
-    ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
+    ("terminal", "_isatty _color_on _size _raw _strip _codes _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
     ("unicode", "_len _width _change _starts _codes is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
