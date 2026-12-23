@@ -99,8 +99,9 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
 
 /// naga asks the size of a texture of a table through a function that takes the texture, as
 /// `NagaDimensions2D(t[NonUniformResourceIndex(k)])`: through the parameter DXC loses that the index differs
-/// between threads, and every thread of a wave gets the size of the first one's texture (WARP does so). Such a call
-/// becomes a function of the index, `NagaDimensions2D_t(k)`, that indexes the table itself.
+/// between threads, and every thread of a wave gets the size of the first one's texture (WARP does so, also with
+/// `t[NonUniformResourceIndex(k)].GetDimensions` itself). Such a call becomes a function of the index,
+/// `NagaDimensions2D_t(k)`, that asks the size with each index of the wave in turn, uniform each time.
 fn non_uniform_sizes(hlsl: &str) -> String {
     const MARK: &str = "[NonUniformResourceIndex(";
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
@@ -143,8 +144,18 @@ fn non_uniform_sizes(hlsl: &str) -> String {
         let Some(end) = out[start..].find("\n}\n").map(|e| start + e + 3) else { continue };
         let f = &out[start..end];
         let (Some(open), Some(param)) = (f.find('('), f.find(" tex")) else { continue };
-        let g = format!("{}_{table}(uint naga_k{}", &f[..open], &f[param + 4..])
-            .replace("tex.", &format!("{table}[NonUniformResourceIndex(naga_k)]."));
+        // each statement on the texture in a loop over the indices of the wave, each one uniform in its turn
+        let g: String = format!("{}_{table}(uint naga_k{}", &f[..open], &f[param + 4..])
+            .split_inclusive('\n')
+            .map(|l| match l.find("tex.") {
+                Some(t) => format!(
+                    "{}for (;;) {{ uint naga_f = WaveReadLaneFirst(naga_k); if (naga_f == naga_k) {{ {} break; }} }}\n",
+                    &l[..t],
+                    l[t..].trim_end().replacen("tex.", &format!("{table}[naga_f]."), 1)
+                ),
+                None => l.to_string(),
+            })
+            .collect();
         out.insert_str(end, &format!("\n{g}"));
     }
     out
@@ -242,6 +253,6 @@ mod tests {
         let o = super::non_uniform_sizes(h);
         assert!(o.contains("int2(NagaDimensions2D_look_t(min(uint(k), 4u)))"), "{o}");
         assert!(o.contains("int2(NagaDimensions2D(look_o))"), "{o}");
-        assert!(o.contains("uint2 NagaDimensions2D_look_t(uint naga_k)\n{\n    uint4 ret;\n    look_t[NonUniformResourceIndex(naga_k)].GetDimensions(0, ret.x, ret.y, ret.z);"), "{o}");
+        assert!(o.contains("uint2 NagaDimensions2D_look_t(uint naga_k)\n{\n    uint4 ret;\n    for (;;) { uint naga_f = WaveReadLaneFirst(naga_k); if (naga_f == naga_k) { look_t[naga_f].GetDimensions(0, ret.x, ret.y, ret.z); break; } }\n    return ret.xy;"), "{o}");
     }
 }
