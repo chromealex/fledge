@@ -1,7 +1,7 @@
 // Delaunay's triangles in the plane and tetrahedra in space: `use geometry/delaunay`. No point is inside the circle or
 // sphere through the corners of another cell. Nothing is rounded, see geometry/exact: there are no gaps, and the same
-// points always give the same cells, in whatever order they come. Where more points are on one circle or sphere than a
-// cell has corners, the points with smaller coordinates decide.
+// points always give the same cells, in whatever order they come, also where more points
+// are on one circle or sphere than a cell has corners.
 use exact
 use math
 use plane
@@ -19,7 +19,6 @@ const _FAR = -1    // a corner that is nowhere: cells with it lie behind the sid
 struct _Build {
 	size: int
 	points: [space.Vec]
-	rank: [int]        // the order of the points by x, y and z
 	corners: [int]
 	next: [int]
 	state: [int]       // twice the number of the round that saw the cell, plus 1 if it has to go; -1 for a free cell
@@ -56,11 +55,10 @@ fn _net(points: [space.Vec], size: int) -> Net? {
 	if !all(points, p => space.valid(p)) { return none }
 	let sorted = range(0, len(points))
 	sort_by(sorted, (i, j) => _before(points[i], points[j])||!_before(points[j], points[i])&&i<j)
-	let b = _Build { size: size, points: points, rank: array(len(points), 0), corners: [], next: [], state: [], free: [], last: 0, round: 0 }
+	let b = _Build { size: size, points: points, corners: [], next: [], state: [], free: [], last: 0, round: 0 }
 	let distinct: [int] = []
 	for i in sorted {
 		if len(distinct)>0&&!_before(points[distinct[len(distinct)-1]], points[i]) { continue }
-		b.rank[i] = len(distinct)
 		push(distinct, i)
 	}
 	if len(distinct)<size { return none }
@@ -89,7 +87,8 @@ fn _net(points: [space.Vec], size: int) -> Net? {
 	return _finished(b)
 }
 
-// The points along a curve that fills space, so that each is near the last.
+// The points, which come sorted, along a curve that fills space, so that each is near the last. The order depends only
+// on where they are.
 fn _near_each_other(points: [space.Vec], which: [int]) -> [int] {
 	var low = points[which[0]]
 	var high = low
@@ -104,9 +103,9 @@ fn _near_each_other(points: [space.Vec], which: [int]) -> [int] {
 		let p = (points[i]-low)*(1048575.0/size)
 		key[i] = _spread(long(p.x))|_spread(long(p.y))<<1|_spread(long(p.z))<<2
 	}
-	let out = copy(which)
-	sort_by(out, (i, j) => key[i]<key[j]||key[i]==key[j]&&i<j)
-	return out
+	let out = range(0, len(which))
+	sort_by(out, (i, j) => key[which[i]]<key[which[j]]||key[which[i]]==key[which[j]]&&i<j)
+	return map(out, i => which[i])
 }
 
 fn _spread(x: long) -> long {
@@ -221,16 +220,7 @@ fn _within(b: _Build, cell, p: int) -> bool {
 		let f = map(q, v => plane.Vec { x: v.x, y: v.y })
 		found = exact.in_circle(f[0], f[1], f[2], f[3])
 	} else { found = exact.in_sphere(q[0], q[1], q[2], q[3], q[4]) }
-	if found!=0 { return found>0 }
-	// As if each point were higher than it is by a tiny number, much larger for each point before it in rank.
-	let order = range(0, b.size+1)
-	sort_by(order, i => b.rank[five[i]])
-	for i in order {
-		let r = filter(range(0, b.size+1), k => k!=i)
-		let o = b.size==3 ? _turn(q[r[0]], q[r[1]], q[r[2]]) : exact.side(q[r[0]], q[r[1]], q[r[2]], q[r[3]])
-		if o!=0 { return (i%2==b.size%2 ? -o : o)>0 }
-	}
-	return false
+	return found>0
 }
 
 // A cell that p spoils: the one it is in, or one behind the hull.

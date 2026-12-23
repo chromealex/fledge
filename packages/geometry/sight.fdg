@@ -1,0 +1,308 @@
+// Which rooms can be seen from where, in buildings and caves: `use geometry/sight`. Rooms are convex and joined by doors,
+// flat convex openings. An answer never leaves out a room that can be seen, but may have one that cannot: walls and
+// things inside the rooms are not known, and after too many steps every room that can be reached counts as seen.
+use math
+use space
+
+struct Door {
+	a, b: int             // the two rooms
+	line: [space.Vec]     // at least three corners, in turn either way round
+}
+
+struct Rooms {
+	count: int
+	doors: [Door]
+	of: [[int]]    // the doors of each room
+}
+
+// None if a door has a wrong room or corner.
+fn rooms(count: int, doors: [Door]) -> Rooms? {
+	if count<0 { return none }
+	let r = Rooms { count: count, doors: doors, of: map(range(0, count), i => []) }
+	for i in 0..len(doors) {
+		let d = doors[i]
+		if d.a<0||d.b<0||d.a>=count||d.b>=count||d.a==d.b||len(d.line)<3||!all(d.line, p => space.valid(p)) { return none }
+		push(r.of[d.a], i)
+		push(r.of[d.b], i)
+	}
+	return r
+}
+
+fn _behind(r: Rooms, door, room: int) -> int {
+	let d = r.doors[door]
+	return d.a==room ? d.b : d.a
+}
+
+// All rooms that can be reached.
+fn _reach(r: Rooms, from: int) -> [bool] {
+	let out = array(r.count, false)
+	out[from] = true
+	let todo = [from]
+	while len(todo)>0 {
+		let room = pop(todo)
+		for door in r.of[room] {
+			let next = _behind(r, door, room)
+			if out[next] { continue }
+			out[next] = true
+			push(todo, next)
+		}
+	}
+	return out
+}
+
+// The side where dot(normal, p)+far is not negative.
+value struct _Side {
+	normal: space.Vec
+	far: f64
+}
+
+fn _over(s: _Side, p: space.Vec) -> f64 {
+	return space.dot(s.normal, p)+s.far
+}
+
+fn _turned(s: _Side) -> _Side {
+	return _Side { normal: s.normal*-1.0, far: -s.far }
+}
+
+// The part of an area on one side; it may reach `room` further.
+fn _clip(line: [space.Vec], s: _Side, room: f64) -> [space.Vec] {
+	let out: [space.Vec] = []
+	for i in 0..len(line) {
+		let a = line[i]
+		let b = line[i+1==len(line) ? 0 : i+1]
+		let da = _over(s, a)+room
+		let db = _over(s, b)+room
+		if da>=0.0 { push(out, a) }
+		if (da>=0.0)!=(db>=0.0) { push(out, a+(b-a)*(da/(da-db))) }
+	}
+	return out
+}
+
+struct _Walk {
+	rooms: Rooms
+	seen, passed: [bool]
+	left: int            // steps
+	near, room: f64      // how far off rounding may put a point, and how much more of a door is kept for it
+}
+
+const _DEEPEST = 256
+
+// ---- From one place ----
+
+// The rooms that can be seen from `eye` in room `from`, in ascending order. `view` has the sides of the picture, with
+// normals that point into it; without them the eye looks everywhere. None if a value is wrong.
+fn seen_from(r: Rooms, from: int, eye: space.Vec, view: [space.Plane]) -> [int]? {
+	if from<0||from>=r.count||!space.valid(eye) { return none }
+	if !all(view, p => space.valid(p.point)&&space.valid(p.normal)) { return none }
+	let w = _Walk { rooms: r, seen: array(r.count, false), passed: array(r.count, false), left: 100000, near: 0.0, room: 0.0 }
+	_look(w, from, eye, map(view, p => _Side { normal: p.normal, far: -space.dot(p.normal, p.point) }), 0)
+	return _list(w.left<0 ? _reach(r, from) : w.seen)
+}
+
+fn _list(seen: [bool]) -> [int] {
+	return filter(range(0, len(seen)), i => seen[i])
+}
+
+fn _look(w: _Walk, room: int, eye: space.Vec, view: [_Side], depth: int) {
+	w.seen[room] = true
+	if w.left<0 { return }
+	w.left -= 1
+	if depth>=_DEEPEST { w.left = -1 }
+	if w.left<0 { return }
+	w.passed[room] = true
+	for door in w.rooms.of[room] {
+		let next = _behind(w.rooms, door, room)
+		if w.passed[next] { continue }
+		var line = w.rooms.doors[door].line
+		for s in view {
+			line = _clip(line, s, 0.0)
+			if len(line)<3 { break }
+		}
+		if len(line)>=3 { _look(w, next, eye, _through(line, eye, view), depth+1) }
+	}
+	w.passed[room] = false
+}
+
+// What the eye sees through an area: behind it and between its edges. If the eye is in its plane, all of `view`.
+fn _through(line: [space.Vec], eye: space.Vec, view: [_Side]) -> [_Side] {
+	var middle = space.vec(0.0, 0.0, 0.0)
+	var scale = 1.0
+	for p in line {
+		middle = middle+p*(1.0/f64(len(line)))
+		scale = max(scale, max(abs(p.x), max(abs(p.y), abs(p.z))))
+	}
+	let normal = space.cross(line[1]-line[0], line[2]-line[0])
+	let size = sqrt(space.dot(normal, normal))
+	if size<=1e-12*scale*scale||abs(space.dot(normal, eye-line[0]))/size<=1e-9*scale { return view }
+	let out: [_Side] = []
+	for i in 0..len(line) {
+		let n = space.cross(line[i]-eye, line[i+1==len(line) ? 0 : i+1]-eye)
+		let s = _Side { normal: n, far: -space.dot(n, eye) }
+		push(out, _over(s, middle)<0.0 ? _turned(s) : s)
+	}
+	let beyond = _Side { normal: normal, far: -space.dot(normal, line[0]) }
+	push(out, _over(beyond, eye)>0.0 ? _turned(beyond) : beyond)
+	return out
+}
+
+// ---- From anywhere in a room ----
+
+struct Sets {
+	count: int
+	seen: [bool]    // for rooms a and b at a*count+b; the same both ways
+}
+
+// For each room the rooms that can be seen from any place in it, to be made once and kept. At most 4096 rooms.
+// `effort` is the number of steps for each room, such as 1000000: with fewer more rooms may count as seen.
+fn sets(r: Rooms, effort: int) -> Sets? {
+	if r.count>4096||effort<1 { return none }
+	var scale = 1.0
+	for d in r.doors {
+		for p in d.line { scale = max(scale, max(abs(p.x), max(abs(p.y), abs(p.z)))) }
+	}
+	let out = Sets { count: r.count, seen: array(r.count*r.count, false) }
+	for a in 0..r.count {
+		let w = _Walk { rooms: r, seen: array(r.count, false), passed: array(r.count, false), left: effort, near: 1e-9*scale, room: 1e-6*scale }
+		_from_room(w, a)
+		let seen = w.left<0 ? _reach(r, a) : w.seen
+		for b in 0..r.count {
+			if !seen[b] { continue }
+			out.seen[a*r.count+b] = true
+			out.seen[b*r.count+a] = true
+		}
+	}
+	return out
+}
+
+fn sees(s: Sets, a, b: int) -> bool {
+	return a>=0&&b>=0&&a<s.count&&b<s.count&&s.seen[a*s.count+b]
+}
+
+// The rooms that can be seen from room `a`, in ascending order.
+fn seen(s: Sets, a: int) -> [int] {
+	return filter(range(0, s.count), b => sees(s, a, b))
+}
+
+fn _step(w: _Walk, depth: int) -> bool {
+	w.left -= 1
+	if w.left<0||depth>_DEEPEST { w.left = -1 }
+	return w.left>=0
+}
+
+// The next room and the one behind it can always be seen.
+fn _from_room(w: _Walk, a: int) {
+	w.seen[a] = true
+	w.passed[a] = true
+	for one in w.rooms.of[a] {
+		let b = _behind(w.rooms, one, a)
+		w.seen[b] = true
+		if !_step(w, 1) { return }
+		w.passed[b] = true
+		for two in w.rooms.of[b] {
+			let c = _behind(w.rooms, two, b)
+			if w.passed[c] { continue }
+			w.seen[c] = true
+			if !_step(w, 2) { return }
+			w.passed[c] = true
+			_from_door(w, c, w.rooms.doors[one].line, w.rooms.doors[two].line, 3)
+			if w.left<0 { return }
+			w.passed[c] = false
+		}
+		w.passed[b] = false
+	}
+}
+
+// Goes on into `room` with the lines through both areas: `first` belongs to the first door, `last` to the one before.
+fn _from_door(w: _Walk, room: int, first, last: [space.Vec], depth: int) {
+	for door in w.rooms.of[room] {
+		let next = _behind(w.rooms, door, room)
+		if w.passed[next] { continue }
+		let line = _lit(w, first, last, w.rooms.doors[door].line)
+		if len(line)<3 { continue }
+		w.seen[next] = true
+		if !_step(w, depth) { return }
+		let part = _lit(w, line, last, first)
+		w.passed[next] = true
+		_from_door(w, next, len(part)<3 ? first : part, line, depth+1)
+		if w.left<0 { return }
+		w.passed[next] = false
+	}
+}
+
+// Where the points of an area lie to a side: below it, above it, or both.
+value struct _Reach {
+	low, high: f64
+}
+
+fn _reach_over(line: [space.Vec], s: _Side) -> _Reach {
+	var low = _over(s, line[0])
+	var high = low
+	for p in line {
+		let x = _over(s, p)
+		low = min(low, x)
+		high = max(high, x)
+	}
+	return _Reach { low: low, high: high }
+}
+
+fn _side(normal, at: space.Vec) -> _Side? {
+	let size = sqrt(space.dot(normal, normal))
+	if !(size>0.0&&size<math.INF) { return none }
+	let n = space.vec(normal.x/size, normal.y/size, normal.z/size)
+	return _Side { normal: n, far: -space.dot(n, at) }
+}
+
+// The part of `target` that lines from `from` through `pass` may reach. Each plane through an edge of one and a corner
+// of the other that has them on different sides is a border of it.
+fn _lit(w: _Walk, from, pass, target: [space.Vec]) -> [space.Vec] {
+	var out = target
+	for turn in 0..2 {
+		let edges = turn==0 ? from : pass
+		let corners = turn==0 ? pass : from
+		for i in 0..len(edges) {
+			let a = edges[i]
+			let ab = edges[i+1==len(edges) ? 0 : i+1]-a
+			for c in corners {
+				let plane = _side(space.cross(ab, c-a), a)??_Side { normal: ab*0.0, far: 0.0 }
+				let f = _reach_over(from, plane)
+				let p = _reach_over(pass, plane)
+				if f.high<=w.near&&f.low<-w.near&&p.low>=-w.near&&p.high>w.near { out = _clip(out, plane, w.room) } else {
+					if f.low>=-w.near&&f.high>w.near&&p.high<=w.near&&p.low<-w.near { out = _clip(out, _turned(plane), w.room) }
+				}
+				if len(out)<3 { return out }
+			}
+		}
+	}
+	// only what lies behind `pass`
+	var normal = space.vec(0.0, 0.0, 0.0)
+	for i in 0..len(pass) {
+		let u = pass[i]
+		let v = pass[i+1==len(pass) ? 0 : i+1]
+		normal = normal+space.vec((u.y-v.y)*(u.z+v.z), (u.z-v.z)*(u.x+v.x), (u.x-v.x)*(u.y+v.y))
+	}
+	if let plane = _side(normal, pass[0]) {
+		let f = _reach_over(from, plane)
+		if f.low>=-w.near&&f.high>w.near { return _clip(out, _turned(plane), w.room) }
+		if f.high<=w.near&&f.low<-w.near { return _clip(out, plane, w.room) }
+	}
+	return out
+}
+
+// A door between x = `at` in the room `a` and the next, from y = `low` to `low`+1.
+fn _door(a, b: int, at, low: f64) -> Door {
+	return Door { a: a, b: b, line: map([0, 1, 3, 2], i => space.vec(at, low+f64(i%2), f64(i/2))) }
+}
+
+test "a row of rooms" {
+	let straight = rooms(5, map(range(0, 4), i => _door(i, i+1, f64(i)*4.0, 0.0)))?
+	assert all(sets(straight, 1000)?.seen, s => s)
+	// the third door is far to the side
+	let bent = rooms(5, [_door(0, 1, 0.0, 0.0), _door(1, 2, 4.0, 0.0), _door(2, 3, 8.0, 7.0), _door(3, 4, 12.0, 7.0)])?
+	let s = sets(bent, 1000)?
+	assert len(seen(s, 0))==3&&sees(s, 1, 3)&&!sees(s, 3, 0)&&!sees(s, 0, 9)
+	assert len(seen(sets(bent, 1)?, 0))==5
+	assert len(seen_from(bent, 1, space.vec(2.0, 0.5, 0.5), [])?)==3    // 0, 1 and 2
+	let right = [space.Plane { point: space.vec(2.0, 0.5, 0.5), normal: space.vec(1.0, 0.0, 0.0) }]
+	assert seen_from(bent, 1, space.vec(2.0, 0.5, 0.5), right)?[0]==1
+	assert rooms(1, [_door(0, 1, 0.0, 0.0)])==none&&seen_from(bent, 5, space.vec(0.0, 0.0, 0.0), [])==none
+}
