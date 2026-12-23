@@ -26,7 +26,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 | `decode(data)` | `Image!` from the bytes of such a file |
 | `write(path, img)` | `!`: PNG, JPEG (quality 90), BMP or TGA, by the ending of path |
 | `encode(img, format, quality)` | `[u8]!`: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 for JPEG |
-| `encode_small(img)` | `[u8]!`: a PNG file at the smallest size: each row with its best filter, then libdeflate at level 12 on all processors. Up to a fifth smaller than `encode(img, "png", 0)`, and smaller than Pillow with `optimize=True`; much slower than `encode` |
+| `encode_small(img)` | `[u8]!`: a PNG file at the smallest size: each row with its best filter, then libdeflate at level 12 on pieces of about 2 MB of rows, three at once (more for pictures over 168 MB; FLEDGE_THREADS sets how many), each thread with about 9 MB. The same file however many threads. Up to a fifth smaller than `encode(img, "png", 0)`, and smaller than Pillow with `optimize=True`; much slower than `encode` |
 | `new(width, height, rgba)` | a picture of one colour; 0 is transparent black |
 | `resize(img, width, height)` | scaled copy; shrinking averages every pixel it covers |
 | `crop(img, x, y, width, height)` | copy of a part, cut to the picture |

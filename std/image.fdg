@@ -70,7 +70,7 @@ fn _format(name: str) -> int {
 }
 
 // the bytes of a PNG file at the smallest size: up to a fifth smaller than encode(img, "png", 0), and much slower
-// (about 2 s for 12 million pixels on one processor); it uses all processors
+// (about 2 s of processor time for 12 million pixels); three threads, more for pictures over 168 MB
 fn encode_small(img: Image) -> [u8]! {
 	assert _fits(img.width, img.height, img.pixels)
 	let b = _encode_small(img.pixels, img.width, img.height)
