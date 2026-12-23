@@ -176,7 +176,7 @@ after is written under each workload: other agents' jobs are held off during a r
 
 ### Run time at 28 threads, seconds
 
-<!-- chart: parallel-compiled-time-28 unit=" s" title="compiled: run time at 28 threads, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 7-50, best of 3" -->
+<!-- chart: parallel-compiled-time-28 unit=" s" title="compiled: run time at 28 threads, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 7-50, best of 3" -->
 ![compiled: run time at 28 threads, s](../charts/parallel-compiled-time-28.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -185,7 +185,7 @@ after is written under each workload: other agents' jobs are held off during a r
 | pmap 100_000_000 | 🟢 **0.031** | 0.0328 | 0.0347 | 0.0394 | 0.0474 | 0.0366 | 0.15 | 🔴 0.224 | 0.105 | 0.0389 | 0.0338 |
 | pipe 2_000_000 | 🟢 **0.235** | 0.286 | 🔴 18.8 | 6.3 | 0.861 | 0.643 | 0.832 | 1.02 | 1.61 | 0.623 | 12 |
 | ptree 20 | 🟢 **0.0385** | 0.0478 | 1.35 | 0.558 | 0.367 | 0.181 | 0.163 | 0.344 | 1.66 | 🔴 4.96 | 2.54 |
-| psort 50_000_000 | 🟢 **0.126** | 🟢 **0.124** | 0.751 | 0.196 | 0.178 | 0.311 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
+| psort 50_000_000 | 🟢 **0.107** | 🟢 **0.105** | 0.638 | 0.196 | 0.174 | 0.311 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
 | wcount 50_000_000 | 🟢 **0.924** | 1.31 | 1.42 | 🔴 5.12 | 2.47 | 3.72 | 2.02 | 2.5 | 1.88 | 1.04 | 1.1 |
 | utree 22 | 🟢 **0.162** | 0.231 | 0.193 | 🟢 **0.166** | 0.169 | 0.209 | 0.257 | 🔴 0.377 | 🔴 0.37 | 0.2 | 0.304 |
 | mandelbrot 16000 | 0.13 | 0.263 | 🔴 11.1 | 0.222 | 🟢 **0.121** | 1.47 | 0.504 | – | 0.333 | 0.128 | – |
@@ -194,7 +194,7 @@ after is written under each workload: other agents' jobs are held off during a r
 
 ### Run time at 1 thread, seconds
 
-<!-- chart: parallel-compiled-time-1 unit=" s" title="compiled: run time at 1 thread, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 7-50, best of 3" -->
+<!-- chart: parallel-compiled-time-1 unit=" s" title="compiled: run time at 1 thread, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 7-50, best of 3" -->
 ![compiled: run time at 1 thread, s](../charts/parallel-compiled-time-1.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -203,7 +203,7 @@ after is written under each workload: other agents' jobs are held off during a r
 | pmap 100_000_000 | 0.0777 | 0.0924 | 🟢 **0.073** | 🟢 **0.073** | 0.0875 | 0.122 | – | 0.226 | 🔴 0.446 | 0.145 | 0.117 |
 | pipe 2_000_000 | 🟢 **0.155** | 0.168 | 0.562 | 0.474 | 0.481 | 0.26 | – | 0.249 | 🔴 0.897 | 0.646 | 0.466 |
 | ptree 20 | 🟢 **0.168** | 0.311 | 1.05 | 0.912 | 0.597 | 0.585 | – | 0.597 | 🔴 1.3 | – | 🟢 **0.167** |
-| psort 50_000_000 | 🟢 **0.262** | 0.293 | 2.67 | 3.29 | 1.3 | 3.89 | – | 3.33 | 🔴 4.42 | – | 1.47 |
+| psort 50_000_000 | 🟢 **0.27** | 0.305 | 2.71 | 3.33 | 1.31 | 3.89 | – | 3.33 | 🔴 4.42 | – | 1.47 |
 | wcount 50_000_000 | 3.96 | 5.96 | 🟢 **2.55** | 🔴 7.58 | 4.56 | 6.05 | – | 6.49 | 4.32 | 3.85 | 2.84 |
 | utree 22 | 🟢 **3.25** | 4.74 | 3.37 | 🟢 **3.35** | 3.39 | 3.83 | – | 4 | 🔴 5.72 | – | 🟢 **3.33** |
 | mandelbrot 16000 | 🟢 **2.33** | 🔴 4.36 | – | 4.15 | 🟢 **2.31** | – | – | – | – | – | – |
@@ -212,7 +212,7 @@ after is written under each workload: other agents' jobs are held off during a r
 
 ### Speedup, 28 threads over 1 thread (higher is better)
 
-<!-- chart: parallel-compiled-speedup unit="x" title="compiled: speedup 28 over 1 thread" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 7-50, best of 3" higher -->
+<!-- chart: parallel-compiled-speedup unit="x" title="compiled: speedup 28 over 1 thread" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 7-50, best of 3" higher -->
 ![compiled: speedup 28 over 1 thread](../charts/parallel-compiled-speedup.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -221,7 +221,7 @@ after is written under each workload: other agents' jobs are held off during a r
 | pmap 100_000_000 | 2.5 | 2.8 | 2.1 | 1.9 | 1.8 | 3.3 | – | 🔴 1.0 | 🟢 **4.2** | 3.7 | 3.5 |
 | pipe 2_000_000 | 0.7 | 0.6 | 🔴 0.0 | 0.1 | 0.6 | 0.4 | – | 0.2 | 0.6 | 🟢 **1.0** | 🔴 0.0 |
 | ptree 20 | 4.4 | 🟢 **6.5** | 0.8 | 1.6 | 1.6 | 3.2 | – | 1.7 | 0.8 | – | 🔴 0.1 |
-| psort 50_000_000 | 🔴 2.1 | 2.4 | 3.5 | 🟢 **16.8** | 7.3 | 12.5 | – | 3.8 | 11.7 | – | 6.7 |
+| psort 50_000_000 | 🔴 2.5 | 2.9 | 4.2 | 🟢 **17.0** | 7.5 | 12.5 | – | 3.8 | 11.7 | – | 6.7 |
 | wcount 50_000_000 | 4.3 | 🟢 **4.6** | 1.8 | 🔴 1.5 | 1.8 | 1.6 | – | 2.6 | 2.3 | 3.7 | 2.6 |
 | utree 22 | 🟢 **20.1** | 🟢 **20.6** | 17.5 | 🟢 **20.2** | 🟢 **20.1** | 18.3 | – | 🔴 10.6 | 15.5 | – | 🔴 10.9 |
 | mandelbrot 16000 | 18.0 | 🔴 16.6 | – | 🟢 **18.7** | 🟢 **19.1** | – | – | – | – | – | – |
@@ -230,7 +230,7 @@ after is written under each workload: other agents' jobs are held off during a r
 
 ### Peak memory at 28 threads, MB
 
-<!-- chart: parallel-compiled-memory unit=" MB" title="compiled: peak memory at 28 threads, MB" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 7-50, best of 3" -->
+<!-- chart: parallel-compiled-memory unit=" MB" title="compiled: peak memory at 28 threads, MB" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 7-50, best of 3" -->
 ![compiled: peak memory at 28 threads, MB](../charts/parallel-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -239,7 +239,7 @@ after is written under each workload: other agents' jobs are held off during a r
 | pmap | 🟢 **383.6** | 🟢 **383.6** | 🟢 **383.9** | 🟢 **385.8** | 🟢 **384.4** | 🟢 **388.5** | 🔴 434.8 | 🔴 440.1 | 419.9 | 🟢 **385.8** | 🟢 **387.5** |
 | pipe | 2.9 | 2.8 | 🟢 **1.8** | 3.7 | 2.6 | 6.4 | 108.3 | 🔴 143.1 | 48.9 | 4.6 | 9.0 |
 | ptree | 109.0 | 105.2 | 45.6 | 44.9 | 🟢 **30.3** | 80.4 | 263.9 | 399.9 | 🔴 707.0 | 89.9 | 57.6 |
-| psort | 384.5 | 384.6 | 385.9 | 🟢 **195.0** | 🟢 **193.9** | 390.1 | 🔴 459.3 | 🔴 461.2 | 432.2 | 401.0 | 387.9 |
+| psort | 🟢 **194.5** | 🟢 **194.5** | 385.9 | 🟢 **195.0** | 🟢 **194.2** | 390.1 | 🔴 459.3 | 🔴 461.2 | 432.2 | 401.0 | 387.9 |
 | wcount | 🟢 **1476.6** | 🟢 **1477.8** | 🔴 2868.0 | 1871.5 | 1692.0 | 1707.9 | 2334.6 | 🔴 2871.6 | 1805.4 | 🔴 2870.1 | 1686.1 |
 | utree | 5.1 | 5.4 | 4.9 | 6.5 | 🟢 **3.1** | 22.9 | 244.0 | 🔴 597.6 | 45.5 | 81.8 | 8.2 |
 | mandelbrot | 35.4 | 35.4 | 🟢 **1.1** | 33.2 | 33.8 | 35.6 | 🔴 75.3 | – | 🔴 74.1 | 33.7 | – |
@@ -248,7 +248,7 @@ after is written under each workload: other agents' jobs are held off during a r
 
 ### Size of the source, tokens
 
-<!-- chart: parallel-compiled-tokens unit="" title="compiled: tokens of the source" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 7-50, best of 3" -->
+<!-- chart: parallel-compiled-tokens unit="" title="compiled: tokens of the source" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 7-50, best of 3" -->
 ![compiled: tokens of the source](../charts/parallel-compiled-tokens.svg)
 
 | | Fledge release | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -324,17 +324,17 @@ producer -> THREADS workers -> collector over channels. Load 13.0–18.4, 2026-1
 
 #### psort 50_000_000
 
-parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above). Load 9.8–18.2, 2026-12-18 19:33. Ignores the thread limit (one thread or a number of its own), so only shown in the last row: Swift. Java at 1 thread is left out until it is measured again: its first run used two threads. Measured again: Fledge release, Fledge fast, Rust, Go at 28: 2026-12-20 17:31, load 23.5; Fledge release, Fledge fast, Rust, Go at 1, 4, 8, 16: 2026-12-20 17:38, load 13.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 15:25, load 10.6; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 21:20, load 15.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-22 08:22, load 8.0.
+parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above). Load 9.8–18.2, 2026-12-18 19:33. Ignores the thread limit (one thread or a number of its own), so only shown in the last row: Swift. Java at 1 thread is left out until it is measured again: its first run used two threads. Measured again: Fledge release, Fledge fast, Rust, Go at 28: 2026-12-20 17:31, load 23.5; Fledge release, Fledge fast, Rust, Go at 1, 4, 8, 16: 2026-12-20 17:38, load 13.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 15:25, load 10.6; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 21:20, load 15.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-22 08:22, load 8.0; Fledge release, Fledge fast, C, C++, Rust at 1, 4, 8, 16, 28: 2026-12-23 06:43, load 14.9.
 
 ![speedup](../charts/parallel-compiled-psort-speedup.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 thread | 🟢 **0.262** | 0.293 | 2.67 | 3.29 | 1.3 | 3.89 | – | 3.33 | 🔴 4.42 | – | 1.47 |
-| 4 threads | 🟢 **0.145** | 0.153 | 0.978 | 0.846 | 0.38 | 1.08 | 0.968 | 🔴 1.17 | 🔴 1.17 | – | 0.552 |
-| 8 threads | 🟢 **0.101** | 🟢 **0.102** | 0.689 | 0.434 | 0.233 | 0.6 | 0.72 | 🔴 0.88 | 0.717 | – | 0.338 |
-| 16 threads | 🟢 **0.113** | 🟢 **0.111** | 0.553 | 0.238 | 0.188 | 0.382 | 0.4 | 🔴 0.782 | 0.486 | – | 0.228 |
-| 28 threads | 🟢 **0.126** | 🟢 **0.124** | 0.751 | 0.196 | 0.178 | 0.311 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
+| 1 thread | 🟢 **0.27** | 0.305 | 2.71 | 3.33 | 1.31 | 3.89 | – | 3.33 | 🔴 4.42 | – | 1.47 |
+| 4 threads | 🟢 **0.185** | 0.195 | 0.982 | 0.867 | 0.386 | 1.08 | 0.968 | 🔴 1.17 | 🔴 1.17 | – | 0.552 |
+| 8 threads | 🟢 **0.121** | 🟢 **0.121** | 0.741 | 0.456 | 0.237 | 0.6 | 0.72 | 🔴 0.88 | 0.717 | – | 0.338 |
+| 16 threads | 🟢 **0.0985** | 🟢 **0.0971** | 0.585 | 0.247 | 0.179 | 0.382 | 0.4 | 🔴 0.782 | 0.486 | – | 0.228 |
+| 28 threads | 🟢 **0.107** | 🟢 **0.105** | 0.638 | 0.196 | 0.174 | 0.311 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
 
 #### wcount 50_000_000
 
@@ -410,7 +410,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 
 ### Run time at 28 threads, seconds
 
-<!-- chart: parallel-scripting-time-28 unit=" s" title="scripting: run time at 28 threads, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 9-38, best of 3" -->
+<!-- chart: parallel-scripting-time-28 unit=" s" title="scripting: run time at 28 threads, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 9-38, best of 3" -->
 ![scripting: run time at 28 threads, s](../charts/parallel-scripting-time-28.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PHP | Lua |
@@ -419,7 +419,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 | pmap 10_000_000 | 🟢 **0.0127** | 0.0183 | 0.122 | 0.0585 | 🔴 0.245 | 0.0799 | – |
 | pipe 200_000 | 0.0742 | 🟢 **0.03** | 4.52 | 🔴 4.92 | 3.45 | 0.72 | – |
 | ptree 16 | 0.058 | 🟢 **0.036** | 0.135 | 0.0714 | 0.186 | 🔴 0.204 | – |
-| psort 5_000_000 | 0.0376 | 🟢 **0.0248** | 0.198 | 0.134 | 🔴 1.27 | 0.466 | – |
+| psort 5_000_000 | 0.0322 | 🟢 **0.02** | 0.198 | 0.134 | 🔴 1.27 | 0.466 | – |
 | wcount 5_000_000 | 0.747 | 🟢 **0.417** | 🔴 2.81 | 2.36 | 🔴 2.74 | 2.4 | – |
 | utree 16 | 0.0747 | 🟢 **0.0113** | 0.128 | 0.0749 | 🔴 0.442 | 0.0848 | – |
 | mandelbrot 1000 | 0.0956 | 🟢 **0.0165** | 0.107 | 0.0635 | 🔴 0.726 | 0.242 | 0.195 |
@@ -428,7 +428,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 
 ### Run time at 1 thread, seconds
 
-<!-- chart: parallel-scripting-time-1 unit=" s" title="scripting: run time at 1 thread, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 9-38, best of 3" -->
+<!-- chart: parallel-scripting-time-1 unit=" s" title="scripting: run time at 1 thread, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 9-38, best of 3" -->
 ![scripting: run time at 1 thread, s](../charts/parallel-scripting-time-1.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PHP | Lua |
@@ -437,7 +437,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 | pmap 10_000_000 | 0.106 | 🟢 **0.0139** | 0.0907 | 0.0369 | 🔴 0.91 | 0.261 | – |
 | pipe 200_000 | 0.28 | 🟢 **0.0243** | 0.307 | 0.179 | 🔴 3.83 | 0.411 | – |
 | ptree 16 | 🔴 0.46 | 0.0967 | 0.0852 | 🟢 **0.0372** | 0.189 | 0.137 | – |
-| psort 5_000_000 | 0.393 | 🟢 **0.0349** | 0.355 | 0.0643 | 🔴 3.05 | 0.923 | – |
+| psort 5_000_000 | 0.43 | 🟢 **0.0355** | 0.355 | 0.0643 | 🔴 3.05 | 0.923 | – |
 | wcount 5_000_000 | 1.52 | 🟢 **0.629** | 2.49 | 🔴 3.22 | 2.28 | 2.06 | – |
 | utree 16 | 1.24 | 🟢 **0.0802** | 0.135 | 0.106 | 🔴 4.92 | 0.384 | – |
 | mandelbrot 1000 | 🔴 1.41 | 🟢 **0.0326** | 0.109 | 0.056 | – | – | – |
@@ -446,7 +446,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 
 ### Speedup, 28 threads over 1 thread (higher is better)
 
-<!-- chart: parallel-scripting-speedup unit="x" title="scripting: speedup 28 over 1 thread" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 9-38, best of 3" higher -->
+<!-- chart: parallel-scripting-speedup unit="x" title="scripting: speedup 28 over 1 thread" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 9-38, best of 3" higher -->
 ![scripting: speedup 28 over 1 thread](../charts/parallel-scripting-speedup.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PHP |
@@ -455,7 +455,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 | pmap 10_000_000 | 🟢 **8.3** | 0.8 | 0.7 | 🔴 0.6 | 3.7 | 3.3 |
 | pipe 200_000 | 🟢 **3.8** | 0.8 | 0.1 | 🔴 0.0 | 1.1 | 0.6 |
 | ptree 16 | 🟢 **7.9** | 2.7 | 0.6 | 🔴 0.5 | 1.0 | 0.7 |
-| psort 5_000_000 | 🟢 **10.5** | 1.4 | 1.8 | 🔴 0.5 | 2.4 | 2.0 |
+| psort 5_000_000 | 🟢 **13.4** | 1.8 | 1.8 | 🔴 0.5 | 2.4 | 2.0 |
 | wcount 5_000_000 | 🟢 **2.0** | 1.5 | 0.9 | 1.4 | 🔴 0.8 | 0.9 |
 | utree 16 | 🟢 **16.7** | 7.1 | 🔴 1.1 | 1.4 | 11.1 | 4.5 |
 | mandelbrot 1000 | 🟢 **14.8** | 2.0 | 1.0 | 🔴 0.9 | – | – |
@@ -464,7 +464,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 
 ### Peak memory at 28 threads, MB
 
-<!-- chart: parallel-scripting-memory unit=" MB" title="scripting: peak memory at 28 threads, MB" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 9-38, best of 3" -->
+<!-- chart: parallel-scripting-memory unit=" MB" title="scripting: peak memory at 28 threads, MB" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 9-38, best of 3" -->
 ![scripting: peak memory at 28 threads, MB](../charts/parallel-scripting-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PHP | Lua |
@@ -473,7 +473,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 | pmap | 48.9 | 45.9 | 🔴 228.0 | 185.2 | 62.6 | 🟢 **26.6** | – |
 | pipe | 10.7 | 🟢 **8.8** | 🔴 248.5 | 159.0 | 22.8 | 26.5 | – |
 | ptree | 48.3 | 33.4 | 🔴 263.3 | 215.0 | 🟢 **24.7** | 26.3 | – |
-| psort | 49.7 | 🟢 **47.3** | 🔴 288.1 | 204.6 | 88.9 | 232.5 | – |
+| psort | 32.4 | 🟢 **29.9** | 🔴 288.1 | 204.6 | 88.9 | 232.5 | – |
 | wcount | 562.8 | 556.3 | 1070.6 | 🔴 1786.0 | 🟢 **457.1** | 657.6 | – |
 | utree | 14.8 | 🟢 **10.4** | 🔴 239.3 | 157.8 | 24.8 | 26.7 | – |
 | mandelbrot | 70.3 | 21.8 | 🔴 249.5 | 149.8 | 48.6 | 26.0 | 🟢 **2.5** |
@@ -482,7 +482,7 @@ Benchmarks Game fannkuch-redux. Load 13.5–11.6, 2026-12-18 20:16. Ignores the 
 
 ### Size of the source, tokens
 
-<!-- chart: parallel-scripting-tokens unit="" title="scripting: tokens of the source" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 9-38, best of 3" -->
+<!-- chart: parallel-scripting-tokens unit="" title="scripting: tokens of the source" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 9-38, best of 3" -->
 ![scripting: tokens of the source](../charts/parallel-scripting-tokens.svg)
 
 | | Node.js | Python | PHP | Lua |
@@ -558,17 +558,17 @@ producer -> THREADS workers -> collector over channels. Load 18.4–16.8, 2026-1
 
 #### psort 5_000_000
 
-parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above). Load 18.2–14.4, 2026-12-18 19:35. Measured again: Fledge interp, Fledge run at 28: 2026-12-20 17:33, load 17.2; Fledge interp, Fledge run at 1, 4, 8, 16: 2026-12-20 17:44, load 17.0; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-21 21:23, load 14.9; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-22 08:25, load 15.2.
+parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above). Load 18.2–14.4, 2026-12-18 19:35. Measured again: Fledge interp, Fledge run at 28: 2026-12-20 17:33, load 17.2; Fledge interp, Fledge run at 1, 4, 8, 16: 2026-12-20 17:44, load 17.0; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-21 21:23, load 14.9; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-22 08:25, load 15.2; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-23 07:27, load 16.7.
 
 ![speedup](../charts/parallel-scripting-psort-speedup.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PHP |
 |---|---:|---:|---:|---:|---:|---:|
-| 1 thread | 0.393 | 🟢 **0.0349** | 0.355 | 0.0643 | 🔴 3.05 | 0.923 |
-| 4 threads | 0.11 | 🟢 **0.0213** | 0.188 | 0.0868 | 🔴 1.37 | 0.421 |
-| 8 threads | 0.0609 | 🟢 **0.0169** | 0.165 | 0.0957 | 🔴 1.17 | 0.376 |
-| 16 threads | 0.0411 | 🟢 **0.0218** | 0.167 | 0.108 | 🔴 1.14 | 0.399 |
-| 28 threads | 0.0376 | 🟢 **0.0248** | 0.198 | 0.134 | 🔴 1.27 | 0.466 |
+| 1 thread | 0.43 | 🟢 **0.0355** | 0.355 | 0.0643 | 🔴 3.05 | 0.923 |
+| 4 threads | 0.123 | 🟢 **0.0209** | 0.188 | 0.0868 | 🔴 1.37 | 0.421 |
+| 8 threads | 0.0657 | 🟢 **0.0167** | 0.165 | 0.0957 | 🔴 1.17 | 0.376 |
+| 16 threads | 0.0389 | 🟢 **0.0179** | 0.167 | 0.108 | 🔴 1.14 | 0.399 |
+| 28 threads | 0.0322 | 🟢 **0.02** | 0.198 | 0.134 | 🔴 1.27 | 0.466 |
 
 #### wcount 5_000_000
 
