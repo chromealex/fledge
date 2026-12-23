@@ -12,6 +12,7 @@ extern fn set_color(on: bool) = "fdg_terminal_set_color"
 // the next key: "a", "A", "enter", "up", "ctrl+c", ...; "" when none came within ms (ms < 0: wait); "eof" at the end
 extern fn key(ms: int) -> str = "fdg_terminal_key"
 extern fn _strip(s: str, n: long) -> str = "fdg_terminal_strip"
+extern fn _codes(s: str, n: long) -> int = "fdg_terminal_codes"
 extern fn _progress(done: long, total: long, width: int) -> str = "fdg_terminal_progress"
 
 // whether stdout is a terminal, not a file or a pipe
@@ -116,10 +117,11 @@ fn underline(s: str) -> str {
 
 // s without escape codes, for measuring
 fn strip(s: str) -> str {
-	if find(s, _CSI)<0 {
+	let codes = _codes(s, len(s))
+	if codes==0 {
 		return s
 	}
-	if find(s, "\0")<0 {
+	if codes==1 {
 		return _strip(s, len(s))
 	}
 	var out: [str] = []
