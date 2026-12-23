@@ -37,6 +37,19 @@ fn change(ready: chan[int], url: str) -> str! {
 	return "committed"
 }
 
+// ends with its transaction open in a pool that main uses too: k 0 between two calls, k 1 during one
+fn leaves(db: postgres.Db, ready: chan[int], k: int) -> str! {
+	postgres.begin(db)?
+	postgres.run(db, "insert into c values (3)", [])?
+	send(ready, 1)
+	if k==0 {
+		time.sleep(30000)
+		return "left"
+	}
+	postgres.run(db, "select pg_sleep(30)", [])?
+	return "done"
+}
+
 fn timed(t: task[str!]) -> str! {
 	time.sleep(150)
 	let start = time.monotonic()
@@ -70,5 +83,12 @@ fn main() {
 	time.sleep(50)
 	cancel(t)
 	if let r = wait(t) { print(r) } else e { assert str(e)=="cancelled" }
+	let f: fn(int) -> str! = k => leaves(db, ready, k)
+	for k in 0..2 {
+		let l = spawn f(k)
+		begun(ready)
+		if let r = timed(l) { assert k==0&&r=="left" } else e { assert k==1&&str(e)=="cancelled" }
+		assert postgres.as_int(postgres.rows(db, "select count(*) from c", [])?[0][0])==0
+	}
 	print(postgres.as_int(postgres.rows(db, "select count(*) from c", [])?[0][0])==0)
 }

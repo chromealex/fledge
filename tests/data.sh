@@ -80,8 +80,9 @@ if [ -f "$url_file" ]; then for n in postgres_threads postgres_cancel; do
             fail "build $mode tests/data/$n.fdg: $(head -c 600 "$tmp/log")"
         fi
     done
-done
-    # transactions of requests; some of them stop with a runtime error, which the server writes to stderr
+done; fi
+# transactions of requests; some of them stop with a runtime error, which the server writes to stderr
+if [ -f "$url_file" ]; then
     for mode in "" --release; do
         if "$fledge" build $mode tests/data/postgres_transactions.fdg -o "$tmp/transactions" >"$tmp/log" 2>&1; then
             out=$("$tmp/transactions" "$url_file" 2>"$tmp/log")

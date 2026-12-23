@@ -108,7 +108,7 @@ fn open_pool(url: str, size: int) -> Db! {
 fn _ready(db: Db, i: int) -> ! {
 	var c = db._conns[i]
 	if _stopped() { // a cancelled task; what it did in an open transaction is rolled back
-		if i==db._tx&&!_is_null(c) { _abandon(c) }
+		if long(i)==_tx(db._slots)&&!_is_null(c) { _abandon(c) }
 		fail(_CANCELLED)
 	}
 	if !_is_null(c) {
