@@ -79,7 +79,7 @@ Without such a file, `use json` gives the standard module json; a standard modul
 Packages from git (EXPERIMENTAL): `fledge add URL`, then `use NAME`; `fledge spec packages`.
 `allow net:api.example.com, read:./data` at the top of the main file limits what the program may do (EXPERIMENTAL): `fledge spec permissions`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
-Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `fledge spec collections`; built-ins such as `len(s)` and `push(d, x)` work on them.
+Sets, deques, heaps, sorted maps, counters and LRU caches (EXPERIMENTAL): `use collections`, `fledge spec collections`. Make one with `collections.set_of(a)`, `set[str]()`, `heap_of(a)` (smallest first), `max_heap_of(a)`, `deque_of(a)`, `counter_of(a)`; then built-ins work on it: `add(s, x)`, `has`, `remove`, `push(h, x)`, `pop(h) -> T?`, `peek`, `push_back`, `pop_front -> T?`, `len`, `for x in s`.
 Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a `test`, which then runs 100 times and shrinks a failing case: `fledge spec prop`.
 
 - Code is public, also names beginning with `_`. Files under `shapes/internal/` are only for shapes.fdg and the files in shapes/ (FDG0029): `fledge spec packages`.
@@ -108,9 +108,9 @@ Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a 
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
 - A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `f64(x)`, `f32(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`; they take the expected type, else f64. Underscores are allowed: `1_000_000`.
-- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
-- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. No format specs (`{n:02}`, `{s,-5}`) or padding. See spec/strings.md.
-- Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
+- `'a'` is the byte of an ASCII character, as int: `'a' == 97`; a digit test is `c>='0'&&c<='9'`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
+- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. No format specs (`{n:02}`, `{s,-5}`), padding or repeat: write `(n<10 ? "0" : "")+str(n)`, `join(array(k+1, ""), s)` (s k times). See spec/strings.md.
+- Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data; `push(rows[i], x)` grows the array in `rows`.
   A `value struct` of numbers is copied instead and changed in place, `ts[i].pos.x += 1.0` (spec/values.md).
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
@@ -125,6 +125,7 @@ y++                        // y += 1; also y--, items[i]++; only as a statement
 items[0] = 5               // allowed even when items is declared with let
 point.x = 1.5              // same for fields
 m["a"] = 1                 // adds the key or replaces its value
+m["a"] += 2                // the same operators on items, fields and map values: a[i][j] -= 1
 if a<b { ... } else if a==b { ... } else { ... }
 while cond { ... }
 for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only, and a long if n is
@@ -189,7 +190,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range), bool (1 or 0) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
 | `f64(x)`, `f32(x)` | any number, bool or decimal str to f64 or f32 |
-| `is_int(s)`, `is_long(s)`, `is_f64(s)` | whether `int(s)`, `long(s)`, `f64(s)` accept it; outer whitespace is fine |
+| `is_int(s)`, `is_long(s)`, `is_f64(s)` | whether `int(s)`, `long(s)`, `f64(s)` accept it: digits after an optional `+` or `-`, in range, outer whitespace is fine; no `_`, `0x` or `.` (f64 takes `.5`, `1e3`) |
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
@@ -198,7 +199,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `x[a..b]` | new array of items a to b-1, or str of those bytes; `x[a..]` to the end, `x[..b]` from 0; also `slice(x, a, b)` |
 | `s[i]` | byte of a str, as int |
 | `chr(n)` | one-byte str |
-| `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty |
+| `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty. Words between spaces and tabs: `filter(split(replace(s, "\t", " "), " "), w => len(w)>0)` |
 | `join(parts, sep)` | one str from a [str] |
 | `find(x, y)` | first position of `y` in `x` (str, or array as for `contains`), or -1 |
 | `contains(x, y)` | whether `y` is in `x`: part of a str, or item of an array of numbers, bool or str |
