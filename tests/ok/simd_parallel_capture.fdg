@@ -1,0 +1,65 @@
+// vectors made before `parallel for` or `spawn`, captured by an inline function or kept in a map: release builds box
+// them like any value struct (B_S_ and BI_S_ of each vector type)
+use simd
+
+fn wrap(px: [simd.f64x4], vx: [simd.f64x4], dt: f64) {
+	let size = simd.f64x4(100.0)
+	let zero = simd.f64x4(0.0)
+	parallel for c in 0..len(px) {
+		let x = px[c]+vx[c]*dt
+		px[c] = select(lt(x, zero), x+size, select(ge(x, size), x-size, x))
+	}
+}
+
+// each width, captured by the body of a parallel for
+fn widths() -> [str] {
+	let a = simd.f64x2(1.0, 2.0)
+	let b = simd.f32x4(f32(1), f32(2), f32(3), f32(4))
+	let c = simd.f32x8(f32(1), f32(2), f32(3), f32(4), f32(5), f32(6), f32(7), f32(8))
+	let d = simd.i64x2(long(1), long(2))
+	let e = simd.i32x4(1, 2, 3, 4)
+	let g = simd.u8x16(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+	let out = array(4, "")
+	parallel for i in 0..4 {
+		out[i] = str((a+a)[1])+" "+str((b+b)[3])+" "+str((c+c)[7])+" "+str((d+d)[1])+" "+str((e+e)[2])+" "+str((g+g)[15])+" "+str(i)
+	}
+	return out
+}
+
+fn twice(v: simd.i32x4) -> int {
+	return (v+v)[3]
+}
+
+test "a captured vector in parallel for" {
+	let px = array(4, simd.f64x4(99.0))
+	let vx = array(4, simd.f64x4(2.0, 1.0, 0.0, -1.0))
+	wrap(px, vx, 0.5)
+	assert px[3][0]==0.0
+	assert px[3][1]==99.5
+	assert px[3][3]==98.5
+}
+
+test "each width captured by a parallel for" {
+	let w = widths()
+	assert w[0]=="4.0 8.0 16.0 4 6 32 0"
+	assert w[3]=="4.0 8.0 16.0 4 6 32 3"
+}
+
+test "a vector as the argument of spawn, in a map and in an inline function" {
+	let v = simd.i32x4(1, 2, 3, 4)
+	let t = spawn twice(v)
+	assert wait(t)==8
+	let m: {str: simd.f32x8} = {}
+	m["a"] = simd.f32x8(f32(1), f32(2), f32(3), f32(4), f32(5), f32(6), f32(7), f32(8))
+	assert m["a"][7]==f32(8)
+	let k = simd.f64x2(3.0, 4.0)
+	let f: fn(f64) -> f64 = x => x*k[1]
+	assert f(2.0)==8.0
+}
+
+fn main() {
+	let px = array(2, simd.f64x4(99.0))
+	wrap(px, array(2, simd.f64x4(4.0)), 0.5)
+	print(px[1][2])
+	print(widths()[2])
+}

@@ -1217,6 +1217,11 @@ impl<'a> C<'a> {
             let Some(s) = s else { break };
             let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
             if self.lanes(si).is_some() {
+                // a vector is a value: boxed in a map or a closure, also in what `parallel for` captures
+                let mut o = String::new();
+                let _ = writeln!(o, "static inline S_{0} *B_S_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
+                let _ = writeln!(o, "static inline S_{0} *BI_S_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
+                h.add(vec![format!("B_S_{}", s.name), format!("BI_S_{}", s.name)], o);
                 continue;
             }
             let mut o = String::new();
