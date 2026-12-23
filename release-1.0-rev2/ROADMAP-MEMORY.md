@@ -55,7 +55,7 @@ Goal: competitive RSS, speed and binary size without manual lifetimes, mandatory
 - [ ] 115: Profiler
 
 ## Library
-- [ ] 116: CSV
+- [x] 116: CSV: stream reads 1,000,000 rows (50 MB) in 1.6 MB peak, release build on main 0b4f242a (23 Dec 2026); bench/modules/README.md csv-memory: 1.4-1.5 MB against Rust's 2.0. parse holds all rows by its nature (250.8 MB, Rust 259.5)
 - [ ] 117: JSON
 - [ ] 118: SQLite
 - [ ] 119: PostgreSQL
