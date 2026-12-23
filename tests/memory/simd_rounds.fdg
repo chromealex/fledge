@@ -1,0 +1,34 @@
+// A frame loop that runs a job graph and a `parallel for` that stores simd vectors (value structs) into an array
+// from outside. The graph makes the loop keep what its rounds store; the vectors are in place, so the parts of the
+// `parallel for` keep no memory, and what they make is freed. It was kept until the loop ended (0.75 MB a frame in
+// demo/aiverse, 400 MB here).
+use simd
+
+struct World {
+	vs: [simd.f64x4]
+}
+
+fn step(w: World) {
+	let vs = w.vs
+	parallel for i in 0..len(vs) {
+		vs[i] = vs[i]+simd.f64x4(1.0)
+	}
+}
+
+fn age(xs: [int]) {
+	for i in 0..len(xs) {
+		xs[i] += 1
+	}
+}
+
+fn main() {
+	let w = World { vs: array(250000, simd.f64x4(0.0)) }
+	let ages = array(16, 0)
+	let g = graph()
+	job(g, () => age(ages))
+	for f in 0..2000 {
+		run(g)
+		step(w)
+	}
+	print(w.vs[7][0]+f64(ages[3]))
+}
