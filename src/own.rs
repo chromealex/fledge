@@ -526,7 +526,12 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
                 break;
             }
             let Some(to @ (Target::Loop(t) | Target::OuterOr(t))) = w.target(site, &keep, &own, takes) else { continue };
+            // a call that moves a value into older data (`moved_params`) must get a new one
             if site.call.is_some() {
+                if !w.hands_new(site.value) {
+                    drop = Some(t);
+                    break;
+                }
                 continue;
             }
             // only the arena below a loop of this function takes what a call made (`Keep::made`)
@@ -567,7 +572,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
             // or made there (`strict`)
             // in a function that takes the caller's arena, a value that is not made there by its literal was made by a call
             if let (None, Target::Outer) = (site.call, t) {
-                if !strict(site.value, &facts.values) && w.made(site.value) {
+                if !strict(site.value, &facts.values) && (w.made(site.value) || w.handed(site.value)) {
                     k.made.insert(site.value, moved(p, &site.value.ty, &HashSet::new()));
                 }
             }
@@ -603,7 +608,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
 
 /// Can every store of `f` into data that may be older than the function take its value to any older arena?
 /// Then `f` may be one of `Facts::pkeep` (the stores whose root is no data of `f`'s own go to the caller's arena).
-pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr) -> bool) -> bool {
+pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, moved: &[bool], young: &dyn Fn(&Expr) -> bool) -> bool {
     let mut sites = vec![];
     collect(&f.body, false, &mut sites);
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
@@ -621,8 +626,13 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
         let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`) moves to the caller's arena (tn_keep_made); not in a loop, which would
         // then no longer free its own rounds (only the arena below a loop of the function takes such a value)
-        let ok = |e: &Expr| strict(e, values) || !*looped && (new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v)));
-        mine || !*boxed && ok(value) && key.is_none_or(|k| strict(k, values))
+        // and so does a parameter that the function only hands on (`moved_params`), whose callers pass new values
+        let ok = |e: &Expr| strict(e, values) || !*looped && (new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v) || moved.get(v) == Some(&true)));
+        let r = mine || !*boxed && ok(value) && key.is_none_or(|k| strict(k, values));
+        if !r && std::env::var("FLEDGE_MC").is_ok() {
+            eprintln!("mc-site {}: {:?} <- {:?} tops={:?}", f.name, place.k, value.k, tops);
+        }
+        r
     })
 }
 /// Are all these stores and calls (their addresses, see `Look::trust`) among those that the walk of `plan` finds?
@@ -852,7 +862,13 @@ fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> 
 /// operator, not of boxed numbers, and not in a function that calls another one that keeps (what that one stores may
 /// share a value here).
 fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep) {
-    if !k.calls.is_empty() || !k.pushes.is_empty() && k.pushes.values().any(|t| *t != Target::Outer) {
+    // a call of a function that stores only numbers and texts (copied) shares no value here
+    let flat = |c: &*const Expr| matches!(&unsafe { &**c }.k, EK::Call(_, _, _, Callee::User(g)) if flat_stores(p, w.facts, *g, &mut HashSet::new()));
+    if std::env::var("FLEDGE_MC").is_ok() {
+        let names: Vec<String> = k.calls.keys().map(|c| match &unsafe { &**c }.k { EK::Call(_, _, _, Callee::User(g)) => format!("{}:{}", p.funcs[*g].name, flat_stores(p, w.facts, *g, &mut HashSet::new())), _ => "?".into() }).collect();
+        eprintln!("mc-kdrops {}: calls {:?} pushes {:?}", p.funcs[w.me].name, names, k.pushes.values().collect::<Vec<_>>());
+    }
+    if !k.calls.keys().all(flat) || !k.pushes.is_empty() && k.pushes.values().any(|t| *t != Target::Outer) {
         return;
     }
     let outer = |s: &Site| k.stores.get(&s.stmt) == Some(&Target::Outer);
@@ -899,6 +915,9 @@ fn dcalls(p: &Prog, facts: &Facts, w: &Walk, shared: &HashSet<String>, k: &mut K
         let (Some(c), EK::Call(_, _, _, Callee::User(g))) = (site.call, &site.value.k) else { continue };
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
         let types = asked.entry(*g).or_insert_with(|| plan_in(p, facts, &p.funcs[*g], *g, false).kdrops);
+        if std::env::var("FLEDGE_MC").is_ok() {
+            eprintln!("mc-dcalls {} -> {}: frees {:?} shared {:?}", p.funcs[w.me].name, p.funcs[*g].name, types, shared);
+        }
         if !types.is_empty() && types.is_disjoint(shared) {
             k.dcalls.insert(c);
             k.reuse.insert(t);
@@ -1445,6 +1464,14 @@ impl<'a> Walk<'a> {
     fn made(&self, e: &Expr) -> bool {
         self.new_value(e, 0) && movable(self.p, &e.ty)
     }
+    /// A parameter of this function that it only hands on (`moved_params`): its callers made it new
+    fn handed(&self, e: &Expr) -> bool {
+        var(e).is_some_and(|v| self.facts.moved[self.me].get(v) == Some(&true))
+    }
+    /// Does a call give each parameter that the function moves into older data a new value? (`hands_new`)
+    fn hands_new(&self, call: &Expr) -> bool {
+        hands_new(self.p, self.facts.values(), &self.facts.moved, self.me, call)
+    }
     /// What a call gives back when its function makes all of it (`links::Sum::new_result`), or a part of that which
     /// a `match` takes out (`?`)
     fn new_result(&self, e: &Expr) -> bool {
@@ -1903,4 +1930,189 @@ fn number_text(e: &Expr) -> bool {
 /// `for x in split(s, sep)`: the backends take the pieces one by one (tn_split_next), each made in its round
 pub fn lazy_split(a: &Expr) -> bool {
     matches!(a.k, EK::Call(_, _, _, Callee::Builtin(B::Split)))
+}
+
+/// Parameters that a function only hands on to older data (`Facts::moved`): every use of one is the value of a store into
+/// the data of another parameter (`c.m[k] = v`, `c.f = v`, `push(c.items, v)`) or an argument for such a parameter of
+/// another function, and at most one of those uses runs in a call (none in a loop). A caller that gives it a new value
+/// (`hands_new`) lets the store move that value to the arena of the data (`tn_keep_made`), as one that a call made; then
+/// what the store replaces there can be freed (`kdrops`). A cache in a struct field: `fn put(c: C, k: int, v: [int])`.
+pub fn moved_params(p: &Prog) -> Vec<Vec<bool>> {
+    let mut m: Vec<Vec<bool>> = p.funcs.iter().map(|f| (0..f.nparams).map(|j| f.ext.is_none() && !f.is_test && movable(p, &f.locals[j])).collect()).collect();
+    loop {
+        let mut changed = false;
+        for i in 0..p.funcs.len() {
+            for j in 0..p.funcs[i].nparams {
+                if m[i][j] && !hands_on(p, &m, i, j) {
+                    m[i][j] = false;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return m;
+        }
+    }
+}
+fn hands_on(p: &Prog, m: &[Vec<bool>], i: usize, j: usize) -> bool {
+    let f = &p.funcs[i];
+    fn root(e: &Expr) -> Option<usize> {
+        match &e.k {
+            EK::Var(_, x) => Some(*x),
+            EK::Field(x, ..) | EK::Index(x, _) => root(x),
+            _ => None,
+        }
+    }
+    // the data of another parameter
+    let other = |place: &Expr| root(place).is_some_and(|r| r < f.nparams && r != j);
+    fn args(e: &Expr, j: usize, m: &[Vec<bool>], ok: &mut HashSet<*const Expr>) {
+        if let EK::Call(_, _, a, Callee::User(g)) = &e.k {
+            for (q, x) in a.iter().enumerate() {
+                if var(x) == Some(j) && m[*g].get(q) == Some(&true) {
+                    ok.insert(x);
+                }
+            }
+        }
+        parts(e, &mut |x| args(x, j, m, ok));
+    }
+    fn uses(e: &Expr, j: usize, all: &mut Vec<*const Expr>) {
+        if var(e) == Some(j) {
+            all.push(e);
+        }
+        parts(e, &mut |x| uses(x, j, all));
+    }
+    fn walk(b: &[Stmt], j: usize, m: &[Vec<bool>], other: &dyn Fn(&Expr) -> bool, ok: &mut HashSet<*const Expr>, all: &mut Vec<*const Expr>) {
+        for s in b {
+            match &s.k {
+                SK::Assign(l, None, r) if var(r) == Some(j) && matches!(l.k, EK::Field(..) | EK::Index(..)) && other(l) => {
+                    ok.insert(r as *const Expr);
+                }
+                SK::Expr(e) => {
+                    if let EK::Call(_, _, a, Callee::Builtin(B::Push)) = &e.k {
+                        if a.len() == 2 && var(&a[1]) == Some(j) && other(&a[0]) {
+                            ok.insert(&a[1]);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for (e, _) in exprs(s) {
+                args(e, j, m, ok);
+                uses(e, j, all);
+            }
+            blocks(s).into_iter().for_each(|b| walk(b, j, m, other, ok, all));
+        }
+    }
+    let (mut ok, mut all) = (HashSet::new(), vec![]);
+    walk(&f.body, j, m, &other, &mut ok, &mut all);
+    if all.is_empty() || !all.iter().all(|e| ok.contains(e)) {
+        return false;
+    }
+    let (out, on) = path(&f.body, j);
+    out.max(on) <= 1
+}
+/// The most uses of variable `j` on a way through a block: on the ways that leave it (`return`), and on those that go on
+/// after it (-1: none). A use in a loop counts as many.
+fn path(b: &[Stmt], j: usize) -> (i32, i32) {
+    fn count(e: &Expr, j: usize) -> i32 {
+        let mut n = (var(e) == Some(j)) as i32;
+        parts(e, &mut |x| n += count(x, j));
+        n
+    }
+    fn deep(b: &[Stmt], j: usize) -> i32 {
+        b.iter().map(|s| exprs(s).iter().map(|(e, _)| count(e, j)).sum::<i32>() + blocks(s).into_iter().map(|b| deep(b, j)).sum::<i32>()).sum()
+    }
+    let (mut out, mut on) = (0, 0);
+    for s in b {
+        if on < 0 {
+            break;
+        }
+        let here: i32 = exprs(s).iter().map(|(e, _)| count(e, j)).sum();
+        match &s.k {
+            SK::Return(_) => {
+                out = out.max(on + here);
+                on = -1;
+            }
+            SK::Break | SK::Continue => {
+                out = out.max(on + here);
+                on = -1;
+            }
+            SK::While(..) | SK::For(..) | SK::Each(..) | SK::Conc(_) => {
+                if here + blocks(s).into_iter().map(|b| deep(b, j)).sum::<i32>() > 0 {
+                    return (2, 2);
+                }
+            }
+            _ => {
+                let bs = blocks(s);
+                if bs.is_empty() {
+                    on += here;
+                    continue;
+                }
+                let base = on + here;
+                let mut next = -1;
+                for b in bs {
+                    let (o, c) = path(b, j);
+                    out = out.max(base + o);
+                    if c >= 0 {
+                        next = next.max(base + c);
+                    }
+                }
+                on = next;
+            }
+        }
+    }
+    (out, on)
+}
+/// Does call `e` give each parameter that its function moves into older data (`moved_params`) a value that it made new,
+/// or one that function `me` only hands on itself? Else the moved value would still be named where it came from.
+pub fn hands_new(p: &Prog, values: &Vals, moved: &[Vec<bool>], me: usize, e: &Expr) -> bool {
+    let EK::Call(_, _, a, Callee::User(g)) = &e.k else { return true };
+    a.iter().enumerate().all(|(q, x)| {
+        moved[*g].get(q) != Some(&true) || new_value(p, values, x, 0) && movable(p, &x.ty) || var(x).is_some_and(|v| moved[me].get(v) == Some(&true))
+    })
+}
+/// Does every call in a body hand new values on (`hands_new`)?
+pub fn hands_all_new(p: &Prog, values: &Vals, moved: &[Vec<bool>], me: usize, b: &[Stmt]) -> bool {
+    fn go(p: &Prog, values: &Vals, moved: &[Vec<bool>], me: usize, e: &Expr) -> bool {
+        let mut ok = hands_new(p, values, moved, me, e);
+        parts(e, &mut |x| ok = ok && go(p, values, moved, me, x));
+        ok
+    }
+    b.iter().all(|s| exprs(s).iter().all(|(e, _)| go(p, values, moved, me, e)) && blocks(s).into_iter().all(|b| hands_all_new(p, values, moved, me, b)))
+}
+/// Does function `g`, with the functions it calls that store into older data, store only numbers, plain values and texts
+/// (which a store copies), so that nothing it stores can be a value that another store shares?
+fn flat_stores(p: &Prog, facts: &Facts, g: usize, seen: &mut HashSet<usize>) -> bool {
+    if !seen.insert(g) {
+        return true;
+    }
+    let f = &p.funcs[g];
+    if f.ext.is_some() || !facts.pkeep[g] {
+        return false;
+    }
+    let one = |e: &Expr| e.ty == Ty::Str || plain(&e.ty, &facts.values);
+    // or a value that the function makes new for the store: nothing else names it
+    let tops: HashSet<usize> = (0..f.body.len()).filter_map(|i| born_top(p, &facts.values, f, i).map(|(v, _)| v)).collect();
+    let new = |e: &Expr| one(e) || new_value(p, &facts.values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
+    let mut sites = vec![];
+    collect(&f.body, false, &mut sites);
+    if !sites.iter().all(|(_, _, value, key, boxed, _)| !*boxed && new(value) && key.is_none_or(|k| one(k))) {
+        return false;
+    }
+    fn calls(e: &Expr, out: &mut Vec<usize>) {
+        if let EK::Call(_, _, _, Callee::User(g)) = &e.k {
+            out.push(*g);
+        }
+        parts(e, &mut |x| calls(x, out));
+    }
+    fn all(b: &[Stmt], out: &mut Vec<usize>) {
+        for s in b {
+            exprs(s).iter().for_each(|(e, _)| calls(e, out));
+            blocks(s).into_iter().for_each(|b| all(b, out));
+        }
+    }
+    let mut called = vec![];
+    all(&f.body, &mut called);
+    // the others keep nothing (else `g` would be no `pkeep`)
+    called.into_iter().filter(|c| facts.pkeep[*c]).all(|c| flat_stores(p, facts, c, seen))
 }

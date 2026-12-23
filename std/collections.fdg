@@ -129,8 +129,12 @@ fn _rehash[K: key, V](t: _Tab[K, V], k: K, v: V) {
 		cap *= 2
 	}
 	let ks = array(int(cap), k)
-	let vs = t.keys_only ? ovs : map(array(int(cap), 0), i => v)
-	let cs: [u64] = array(int(cap/8), u64(0))
+	// a set keeps no values: its new array stays empty (so that every array stored below is a new one, which a cache
+	// of maps in a field can free: own::dyn_ok)
+	let vs = map(array(t.keys_only ? 0 : int(cap), 0), i => v)
+	// the new control bytes go into the table at once: a value made for its store, which a cache can free (own.rs)
+	t.ctrl = array(int(cap/8), u64(0))
+	let cs = t.ctrl
 	let gmask = cap/8-1
 	for j in 0..long(len(ocs))*8 {
 		if _full(ocs, j) {
@@ -153,7 +157,6 @@ fn _rehash[K: key, V](t: _Tab[K, V], k: K, v: V) {
 	}
 	t.keys = ks
 	t.vals = vs
-	t.ctrl = cs
 	t.used = t.n
 }
 

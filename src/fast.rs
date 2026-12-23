@@ -197,6 +197,8 @@ pub struct Facts {
     /// that can be put into any older arena. A keep loop may call them: the call gets the arena of the round's
     /// older data through `tn_ks`, and their stores go there (src/own.rs).
     pub pkeep: Vec<bool>,
+    /// of each function, the parameters that it only hands on into older data (src/own.rs, `moved_params`)
+    pub moved: Vec<Vec<bool>>,
     /// functions that call one of `pkeep`
     pub asks: Vec<bool>,
     /// what may be reached from what, for `keeps` of calls and stores
@@ -791,9 +793,16 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone() };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], moved: crate::own::moved_params(p), asks: vec![], links, quiet: quiet.clone() };
         f.pkeep = f.param_keepers(p, owns);
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
+        if std::env::var("FLEDGE_MC").is_ok() {
+            for (i, fu) in p.funcs.iter().enumerate() {
+                if fu.name.contains("lru") || fu.name.contains("put") || fu.name.starts_with('_') {
+                    eprintln!("mc {} keeps={} pkeep={} moved={:?} dyn_ok={} hands={}", fu.name, f.funcs[i].keeps, f.pkeep[i], f.moved[i], fu.ext.is_none() && crate::own::dyn_ok(p, fu, &own_vars(&fu.body), &f.values, &f.moved[i], &|e| f.links.young(i, e)), crate::own::hands_all_new(p, &f.values, &f.moved, i, &fu.body));
+                }
+            }
+        }
         f
     }
     /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
@@ -804,7 +813,7 @@ impl Facts {
         let mut pk: Vec<bool> = (0..n)
             .map(|i| {
                 let f = &p.funcs[i];
-                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))
+                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(p, f, &owns[i], &self.values, &self.moved[i], &|e| self.links.young(i, e)) && crate::own::hands_all_new(p, &self.values, &self.moved, i, &f.body)
             })
             .collect();
         // look again at a function when one that it calls has left the set
