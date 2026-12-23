@@ -1,0 +1,451 @@
+// Quick answers about a mesh that stays as it is: `use geometry/surface`. What a ray hits first, the nearest place on the
+// mesh, whether a point is inside, and how far it is from the mesh, also for a whole grid of points.
+use exact
+use math
+use mesh
+use plane
+use space
+
+// Triangles first..first+count; without them the children are the nodes `first` and `first+1`.
+value struct _Node {
+	low, high: space.Vec
+	first, count: int
+}
+
+struct Surface {
+	triangles: [space.Triangle]    // in the order of the tree
+	numbers: [int]                 // the number in the mesh of each
+	nodes: [_Node]
+}
+
+value struct _Part {
+	low, high, middle: space.Vec
+	number: int
+}
+
+value struct _Box {
+	low, high: space.Vec
+}
+
+const _BINS = 12
+const _WIDER = 1.000000000001    // so that rounding never hides a triangle that is as near as another
+
+fn _nothing() -> _Box {
+	return _Box { low: space.vec(math.INF, math.INF, math.INF), high: space.vec(-math.INF, -math.INF, -math.INF) }
+}
+
+fn _with(b: _Box, low, high: space.Vec) -> _Box {
+	let from = space.vec(min(b.low.x, low.x), min(b.low.y, low.y), min(b.low.z, low.z))
+	return _Box { low: from, high: space.vec(max(b.high.x, high.x), max(b.high.y, high.y), max(b.high.z, high.z)) }
+}
+
+// Half of it.
+fn _area(b: _Box) -> f64 {
+	let d = b.high-b.low
+	return d.x<0.0 ? 0.0 : d.x*d.y+d.y*d.z+d.z*d.x
+}
+
+fn _along(p: space.Vec, axis: int) -> f64 {
+	return axis==0 ? p.x : axis==1 ? p.y : p.z
+}
+
+// None if the mesh is not valid. Later changes of the mesh do not matter.
+fn surface(m: mesh.Mesh) -> Surface? {
+	if !mesh.valid(m) { return none }
+	let s = Surface { triangles: [], numbers: [], nodes: [] }
+	let parts: [_Part] = []
+	for i in 0..len(m.marks) {
+		let a = m.points[m.corners[3*i]]
+		let b = m.points[m.corners[3*i+1]]
+		let c = m.points[m.corners[3*i+2]]
+		let box = _with(_with(_Box { low: a, high: a }, b, b), c, c)
+		push(parts, _Part { low: box.low, high: box.high, middle: (box.low+box.high)*0.5, number: i })
+	}
+	if len(parts)==0 { return s }
+	push(s.nodes, _Node { low: parts[0].low, high: parts[0].low, first: 0, count: len(parts) })
+	var next = 0
+	while next<len(s.nodes) {
+		_divide(s, parts, next)
+		next++
+	}
+	for p in parts {
+		let i = p.number
+		push(s.numbers, i)
+		push(s.triangles, space.Triangle { a: m.points[m.corners[3*i]], b: m.points[m.corners[3*i+1]], c: m.points[m.corners[3*i+2]] })
+	}
+	return s
+}
+
+fn _bin(x, low, scale: f64) -> int {
+	return min(_BINS-1, int((x-low)*scale))
+}
+
+// Splits a node where a ray would have the least to do.
+fn _divide(s: Surface, parts: [_Part], at: int) {
+	let from = s.nodes[at].first
+	let n = s.nodes[at].count
+	var box = _nothing()
+	var middles = _nothing()
+	for i in from..from+n {
+		box = _with(box, parts[i].low, parts[i].high)
+		middles = _with(middles, parts[i].middle, parts[i].middle)
+	}
+	s.nodes[at] = _Node { low: box.low, high: box.high, first: from, count: n }
+	if n<=4 { return }
+	var best = f64(n)*_area(box)
+	var axis = -1
+	var border = 0
+	for a in 0..3 {
+		let low = _along(middles.low, a)
+		let scale = f64(_BINS)/(_along(middles.high, a)-low)
+		if !(scale<math.INF) { continue }
+		let bins = array(_BINS, _nothing())
+		let counts = array(_BINS, 0)
+		for i in from..from+n {
+			let b = _bin(_along(parts[i].middle, a), low, scale)
+			bins[b] = _with(bins[b], parts[i].low, parts[i].high)
+			counts[b]++
+		}
+		let after = array(_BINS, 0.0)
+		var side = _nothing()
+		var count = 0
+		for b in 1.._BINS {
+			let k = _BINS-b
+			side = _with(side, bins[k].low, bins[k].high)
+			count += counts[k]
+			after[k] = _area(side)*f64(count)
+		}
+		side = _nothing()
+		count = 0
+		for b in 0.._BINS-1 {
+			side = _with(side, bins[b].low, bins[b].high)
+			count += counts[b]
+			if count==0||count==n { continue }
+			let cost = 0.5*_area(box)+_area(side)*f64(count)+after[b+1]
+			if cost<best {
+				best = cost
+				axis = a
+				border = b
+			}
+		}
+	}
+	var end = from
+	if axis>=0 {
+		let low = _along(middles.low, axis)
+		let scale = f64(_BINS)/(_along(middles.high, axis)-low)
+		for i in from..from+n {
+			let p = parts[i]
+			if _bin(_along(p.middle, axis), low, scale)>border { continue }
+			parts[i] = parts[end]
+			parts[end] = p
+			end++
+		}
+	} else {
+		if n<=16 { return }
+		end = from+n/2
+	}
+	s.nodes[at] = _Node { low: box.low, high: box.high, first: len(s.nodes), count: 0 }
+	push(s.nodes, _Node { low: box.low, high: box.high, first: from, count: end-from })
+	push(s.nodes, _Node { low: box.low, high: box.high, first: end, count: from+n-end })
+}
+
+// ---- Rays ----
+
+value struct Hit {
+	triangle: int    // its number in the mesh
+	t: f64           // the place is origin+direction*t
+	u, v: f64        // how much the second and the third corner count there; the first counts 1-u-v
+	front: bool      // whether the ray comes from outside
+}
+
+// The first triangle on the ray up to t = `most`, from either side; of several at one place the first in the mesh.
+fn ray(s: Surface, r: space.Ray, most: f64) -> Hit? {
+	return _ray(s, r, most, false)
+}
+
+// Whether anything is on the ray up to t = `most`, quicker than `ray`.
+fn blocked(s: Surface, r: space.Ray, most: f64) -> bool {
+	return _ray(s, r, most, true)!=none
+}
+
+value struct _Slopes {
+	origin, inverse: space.Vec
+	room: f64    // boxes are this much larger, or rounding might hide a triangle at the side of its box
+}
+
+fn _most(p: space.Vec) -> f64 {
+	return max(abs(p.x), max(abs(p.y), abs(p.z)))
+}
+
+fn _ray(s: Surface, r: space.Ray, most: f64, any: bool) -> Hit? {
+	if !space.valid_ray(r)||!(most>=0.0)||len(s.nodes)==0 { return none }
+	let d = r.direction
+	let room = 1e-12*max(_most(r.origin), max(_most(s.nodes[0].low), _most(s.nodes[0].high)))
+	let slopes = _Slopes { origin: r.origin, inverse: space.vec(1.0/d.x, 1.0/d.y, 1.0/d.z), room: room }
+	var best = Hit { triangle: -1, t: most, u: 0.0, v: 0.0, front: false }
+	if _enter(s.nodes[0], slopes, most)<0.0 { return none }
+	let todo = [0]
+	let entries = [0.0]
+	while len(todo)>0 {
+		let n = s.nodes[pop(todo)]
+		if pop(entries)>best.t { continue }
+		if n.count==0 {
+			let a = _enter(s.nodes[n.first], slopes, best.t)
+			let b = _enter(s.nodes[n.first+1], slopes, best.t)
+			let near = b>=0.0&&(a<0.0||b<a) ? 1 : 0
+			for k in [1-near, near] {
+				let t = k==0 ? a : b
+				if t<0.0 { continue }
+				push(todo, n.first+k)
+				push(entries, t)
+			}
+			continue
+		}
+		for i in n.first..n.first+n.count {
+			let t = s.triangles[i]
+			if let h = space.ray_triangle(r, t) {
+				if h.t>best.t||h.t==best.t&&best.triangle>=0&&s.numbers[i]>best.triangle { continue }
+				best = Hit { triangle: s.numbers[i], t: h.t, u: h.u, v: h.v, front: space.dot(space.cross(t.b-t.a, t.c-t.a), d)<0.0 }
+				if any { return best }
+			}
+		}
+	}
+	if best.triangle<0 { return none }
+	return best
+}
+
+// Where the ray enters the box of a node, or -1.
+fn _enter(n: _Node, r: _Slopes, most: f64) -> f64 {
+	var enter = 0.0
+	var exit = most
+	for axis in 0..3 {
+		let o = _along(r.origin, axis)
+		let k = _along(r.inverse, axis)
+		let low = _along(n.low, axis)-r.room
+		let high = _along(n.high, axis)+r.room
+		if abs(k)==math.INF {
+			if o<low||o>high { return -1.0 }
+			continue
+		}
+		let a = (low-o)*k
+		let b = (high-o)*k
+		enter = max(enter, min(a, b))
+		exit = min(exit, max(a, b))
+	}
+	return enter<=exit ? enter : -1.0
+}
+
+// ---- Distances ----
+
+value struct Near {
+	triangle: int
+	point: space.Vec
+	distance: f64
+}
+
+// The nearest place on the mesh; of several the one on the first triangle. None for a mesh without triangles.
+fn nearest(s: Surface, p: space.Vec) -> Near? {
+	if !space.valid(p)||len(s.nodes)==0 { return none }
+	return _nearest(s, p, math.INF)
+}
+
+// `most` is a squared distance that the nearest place is known not to exceed.
+fn _nearest(s: Surface, p: space.Vec, most: f64) -> Near {
+	var best = Near { triangle: -1, point: p, distance: most }    // squared for now
+	let todo = [0]
+	let gaps = [0.0]
+	while len(todo)>0 {
+		let n = s.nodes[pop(todo)]
+		if pop(gaps)>best.distance*_WIDER { continue }
+		if n.count==0 {
+			let a = _gap(s.nodes[n.first], p)
+			let b = _gap(s.nodes[n.first+1], p)
+			let near = b<a ? 1 : 0
+			for k in [1-near, near] {
+				let gap = k==0 ? a : b
+				if gap>best.distance*_WIDER { continue }
+				push(todo, n.first+k)
+				push(gaps, gap)
+			}
+			continue
+		}
+		for i in n.first..n.first+n.count {
+			let q = space.nearest_on_triangle(s.triangles[i], p)
+			let gap = space.squared_distance(p, q)
+			if gap>best.distance||gap==best.distance&&best.triangle>=0&&s.numbers[i]>best.triangle { continue }
+			best = Near { triangle: s.numbers[i], point: q, distance: gap }
+		}
+	}
+	best.distance = sqrt(best.distance)
+	return best
+}
+
+fn _gap(n: _Node, p: space.Vec) -> f64 {
+	let x = max(0.0, max(n.low.x-p.x, p.x-n.high.x))
+	let y = max(0.0, max(n.low.y-p.y, p.y-n.high.y))
+	let z = max(0.0, max(n.low.z-p.z, p.z-n.high.z))
+	return x*x+y*y+z*z
+}
+
+// Whether p is inside a closed mesh whose triangles face outwards. Decided without rounding; a point on the mesh itself
+// counts as inside or outside, always the same way.
+fn inside(s: Surface, p: space.Vec) -> bool {
+	if !space.valid(p)||len(s.nodes)==0 { return false }
+	var around = 0
+	let todo = [0]
+	while len(todo)>0 {
+		let n = s.nodes[pop(todo)]
+		if p.x<n.low.x||p.x>n.high.x||p.y<n.low.y||p.y>n.high.y||p.z>n.high.z { continue }
+		if n.count==0 {
+			push(todo, n.first)
+			push(todo, n.first+1)
+			continue
+		}
+		for i in n.first..n.first+n.count { around += _above(s.triangles[i], p) }
+	}
+	return around>0
+}
+
+// 1 if a line upwards from p leaves the body through the triangle, -1 if it enters it, 0 if it passes by.
+fn _above(t: space.Triangle, p: space.Vec) -> int {
+	let way = _beside(t.a, t.b, p)
+	if way==0||_beside(t.b, t.c, p)!=way||_beside(t.c, t.a, p)!=way { return 0 }
+	return exact.side(t.a, t.b, t.c, p)==-way ? way : 0
+}
+
+// 1 if p is to the left of ab seen from above, -1 if to the right. On the line itself as if p were a little further
+// along x, and much less than that along y: so a line through an edge meets only one of its two triangles.
+fn _beside(a, b, p: space.Vec) -> int {
+	let turn = exact.turn(plane.Vec { x: a.x, y: a.y }, plane.Vec { x: b.x, y: b.y }, plane.Vec { x: p.x, y: p.y })
+	if turn!=0 { return turn }
+	if a.y!=b.y { return b.y<a.y ? 1 : -1 }
+	return a.x==b.x ? 0 : b.x>a.x ? 1 : -1
+}
+
+// How far p is from a closed mesh, negative inside.
+fn distance(s: Surface, p: space.Vec) -> f64? {
+	let n = nearest(s, p)?
+	return inside(s, p) ? -n.distance : n.distance
+}
+
+// ---- A grid of distances ----
+
+struct Field {
+	low: space.Vec    // the place of the first value
+	step: f64
+	width, height, depth: int
+	values: [f64]    // the value for x, y, z is at (z*height+y)*width+x
+}
+
+// The distance to a closed mesh at each point of a grid, negative inside. At most 16777216 points.
+fn field(s: Surface, low: space.Vec, step: f64, width, height, depth: int) -> Field? {
+	if !space.valid(low)||!(step>0.0&&step<=space.LIMIT)||width<1||height<1||depth<1 { return none }
+	if width>16777216||height>16777216/width||depth>16777216/(width*height) { return none }
+	let last = low+space.vec(f64(width-1), f64(height-1), f64(depth-1))*step
+	if !space.valid(last)||len(s.nodes)==0 { return none }
+	let out = Field { low: low, step: step, width: width, height: height, depth: depth, values: [] }
+	for z in 0..depth {
+		for y in 0..height {
+			for x in 0..width {
+				let p = low+space.vec(f64(x), f64(y), f64(z))*step
+				let at = len(out.values)
+				let near = x>0 ? at-1 : y>0 ? at-width : z>0 ? at-width*height : -1
+				let known = near<0 ? math.INF : (abs(out.values[near])+step)*1.000001
+				let far = _nearest(s, p, known*known).distance
+				let same = near>=0&&abs(out.values[near])>step*1.000001    // no wall in between
+				push(out.values, (same ? out.values[near]<0.0 : inside(s, p)) ? -far : far)
+			}
+		}
+	}
+	return out
+}
+
+fn _cell(x: f64, count: int) -> int {
+	return max(0, min(count-2, int(x)))
+}
+
+// The distance at any place, mixed from the 8 points around it. Outside the grid that of the nearest place in it.
+fn sample(f: Field, p: space.Vec) -> f64 {
+	let x = math.clamp((p.x-f.low.x)/f.step, 0.0, f64(f.width-1))
+	let y = math.clamp((p.y-f.low.y)/f.step, 0.0, f64(f.height-1))
+	let z = math.clamp((p.z-f.low.z)/f.step, 0.0, f64(f.depth-1))
+	let i = _cell(x, f.width)
+	let j = _cell(y, f.height)
+	let k = _cell(z, f.depth)
+	let right = f.width>1 ? 1 : 0
+	let next = f.height>1 ? f.width : 0
+	let up = f.depth>1 ? f.width*f.height : 0
+	let at = (k*f.height+j)*f.width+i
+	let tx = x-f64(i)
+	let a = _row(f, at, right, tx)
+	let b = _row(f, at+next, right, tx)
+	let c = _row(f, at+up, right, tx)
+	let d = _row(f, at+up+next, right, tx)
+	let low = a+(b-a)*(y-f64(j))
+	let high = c+(d-c)*(y-f64(j))
+	return low+(high-low)*(z-f64(k))
+}
+
+fn _row(f: Field, at, right: int, t: f64) -> f64 {
+	return f.values[at]+(f.values[at+right]-f.values[at])*t
+}
+
+// The way in which the distance grows fastest; about 1 long, except near an edge or in the middle of a body.
+fn slope(f: Field, p: space.Vec) -> space.Vec {
+	let h = f.step*0.5
+	let x = sample(f, p+space.vec(h, 0.0, 0.0))-sample(f, p-space.vec(h, 0.0, 0.0))
+	let y = sample(f, p+space.vec(0.0, h, 0.0))-sample(f, p-space.vec(0.0, h, 0.0))
+	let z = sample(f, p+space.vec(0.0, 0.0, h))-sample(f, p-space.vec(0.0, 0.0, h))
+	return space.vec(x, y, z)*(1.0/f.step)
+}
+
+// The first place on the ray, up to t = `most`, where the distance is at most `near`; `near` has to be above 0. None too
+// if it is not reached in 1024 steps.
+fn march(f: Field, r: space.Ray, most, near: f64) -> f64? {
+	if !space.valid_ray(r)||!(near>0.0) { return none }
+	let speed = sqrt(space.dot(r.direction, r.direction))
+	var t = 0.0
+	for i in 0..1024 {
+		if t>most { return none }
+		let gap = sample(f, r.origin+r.direction*t)
+		if gap<=near { return t }
+		t += gap/speed
+	}
+	return none
+}
+
+fn _cube(low, high: f64, inward: bool) -> mesh.Mesh {
+	let points = map(range(0, 8), i => space.vec(i%2==0 ? low : high, i/2%2==0 ? low : high, i<4 ? low : high))
+	let c = [0, 3, 1, 0, 2, 3, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 7, 3, 2, 6, 7, 0, 6, 2, 0, 4, 6, 1, 3, 7, 1, 7, 5]
+	return mesh.mesh(points, inward ? map(range(0, 36), i => c[i%3==0 ? i : i%3==1 ? i+1 : i-1]) : c)
+}
+
+test "rays" {
+	let s = surface(_cube(0.0, 2.0, false))?
+	let r = space.Ray { origin: space.vec(-1.0, 0.5, 1.5), direction: space.vec(2.0, 0.0, 0.0) }
+	let h = ray(s, r, math.INF)?
+	assert h.t==0.5&&h.front&&blocked(s, r, 0.5)&&!blocked(s, r, 0.49)
+	let out = ray(s, space.Ray { origin: space.vec(1.0, 0.5, 1.5), direction: space.vec(0.0, 0.0, -1.0) }, 9.0)?
+	assert out.t==1.5&&!out.front
+	assert ray(s, space.Ray { origin: space.vec(3.0, 0.5, 1.5), direction: space.vec(2.0, 0.0, 0.0) }, 9.0)==none
+}
+
+test "distances" {
+	let s = surface(_cube(0.0, 2.0, false))?
+	assert distance(s, space.vec(1.0, 1.0, 1.5))??9.0==-0.5&&distance(s, space.vec(5.0, 6.0, 1.0))??9.0==5.0
+	assert distance(s, space.vec(1.0, 1.0, 1.0))??9.0==-1.0    // below a diagonal
+	assert nearest(s, space.vec(3.0, 1.0, 1.0))?.point.x==2.0
+	let empty = surface(mesh.mesh([], []))?
+	assert nearest(empty, space.vec(0.0, 0.0, 0.0))==none&&!inside(empty, space.vec(0.0, 0.0, 0.0))
+	assert !inside(surface(_cube(0.0, 2.0, true))?, space.vec(1.0, 1.0, 1.0))
+}
+
+test "a field" {
+	let s = surface(_cube(0.0, 2.0, false))?
+	let f = field(s, space.vec(-1.0, -1.0, -1.0), 0.25, 17, 17, 17)?
+	assert len(f.values)==17*17*17&&all(range(0, 17), i => f.values[(8*17+8)*17+i]==abs(f64(i)*0.25-2.0)-1.0)
+	assert sample(f, space.vec(1.0, 1.0, 1.9))<-0.09&&slope(f, space.vec(1.0, 1.0, 1.8)).z==1.0
+	let t = march(f, space.Ray { origin: space.vec(1.0, 1.0, 3.0), direction: space.vec(0.0, 0.0, -2.0) }, 9.0, 0.001)??9.0
+	assert abs(t-0.5)<0.001
+	assert field(s, space.vec(0.0, 0.0, 0.0), 0.0, 2, 2, 2)==none
+}

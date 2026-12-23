@@ -94,6 +94,15 @@ as its material, and each point may have values, such as its place in a texture,
 | `triangles(points)`, `tetrahedra(points)` | the cells of Delaunay with their neighbours; no point is inside the circle or sphere of another cell |
 | `locate(net, p, from)` | the cell around a place and how much each corner counts there |
 
+`use geometry/surface`: quick answers about a mesh that stays as it is. `surface(m)` makes the index.
+
+| | Result |
+|---|---|
+| `ray(s, r, most)`, `blocked(s, r, most)` | the first triangle on a ray; whether there is one |
+| `nearest(s, p)`, `distance(s, p)` | the nearest place on the mesh; how far it is, negative inside |
+| `inside(s, p)` | whether a point is in a closed mesh |
+| `field(s, low, step, w, h, d)` | the distances on a grid, for `sample`, `slope` and `march` |
+
 `use geometry/exact`: on which side a point lies, decided without rounding: `turn(a, b, c)` and `in_circle(a, b, c, p)`
 in the plane, `side(a, b, c, p)` and `in_sphere(a, b, c, d, p)` in space. Each gives 1, -1, or 0 on the line itself.
 
