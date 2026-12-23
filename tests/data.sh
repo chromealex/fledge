@@ -66,19 +66,21 @@ for f in tests/data/*_test.fdg; do
         fi
     done
 done
-# http handler threads sharing a postgres Db (compiled modes only: the interpreter cannot give a handler to C)
-if [ -f "$url_file" ]; then
+# http handler threads sharing a postgres Db (compiled modes only: the interpreter cannot give a handler to C), and
+# tasks that are cancelled while they wait for the server
+if [ -f "$url_file" ]; then for n in postgres_threads postgres_cancel; do
     export FLEDGE_TEST_DNS_DELAY_MS=2500 # std/postgres.c: names of servers are looked up this slowly
-    out=$("$fledge" run tests/data/postgres_threads.fdg "$url_file" 2>&1)
-    [ "$out" = true ] || fail "run tests/data/postgres_threads.fdg: $out"
+    out=$("$fledge" run tests/data/$n.fdg "$url_file" 2>&1)
+    [ "$out" = true ] || fail "run tests/data/$n.fdg: $out"
     for mode in "" --release; do
-        if "$fledge" build $mode tests/data/postgres_threads.fdg -o "$tmp/threads" >"$tmp/log" 2>&1; then
-            out=$("$tmp/threads" "$url_file" 2>&1)
-            [ "$out" = true ] || fail "build $mode tests/data/postgres_threads.fdg: $out"
+        if "$fledge" build $mode tests/data/$n.fdg -o "$tmp/$n" >"$tmp/log" 2>&1; then
+            out=$("$tmp/$n" "$url_file" 2>&1)
+            [ "$out" = true ] || fail "build $mode tests/data/$n.fdg: $out"
         else
-            fail "build $mode tests/data/postgres_threads.fdg: $(head -c 600 "$tmp/log")"
+            fail "build $mode tests/data/$n.fdg: $(head -c 600 "$tmp/log")"
         fi
     done
+done
     # transactions of requests; some of them stop with a runtime error, which the server writes to stderr
     for mode in "" --release; do
         if "$fledge" build $mode tests/data/postgres_transactions.fdg -o "$tmp/transactions" >"$tmp/log" 2>&1; then

@@ -1,0 +1,74 @@
+// cancel(t) ends what a task waits for in postgres: a query, the rows of one, a transaction. The server stops the query,
+// what was not committed is rolled back. For tests/data.sh; argument: the url file. Prints true at the end.
+use postgres
+use time
+
+fn begun(ready: chan[int]) { assert (receive(ready)??0)==1 }
+
+fn sleeps(ready: chan[int], url: str) -> str! {
+	let db = postgres.open_pool(url, 1)?
+	send(ready, 1)
+	if let _ = postgres.rows(db, "select pg_sleep(30)", []) { return "done" } else e { return str(e) }
+}
+
+fn numbers(ready: chan[int], url: str) -> str! {
+	let db = postgres.open_pool(url, 1)?
+	if let q = postgres.query(db, "select generate_series(1, 2000000000)", []) {
+		var n = 0
+		while true {
+			if let _ = postgres.next(q) { } else { break }
+			n += 1
+			if n==10 { send(ready, 1) }
+		}
+		return str(n>=10)+" "+postgres.err(q)
+	} else e { return str(e) }
+}
+
+fn change(ready: chan[int], url: str) -> str! {
+	let db = postgres.open_pool(url, 1)?
+	postgres.begin(db)?
+	postgres.run(db, "insert into c values (1)", [])?
+	send(ready, 1)
+	time.sleep(30000)
+	let a = postgres.run(db, "insert into c values (2)", [])
+	if let _ = a { } else e { assert str(e)=="cancelled" }
+	if let _ = postgres.rollback(db) { } else e { assert str(e)=="cancelled" }
+	postgres.commit(db)?
+	return "committed"
+}
+
+fn timed(t: task[str!]) -> str! {
+	time.sleep(150)
+	let start = time.monotonic()
+	cancel(t)
+	let r = wait(t)?
+	assert (time.monotonic()-start)/1000000<10000
+	return r
+}
+
+fn main() {
+	let url = trim(read_file(args()[0]))
+	let db = postgres.open_pool(url, 1)?
+	let ready: chan[int] = channel(1)
+	postgres.run(db, "create table if not exists c (x int)", [])?
+	postgres.run(db, "delete from c", [])?
+	let a = spawn sleeps(ready, url)
+	begun(ready)
+	assert timed(a)?=="cancelled"
+	var left: long = 1
+	for i in 0..100 { // the server is asked in the background
+		left = postgres.as_int(postgres.rows(db, "select count(*) from pg_stat_activity where state='active' and query like '%pg_sleep(30)%' and pid<>pg_backend_pid()", [])?[0][0])
+		if left==0 { break }
+		time.sleep(100)
+	}
+	assert left==0
+	let q = spawn numbers(ready, url)
+	begun(ready)
+	assert timed(q)?=="true cancelled"
+	let t = spawn change(ready, url)
+	begun(ready)
+	time.sleep(50)
+	cancel(t)
+	if let r = wait(t) { print(r) } else e { assert str(e)=="cancelled" }
+	print(postgres.as_int(postgres.rows(db, "select count(*) from c", [])?[0][0])==0)
+}

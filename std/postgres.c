@@ -11,10 +11,9 @@
 #else
 #include <dlfcn.h>
 #include <netdb.h>
-#include <sys/socket.h>
-#include <time.h>
 #include <pthread.h>
 #include <sys/socket.h>
+#include <time.h>
 #ifndef RTLD_DEFAULT
 #define RTLD_DEFAULT ((void *)0) // glibc defines it only with _GNU_SOURCE
 #endif

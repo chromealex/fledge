@@ -121,7 +121,7 @@ test "a loop that only sleeps does not spin" {
 	begun(ready)
 	cancel(t)
 	let n = wait(t)
-	assert n>1 && n<100
+	assert n>1&&n<100
 }
 
 test "parts of parallel end with their task, a new spawn does not" {
