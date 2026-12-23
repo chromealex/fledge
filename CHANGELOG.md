@@ -221,6 +221,9 @@ Measurements are in README.md and bench/*/README.md.
 
 ### Fixes
 
+- A warning anywhere in a program, such as FDG2004 (a change of a value struct that is lost), switched off three
+  checks for the whole program: invariants after stores, the parallel code check (FDG0012) and `unchecked`, which
+  then stopped on overflow. Warnings no longer change what is checked.
 - Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
   f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.

@@ -809,10 +809,14 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     crate::modules::phase("functions", &mut t);
     c.generics(p, nstructs + c.gstruct.is_some() as usize);
     crate::modules::phase("generics", &mut t);
-    if c.errs.is_empty() && !files.gpu {
+    // The passes below change the program, so they wait for its errors. Warnings (FDG2xxx, such as a change of a value
+    // struct that is lost) share the list but do not stop the build: before 23 Dec one of them anywhere left out the
+    // checks of invariants after stores, the job orders and the integer modes of the whole program.
+    let fatal = |e: &[Diag]| e.iter().any(|d| !d.code.starts_with("FDG2"));
+    if !fatal(&c.errs) && !files.gpu {
         crate::contracts::stores(p);
     }
-    if c.errs.is_empty() && c.gstruct.is_some() {
+    if !fatal(&c.errs) && c.gstruct.is_some() {
         let e = global::order(p);
         c.errs.extend(e);
     }
@@ -829,21 +833,21 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     }
     // what parallel code changes, once all functions have types. A program without parallel code, jobs or
     // spawns (most of them) has nothing to look at: one walk says so, not one for each of the three
-    let conc = c.errs.is_empty() && shared::needed(p);
+    let conc = !fatal(&c.errs) && shared::needed(p);
     if conc {
         c.errs.extend(conc::races(p));
     }
     crate::modules::phase("races", &mut t);
     // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if conc && c.errs.is_empty() {
+    if conc && !fatal(&c.errs) {
         conc::jobs(p);
     }
-    if conc && c.errs.is_empty() {
+    if conc && !fatal(&c.errs) {
         c.errs.extend(shared::races(p));
     }
     // the last step: from here on no pass has to know about `checked` and `unchecked`. Not for the text of a shader:
     // ints wrap on a GPU, and a struct is copied there, also one that is an item of a buffer
-    if c.errs.is_empty() && !p.modes.is_empty() && !files.gpu {
+    if !fatal(&c.errs) && !p.modes.is_empty() && !files.gpu {
         crate::wrap::lower(p, &c.modes);
     }
     if let Some(u) = uses {

@@ -674,5 +674,25 @@ FLEDGE
 "$fledge" build --release --emit-c dot.c dot.fdg -o dot.x > log 2>&1 || fail "dot: $(head -c 300 log)"
 sed -n '/fl_dot\|dot(/,/^}/p' dot.c | grep -q "_overflow" && fail "a check for an overflow is left in dot"
 [ "$(go run dot | short)" = "$(python3 -c 'v=70000*70000*1000; print((v+2**31)%2**32-2**31)')" ] || fail "dot: $(go run dot)"
+# a warning in the program (FDG2004) leaves the modes in place: before 23 Dec it turned `unchecked` off
+cat > warned.fdg <<'FLEDGE'
+value struct V {
+	x: int
+}
+fn lost() {
+	var v = V { x: 1 }
+	v.x = 2
+}
+fn main() {
+	var h = 2147483600 + len(args())
+	unchecked { h = h + 100 }
+	print(h)
+}
+FLEDGE
+"$fledge" check warned.fdg | grep -q FDG2004 || fail "warned: no FDG2004 to test with"
+make warned
+for m in $modes; do
+	[ "$(go $m warned | tail -1)" = -2147483596 ] || fail "unchecked with a warning, $m: $(go $m warned)"
+done
 [ $bad = 0 ] && echo "modes: all passed"
 exit $bad

@@ -303,5 +303,95 @@ printf 'fn f(n: int) -> int\nrequires n > 0\n    ensures result > n {\nreturn n 
 "$fledge" fmt m.fdg >/dev/null
 [ "$(cat m.fdg)" = $'fn f(n: int) -> int\n\trequires n>0\n\tensures result>n {\n\treturn n+1\n}' ] || fail "fmt: $(cat m.fdg)"
 
+# structs of other files (stage 06): through `use x as y`, a folder, a third file that changes it, a struct of a
+# third file inside one with its own invariant, a helper and a constant of the struct's file in the clause, two files
+# with a struct of the same name, globals of both files, an impl in this file, value structs and a generic struct.
+# The argument is the case, so n is 1. A warning anywhere (here FDG2004 in lost.fdg) must not leave the checks out (before 23 Dec it did, in every mode).
+mkdir -p xf/geo
+printf 'struct Range {\n\tlo: int\n\thi: int\n\tinvariant lo <= hi\n}\n\nvar cur = Range { lo: 1, hi: 2 }\n' > xf/shapes.fdg
+cp xf/shapes.fdg xf/geo/shapes.fdg
+printf 'struct Range {\n\tlo: int\n\thi: int\n\tinvariant lo >= 0\n}\n' > xf/other.fdg
+printf 'const MAX = 10\n\nfn small(x: int) -> bool {\n\treturn x <= MAX\n}\n\nstruct Lim {\n\thi: int\n\tinvariant small(hi)\n}\n\nvalue struct P {\n\tx: int\n\tinvariant x >= 0\n}\n' > xf/lim.fdg
+printf 'use shapes\n\nstruct Box {\n\tr: shapes.Range\n\tinvariant r.hi < 100\n}\n\nfn widen(r: shapes.Range, n: int) {\n\tr.lo = n\n}\n' > xf/box.fdg
+printf 'value struct V {\n\tx: int\n}\n\nfn lost() {\n\tvar v = V { x: 1 }\n\tv.x = 2\n}\n' > xf/lost.fdg
+cat > xf/main.fdg <<'FLEDGE'
+use shapes as s
+use geo/shapes as g
+use other
+use box
+use lim
+use lost
+
+struct Range {
+	lo: int
+	hi: int
+}
+
+struct Pair[A, B] {
+	a: A
+	b: B
+}
+
+interface Bump {
+	fn bump(x: Self, n: int)
+}
+
+impl Bump for s.Range {
+	fn bump(r: s.Range, n: int) {
+		r.lo += n
+	}
+}
+
+var mine = s.Range { lo: 1, hi: 3 }
+
+fn set_mine(n: int) {
+	mine.lo = n
+}
+
+fn main() {
+	let n = len(args())
+	let c = n == 0 ? 0 : int(args()[0])
+	let own = Range { lo: 9, hi: 1 }
+	own.lo = 10 + n
+	let r = s.Range { lo: 1, hi: 3 }
+	let q = other.Range { lo: 5, hi: 1 }
+	let b = box.Box { r: s.Range { lo: 1, hi: 3 } }
+	let t = lim.Lim { hi: 1 }
+	var p = lim.P { x: 1 }
+	let pair = Pair { a: s.Range { lo: 1, hi: 3 }, b: 0 }
+	print("ready")
+	if c == 1 { r.lo = 9 + n }
+	if c == 2 { let x = g.Range { lo: 9 + n, hi: 3 } }
+	if c == 3 { box.widen(r, 9 + n) }
+	if c == 4 { b.r.lo = 9 + n }
+	if c == 5 { b.r.hi = 500 + n }
+	if c == 6 { t.hi = 50 + n }
+	if c == 7 { q.lo = n - 2 }
+	if c == 8 { s.cur.lo = 9 + n }
+	if c == 9 { set_mine(9 + n) }
+	if c == 10 { bump(r, 100 + n) }
+	if c == 11 { p.x = n - 2 }
+	if c == 12 { pair.a.lo = 9 + n }
+}
+FLEDGE
+want=(- 'lo <= hi of Range failed: lo = 10, hi = 3' 'lo <= hi of Range failed: lo = 10, hi = 3' 'lo <= hi of Range failed: lo = 10, hi = 3'
+    'lo <= hi of Range failed: lo = 10, hi = 3' 'r.hi < 100 of Box failed: r.hi = 501' 'small(hi) of Lim failed: hi = 51'
+    'lo >= 0 of Range failed: lo = -1' 'lo <= hi of Range failed: lo = 10, hi = 2' 'lo <= hi of Range failed: lo = 10, hi = 3'
+    'lo <= hi of Range failed: lo = 102, hi = 3' 'x >= 0 of P failed: x = -1' 'lo <= hi of Range failed: lo = 10, hi = 3')
+"$fledge" check xf/main.fdg | grep -q FDG2004 || fail "other files: no FDG2004 to test with"
+"$fledge" build --release --contracts=all xf/main.fdg -o xf_all >/dev/null || fail "build --release --contracts=all xf/main.fdg"
+for mode in run interpret tree all; do
+    for c in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        case $mode in
+            run) out=$("$fledge" run xf/main.fdg $c 2>&1) ;;
+            interpret) out=$("$fledge" run --interpret xf/main.fdg $c 2>&1) ;;
+            tree) out=$(FLEDGE_TREE=1 "$fledge" run --interpret xf/main.fdg $c 2>&1) ;;
+            all) out=$(./xf_all $c 2>&1) ;;
+        esac
+        printf '%s\n' "$out" | grep -qx ready && printf '%s\n' "$out" | grep -qF "\"FDG1028\",\"message\":\"invariant ${want[$c]}\"" ||
+            fail "other files, case $c, $mode: $out"
+    done
+done
+
 [ $bad = 0 ] && echo "contracts: all passed"
 exit $bad

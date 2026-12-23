@@ -47,6 +47,11 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
   and 31 of errors.cases); the list of the vector operations that are compared is in spec/modules/simd.md. Shared
   value structs and the sign of zero already had tests (value_shared.fdg, zero_sign.fdg). Left: invariants of structs
   from other files; the runs of semantics.sh on Windows come from the CI runs, the manual one is on 29 Dec.
+- 23 Dec, evening: invariants of structs from other files checked in 30 cases (`use x as y`, folders, a third file that
+  changes the struct, nested structs of three files, helpers and constants in the clause, two structs of one name,
+  globals, impl, value and generic structs) in run, interpret, tree and release; tests/contracts.sh keeps 12 of them.
+  The one gap was not about files: any warning in the program left out the checks after stores, FDG0012 and
+  `unchecked` (fixed in src/check.rs; tests in contracts.sh, globals.sh, modes.sh). Left: the Windows runs of semantics.sh.
 
 ## 07. Native ABI (P0)
 

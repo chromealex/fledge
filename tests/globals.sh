@@ -116,6 +116,8 @@ err FDG0020 "is read before it is set" $'var a = f()\nvar b = 2\nfn f() -> int {
 err FDG0020 "itself" $'var z = z + 1\nfn main() {}'
 err FDG0007 "declare it with .var." $'let k = 1\nfn main() {\n\tk = 2\n}'
 err FDG0012 "parallel code uses the global .xs." $'var xs: [int] = []\nfn add(i: int) {\n\tpush(xs, i)\n}\nfn main() {\n\tparallel for i in 0..10 {\n\t\tadd(i)\n\t}\n}'
+# the same with a warning (FDG2004) in the program: before 23 Dec a warning left the check out
+err FDG0012 "parallel code uses the global .xs." $'value struct V {\n\tx: int\n}\nfn lost() {\n\tvar v = V { x: 1 }\n\tv.x = 2\n}\nvar xs: [int] = []\nfn add(i: int) {\n\tpush(xs, i)\n}\nfn main() {\n\tparallel for i in 0..10 {\n\t\tadd(i)\n\t}\n}'
 err FDG0012 "a task runs on another thread" $'var n = 0\nfn work(i: int) -> int {\n\treturn n + i\n}\nfn main() {\n\tlet t = spawn work(1)\n\tprint(wait(t))\n}'
 err FDG0012 "is changed, given to a function" $'let xs: [int] = [1, 2]\nfn bump() {\n\txs[0] = 3\n}\nfn main() {\n\tbump()\n\tlet out: [int] = array(2, 0)\n\tparallel for i in 0..2 {\n\t\tout[i] = xs[i]\n\t}\n}'
 err FDG0012 "holds shared data" $'let rows: [[int]] = [[1], [2]]\nfn main() {\n\tlet out: [int] = array(2, 0)\n\tparallel for i in 0..2 {\n\t\tout[i] = rows[i][0]\n\t}\n}'
