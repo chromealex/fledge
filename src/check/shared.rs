@@ -1426,7 +1426,9 @@ struct Map<'c> {
 }
 
 /// Is there anything to look at: parallel code, or a function value that goes to another thread?
-fn needed(p: &Prog) -> bool {
+/// Has the program parallel code, a job or a spawn of a function value, or a C function that takes them? Else
+/// `conc::races`, `conc::jobs` and `races` find nothing.
+pub(super) fn needed(p: &Prog) -> bool {
     let mut found = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|e| HANDS.contains(&e.sym.as_str())));
     for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
         if found {
