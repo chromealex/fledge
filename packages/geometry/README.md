@@ -77,6 +77,18 @@ as its material, and each point may have values, such as its place in a texture,
 | `parts(m)` | the connected parts |
 | `mass(m)` | volume, area, center and moments of inertia |
 | `faults(m)` | open edges, crowded edges and flat triangles |
+| `random_points(m, count, seed)` | places inside, each as likely as any other |
+
+`use geometry/hull`: bodies around points in space, found without rounding.
+
+| | Result |
+|---|---|
+| `hull(points)` | the convex hull as a mesh; `faces(points)` gives indices |
+| `box(points)` | a small box around them, turned as it fits |
+| `convex_parts(m, cells, most, gap)` | convex bodies that together are about as large as a closed mesh |
+
+`use geometry/exact`: on which side a point lies, decided without rounding: `turn(a, b, c)` and `in_circle(a, b, c, p)`
+in the plane, `side(a, b, c, p)` and `in_sphere(a, b, c, d, p)` in space. Each gives 1, -1, or 0 on the line itself.
 
 ```fdg
 use geometry/mesh

@@ -1,6 +1,8 @@
 // Cutting and breaking meshes of triangles with f64: `use geometry/mesh`. A function gives none for a mesh that is
 // not valid (see `valid`). Points nearer to each other than 0.00001 count as one, so choose a unit that fits.
+use exact
 use math
+use plane as sheet
 use random
 use space
 
@@ -740,6 +742,54 @@ fn _product(a, p, b, q, c, r: f64) -> f64 {
 	return 2.0*(a*p+b*q+c*r)+a*q+b*p+b*r+c*q+c*p+a*r
 }
 
+// `count` random points inside a closed mesh, each place as likely as any other. None if the mesh fills too little of the
+// box of its corners to find them. The time grows with the number of points times triangles.
+fn random_points(m: Mesh, count: int, seed: u64) -> [space.Vec]? {
+	if !valid(m)||count<0||len(m.points)==0 { return none }
+	var low = m.points[0]
+	var high = low
+	for p in m.points {
+		low = space.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+		high = space.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+	}
+	let g = random.pcg(seed, 0x13198a2e03707344)
+	let out: [space.Vec] = []
+	var left = long(count)*1000+1000
+	while len(out)<count {
+		if left==0 { return none }
+		left -= 1
+		let p = space.vec(_among(g, low.x, high.x), _among(g, low.y, high.y), _among(g, low.z, high.z))
+		if _holds(m, p) { push(out, p) }
+	}
+	return out
+}
+
+fn _among(g: random.Pcg, low, high: f64) -> f64 {
+	return low+(high-low)*(f64(random.draw64(g)>>11)/9007199254740992.0)
+}
+
+// Whether a line upwards from p leaves the mesh once more than it enters it. False if it touches an edge.
+fn _holds(m: Mesh, p: space.Vec) -> bool {
+	var inside = false
+	let at = sheet.Vec { x: p.x, y: p.y }
+	for t in 0..len(m.marks) {
+		let a = m.points[m.corners[3*t]]
+		let b = m.points[m.corners[3*t+1]]
+		let c = m.points[m.corners[3*t+2]]
+		if p.z>max(a.z, max(b.z, c.z))||p.x<min(a.x, min(b.x, c.x))||p.x>max(a.x, max(b.x, c.x)) { continue }
+		if p.y<min(a.y, min(b.y, c.y))||p.y>max(a.y, max(b.y, c.y)) { continue }
+		let ab = exact.turn(sheet.Vec { x: a.x, y: a.y }, sheet.Vec { x: b.x, y: b.y }, at)
+		let bc = exact.turn(sheet.Vec { x: b.x, y: b.y }, sheet.Vec { x: c.x, y: c.y }, at)
+		let ca = exact.turn(sheet.Vec { x: c.x, y: c.y }, sheet.Vec { x: a.x, y: a.y }, at)
+		if ab==0||bc==0||ca==0 {
+			if (ab>=0&&bc>=0&&ca>=0)||(ab<=0&&bc<=0&&ca<=0) { return false }
+			continue
+		}
+		if ab==bc&&bc==ca&&exact.side(a, b, c, p)==-ab { inside = !inside }
+	}
+	return inside
+}
+
 struct Shard {
 	site: int     // the site it is nearest to
 	mesh: Mesh
@@ -882,6 +932,15 @@ test "a hollow box" {
 	let c = cut(hollow, space.Plane { point: space.vec(2.0, 2.0, 2.0), normal: space.vec(0.3, 0.2, 1.0) }, 1)?
 	assert _closed(c.front)&&_closed(c.back)&&_near(mass(c.front)?.volume, 28.0)
 	assert len(parts(c.front)?)==1&&len(parts(hollow)?)==2
+}
+
+test "random points" {
+	let outer = _box(space.vec(0.0, 0.0, 0.0), space.vec(4.0, 4.0, 4.0))
+	let hollow = _joined_meshes(outer, _box(space.vec(1.0, 1.0, 1.0), space.vec(3.0, 3.0, 3.0)), true)
+	let found = random_points(hollow, 4000, 1)?
+	assert len(found)==4000&&!any(found, p => max(abs(p.x-2.0), max(abs(p.y-2.0), abs(p.z-2.0)))<=1.0)
+	assert abs(len(filter(found, p => p.z<1.0))-1143)<100    // 16 of 56
+	assert random_points(_empty(0), 1, 1)==none&&random_points(mesh(outer.points, []), 1, 1)==none
 }
 
 test "shards fill the box" {

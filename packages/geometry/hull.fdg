@@ -1,5 +1,6 @@
 // The convex hull of points in space: `use geometry/hull`. The faces are found without rounding, see geometry/exact.
 use exact
+use math
 use mesh
 use plane
 use space
@@ -223,6 +224,343 @@ fn _sorted(h: _Hull) -> [int] {
 	return out
 }
 
+// ---- The box around points ----
+
+// A small box around points, turned as it fits, never larger than the one along the axes. It is tried square to the
+// sides and edges of the hull, at most 512 of each, and the best is turned about its axes while that helps. The smallest
+// of all may be smaller. None without points.
+fn box(points: [space.Vec]) -> space.Turned? {
+	if len(points)==0||!all(points, p => space.valid(p)) { return none }
+	let x = space.vec(1.0, 0.0, 0.0)
+	let y = space.vec(0.0, 1.0, 0.0)
+	let z = space.vec(0.0, 0.0, 1.0)
+	if let h = hull(points) {
+		var best = _around(h.points, x, y, z)
+		let directions = _directions(h)
+		for direction in directions {
+			var found = _on_side(h.points, direction)
+			if len(directions)<=60 { found = _turned(h.points, found) }
+			if _smaller(found, best) { best = found }
+		}
+		return _turned(h.points, best)
+	}
+	// all in one plane, on one line or at one place
+	var far = points[0]
+	for p in points {
+		if space.squared_distance(p, points[0])>space.squared_distance(far, points[0]) { far = p }
+	}
+	let along = far-points[0]
+	if space.dot(along, along)==0.0 { return _around(points, x, y, z) }
+	var normal = space.vec(0.0, 0.0, 0.0)
+	for p in points {
+		let n = space.cross(along, p-points[0])
+		if space.dot(n, n)>space.dot(normal, normal) { normal = n }
+	}
+	if space.dot(normal, normal)>0.0 { return _on_side(points, normal) }
+	let u = _unit(along)
+	let v = _unit(space.cross(abs(u.x)<0.9 ? x : y, u))
+	return _around(points, u, v, space.cross(u, v))
+}
+
+// Turns a box about each of its axes as long as it gets smaller.
+fn _turned(points: [space.Vec], first: space.Turned) -> space.Turned {
+	var best = first
+	for turns in 0..16 {
+		let last = best
+		for axis in [last.x, last.y, last.z] {
+			let found = _on_side(points, axis)
+			if _smaller(found, best) { best = found }
+		}
+		if !_smaller(best, last) { break }
+	}
+	return best
+}
+
+// Square to sides and along edges.
+fn _directions(h: mesh.Mesh) -> [space.Vec] {
+	let out: [space.Vec] = []
+	let n = len(h.marks)
+	for i in 0..min(n, 512) {
+		let t = int(long(i)*long(n)/long(min(n, 512)))
+		let a = h.points[h.corners[3*t]]
+		push(out, space.cross(h.points[h.corners[3*t+1]]-a, h.points[h.corners[3*t+2]]-a))
+	}
+	let edges = filter(range(0, 3*n), i => h.corners[i]<h.corners[i%3==2 ? i-2 : i+1])
+	for i in 0..min(len(edges), 512) {
+		let e = edges[int(long(i)*long(len(edges))/long(min(len(edges), 512)))]
+		push(out, h.points[h.corners[e%3==2 ? e-2 : e+1]]-h.points[h.corners[e]])
+	}
+	return out
+}
+
+fn _unit(a: space.Vec) -> space.Vec {
+	let most = max(abs(a.x), max(abs(a.y), abs(a.z)))
+	let b = a*(1.0/most)
+	return b*(1.0/sqrt(space.dot(b, b)))
+}
+
+fn _around(points: [space.Vec], x, y, z: space.Vec) -> space.Turned {
+	var low = space.vec(1.0/0.0, 1.0/0.0, 1.0/0.0)
+	var high = low*-1.0
+	var most = 0.0
+	for p in points {
+		let q = space.vec(space.dot(p, x), space.dot(p, y), space.dot(p, z))
+		low = space.vec(min(low.x, q.x), min(low.y, q.y), min(low.z, q.z))
+		high = space.vec(max(high.x, q.x), max(high.y, q.y), max(high.z, q.z))
+		most = max(most, max(abs(p.x), max(abs(p.y), abs(p.z))))
+	}
+	let m = (low+high)*0.5
+	let half = (high-low)*0.5
+	let more = most*4e-15    // or rounding might leave a point outside
+	return space.Turned { center: x*m.x+y*m.y+z*m.z, x: x, y: y, z: z, half: half+space.vec(more, more, more) }
+}
+
+fn _smaller(a, b: space.Turned) -> bool {
+	return a.half.x*a.half.y*a.half.z<b.half.x*b.half.y*b.half.z
+}
+
+// The smallest box with a side square to the normal: a side of it touches an edge of the points seen along the normal.
+fn _on_side(points: [space.Vec], normal: space.Vec) -> space.Turned {
+	let z = _unit(normal)
+	let u = _unit(space.cross(abs(z.x)<0.9 ? space.vec(1.0, 0.0, 0.0) : space.vec(0.0, 1.0, 0.0), z))
+	let v = space.cross(z, u)
+	let seen = _outline(map(points, p => plane.Vec { x: space.dot(p, u), y: space.dot(p, v) }))
+	let n = len(seen)
+	var best = -1.0
+	var x = u
+	var a = 1    // the corners that are furthest along the edge, away from it, and back
+	var b = 1
+	var c = 1
+	for i in 0..n {
+		let p = seen[i]
+		let q = seen[(i+1)%n]
+		let dx = q.x-p.x
+		let dy = q.y-p.y
+		let length = dx*dx+dy*dy
+		if length==0.0 { continue }
+		while _step(seen, a, dx, dy)>0.0 { a = (a+1)%n }
+		if i==0 { b = a }
+		while _step(seen, b, -dy, dx)>0.0 { b = (b+1)%n }
+		if i==0 { c = b }
+		while _step(seen, c, -dx, -dy)>0.0 { c = (c+1)%n }
+		let wide = (seen[a].x-seen[c].x)*dx+(seen[a].y-seen[c].y)*dy
+		let high = (p.y-seen[b].y)*dx-(p.x-seen[b].x)*dy
+		let area = wide*abs(high)/length
+		if best<0.0||area<best {
+			best = area
+			x = _unit(u*dx+v*dy)
+		}
+	}
+	return _around(points, x, space.cross(z, x), z)
+}
+
+fn _step(line: [plane.Vec], i: int, x, y: f64) -> f64 {
+	let p = line[i]
+	let q = line[(i+1)%len(line)]
+	return (q.x-p.x)*x+(q.y-p.y)*y
+}
+
+// The corners of the hull of points in the plane, turning left. Reorders `points`.
+fn _outline(points: [plane.Vec]) -> [plane.Vec] {
+	sort_by(points, (a, b) => a.x<b.x||a.x==b.x&&a.y<b.y)
+	let out: [plane.Vec] = []
+	for round in 0..2 {
+		let first = len(out)
+		for i in 0..len(points) {
+			let p = points[round==0 ? i : len(points)-1-i]
+			while len(out)>first+1&&exact.turn(out[len(out)-2], out[len(out)-1], p)<=0 { pop(out) }
+			push(out, p)
+		}
+		if len(out)>1 { pop(out) }
+	}
+	return out
+}
+
+// ---- Convex parts ----
+
+struct _Cells {
+	nx, ny, nz: int
+	solid: [bool]    // x fastest
+}
+
+value struct _Range {
+	x, y, z, to_x, to_y, to_z: int    // the cells of a part, without the last
+	depth: int
+}
+
+struct _Trial {
+	body: mesh.Mesh?    // the hull of the solid cells
+	count: int          // how many there are
+	gap: f64            // the part of the whole volume that the hull adds
+}
+
+// Convex bodies that together are about as large as a closed mesh, for tests of whether bodies meet. The mesh is seen as
+// `cells` cells along its longest side, from 4 to 128, and cut along their sides until no hull adds more than `gap` of
+// the whole volume, such as 0.04, or there are `most` parts. The parts cover all cells whose middle is inside.
+fn convex_parts(m: mesh.Mesh, cells, most: int, gap: f64) -> [mesh.Mesh]? {
+	if !mesh.valid(m)||len(m.points)==0||cells<4||cells>128||most<1||!(gap>=0.0) { return none }
+	var low = m.points[0]
+	var high = low
+	for p in m.points {
+		low = space.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+		high = space.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+	}
+	let size = high-low
+	let step = max(size.x, max(size.y, size.z))/f64(cells)
+	if !(step>1e-12) { return none }
+	let c = _Cells { nx: _count(size.x, step), ny: _count(size.y, step), nz: _count(size.z, step), solid: [] }
+	_fill(c, m, low, step)
+	let total = len(filter(c.solid, s => s))
+	if total==0 { return [] }
+	let todo = [_Range { x: 0, y: 0, z: 0, to_x: c.nx, to_y: c.ny, to_z: c.nz, depth: 0 }]
+	let out: [mesh.Mesh] = []
+	var next = 0
+	while next<len(todo) {
+		let part = todo[next]
+		next++
+		let whole = _trial(c, part, total)
+		if whole.count==0 { continue }
+		var a = part
+		var b = part
+		if whole.gap>gap&&part.depth<8&&len(out)+len(todo)-next+2<=most {
+			var best = whole.gap
+			for axis in 0..3 {
+				let from = axis==0 ? part.x : axis==1 ? part.y : part.z
+				let to = axis==0 ? part.to_x : axis==1 ? part.to_y : part.to_z
+				let steps = min(8, to-from-1)
+				for s in 1..steps+1 {
+					let at = from+(to-from)*s/(steps+1)
+					if at<=from { continue }
+					let first = _Range { x: part.x, y: part.y, z: part.z, to_x: axis==0 ? at : part.to_x, to_y: axis==1 ? at : part.to_y, to_z: axis==2 ? at : part.to_z, depth: part.depth+1 }
+					let second = _Range { x: axis==0 ? at : part.x, y: axis==1 ? at : part.y, z: axis==2 ? at : part.z, to_x: part.to_x, to_y: part.to_y, to_z: part.to_z, depth: part.depth+1 }
+					let sum = _trial(c, first, total).gap+_trial(c, second, total).gap
+					if sum<best {
+						best = sum
+						a = first
+						b = second
+					}
+				}
+			}
+		}
+		if a.depth>part.depth {
+			push(todo, a)
+			push(todo, b)
+			continue
+		}
+		if let body = whole.body {
+			body.points = map(body.points, p => low+p*step)
+			push(out, body)
+		}
+	}
+	return out
+}
+
+fn _count(size, step: f64) -> int {
+	return max(1, int(math.ceil(size/step-1e-9)))
+}
+
+// Corners are moved to corners of cells, so whole numbers decide which middles are inside.
+fn _fill(c: _Cells, m: mesh.Mesh, low: space.Vec, step: f64) {
+	c.solid = array(c.nx*c.ny*c.nz, false)
+	let turns = array(c.nx*c.ny*(c.nz+1), false)    // where a line upwards goes into the mesh or out of it
+	let x = map(m.points, p => long(math.round((p.x-low.x)/step))*2)
+	let y = map(m.points, p => long(math.round((p.y-low.y)/step))*2)
+	let z = map(m.points, p => long(math.round((p.z-low.z)/step))*2)
+	for t in 0..len(m.marks) {
+		var i = m.corners[3*t]
+		var j = m.corners[3*t+1]
+		let k = m.corners[3*t+2]
+		var area = (x[j]-x[i])*(y[k]-y[i])-(y[j]-y[i])*(x[k]-x[i])
+		if area==0 { continue }
+		if area<0 {
+			area = -area
+			i = m.corners[3*t+1]
+			j = m.corners[3*t]
+		}
+		for v in int(min(y[i], min(y[j], y[k]))/2)..min(c.ny, int(max(y[i], max(y[j], y[k]))/2)) {
+			for u in int(min(x[i], min(x[j], x[k]))/2)..min(c.nx, int(max(x[i], max(x[j], x[k]))/2)) {
+				let px = long(2*u+1)
+				let py = long(2*v+1)
+				let a = (x[k]-x[j])*(py-y[j])-(y[k]-y[j])*(px-x[j])
+				let b = (x[i]-x[k])*(py-y[k])-(y[i]-y[k])*(px-x[k])
+				let d = (x[j]-x[i])*(py-y[i])-(y[j]-y[i])*(px-x[i])
+				if a<0||b<0||d<0||a==0&&!_owns(x[k]-x[j], y[k]-y[j])||b==0&&!_owns(x[i]-x[k], y[i]-y[k])||d==0&&!_owns(x[j]-x[i], y[j]-y[i]) { continue }
+				// cells whose middle 2z+1 is below the triangle
+				let below = a*z[i]+b*z[j]+d*z[k]-area
+				let n = below<=0 ? 0 : int(min(long(c.nz), (below-1)/(2*area)+1))
+				let at = (n*c.ny+v)*c.nx+u
+				turns[at] = !turns[at]
+			}
+		}
+	}
+	let layer = c.nx*c.ny
+	for i in 0..layer {
+		var inside = false
+		for h in 0..c.nz {
+			let at = (c.nz-h)*layer+i
+			if turns[at] { inside = !inside }
+			c.solid[at-layer] = inside
+		}
+	}
+}
+
+// A line through an edge counts for one of the two triangles there.
+fn _owns(x, y: long) -> bool {
+	return y>0||y==0&&x<0
+}
+
+fn _trial(c: _Cells, r: _Range, total: int) -> _Trial {
+	let points: [space.Vec] = []
+	var count = 0
+	let wide = r.to_y-r.y+1
+	let none_low = 1<<30
+	var low = array(wide, none_low)    // for each y the ends in x of the solid cells below and above the layer
+	var high = array(wide, -1)
+	for z in r.z..r.to_z+1 {
+		let next_low = array(wide, none_low)
+		let next_high = array(wide, -1)
+		if z<r.to_z {
+			for y in r.y..r.to_y {
+				let row = (z*c.ny+y)*c.nx
+				var first = -1
+				var last = -1
+				for x in r.x..r.to_x {
+					if c.solid[row+x] {
+						if first<0 { first = x }
+						last = x
+						count++
+					}
+				}
+				if first<0 { continue }
+				for k in y-r.y..y-r.y+2 {
+					next_low[k] = min(next_low[k], first)
+					next_high[k] = max(next_high[k], last+1)
+				}
+			}
+		}
+		let flat: [plane.Vec] = []
+		for k in 0..wide {
+			let from = min(low[k], next_low[k])
+			if from==none_low { continue }
+			push(flat, plane.Vec { x: f64(from), y: f64(r.y+k) })
+			push(flat, plane.Vec { x: f64(max(high[k], next_high[k])), y: f64(r.y+k) })
+		}
+		for p in _outline(flat) { push(points, space.vec(p.x, p.y, f64(z))) }
+		low = next_low
+		high = next_high
+	}
+	if count==0 { return _Trial { body: none, count: 0, gap: 0.0 } }
+	let body = hull(points)
+	var six = 0.0
+	if let b = body {
+		for t in 0..len(b.marks) {
+			let p = b.points[b.corners[3*t]]
+			six += space.dot(p, space.cross(b.points[b.corners[3*t+1]], b.points[b.corners[3*t+2]]))
+		}
+	}
+	return _Trial { body: body, count: count, gap: max(0.0, (six/6.0-f64(count))/f64(total)) }
+}
+
 test "the hull of a cube" {
 	let points = map(range(0, 27), i => space.vec(f64(i%3), f64(i/3%3), f64(i/9)))
 	let h = hull(points)?
@@ -231,4 +569,35 @@ test "the hull of a cube" {
 	assert faces(points[0..9])==none&&faces([])==none&&faces([points[0], points[0], points[0], points[0]])==none
 	assert faces([points[0], points[2], points[6], points[18], space.vec(0.0, 0.0, 1.0/0.0)])==none
 	assert join(map(faces([points[0], points[2], points[6], points[18]])?, i => str(i)), " ")=="0 1 3 0 2 1 0 3 2 1 2 3"
+}
+
+test "a box that is turned" {
+	let c = 0.8
+	let s = 0.6
+	let turned = map(range(0, 8), i => space.vec(f64(i&1)*4.0*c-f64(i/2&1)*s, f64(i&1)*4.0*s+f64(i/2&1)*c, f64(i/4)*2.0))
+	let b = box(turned)?
+	assert abs(b.half.x*b.half.y*b.half.z-1.0)<1e-12&&space.valid_turned(b)
+	let flat = box(turned[0..4])?
+	assert abs(flat.half.x*flat.half.y-1.0)<1e-12&&flat.half.z<1e-12
+	let line = box([space.vec(1.0, 1.0, 1.0), space.vec(3.0, 3.0, 3.0), space.vec(2.0, 2.0, 2.0)])?
+	assert abs(line.half.x-sqrt(3.0))<1e-12&&line.half.y<1e-12
+	assert box([space.vec(1.0, 1.0, 1.0)])?.center.y==1.0&&box([])==none
+}
+
+test "an L is two boxes" {
+	let a = [0.0, 0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 2.0]
+	let points: [space.Vec] = []
+	for z in 0..2 {
+		for i in 0..6 { push(points, space.vec(a[2*i], a[2*i+1], f64(z))) }
+	}
+	let corners = [0, 2, 1, 0, 3, 2, 0, 4, 3, 0, 5, 4, 6, 7, 8, 6, 8, 9, 6, 9, 10, 6, 10, 11]
+	for i in 0..6 {
+		let j = (i+1)%6
+		for k in [i, j, 6+j, i, 6+j, 6+i] { push(corners, k) }
+	}
+	let m = mesh.mesh(points, corners)
+	let parts = convex_parts(m, 8, 8, 0.01)?
+	assert len(parts)==2&&all(parts, p => len(p.points)==8)
+	assert mesh.mass(parts[0])?.volume+mesh.mass(parts[1])?.volume==3.0
+	assert len(convex_parts(m, 8, 1, 0.01)?)==1
 }
