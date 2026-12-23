@@ -1,0 +1,30 @@
+struct Entry {
+	word: str
+	n: int
+}
+
+fn is_letter(c: int) -> bool = (c>='a'&&c<='z')||(c>='A'&&c<='Z')
+
+fn main() {
+	let n = int(args()[0])
+	let text = read_input()
+	let counts: {str: int} = {}
+	var start = -1
+	for i in 0..len(text)+1 {
+		let c = i<len(text) ? text[i] : 0
+		if is_letter(c) {
+			if start<0 {
+				start = i
+			}
+		} else if start>=0 {
+			let w = lower(text[start..i])
+			counts[w] = get(counts, w, 0)+1
+			start = -1
+		}
+	}
+	let es = map(keys(counts), w => Entry { word: w, n: counts[w] })
+	sort_by(es, (a, b) => a.n>b.n||(a.n==b.n&&a.word<b.word))
+	for i in 0..min(n, len(es)) {
+		print(es[i].word+" "+str(es[i].n))
+	}
+}

@@ -1,0 +1,107 @@
+// A token: kind 'n' with a value, or the byte of an operator or parenthesis
+struct Tok {
+	kind: int
+	v: long
+}
+
+struct P {
+	ts: [Tok]
+	pos: int
+	bad: bool
+}
+
+fn tokens(line: str) -> [Tok]? {
+	let ts: [Tok] = []
+	var i = 0
+	while i<len(line) {
+		let c = line[i]
+		if c==' '||c=='\t' {
+			i++
+		} else if c>='0'&&c<='9' {
+			let s = i
+			while i<len(line)&&line[i]>='0'&&line[i]<='9' {
+				i++
+			}
+			if i-s>12 {
+				return none
+			}
+			push(ts, Tok { kind: 'n', v: long(line[s..i]) })
+		} else if c=='+'||c=='-'||c=='*'||c=='/'||c=='('||c==')' {
+			push(ts, Tok { kind: c, v: 0 })
+			i++
+		} else {
+			return none
+		}
+	}
+	return ts
+}
+
+fn peek(p: P) -> int = p.pos<len(p.ts) ? p.ts[p.pos].kind : 0
+
+fn expr(p: P) -> long {
+	var v = term(p)
+	while peek(p)=='+'||peek(p)=='-' {
+		let op = peek(p)
+		p.pos += 1
+		let w = term(p)
+		v = op=='+' ? v+w : v-w
+	}
+	return v
+}
+
+fn term(p: P) -> long {
+	var v = unary(p)
+	while peek(p)=='*'||peek(p)=='/' {
+		let op = peek(p)
+		p.pos += 1
+		let w = unary(p)
+		if op=='*' {
+			v = v*w
+		} else if w==0 {
+			p.bad = true
+			return 0
+		} else {
+			v = v/w
+		}
+	}
+	return v
+}
+
+fn unary(p: P) -> long {
+	let t = peek(p)
+	if t=='-' {
+		p.pos += 1
+		return -unary(p)
+	}
+	if t=='(' {
+		p.pos += 1
+		let v = expr(p)
+		if peek(p)!=')' {
+			p.bad = true
+			return 0
+		}
+		p.pos += 1
+		return v
+	}
+	if t=='n' {
+		p.pos += 1
+		return p.ts[p.pos-1].v
+	}
+	p.bad = true
+	return 0
+}
+
+fn main() {
+	for line in split(read_input(), "\n") {
+		if trim(line)=="" {
+			continue
+		}
+		if let ts = tokens(line) {
+			let p = P { ts: ts, pos: 0, bad: false }
+			let v = expr(p)
+			print(p.bad||p.pos!=len(ts) ? "error" : str(v))
+		} else {
+			print("error")
+		}
+	}
+}

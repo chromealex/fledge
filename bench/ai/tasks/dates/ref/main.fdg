@@ -1,0 +1,33 @@
+fn leap(y: int) -> bool = y%4==0&&(y%100!=0||y%400==0)
+
+fn month_days() -> [int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+fn days(date: str) -> long {
+	let p = split(date, "-")
+	let y = int(p[0])
+	let m = int(p[1])
+	let d = int(p[2])
+	let months = month_days()
+	var n: long = 0
+	for year in 1..y {
+		n += leap(year) ? 366 : 365
+	}
+	for month in 1..m {
+		n += months[month-1]
+		if month==2&&leap(y) {
+			n += 1
+		}
+	}
+	return n+d-1
+}
+
+fn main() {
+	for line in split(read_input(), "\n") {
+		let l = trim(line)
+		if l=="" {
+			continue
+		}
+		let ds = split(l, " ")
+		print(days(ds[1])-days(ds[0]))
+	}
+}
