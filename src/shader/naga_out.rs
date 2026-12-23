@@ -94,7 +94,60 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
         let name = name.as_deref().unwrap_or(&e.name);
         head.push_str(&format!("// {}: dxc -HV 2018{half} -T {stage}_{sm} -E {name}\n", e.name));
     }
-    Ok(head + &s)
+    Ok(head + &non_uniform_sizes(&s))
+}
+
+/// naga asks the size of a texture of a table through a function that takes the texture, as
+/// `NagaDimensions2D(t[NonUniformResourceIndex(k)])`: through the parameter DXC loses that the index differs
+/// between threads, and every thread of a wave gets the size of the first one's texture (WARP does so). Such a call
+/// becomes a function of the index, `NagaDimensions2D_t(k)`, that indexes the table itself.
+fn non_uniform_sizes(hlsl: &str) -> String {
+    const MARK: &str = "[NonUniformResourceIndex(";
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(hlsl.len());
+    let mut made: Vec<(String, String)> = vec![];
+    let mut rest = hlsl;
+    while let Some(at) = rest.find("Naga") {
+        let name_end = at + rest[at..].find(|c| !word(c)).unwrap_or(rest.len() - at);
+        let name = &rest[at..name_end];
+        // NAME(TABLE[NonUniformResourceIndex(INDEX)]...: INDEX up to its `)`, which `]` follows
+        let call = rest[name_end..].strip_prefix('(').and_then(|a| {
+            let t = a.find(MARK).filter(|&t| t > 0 && a[..t].chars().all(word))?;
+            let inner = &a[t + MARK.len()..];
+            let mut depth = 1;
+            let close = inner.char_indices().find(|&(_, c)| {
+                depth += (c == '(') as i32 - (c == ')') as i32;
+                depth == 0
+            })?.0;
+            inner[close..].starts_with(")]").then(|| (&a[..t], &inner[..close], &inner[close + 2..]))
+        });
+        match call {
+            Some((table, index, tail)) if name.contains("Dimensions") || name.contains("NumLevels") => {
+                out.push_str(&rest[..at]);
+                out.push_str(&format!("{name}_{table}({index}"));
+                if !made.iter().any(|(n, t)| n == name && t == table) {
+                    made.push((name.to_string(), table.to_string()));
+                }
+                rest = tail;
+            }
+            _ => {
+                out.push_str(&rest[..name_end]);
+                rest = &rest[name_end..];
+            }
+        }
+    }
+    out.push_str(rest);
+    // each function of an index after the function of a texture it is made from: `TYPE tex` becomes `uint naga_k`
+    for (name, table) in made {
+        let Some(start) = out.find(&format!(" {name}(")).map(|i| out[..i].rfind('\n').map_or(0, |n| n + 1)) else { continue };
+        let Some(end) = out[start..].find("\n}\n").map(|e| start + e + 3) else { continue };
+        let f = &out[start..end];
+        let (Some(open), Some(param)) = (f.find('('), f.find(" tex")) else { continue };
+        let g = format!("{}_{table}(uint naga_k{}", &f[..open], &f[param + 4..])
+            .replace("tex.", &format!("{table}[NonUniformResourceIndex(naga_k)]."));
+        out.insert_str(end, &format!("\n{g}"));
+    }
+    out
 }
 
 /// GLSL ES of each entry point (`name`, stage) of the WGSL, one text after the other, each with its own
@@ -179,4 +232,16 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
         out.push('\n');
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sizes_of_a_table_keep_the_index_non_uniform() {
+        let h = "uint2 NagaDimensions2D(Texture2D<float4> tex)\n{\n    uint4 ret;\n    tex.GetDimensions(0, ret.x, ret.y, ret.z);\n    return ret.xy;\n}\n\nvoid f() {\n    int2 s = int2(NagaDimensions2D(look_t[NonUniformResourceIndex(min(uint(k), 4u))]));\n    int2 u = int2(NagaDimensions2D(look_o));\n}\n";
+        let o = super::non_uniform_sizes(h);
+        assert!(o.contains("int2(NagaDimensions2D_look_t(min(uint(k), 4u)))"), "{o}");
+        assert!(o.contains("int2(NagaDimensions2D(look_o))"), "{o}");
+        assert!(o.contains("uint2 NagaDimensions2D_look_t(uint naga_k)\n{\n    uint4 ret;\n    look_t[NonUniformResourceIndex(naga_k)].GetDimensions(0, ret.x, ret.y, ret.z);"), "{o}");
+    }
 }
