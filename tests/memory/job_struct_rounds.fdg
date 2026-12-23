@@ -1,0 +1,46 @@
+// A frame loop that runs a job graph whose jobs capture a struct and change only numbers and value structs in it:
+// the jobs keep no memory, so what they make is freed each round (it was kept until the loop ended: 300 MB here)
+struct V {
+	x: f64
+	y: f64
+}
+
+struct World {
+	hp: [int]
+	at: [V]
+	names: [str]
+}
+
+fn hurt(w: World, frame: [int]) {
+	let tmp = array(20000, 0)
+	for i in 0..len(tmp) {
+		tmp[i] = i*frame[0]
+	}
+	for i in 0..len(w.hp) {
+		w.hp[i] = (w.hp[i]+tmp[i%len(tmp)])%1000
+	}
+}
+
+fn walk(w: World, frame: [int]) {
+	let tmp = array(20000, 1.0)
+	for i in 0..len(w.at) {
+		let a = w.at[i]
+		w.at[i] = V { x: a.x+tmp[i], y: a.y+f64(len(w.names[i%len(w.names)])) }
+	}
+}
+
+fn main() {
+	let hp = array(1000, 0)
+	let at = array(1000, V { x: 0.0, y: 0.0 })
+	let w = World { hp: hp, at: at, names: ["a", "bb", "ccc"] }
+	let u = World { hp: array(10, 0), at: array(10, V { x: 0.0, y: 0.0 }), names: ["x"] }
+	let frame = array(1, 0)
+	let g = graph()
+	job(g, () => hurt(w, frame))
+	job(g, () => walk(u, frame))
+	for f in 0..2000 {
+		frame[0] = f
+		run(g)
+	}
+	print(w.hp[7]+int(u.at[3].x)+int(u.at[3].y))
+}
