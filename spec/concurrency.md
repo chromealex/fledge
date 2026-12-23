@@ -2,8 +2,8 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-A preview in 1.0: the check that no two threads change the same data is not complete yet, and C code that you call is
-not checked.
+A preview in 1.0. The compiler refuses a program when it finds that two threads may change the same data, also under
+two names. That check is tested, not proven, and it does not look into C code that you call ("What the check covers" below).
 
 Works in every mode; tests in tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
 The language part (`parallel`, `spawn`, channels, locks) and the threads of modules (`http.serve`, `jobs`; last
@@ -25,15 +25,22 @@ The compiler checks these rules in Fledge code. Calls into C have limits describ
 - **Raw C pointers stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways,
   and a line of `parallel { }` cannot give one back (FDG0012), nor can a function value that captured it be called on
   another thread or leave the parallel code that made it: nothing knows whether the C library allows that, or who still uses the object. One task owns the object and
-  the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
-  for threads and may be shared. An explicit `link "counter.c" threadsafe` allows an experimental
+  the others send it requests through a channel; `fledge spec c` has the example. Databases are
+  the exception ("Databases" below). An explicit `link "counter.c" threadsafe` allows an experimental
   `shared_ptr[Counter]` across tasks. The library must synchronize access, and the owner must join users before
   freeing the object. Ordinary `ptr` stays confined even in that binding. See `fledge spec c`.
 
+### What the check covers
+
 The compiler follows data through names, fields, items, calls, results and captured values: after `let w = [xs]`,
-`w[0][0] += 1` in parallel code is a change of `xs` (FDG0011). It cannot look into two things: C code, and functions
-that C code calls from a thread of its own (an `extern fn` of the program that gets a function value). There the
-program has to keep the rule itself.
+`w[0][0] += 1` in parallel code is a change of `xs` (FDG0011). What depends on values is looked at when the program runs:
+the same struct twice among the items of a loop, or the same row twice, stops it (FDG1034), a loop that writes into an
+array which another name may hold runs on one thread when it does, and jobs of a graph that reach the same data run one after the other.
+
+It cannot look into two things: C code, and functions that C code calls from a thread of its own (an `extern fn` of the
+program that gets a function value). There the program has to keep the rule itself. When it does not, two threads
+change the same memory with no order between them, and nothing is promised about that program any more: values may be
+wrong, and it may stop with FDG1033 or crash.
 
 Where it cannot tell two things apart it takes them for one, so it refuses some programs that have no race:
 
@@ -46,6 +53,22 @@ Where it cannot tell two things apart it takes them for one, so it refuses some 
 | two lines of `parallel { }` change two arrays or fields: `scale(a)`, `scale(b)` | `let a = scaled(a0)`, `let b = scaled(b0)` |
 | a struct holds shared data and data of the part of one type: `Work { seen: [], data: data }` | `data: copy(data)`, or pass `data` beside the struct |
 | a part changes its own struct and links shared data into it afterwards (the order of lines isn't looked at): `x.sub.n = i`, `x.sub = old[0].sub` | `x.sub = Sub { n: old[0].sub.n }`, a new value |
+
+### Databases
+
+One Db may serve many threads; the modules see to it that no two use a connection at once.
+
+- `sqlite.Db` goes to other threads in every way: captured by a handler, as an argument of `spawn`, through a channel, into
+  parallel code. All use its one connection in turn.
+- `postgres.Db` is a pool, and each call takes a free connection. A function value may capture it: a handler of `http`,
+  a job, `let f: fn(int) -> int = k => count(db, k)` with `spawn f(1)`. As an argument of `spawn`, in a channel or in parallel code it is
+  refused (FDG0011, FDG0012).
+- A transaction belongs to the work that began it: a call of a handler, a task, a part of `parallel`, a job, or `main`. Other work
+  with the same Db is not in it. One that is open when its work ends, also by an error, is rolled back.
+- A Db that such work opens is closed when the work ends, unless `keep` was called for it. Calls on a closed Db fail with an error
+  that says so, in every thread.
+
+`fledge spec sqlite` and `fledge spec postgres` have the rest.
 
 ### Rows changed in place
 
@@ -115,7 +138,7 @@ fn main() {
 
 For a million small items whose loop does little, a `value struct` is faster: its items lie in the array itself.
 
-So there are no data races in what the compiler accepts, and `parallel` gives the same results as the same code without it.
+So `parallel` gives the same results as the same code without it.
 Global variables belong to the main thread, but for a `let` that the program only reads, such as a lookup table
 (spec/globals.md), and inline functions copy what they capture (spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
@@ -330,6 +353,9 @@ that does B, and by what it starts later. The same in every mode (tests/ok/memor
   end of every job before the return of `run(g)`.
 - What comes before `jobs.after(...)` or `http.start(...)` is before the function that they run.
 
+Two threads that use the same memory, at least one of them to change it, need such an order between them. In Fledge code the rule
+at the top of this page sees to that; for memory of C behind a `shared_ptr`, the locks of the library do.
+
 Anything else has no order: `sleep`, the clock and `print` give none. Prints of two tasks may come in any order, each line
 whole; `len(r)` of a ring is the value of some moment and may have changed when it is used.
 
@@ -495,7 +521,7 @@ Habits from other languages are FDG0003, with a fix where one is clear:
 - No `select`, no timeouts on `receive`, no forced cancellation of a task. No grain size for `parallel for` (it makes
   up to 8 parts per thread). A channel of an enum serves several kinds of
   message; a task ends when it returns.
-- `extern fn` (C code) is outside the rule: C code that keeps pointers across threads is its own business.
+- `extern fn` (C code) is outside the check: C code that keeps pointers across threads has to keep the rule itself.
 - `parallel` inside an `http` handler or a job runs on the pool too; the handler thread helps while it waits.
 
 ## How it is built (for compiler and runtime work)
@@ -585,7 +611,7 @@ CreateThread stand in for pthreads):
   descriptor of its values behind the address of its code (`describe` in src/conc.rs, `tn_cp_fn` in src/runtime.c).
   Data that a function reaches in two ways is copied once. `spawn` copies into the memory of the task; servers and
   timers get memory that their last user frees (`tn_hand`, `tn_fn_keep`, `tn_fn_drop`). A `sqlite.Db` or
-  `postgres.Db` stays one for all and must live as long as the server.
+  `postgres.Db` stays one for all; calls after it is closed fail.
 - Values that cross threads are deep copies, strings too (the arena that made one may be freed first);
   handles are shared. A copy is the price of the rule: values have no reference counts.
 - Handles (tasks, channels, mutexes, atomics, rings) are the exception: each counts its owners, with atomic steps. An
@@ -608,7 +634,7 @@ Servers and jobs follow the rule above without any new syntax.
 A function that a module calls gets its own fresh values (a request, a socket), works on them, and returns.
 It may not use global variables but for a `let` that nothing changes, and captured values are copies, so it reaches nothing
 that another thread can change: its arguments, constants, and what it makes itself. Threads therefore share no Fledge
-data, and a program has no data races without any locks. State that lives longer (users, counters, sessions)
+data, and need no locks. State that lives longer (users, counters, sessions)
 goes into a `mutex` or channel given to the server, or into a file or database (`sqlite`, `postgres`).
 
 ```
@@ -709,9 +735,9 @@ then the smaller ones. Modules keep their structs simple so that the C side can 
   event loop per thread is enough for Fledge, has no dependency, and is tested by tests/net/ok/http_test.fdg and
   tests/net.sh (malformed requests, pipelining, slow clients). TLS comes from a vetted library (`http.serve_tls`;
   `fledge spec http`), or from a proxy in front such as Caddy or nginx.
-- **Client on libcurl.** HTTP/1.1, HTTP/2, TLS, proxies, redirects and gzip come from the system: libcurl is part
-  of macOS; on Linux `apt install libcurl4`. It is opened with dlopen on the first request, so programs that do
-  not use the client need nothing. Mail (SMTP) goes through libcurl as well.
+- **Client of its own, libcurl for the rest.** HTTP/1.1 and https (OpenSSL) are in std/http.c, so that a request can wait
+  without its thread. Proxies, other schemes and https on Windows go through libcurl, opened when the first request
+  needs it. Mail has an SMTP client of its own.
 - **Thread per core, handler in a coroutine on the I/O thread.** A pool of handler threads behind I/O threads
   would cost a hand-over per request; a switch to a coroutine and back takes some 50 ns. A coroutine stays on its
   thread, so data of a thread needs no lock. There is no `async` in the language: which calls wait is known to

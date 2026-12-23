@@ -70,7 +70,10 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   "failed when f returned".
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental, a preview in 1.0: threads with `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings and job
-  graphs, in every mode (spec/concurrency.md). The check that no two threads change the same data is not complete yet.
+  graphs, in every mode (spec/concurrency.md). The check that no two threads change the same data
+  is tested, not proven.
+- Fixed: requests of `http` that used transactions of one shared `postgres.Db` got into each other's. A transaction now
+  belongs to the handler call, task or `main` that began it, and is rolled back when that ends without `commit`.
 - Experimental: operators of your own types, `interface` and `impl` (spec/interfaces.md).
 - Module-level `var` and `let` (spec/globals.md).
 - What is experimental in 1.0, and what of it may change, is one list: spec/stability.md (`fledge spec stability`).
