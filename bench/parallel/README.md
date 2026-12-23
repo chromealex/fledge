@@ -162,7 +162,9 @@ after is written under each workload: other agents' jobs are held off during a r
   numbers, which explains its lead; Rust, C++ and Java have parallel comparison sorts; C, Go, Kotlin, C#, Swift and Zig
   have none, so a parallel merge sort is written by hand there.
 - **ptree measures memory as much as threads**: Fledge and Zig take nodes from regions, the JVM, Go and .NET from a
-  collected heap, C, C++, Rust and Swift one by one. Scripting workers cannot share objects, so they only pass counts back.
+  collected heap, C, C++, Rust and Swift one by one. The Fledge program
+  sets the children after it made the node, so that each leaf is allocated too: from 1.1 the compiler uses one constant for
+  structs that are all `none` and never written to (depth 20 on one thread: 25 MB instead of 41 MB, not in the tables). Scripting workers cannot share objects, so they only pass counts back.
 - **pipe** does little work per message, so it measures the channel. More workers make most versions slower.
 - **The Benchmarks Game programs differ in algorithm and tuning**: several published ones work on
   blocks that the compiler turns into vector code, the Fledge ports do not.

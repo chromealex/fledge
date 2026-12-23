@@ -67,7 +67,7 @@ programs, idiomatic Fledge, no tricks for the benchmark.
 | nbody | the plain C program's steps; `%.9f` is a small `fixed9` function (Fledge has no format widths) |
 | fannkuchredux | the Rust #4 scheme: permutations in 24 blocks, `parallel for` over the blocks |
 | spectralnorm | the power method, 10 rounds; each product's rows in `parallel for` |
-| binarytrees | a node struct with optional children; the middle depths in `parallel for`; memory is Fledge's regions, no pool |
+| binarytrees | a node struct with optional children; the middle depths in `parallel for`; memory is Fledge's regions, no pool. Each node is allocated, as the rules ask: `make` sets the children after it made the node. Without that write the compiler (from 1.1) uses one constant for all leaves; the depth 18 then peaks at 17 MB instead of 33 MB, with 1.28 instead of 1.93 billion instructions. The tables do not use this |
 | mandelbrot | 50 iterations, limit 2.0; rows in `parallel for`; the bitmap goes out with C's `write()` |
 | fasta | the naive generator per letter, cumulative probabilities, linear search; a byte buffer and `write()` |
 | knucleotide | one counting procedure, a Fledge map per length grown from empty, keys packed 2 bits a letter; the seven lengths in parallel |
