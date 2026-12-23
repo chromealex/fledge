@@ -947,6 +947,7 @@ impl Ctx {
             git_run(git_cmd()?, &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
             git_fetch(&tmp, url)?;
             std::fs::rename(&tmp, &dir).or_else(|e| if dir.join("HEAD").is_file() { Ok(()) } else { Err(e.to_string()) })?;
+            sync_dir(dir.parent().unwrap());
         }
         self.fetched.insert(url.to_string());
         Ok(dir)
@@ -1875,6 +1876,18 @@ fn read_dir_files(root: &Path, stored: bool) -> R<Vec<(String, Vec<u8>)>> {
     Ok(out)
 }
 
+/// After a rename in `d` or a file made there: its names go to the disk, so that a crash or a power cut right after
+/// does not leave the lock pointing at a package that is not there. Folders cannot be opened for this on Windows,
+/// where NTFS keeps its names in its journal.
+fn sync_dir(d: &Path) {
+    #[cfg(unix)]
+    if let Ok(f) = std::fs::File::open(d) {
+        let _ = f.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = d;
+}
+
 fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
     check_tree_paths(files.iter().map(|x| x.0.as_str()))?;
     let parent = dir.parent().ok_or("package directory has no parent")?;
@@ -1896,10 +1909,16 @@ fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
             let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&f).map_err(|e| e.to_string())?;
             out.write_all(d).map_err(|e| e.to_string())?;
         }
+        // No fsync of each file: on macOS that is F_FULLFSYNC, about 5 ms a file (a package of 300 files took 2.8 s
+        // instead of 1.3). Every use of a stored package checks its hash (`stored_files` and `tree_hash`), so one
+        // that a crash left half written is fetched again; the lock file, which names the hashes, is synced.
         // Never delete an existing destination before publishing. Identical
         // concurrent writers can reuse the winner; conflicting trees fail closed.
         match std::fs::rename(&tmp, dir) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                sync_dir(parent);
+                Ok(())
+            }
             Err(e) => {
                 if stored_files(dir).is_ok_and(|existing| tree_hash(&existing) == tree_hash(files)) {
                     Ok(())
@@ -2108,6 +2127,9 @@ fn write_whole(path: &Path, text: &[u8]) -> R<()> {
     let written = file.write_all(text).and_then(|_| file.sync_all());
     drop(file);
     let result = written.and_then(|_| std::fs::rename(&tmp, path));
+    if result.is_ok() {
+        sync_dir(parent);
+    }
     let _ = std::fs::remove_file(&tmp);
     result.map_err(|e| format!("cannot publish {}: {e}", path.display()))
 }

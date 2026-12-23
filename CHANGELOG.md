@@ -224,6 +224,11 @@ Measurements are in README.md and bench/*/README.md.
 - A warning anywhere in a program, such as FDG2004 (a change of a value struct that is lost), switched off three
   checks for the whole program: invariants after stores, the parallel code check (FDG0012) and `unchecked`, which
   then stopped on overflow. Warnings no longer change what is checked.
+- `fs.remove` of a very deep folder tree could fail when the program ran out of open files; it now keeps at most
+  33 folders open, at any depth. `fs.walk` of a tree with paths longer than the system takes is an error instead of a
+  list that leaves those files out.
+- The package store flushes each folder after a package, a git copy or the lock file is renamed into it, so a crash
+  cannot lose the rename.
 - Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
   f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.

@@ -394,7 +394,7 @@ static void fs_entries_sort(struct fs_entries *l) {
 // be opened has none. -1 with errno, l freed, when dir is the top one and cannot be read, or on any other failure.
 static int fs_read_bulk(const char *dir, size_t dl, int top, struct fs_entries *l) {
     int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0) return top ? -1 : 0;
+    if (fd < 0) return top || errno == ENAMETOOLONG ? -1 : 0;
     struct attrlist al = {0};
     al.bitmapcount = ATTR_BIT_MAP_COUNT;
     al.commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK;
@@ -478,7 +478,9 @@ static int fs_read_bulk(const char *dir, size_t dl, int top, struct fs_entries *
 // fs_with_info is set.
 static int fs_read(const char *dir, size_t dl, int top, struct fs_entries *l) {
     DIR *d = opendir(dir);
-    if (!d) return top ? -1 : 0;
+    // a path longer than the system takes (1024 bytes on macOS) is an error, not a folder left out: the files below
+    // it could not be read, removed or copied by their paths either
+    if (!d) return top || errno == ENAMETOOLONG ? -1 : 0;
     struct dirent *e;
     while ((e = fs_next(d))) {
         if (e->d_name[0] == '.' &&
@@ -803,29 +805,84 @@ static char *fs_names(int fd, size_t *n) {
     *n = k;
     return b;
 }
-// path: the folder's whole path, for errors; at its end while this runs.
-static int fs_rm_dir(int parent, const char *name, size_t at) {
-    int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    size_t n = 0;
-    char *names = fd < 0 ? 0 : fs_names(dup(fd), &n);
-    if (!names) { if (fd >= 0) close(fd); return -1; }
-    int r = 0;
-    for (size_t i = 0; i < n && !r; i += strlen(names + i) + 1) {
-        const char *x = names + i;
-        fs_len = at;
-        if (fs_add("/", 1) || fs_add(x, strlen(x))) { errno = ENOMEM; r = -1; break; }
-        struct stat st;
-        if (fstatat(fd, x, &st, AT_SYMLINK_NOFOLLOW)) { if (errno == ENOENT) continue; r = -1; break; }
-        if (S_ISDIR(st.st_mode)) r = fs_rm_dir(fd, x, fs_len);
-        else if (unlinkat(fd, x, 0) && errno != ENOENT) r = -1;
+// The folders that fs_rm_dir is in, from the top one down. Only the lowest FS_RM_OPEN of them keep their folder
+// open (and the top one): a tree deeper than the open files a process may have is removed too, without recursion.
+#define FS_RM_OPEN 32
+struct fs_rm_level { int fd; char *names; size_t n, i, at; const char *name; };
+// The open folder of level k; one that was closed is opened again from the nearest open one above it, a name at a
+// time, never through a link. Of the levels opened on the way only the lowest FS_RM_OPEN stay open.
+static int fs_rm_fd(struct fs_rm_level *v, size_t k) {
+    size_t j = k;
+    while (v[j].fd < 0) j--;
+    for (j++; j <= k; j++) {
+        v[j].fd = openat(v[j - 1].fd, v[j].name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (v[j].fd < 0) return -1;
+        if (j - 1 > 0 && j - 1 + FS_RM_OPEN <= k) { close(v[j - 1].fd); v[j - 1].fd = -1; }
     }
-    free(names);
+    return v[k].fd;
+}
+// Removes the folder `name` of `parent` and everything in it; fs_buf has its path, for errors, at its end (at).
+static int fs_rm_dir(int parent, const char *name, size_t at) {
+    struct fs_rm_level *v = 0;
+    size_t d = 0, cap = 0;
+    int r = 0, top = parent;
+    for (;;) {
+        // go into the folder `name` of `parent`
+        if (d == cap) {
+            struct fs_rm_level *x = realloc(v, (cap = cap ? cap * 2 : 16) * sizeof *v);
+            if (!x) { errno = ENOMEM; r = -1; break; }
+            v = x;
+        }
+        int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        size_t n = 0;
+        char *names = fd < 0 ? 0 : fs_names(dup(fd), &n);
+        if (!names) { if (fd >= 0) { int bad = errno; close(fd); errno = bad; } r = -1; break; }
+        v[d] = (struct fs_rm_level){ fd, names, n, 0, at, name };
+        d++;
+        if (d > FS_RM_OPEN + 1 && v[d - 1 - FS_RM_OPEN].fd >= 0) {
+            close(v[d - 1 - FS_RM_OPEN].fd);
+            v[d - 1 - FS_RM_OPEN].fd = -1;
+        }
+        // the next folder in it, or up when it is empty
+        int down = 0;
+        while (d && !down && !r) {
+            struct fs_rm_level *x = &v[d - 1];
+            if (x->i < x->n) {
+                const char *e = x->names + x->i;
+                x->i += strlen(e) + 1;
+                fs_len = x->at;
+                if (fs_add("/", 1) || fs_add(e, strlen(e))) { errno = ENOMEM; r = -1; break; }
+                int f = fs_rm_fd(v, d - 1);
+                struct stat st;
+                if (f < 0) { r = -1; break; }
+                if (fstatat(f, e, &st, AT_SYMLINK_NOFOLLOW)) { if (errno == ENOENT) continue; r = -1; break; }
+                if (S_ISDIR(st.st_mode)) { parent = f; name = e; at = fs_len; down = 1; }
+                else if (unlinkat(f, e, 0) && errno != ENOENT) r = -1;
+                continue;
+            }
+            // empty: remove it from its parent
+            if (x->fd >= 0) close(x->fd);
+            x->fd = -1;
+            fs_len = x->at;
+            if (fs_buf) fs_buf[x->at] = 0;
+            int p = d == 1 ? top : fs_rm_fd(v, d - 2);
+            if (d > 1 && p < 0) { r = -1; break; }
+            if (unlinkat(p, x->name, AT_REMOVEDIR)) r = -1;
+            free(x->names);
+            x->names = 0;
+            d--;
+        }
+        if (!down || r) break;
+    }
     int bad = errno;
-    close(fd);
-    if (r) { errno = bad; return -1; }
-    fs_len = at;
-    if (fs_buf) fs_buf[at] = 0;
-    return unlinkat(parent, name, AT_REMOVEDIR) ? -1 : 0;
+    while (d) {
+        d--;
+        if (v[d].fd >= 0) close(v[d].fd);
+        free(v[d].names);
+    }
+    free(v);
+    errno = bad;
+    return r;
 }
 #endif
 int32_t fdg_fs_remove_tree(const char *path) {

@@ -98,6 +98,9 @@ branches and merged into the integration branch.
 The run of release.yml for the tag builds every archive again, so the files of the draft are not those that were tried
 before. Before anyone publishes, `tools/release_evidence.py check EVIDENCE.json --tag v1.0.0` must pass: all `build` and
 `install` jobs of the run for the tag are green, and the tag has the commit and the version that were checked.
+Records that CI keeps as artifacts (such as evidence-install-windows-arm64 of ci.yml) need no copying by hand: an
+item `{"kind": "run", "record": R, "from": {"run": N, "artifact": A}}` downloads A of run N with `gh` into .ci/ next
+to EVIDENCE.json, after checking that run N is of the checked commit.
 
 ### The website stops being a preview (release day, before the tag)
 

@@ -78,6 +78,16 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - State, 22 Dec: done. The threat model was reviewed by an agent that did not write it (d45b070f; the owner accepted it):
   a git package with index dependencies must name its index (FDG0027), `fledge publish` takes only tracked files of a git
   repository, look-alike names are refused for git packages too (83ec6989). The runs on the release commit belong to 24.
+- 23 Dec (rev2 notes, flushing and locks of the package store): done. Locks since 22 Dec (10cf2b76: one `fledge add`
+  or build at a time per project, eight at once tested); now each folder that gets a package, a git copy or a lock file
+  by rename is flushed (fsync), so a crash cannot leave the rename unwritten. Files are not flushed one by one: on macOS
+  that made `fledge add` of a package of 300 files twice as slow (2.8 s instead of 1.3), and a stored package is checked
+  against its hash on every use. With the folders flushed it takes 1.39 s instead of 1.32.
+- 23 Dec (rev2 notes, deep folders): fs.walk was already without recursion; a folder whose path is longer than the
+  system takes (PATH_MAX) is now an error of walk, not a list without its files. fs.remove is without recursion and keeps
+  at most 33 folders open, so a tree of 3,000 levels is removed with 64 open files (tests/fs_deep.sh); that takes about
+  as long as `rm -rf`. fs.copy stays recursive: its depth is bounded by PATH_MAX and it keeps no folder open while it
+  goes down. Windows still removes folders by recursion in std/fs.fdg.
 - State, 22 Dec: Windows x64 and arm64 run every package script, the package parts of internal.sh and iface_files.sh too (CI run 50915295412, green there). Names in upper case or with letters outside a-z are refused everywhere with the reason (U+0458, `json`). add, remove, update, fetch and vendor of one project take turns: eight `fledge add` at once had kept one of eight (10cf2b76). Missing: the threat model judged by someone other than its author; these runs on the release commit.
 - State, 22 Dec (outside review): the threat model was checked against src/pkg.rs by someone other than its author. Two gaps found and closed (d45b070f): a git package with dependencies of an index must name its index, and `publish` refuses outside git. Also look-alike names of git packages and five statements of the model corrected (83ec6989). Missing: these runs on the release commit.
 
@@ -192,6 +202,9 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
   `python3 bench/losses.py --require-first --allow-ties` shows how far that goal is.
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
+- 23 Dec (rev2 notes, evidence from CI artifacts): done. A record of `run` may name the artifact of a CI run that
+  holds it; release_evidence.py downloads it with `gh` and checks that the run is of the checked commit
+  (tools/test_release_evidence.py). release.yml is unchanged, the step is in RELEASE-1.0.md.
 - 24.5, 22 Dec: PREVIEW = True stays until the release commit; release.yml refuses the tag of a final version while it is set (tests/site.sh checks that step). Setting it to False goes into the release commit with the owner's go-ahead, since the site deploys on every push to main.
 - 24.6, 22 Dec: in the release commit, after the version number changes, run tools/order.sh again (and tools/order_interp.sh
   once claude/interp-lite is in main) and commit tools/fledge.order, then check the peak memory of hello
