@@ -12,5 +12,5 @@ mb=$(FLEDGE_THREADS=4 /usr/bin/time -l "$dir/rounds" 2>&1 | awk '/maximum reside
 # when loans took any chunk of up to 1 MB). The threads share the work a little differently each time: the best of 3
 "$fledge" build --release ../../bench/parallel/fledge/ptree.fdg -o "$dir/ptree" > "$dir/log" || { cat "$dir/log"; echo "FAIL part_rounds: build of ptree"; exit 1; }
 mb=$(for i in 1 2 3; do FLEDGE_THREADS=8 /usr/bin/time -l "$dir/ptree" 20 2>&1 | awk '/maximum resident/{print int($1/1048576)}'; done | sort -n | head -1)
-[ "$mb" -lt 110 ] || { echo "FAIL part_rounds: ptree $mb MB"; exit 1; }
+[ "$mb" -lt 60 ] || { echo "FAIL part_rounds: ptree $mb MB"; exit 1; }
 echo "part_rounds: ok"

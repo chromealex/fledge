@@ -1,0 +1,160 @@
+// a `T?` of a str, array, map or struct: compiled code keeps the T itself, and null for none (Prog::nullable in src/ast.rs)
+struct Node {
+	left: Node?
+	right: Node?
+	name: str?
+	tags: [str]?
+	seen: {str: int}?
+	n: int
+}
+struct Pt {
+	x: int
+	y: int
+}
+struct Box {
+	p: Pt?
+	k: int?
+}
+fn tree(d: int) -> Node {
+	if d==0 {
+		return Node { left: none, right: none, name: none, tags: none, seen: none, n: 1 }
+	}
+	let t: Node? = d%3==0 ? none : tree(d-1)
+	return Node { left: tree(d-1), right: t, name: "n"+str(d), tags: ["a"+str(d), "b"], seen: {"k"+str(d): d}, n: d }
+}
+fn sum(t: Node?) -> int {
+	match t {
+		none => return 0
+		some(x) => {
+			var s = x.n+sum(x.left)+sum(x.right)
+			if let n = x.name { s += len(n) }
+			if let a = x.tags { s += len(a)+len(a[0]) }
+			if let m = x.seen { for k in keys(m) { s += m[k]+len(k) } }
+			return s
+		}
+	}
+}
+fn pick(xs: [str], i: int) -> str? {
+	if i<0||i>=len(xs) { return none }
+	return xs[i]
+}
+fn put_strs(ch: chan[str]) {
+	for i in 0..5 { send(ch, "m"+str(i)) }
+	close(ch)
+}
+fn put_nodes(co: chan[Node]) {
+	for i in 0..5 { send(co, tree(i)) }
+	close(co)
+}
+fn take_strs(ch: chan[str], got: chan[int]) {
+	var n = 0
+	while true {
+		if let x = receive(ch) { n += len(x) } else { break }
+	}
+	send(got, n)
+}
+fn take_nodes(co: chan[Node], got: chan[int]) {
+	var n = 0
+	while true {
+		if let x = receive(co) { n += sum(x) } else { break }
+	}
+	send(got, n)
+}
+fn rest(n: Node) -> Node? {
+	return n.left
+}
+
+test "trees of nodes that may be missing" {
+	assert sum(tree(9))==1174
+	assert sum(none)==0
+	assert rest(tree(0))==none
+	assert rest(tree(1))!=none
+}
+
+test "replaced in a loop" {
+	var xs: [Node?] = []
+	for i in 0..200 {
+		push(xs, i%3==0 ? none : tree(i%4))
+	}
+	for r in 0..3000 {
+		let i = (r*7)%200
+		xs[i] = r%5==0 ? none : tree(r%5)
+	}
+	var s = 0
+	var gone = 0
+	for x in xs {
+		s += sum(x)
+		if x==none { gone += 1 }
+	}
+	assert s==8560
+	assert gone==40
+}
+
+test "moved between places in a loop" {
+	let a = tree(3)
+	let b = tree(0)
+	for i in 0..2000 {
+		b.left = a.left
+		a.left = i%2==0 ? tree(2) : b.left
+		b.name = a.name
+		a.name = i%3==0 ? none : "x"+str(i)
+	}
+	assert sum(b.left)>0
+	assert (a.name??"")=="x1999"
+	assert (b.name??"gone")=="gone"
+}
+
+test "texts, an empty one is not none" {
+	assert (pick(["", "b"], 0)??"zz")==""
+	assert (pick(["", "b"], 5)??"zz")=="zz"
+	let e: [str]? = []
+	assert e!=none
+	var m: {str: str?} = {}
+	for i in 0..500 {
+		m["k"+str(i%37)] = i%4==0 ? none : "v"+str(i)
+	}
+	var t = 0
+	for k in keys(m) {
+		match m[k] {
+			some(q) => t += len(q)
+			none => t += 100
+		}
+	}
+	assert t==1012
+}
+
+test "a value struct keeps its tag" {
+	let b = Box { p: Pt { x: 1, y: 2 }, k: 4 }
+	if let q = b.p { assert q.x+q.y+(b.k??0)==7 } else { assert false }
+}
+
+test "other threads" {
+	let ch: chan[str] = channel(40)
+	let co: chan[Node] = channel(40)
+	let got: chan[int] = channel(100)
+	parallel {
+		put_strs(ch)
+		put_nodes(co)
+		take_strs(ch, got)
+		take_nodes(co, got)
+	}
+	assert (receive(got)??0)+(receive(got)??0)==225
+	let f = freeze(tree(4))
+	var hold = array(8, 0)
+	parallel for i in 0..8 {
+		hold[i] = sum(tree(i))+f.n+(f.right==none ? 100 : 0)
+	}
+	assert hold[0]==5
+	assert hold[7]==566
+}
+
+test "a job copies them" {
+	let old = [tree(2), tree(0)]
+	let t = spawn sum(old[0].left)
+	let u = spawn rest(old[1])
+	assert wait(t)==sum(old[0].left)
+	assert wait(u)==none
+}
+
+fn main() {
+}

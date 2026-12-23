@@ -297,6 +297,7 @@ pub fn code(p: &Prog, t: &Ty) -> String {
             format!("{}{}{n}", if p.structs[*i].value { "V" } else { "S" }, n.len())
         }
         Ty::Enum(i, 0) if p.enums[*i].value => format!("E{i}v"),
+        Ty::Enum(..) if p.nullable(t).is_some() => code(p, p.nullable(t).unwrap()),
         Ty::Enum(i, 0) => format!("E{i}p"),
         Ty::Enum(i, s) => format!("E{i}{s}"),
         Ty::Fn(..) => "F".into(),
@@ -335,6 +336,8 @@ pub fn ty(p: &Prog, t: &Ty, made: &mut Made) -> Option<String> {
             names_of(p, *i, made);
             return None;
         }
+        // the T itself, or null
+        Ty::Enum(..) if p.nullable(t).is_some() => return ty(p, p.nullable(t).unwrap(), made),
         Ty::Enum(i, 0) => {
             names_of(p, *i, made);
             (format!("En{i}"), "tn_enum")

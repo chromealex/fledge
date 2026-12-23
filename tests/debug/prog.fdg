@@ -31,6 +31,8 @@ fn main() {
 	let pts = [p, Point { x: 5, y: 6.0, name: "q" }]
 	let found = find(nums, 2)
 	let missing = find(nums, 9)
+	let word: str? = "yes"
+	let gone: [int]? = none
 	let c = Green
 	let s = shapes.Rect(2, 3)
 	total += long(count) // BREAK-MAIN
@@ -38,5 +40,7 @@ fn main() {
 	print($"{greeting} {count} {total} {ratio} {flag} {len(nums)} {len(words)} {ages["ann"]} {p.x} {len(pts)} {a}")
 	print(found??-1)
 	print(missing??-1)
+	print(word??"no")
+	print(gone==none)
 	print(c==Green)
 }

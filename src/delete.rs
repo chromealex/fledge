@@ -1,7 +1,8 @@
 //! `delete x` (spec/delete.md) for the backends: which types a program deletes.
 //!
 //! Every struct of such a type has `MARK` bytes behind its fields: `tn_hd` of src/runtime.c, a tag, the mark that
-//! `delete` sets, and the address of the struct. Tag and address are the box of a `T?` that holds the struct, so
+//! `delete` sets, and the address of the struct. In the interpreters tag and address
+//! are the box of a `T?` that holds the struct (compiled code has none, `Prog::nullable`), so
 //! `some(x)` of such a type makes nothing (`tn_some`) and nothing is left over when the struct is freed. Each use of the
 //! struct looks at the mark first (`tn_live`) and stops with FDG1035. The place of a deleted struct is used again only
 //! for a struct of the same type, so an old reference never sees anything else.

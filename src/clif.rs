@@ -54,7 +54,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
     ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
-    ("tn_del", &[I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
+    ("tn_del", &[I, I, I, I], None), ("tn_del_null", &[I, I, I, I], None),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
@@ -2456,6 +2456,10 @@ impl<'a> G<'_, 'a> {
                 Ty::Enum(_, 1) => self.b.ins().uextend(types::I32, x),
                 Ty::Enum(_, 2) => self.b.ins().uextend(types::I32, x),
                 Ty::Enum(_, 0) if !xs.is_empty() => x,
+                Ty::Enum(e, 0) if self.p.null_enum(e).is_some() => {
+                    let none = self.b.ins().icmp_imm_s(IntCC::Equal, x, 0);
+                    self.b.ins().uextend(types::I32, none)
+                }
                 Ty::Enum(_, 0) => self.load(Mem::Variant, types::I32, x, 0),
                 _ => x,
             };
@@ -2478,7 +2482,7 @@ impl<'a> G<'_, 'a> {
                 let Ty::Enum(e, _) = m.on.ty else { unreachable!() };
                 let Key::Int(k) = a.keys[0] else { unreachable!() };
                 let of = &self.p.enums[e].variants[k as usize];
-                let v = if xs.is_empty() { self.get_at(Mem::Variant, &of.tys[*i], x, of.vat.off[*i]) } else { xs[variant_leaves(self.p, e, k as usize, *i)].to_vec() };
+                let v = if self.p.null_enum(e).is_some() { vec![x] } else if xs.is_empty() { self.get_at(Mem::Variant, &of.tys[*i], x, of.vat.off[*i]) } else { xs[variant_leaves(self.p, e, k as usize, *i)].to_vec() };
                 let _ = var;
                 self.def_local(*id, v);
             }
@@ -3154,15 +3158,14 @@ impl<'a> G<'_, 'a> {
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
             EK::Str(s) => self.literal(Lit::Str(s)),
             EK::Variant(_, v, _) if e.ty.is_plain_enum() => self.b.ins().iconst(ct(&e.ty), *v as i64),
+            EK::Variant(i, _, a) if a.is_empty() && self.p.null_enum(*i).is_some() => self.b.ins().iconst(I, 0),
             EK::Variant(_, v, a) if a.is_empty() => self.literal(Lit::Tag(*v)),
             EK::Variant(i, v, args) => {
                 let to = self.keep_to.take();
                 let of = &self.p.enums[*i].variants[*v];
                 let vs: Vec<Vec<Value>> = args.iter().zip(&of.tys).map(|(x, t)| if self.p.is_value(t) { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
-                if self.p.boxed_in(*i, *v) {
-                    let Ty::Struct(s) = of.tys[0] else { unreachable!() };
-                    let (side, off) = (self.side(to), self.int(self.p.mark_at(s, true).unwrap()));
-                    return self.rt("tn_some", &[side, vs[0][0], off]);
+                if self.p.null_enum(*i).is_some() {
+                    return Some(vs[0][0]); // the value itself
                 }
                 let (n, tag) = (self.int(of.vat.size), self.b.ins().iconst(types::I32, *v as i64));
                 let p = self.alloc(n, to);
@@ -4110,7 +4113,7 @@ impl<'a> G<'_, 'a> {
             B::Delete => {
                 let (opt, s) = self.p.deletes_struct(&args[0].ty);
                 let (off, kind, l) = (self.int(self.p.mark_at(s, true).unwrap()), self.int(s as i64), self.int(ln as i64));
-                return self.rt(if opt { "tn_del_opt" } else { "tn_del" }, &[a[0], off, kind, l]);
+                return self.rt(if opt { "tn_del_null" } else { "tn_del" }, &[a[0], off, kind, l]);
             }
             B::Sort => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };

@@ -291,6 +291,9 @@ impl<'a> Desc<'a> {
         if self.heap { t.size() } else { csize(self.p, t) }
     }
     fn ent(&mut self, t: &Ty) -> usize {
+        if let (false, Some(x)) = (self.heap, self.p.nullable(t)) {
+            return self.ent(&x.clone()); // the runtime passes null through
+        }
         if let Some((_, i)) = self.seen.iter().find(|x| x.0 == *t) {
             return *i;
         }
@@ -501,7 +504,9 @@ impl Low<'_> {
                     let some = if d.heap { &v0.at } else { &v0.vat };
                     d.ents.push(String::new());
                     let v = d.ent(&t);
-                    d.ents[0] = format!("o {} {} {v}", some.size, some.off[0]);
+                    // no block around what is an address itself: size 0
+                    let bare = !d.heap && d.p.null_enum(w).is_some();
+                    d.ents[0] = if bare { format!("o 0 0 {v}") } else { format!("o {} {} {v}", some.size, some.off[0]) };
                     d.ents.join("|")
                 });
                 conc(o, vec![a.pop().unwrap(), text(desc, sp), line], sp, e.ty.clone())

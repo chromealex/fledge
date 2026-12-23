@@ -698,7 +698,9 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 Par::Plain(kk) => g.cin(kk, n),
                 Par::Opt(kk, e) => {
                     let inner = g.cin(kk, &format!("(*{n})"));
-                    if p.enums[*e].value {
+                    if p.null_enum(*e).is_some() {
+                        format!("{n} ? {inner} : 0")
+                    } else if p.enums[*e].value {
                         format!("{n} ? (E{e}){{ .tag = 0, .v0_0 = {inner} }} : (E{e}){{ .tag = 1 }}")
                     } else {
                         let _ = writeln!(w, "\t\ttn_enum *o{k} = (tn_enum *)&tags[1];\n\t\tif ({n}) {{ V{e}_0 *fl_o = tn_alloc(sizeof(V{e}_0)); fl_o->tag = 0; fl_o->f0 = {inner}; o{k} = (tn_enum *)fl_o; }}");
@@ -721,8 +723,9 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             Ret::Opt(k, e) | Ret::Res(k, e, _) => {
                 let value = p.enums[*e].value;
                 let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();");
-                let tag = if value { "x.tag".to_string() } else { "((tn_enum *)x)->tag".into() };
-                let payload = |v: usize| if value { format!("x.v{v}_0") } else { format!("((V{e}_{v} *)x)->f0") };
+                let null = p.null_enum(*e).is_some();
+                let tag = if null { "(x ? 0 : 1)".to_string() } else if value { "x.tag".to_string() } else { "((tn_enum *)x)->tag".into() };
+                let payload = |v: usize| if null { "x".to_string() } else if value { format!("x.v{v}_0") } else { format!("((V{e}_{v} *)x)->f0") };
                 let mut body = String::new();
                 if *k != K::Void {
                     let _ = write!(body, "if (fl_out) *fl_out = {}; ", g.cout(k, &payload(0)));

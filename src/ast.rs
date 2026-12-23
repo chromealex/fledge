@@ -847,6 +847,26 @@ impl Prog {
     pub fn is_value(&self, t: &Ty) -> bool {
         self.value(t).is_some() || self.venum(t).is_some()
     }
+    /// What a `T?` holds when compiled code keeps it as a T that is null for `none` (spec/values.md): a T that is an
+    /// address and never null itself. The interpreters keep the block with a tag. After `values::decide`.
+    pub fn nullable(&self, t: &Ty) -> Option<&Ty> {
+        match t {
+            Ty::Enum(i, 0) => self.null_enum(*i),
+            _ => None,
+        }
+    }
+    /// The same for enum `i`
+    pub fn null_enum(&self, i: usize) -> Option<&Ty> {
+        let e = &self.enums[i];
+        match &e.variants[..] {
+            [some, none] if e.names == "some none" && none.tys.is_empty() => match &some.tys[..] {
+                [t @ (Ty::Str | Ty::Arr(_) | Ty::Map(..))] => Some(t),
+                [t @ Ty::Struct(_)] if !self.is_value(t) => Some(t),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     /// The struct of `t` when it is a value struct (spec/values.md).
     pub fn value(&self, t: &Ty) -> Option<usize> {
         match t {

@@ -7,6 +7,7 @@ array as its items, a map as its entries, an enum or `T?` as its variant and val
 
 The C of a debug build names what is inside each array, map and enum in the name of its type (see `code` in
 src/debuginfo.rs): `A_i` is an [int], `M_zi` a {str: int}, `En3` enum number 3 behind a pointer.
+A `T?` of a str, array, map or struct has the type of the T: the T itself, or null, shown as none.
 """
 
 import lldb
@@ -137,7 +138,7 @@ def _int(process, addr, size, signed=True):
 def _text(process, p):
     """The text of a tn_str at address p, as Fledge writes it."""
     if p == 0:
-        return "null"
+        return "none"
     n = _int(process, p, 4)
     if n is None or n < 0:
         return "<bad str>"
@@ -237,7 +238,7 @@ class ArrayProvider:
 
 def array_summary(v, _dict):
     if _addr(v) == 0:
-        return "null"
+        return "none"
     n = _int(v.GetProcess(), _addr(v), 4)
     return "len=%s" % n
 
@@ -298,7 +299,7 @@ class MapProvider:
 
 def map_summary(v, _dict):
     if _addr(v) == 0:
-        return "null"
+        return "none"
     return "len=%s" % _int(v.GetProcess(), _addr(v), 4)
 
 
@@ -379,7 +380,7 @@ class EnumProvider:
 def enum_summary(v, _dict):
     p = EnumProvider(v.GetNonSyntheticValue(), _dict)
     if p.tag is None:
-        return "null"
+        return "none"
     name = _variants(v.GetTarget(), p.num).get(p.tag, "tag %s" % p.tag)
     if not p.kids:
         return name

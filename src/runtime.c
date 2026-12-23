@@ -4972,6 +4972,8 @@ TN void tn_del_opt(void *b, int64_t off, int64_t kind, int64_t line) {
     struct { int32_t tag; void *f0; } *o = b;
     tn_del(o->f0, off, kind, line);
 }
+// the same in compiled code, where a `T?` is the struct or null
+TN void tn_del_null(void *p, int64_t off, int64_t kind, int64_t line) { if (p) tn_del(p, off, kind, line); }
 // `delete xs` of an array or a map gives its data back and leaves it empty, with TN_DEAD for its data: an old reference
 // finds nothing in it, and to add something stops with FDG1035. The header is used again for an array or map of the same
 // type only (`kind`), like the place of a struct. Nobody reaches small data (in the chunks) but through the header, so
@@ -6622,7 +6624,7 @@ static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
 }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
     const int *x = d->ent[t];
-    if (tn_frozen((void *)v)) return v; // read only: shared as it is
+    if (!v || tn_frozen((void *)v)) return v; // the none of a `T?`; read only: shared as it is
     if (d->memo) { int64_t was = tn_memo_get(d->memo, v); if (was) return was; }
     switch (x[0]) {
     case 's': { tn_str *s = (tn_str *)v; return (int64_t)tn_mk(s->d, s->len); }
@@ -8923,9 +8925,14 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
         if (op == 8) { // `o Z O T`: a T? of Z bytes, the value at O
             static const int32_t none[2] = { 1, 0 };
             const int *x = ds.ent[0];
-            char *blk = tn_alloc(x[1]);
-            memset(blk, 0, (size_t)x[1]);
-            r = tn_receive((tn_chan *)a, &ds, x[3], blk + x[2], c) ? (int64_t)blk : (int64_t)none;
+            if (!x[1]) { // compiled code: the value itself, an address, or null
+                void *v = 0;
+                r = tn_receive((tn_chan *)a, &ds, x[3], (char *)&v, c) ? (int64_t)(uintptr_t)v : 0;
+            } else {
+                char *blk = tn_alloc(x[1]);
+                memset(blk, 0, (size_t)x[1]);
+                r = tn_receive((tn_chan *)a, &ds, x[3], blk + x[2], c) ? (int64_t)blk : (int64_t)none;
+            }
         } else {
             tn_arr *arr = tn_arr_new(1, tn_desc_size(&ds, 0), 0);
             if (!tn_receive((tn_chan *)a, &ds, 0, arr->p, c)) arr->len = 0;

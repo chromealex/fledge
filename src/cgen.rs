@@ -1550,6 +1550,7 @@ impl<'a> C<'a> {
             Ty::Enum(_, 1) => "uint8_t".into(),
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(i, 0) if self.p.enums[*i].value => format!("E{i}"),
+            Ty::Enum(..) if self.p.nullable(t).is_some() => self.ty(self.p.nullable(t).unwrap()),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
             Ty::Err | Ty::Param(..) => unreachable!(),
@@ -2624,7 +2625,8 @@ impl<'a> C<'a> {
             _ => None,
         };
         let value = self.p.is_value(&m.on.ty);
-        self.line(format!("switch ({x}{}) {{", if value { ".tag" } else if of.is_some() { "->tag" } else { "" }));
+        let null = self.p.nullable(&m.on.ty).is_some();
+        self.line(if null { format!("switch ({x} ? 0 : 1) {{") } else { format!("switch ({x}{}) {{", if value { ".tag" } else if of.is_some() { "->tag" } else { "" }) });
         let old = std::mem::replace(&mut self.in_switch, true);
         for a in &m.arms {
             for k in &a.keys {
@@ -2634,7 +2636,9 @@ impl<'a> C<'a> {
             self.line(if a.rest { "default: {" } else { "{" }.into());
             for (i, id) in &a.binds {
                 let Key::Int(v) = a.keys[0] else { unreachable!() };
-                if value {
+                if null {
+                    self.line(format!("v{id} = {x};"));
+                } else if value {
                     self.line(format!("v{id} = {x}.v{v}_{i};"));
                 } else {
                     self.line(format!("v{id} = ((V{}_{v} *){x})->f{i};", of.unwrap()));
@@ -2985,17 +2989,14 @@ impl<'a> C<'a> {
                 let vs: Vec<String> = args.iter().zip(tys).enumerate().map(|(k, (x, t))| format!(", .v{v}_{k} = {}", self.stored(x, t))).collect();
                 self.inline(&e.ty, format!("(E{i}){{ .tag = {v}{} }}", vs.concat()))
             }
+            EK::Variant(i, _, args) if args.is_empty() && self.p.null_enum(*i).is_some() => format!("(({})0)", self.ty(&e.ty)),
             EK::Variant(_, v, args) if args.is_empty() => format!("((tn_enum *)&tags[{v}])"),
             EK::Variant(i, v, args) => {
                 let to = self.keep_to.take();
                 let tys = &self.p.enums[*i].variants[*v].tys;
-                let vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.value(x, t, to)).collect();
-                if self.p.boxed_in(*i, *v) {
-                    // the box behind the fields of the struct (src/delete.rs)
-                    let Ty::Struct(si) = tys[0] else { unreachable!() };
-                    let off = self.p.mark_at(si, true).unwrap();
-                    let side = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) { "tn_sides".into() } else { to.map_or("0".to_string(), |k| k.side()) };
-                    return self.tmp(&e.ty, format!("tn_some({side}, {}, {off})", vs[0]));
+                let mut vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.value(x, t, to)).collect();
+                if self.p.null_enum(*i).is_some() {
+                    return vs.pop().unwrap(); // the value itself
                 }
                 let alloc = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) {
                     "tn_alloc_in(tn_sides, ".to_string()
@@ -3616,7 +3617,7 @@ impl<'a> C<'a> {
             }
             B::Delete => {
                 let (opt, si) = self.p.deletes_struct(&args[0].ty);
-                let f = if opt { "tn_del_opt" } else { "tn_del" };
+                let f = if opt { "tn_del_null" } else { "tn_del" };
                 self.line(format!("{f}({}, {}, {si}, {ln});", a[0], self.p.mark_at(si, true).unwrap()));
                 return String::new();
             }

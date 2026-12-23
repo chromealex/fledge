@@ -1142,6 +1142,10 @@ impl Shape<'_> {
         if let Some(i) = self.at.get(&key) {
             return *i;
         }
+        if let Some(x) = self.p.nullable(t) {
+            // one block with what it holds: freed only when neither type is shared
+            return self.node(&x.clone());
+        }
         let i = self.v.len() as i32;
         self.at.insert(key, i);
         match t {

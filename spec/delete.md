@@ -140,7 +140,6 @@ A program without `delete` is the same as before: the same machine code, the sam
 only the struct types that it deletes change:
 
 - each struct has 16 bytes more, and each use of a field first looks whether it was deleted;
-- `T?` of such a type needs no memory of its own any more;
 - texts in the struct stay until their region ends;
 - an array or map of a type that the program deletes is checked when something is added to it;
 - a store that replaces such a struct in older data does not free it by itself (spec/memory.md, "Replaced values"),
