@@ -1,0 +1,234 @@
+// The convex hull of points in space: `use geometry/hull`. The faces are found without rounding, see geometry/exact.
+use exact
+use mesh
+use plane
+use space
+
+struct _Hull {
+	points: [space.Vec]
+	corner: [int]         // three for each face, counterclockwise seen from outside
+	next: [int]           // the face behind the edge from corner k to the next one
+	alive: [bool]
+	outside: [[int]]      // points that see the face and wait for their turn
+	first: [int]          // for each point the new face whose edge begins there
+}
+
+// The hull as indices of points, three for each triangle, counterclockwise seen from outside. A flat side with more than
+// three corners is several triangles; points inside a side or an edge are left out. None if all points are in one plane.
+fn faces(points: [space.Vec]) -> [int]? {
+	if !all(points, p => space.valid(p)) { return none }
+	let order = range(0, len(points))
+	sort_by(order, (i, j) => _before(points[i], points[j])||!_before(points[j], points[i])&&i<j)
+	var which: [int] = []
+	for i in order {
+		if len(which)==0||_before(points[which[len(which)-1]], points[i]) { push(which, i) }
+	}
+	while true {
+		let h = _hull(points, which)?
+		let corners = _corners(h)
+		if len(corners)==len(which) { return _sorted(h) }
+		which = corners    // again without the points inside sides and edges
+	}
+}
+
+// The hull as a mesh with only the points at its corners.
+fn hull(points: [space.Vec]) -> mesh.Mesh? {
+	let f = faces(points)?
+	let place = array(len(points), -1)
+	let kept: [space.Vec] = []
+	for i in f {
+		if place[i]>=0 { continue }
+		place[i] = len(kept)
+		push(kept, points[i])
+	}
+	return mesh.mesh(kept, map(f, i => place[i]))
+}
+
+fn _before(a, b: space.Vec) -> bool {
+	return a.x<b.x||a.x==b.x&&(a.y<b.y||a.y==b.y&&a.z<b.z)
+}
+
+fn _line(a, b, c: space.Vec) -> bool {
+	return _flat_turn(a.x, a.y, b.x, b.y, c.x, c.y)&&_flat_turn(a.y, a.z, b.y, b.z, c.y, c.z)&&_flat_turn(a.z, a.x, b.z, b.x, c.z, c.x)
+}
+
+fn _flat_turn(a, b, c, d, e, f: f64) -> bool {
+	return exact.turn(plane.Vec { x: a, y: b }, plane.Vec { x: c, y: d }, plane.Vec { x: e, y: f })==0
+}
+
+fn _side(h: _Hull, f, p: int) -> int {
+	return exact.side(h.points[h.corner[3*f]], h.points[h.corner[3*f+1]], h.points[h.corner[3*f+2]], h.points[p])
+}
+
+fn _face(h: _Hull, a, b, c: int) -> int {
+	for i in [a, b, c] { push(h.corner, i) }
+	for i in 0..3 { push(h.next, -1) }
+	push(h.alive, true)
+	push(h.outside, [])
+	return len(h.alive)-1
+}
+
+// `which` are different points, sorted.
+fn _hull(points: [space.Vec], which: [int]) -> _Hull? {
+	if len(which)<4 { return none }
+	let a = which[0]
+	var b = which[len(which)-1]
+	var c = -1
+	var most = -1.0
+	for i in which {
+		let n = space.cross(points[b]-points[a], points[i]-points[a])
+		let d = space.dot(n, n)
+		if d>most&&!_line(points[a], points[b], points[i]) {
+			most = d
+			c = i
+		}
+	}
+	if c<0 { return none }
+	let normal = space.cross(points[b]-points[a], points[c]-points[a])
+	var d = -1
+	most = -1.0
+	for i in which {
+		let far = abs(space.dot(normal, points[i]-points[a]))
+		if far>most&&exact.side(points[a], points[b], points[c], points[i])!=0 {
+			most = far
+			d = i
+		}
+	}
+	if d<0 { return none }
+	if exact.side(points[a], points[b], points[c], points[d])>0 {
+		let t = b
+		b = c
+		c = t
+	}
+	let h = _Hull { points: points, corner: [], next: [], alive: [], outside: [], first: array(len(points), -1) }
+	_face(h, a, b, c)
+	_face(h, a, d, b)
+	_face(h, b, d, c)
+	_face(h, c, d, a)
+	h.next = [1, 2, 3, 3, 2, 0, 1, 3, 0, 2, 1, 0]
+	for i in which {
+		if i!=a&&i!=b&&i!=c&&i!=d { _wait(h, i, 0) }
+	}
+	var f = 0
+	while f<len(h.alive) {    // new faces come after the others
+		if h.alive[f]&&len(h.outside[f])>0 { _grow(h, f) }
+		f++
+	}
+	return h
+}
+
+// Gives point p to a face from `from` on that it can see, if there is one: else it is inside.
+fn _wait(h: _Hull, p, from: int) {
+	for f in from..len(h.alive) {
+		if _side(h, f, p)>0 {
+			push(h.outside[f], p)
+			return
+		}
+	}
+}
+
+// Adds the point that is furthest from face f: the faces it sees go, and new ones join it to their rim.
+fn _grow(h: _Hull, f: int) {
+	let a = h.points[h.corner[3*f]]
+	let normal = space.cross(h.points[h.corner[3*f+1]]-a, h.points[h.corner[3*f+2]]-a)
+	var eye = h.outside[f][0]
+	var most = space.dot(normal, h.points[eye]-a)
+	for p in h.outside[f] {
+		let d = space.dot(normal, h.points[p]-a)
+		if d>most {
+			most = d
+			eye = p
+		}
+	}
+	let seen = [f]
+	let rim: [int] = []
+	h.alive[f] = false
+	var i = 0
+	while i<len(seen) {
+		for k in 0..3 {
+			let g = h.next[3*seen[i]+k]
+			if !h.alive[g] { continue }
+			if _side(h, g, eye)>0 {
+				h.alive[g] = false
+				push(seen, g)
+			} else { push(rim, 3*seen[i]+k) }
+		}
+		i++
+	}
+	let first = len(h.alive)
+	for e in rim {
+		let from = h.corner[e]
+		let to = h.corner[e%3==2 ? e-2 : e+1]
+		let g = h.next[e]
+		let made = _face(h, from, to, eye)
+		h.first[from] = made
+		h.next[3*made] = g
+		for k in 0..3 {
+			if h.corner[3*g+k]==to { h.next[3*g+k] = made }
+		}
+	}
+	for made in first..len(h.alive) {
+		let after = h.first[h.corner[3*made+1]]
+		h.next[3*made+1] = after
+		h.next[3*after+2] = made
+	}
+	for g in seen {
+		for p in h.outside[g] {
+			if p!=eye { _wait(h, p, first) }
+		}
+		h.outside[g] = []
+	}
+}
+
+// The points of the hull where at least three planes meet, in the order of `_before`.
+fn _corners(h: _Hull) -> [int] {
+	let around: {int: [int]} = {}
+	for f in 0..len(h.alive) {
+		if !h.alive[f] { continue }
+		for k in 0..3 {
+			let p = h.corner[3*f+k]
+			if !has(around, p) { around[p] = [] }
+			let planes = around[p]
+			if len(planes)<3&&!any(planes, g => _same_plane(h, f, g)) { push(planes, f) }
+		}
+	}
+	let out = filter(keys(around), p => len(around[p])==3)
+	sort_by(out, (i, j) => _before(h.points[i], h.points[j]))
+	return out
+}
+
+fn _same_plane(h: _Hull, f, g: int) -> bool {
+	return all(range(0, 3), k => _side(h, f, h.corner[3*g+k])==0)
+}
+
+value struct _Triangle {
+	a, b, c: int
+}
+
+// Each triangle from its smallest index on, in ascending order.
+fn _sorted(h: _Hull) -> [int] {
+	let all: [_Triangle] = []
+	for f in 0..len(h.alive) {
+		if !h.alive[f] { continue }
+		let a = h.corner[3*f]
+		let b = h.corner[3*f+1]
+		let c = h.corner[3*f+2]
+		push(all, a<b&&a<c ? _Triangle { a: a, b: b, c: c } : b<c ? _Triangle { a: b, b: c, c: a } : _Triangle { a: c, b: a, c: b })
+	}
+	sort_by(all, (s, t) => s.a<t.a||s.a==t.a&&s.b<t.b)
+	let out: [int] = []
+	for t in all {
+		for i in [t.a, t.b, t.c] { push(out, i) }
+	}
+	return out
+}
+
+test "the hull of a cube" {
+	let points = map(range(0, 27), i => space.vec(f64(i%3), f64(i/3%3), f64(i/9)))
+	let h = hull(points)?
+	assert len(h.points)==8&&len(h.marks)==12&&all(h.points, p => p.x!=1.0&&p.y!=1.0&&p.z!=1.0)
+	assert mesh.mass(h)?.volume==8.0&&mesh.faults(h)?.open==0
+	assert faces(points[0..9])==none&&faces([])==none&&faces([points[0], points[0], points[0], points[0]])==none
+	assert faces([points[0], points[2], points[6], points[18], space.vec(0.0, 0.0, 1.0/0.0)])==none
+	assert join(map(faces([points[0], points[2], points[6], points[18]])?, i => str(i)), " ")=="0 1 3 0 2 1 0 3 2 1 2 3"
+}

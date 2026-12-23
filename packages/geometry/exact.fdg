@@ -1,0 +1,170 @@
+// On which side a point lies, with f64 and without rounding: `use geometry/exact`. The answers are exact for numbers up
+// to 1e9 either way that are 0 or at least 1e-30 from it. Nearly always f64 decides; else the sum is worked out in full.
+use plane
+use space
+
+// 1 if a, b, c turn left (y up), -1 if right, 0 on one line.
+fn turn(a, b, c: plane.Vec) -> int {
+	let l = (b.x-a.x)*(c.y-a.y)
+	let r = (b.y-a.y)*(c.x-a.x)
+	let error = (abs(l)+abs(r))*1e-15
+	if l-r>error { return 1 }
+	if l-r<-error { return -1 }
+	return _sign(_minus(_times(_apart(b.x, a.x), _apart(c.y, a.y)), _times(_apart(b.y, a.y), _apart(c.x, a.x))))
+}
+
+// 1 if p is inside the circle through a, b and c, which turn left, -1 outside, 0 on it. The other way round if they
+// turn right.
+fn in_circle(a, b, c, p: plane.Vec) -> int {
+	let u = space.vec(a.x-p.x, a.y-p.y, 0.0)
+	let v = space.vec(b.x-p.x, b.y-p.y, 0.0)
+	let w = space.vec(c.x-p.x, c.y-p.y, 0.0)
+	let uu = space.dot(u, u)
+	let vv = space.dot(v, v)
+	let ww = space.dot(w, w)
+	let sum = uu*(v.x*w.y-v.y*w.x)-vv*(u.x*w.y-u.y*w.x)+ww*(u.x*v.y-u.y*v.x)
+	let error = (uu*(abs(v.x*w.y)+abs(v.y*w.x))+vv*(abs(u.x*w.y)+abs(u.y*w.x))+ww*(abs(u.x*v.y)+abs(u.y*v.x)))*1e-14
+	if sum>error { return 1 }
+	if sum<-error { return -1 }
+	let rows = map([a, b, c], q => _lifted([_apart(q.x, p.x), _apart(q.y, p.y)]))
+	return _sign(_determinant(rows))
+}
+
+// 1 if p is on the side of the triangle abc from which it turns left, -1 on the other side, 0 in its plane.
+fn side(a, b, c, p: space.Vec) -> int {
+	let u = b-a
+	let v = c-a
+	let w = p-a
+	let n = space.cross(u, v)
+	let sum = space.dot(n, w)
+	let error = ((abs(u.y*v.z)+abs(u.z*v.y))*abs(w.x)+(abs(u.z*v.x)+abs(u.x*v.z))*abs(w.y)+(abs(u.x*v.y)+abs(u.y*v.x))*abs(w.z))*1e-14
+	if sum>error { return 1 }
+	if sum<-error { return -1 }
+	return _sign(_determinant(map([b, c, p], q => _from(a, q))))
+}
+
+// 1 if p is inside the sphere through a, b, c and d, -1 outside, 0 on it, where d is on the side 1 of abc. The other
+// way round if it is on the side -1.
+fn in_sphere(a, b, c, d, p: space.Vec) -> int {
+	let q = [a-p, b-p, c-p, d-p]
+	var sum = 0.0
+	var size = 0.0
+	for i in 0..4 {
+		let u = q[i==0 ? 1 : 0]
+		let v = q[i<2 ? 2 : 1]
+		let w = q[i<3 ? 3 : 2]
+		let square = space.dot(q[i], q[i])
+		let part = square*space.dot(space.cross(u, v), w)
+		sum += i%2==0 ? part : -part
+		size += square*((abs(u.y*v.z)+abs(u.z*v.y))*abs(w.x)+(abs(u.z*v.x)+abs(u.x*v.z))*abs(w.y)+(abs(u.x*v.y)+abs(u.y*v.x))*abs(w.z))
+	}
+	if sum>size*1e-13 { return 1 }
+	if sum<-size*1e-13 { return -1 }
+	return -_sign(_determinant(map([a, b, c, d], e => _lifted(_from(p, e)))))
+}
+
+fn _from(a, q: space.Vec) -> [[f64]] {
+	return [_apart(q.x, a.x), _apart(q.y, a.y), _apart(q.z, a.z)]
+}
+
+// ---- Sums that are kept in full: numbers of growing size without common digits (Shewchuk) ----
+
+fn _put(e: [f64], x: f64) {
+	var q = x
+	var n = 0
+	for i in 0..len(e) {
+		let s = q+e[i]
+		let b = s-q
+		let low = (q-(s-b))+(e[i]-b)
+		q = s
+		if low!=0.0 {
+			e[n] = low
+			n++
+		}
+	}
+	while len(e)>n { pop(e) }
+	if q!=0.0 { push(e, q) }
+}
+
+fn _apart(a, b: f64) -> [f64] {
+	let e: [f64] = []
+	_put(e, a)
+	_put(e, -b)
+	return e
+}
+
+fn _times(e, f: [f64]) -> [f64] {
+	let out: [f64] = []
+	for a in e {
+		let s = 134217729.0*a
+		let high = s-(s-a)
+		let low = a-high
+		for b in f {
+			let p = a*b
+			let t = 134217729.0*b
+			let top = t-(t-b)
+			let rest = b-top
+			_put(out, low*rest-(((p-high*top)-low*top)-high*rest))
+			_put(out, p)
+		}
+	}
+	return out
+}
+
+fn _minus(e, f: [f64]) -> [f64] {
+	for x in f { _put(e, -x) }
+	return e
+}
+
+fn _plus(e, f: [f64]) -> [f64] {
+	for x in f { _put(e, x) }
+	return e
+}
+
+fn _sign(e: [f64]) -> int {
+	if len(e)==0 { return 0 }
+	return e[len(e)-1]>0.0 ? 1 : -1
+}
+
+// The row and the sum of its squares.
+fn _lifted(row: [[f64]]) -> [[f64]] {
+	var sum: [f64] = []
+	for x in row { sum = _plus(sum, _times(x, x)) }
+	push(row, sum)
+	return row
+}
+
+fn _determinant(rows: [[[f64]]]) -> [f64] {
+	let n = len(rows)
+	if n==1 { return rows[0][0] }
+	var out: [f64] = []
+	for i in 0..n {
+		// along the last column
+		let rest: [[[f64]]] = []
+		for j in 0..n {
+			if j!=i { push(rest, rows[j][0..n-1]) }
+		}
+		let part = _times(rows[i][n-1], _determinant(rest))
+		out = (n-1-i)%2==0 ? _plus(out, part) : _minus(out, part)
+	}
+	return out
+}
+
+test "the smallest steps count" {
+	let step = 1.1102230246251565e-16
+	let a = plane.Vec { x: 0.0, y: 0.0 }
+	let b = plane.Vec { x: 1.0, y: 1.0 }
+	assert turn(a, b, plane.Vec { x: 0.5, y: 0.5 })==0
+	assert turn(a, b, plane.Vec { x: 0.5, y: 0.5+step })==1&&turn(a, b, plane.Vec { x: 0.5, y: 0.5-step })==-1
+	let c = plane.Vec { x: 0.0, y: 1.0 }
+	assert in_circle(a, b, c, plane.Vec { x: 1.0, y: 0.0 })==0
+	assert in_circle(a, b, c, plane.Vec { x: 1.0-step, y: 0.0 })==1&&in_circle(a, b, c, plane.Vec { x: 1.0, y: -1e-20 })==-1
+	let o = space.vec(0.0, 0.0, 0.0)
+	let x = space.vec(1.0, 0.0, 0.0)
+	let y = space.vec(0.0, 1.0, 0.0)
+	let z = space.vec(0.0, 0.0, 1.0)
+	assert side(o, x, y, z)==1&&side(o, y, x, z)==-1&&side(o, x, y, x+y)==0&&side(x, y, z, space.vec(0.5, 0.5, 1e-25))==1
+	assert in_sphere(o, x, y, z, space.vec(1.0, 1.0, 1.0))==0
+	assert in_sphere(o, x, y, z, space.vec(1.0, 1.0, 1.0-step))==1&&in_sphere(o, x, y, z, space.vec(1.0, 1.0, 1.0+2.0*step))==-1
+	assert in_sphere(o, y, x, z, space.vec(0.1, 0.1, 0.1))==-1
+}
