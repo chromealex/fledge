@@ -1,0 +1,29 @@
+// Data of a mutex, deleted and made again under its lock
+//> 40 1
+struct Q {
+	xs: [int]
+	by: {int: [int]}
+}
+
+fn main() {
+	let m = mutex(Q { xs: [], by: {} })
+	parallel for i in 0..4000 {
+		lock m as s {
+			if len(s.xs)>99 {
+				delete s.xs
+				s.xs = []
+				for k in keys(s.by) { delete s.by[k] }
+				delete s.by
+				s.by = {}
+			}
+			push(s.xs, 1)
+			if !has(s.by, i%7) { s.by[i%7] = [] }
+			push(s.by[i%7], i)
+		}
+	}
+	lock m as s {
+		var n = 0
+		for k in keys(s.by) { n += len(s.by[k]) }
+		print($"{4000/len(s.xs)} {n/len(s.xs)}")
+	}
+}

@@ -1,0 +1,38 @@
+// Arrays and maps that parts of `parallel` and tasks make and delete, and what they give back
+//> 8 499500 2
+//> 0 3
+fn work(xs: [int]) -> int {
+	let ys = xs
+	delete xs
+	return len(ys)
+}
+
+fn part(x: [int]) -> [int] {
+	let a = [1, 2, x[0]]
+	let m = {"n": a}
+	let n = int(sum(a))
+	delete m["n"]
+	delete m
+	for i in 0..100 {
+		let b = [i]
+		push(b, i)
+		delete b
+	}
+	return [n, x[0]]
+}
+
+fn main() {
+	let all = map(range(0, 1000), i => [i, i+1])
+	let r = array(1000, [0])
+	parallel for i in 0..1000 { r[i] = part(all[i]) }
+	var sum = 0
+	for x in r { sum += x[1] }
+	print($"{r[5][0]} {sum} {len(all[5])}")
+	for x in r { delete x }
+	delete r
+	let xs = [1, 2, 3]
+	let t = spawn work(xs)
+	let n = wait(t)
+	print($"{n} {len(xs)}")
+	delete xs
+}

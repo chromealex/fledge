@@ -1,0 +1,27 @@
+// What the built-ins see in a deleted array and map
+//> 5
+//> 1 1
+//> 0
+//> 1
+//> FDG1011 26
+fn main() {
+	let h = [{"a": 1}]
+	let w = h[0]
+	delete h[0]
+	remove(w, "a")
+	print(get(w, "a", 5))
+	let xs = [[3, 1]]
+	let ys = xs[0]
+	delete xs[0]
+	sort(ys)
+	let z = copy(ys)
+	push(z, 1)
+	print($"{len(z)} {z[0]}")
+	for y in ys { print(y) }
+	let q = map(ys, y => y)
+	print(len(q)+len(slice(ys, 0, 0))+len(join(map(ys, y => str(y)), ",")))
+	let u = copy(w)
+	u["b"] = 1
+	print(len(u))
+	print(w["a"])
+}
