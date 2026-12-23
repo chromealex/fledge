@@ -48,7 +48,7 @@ pub struct Plan {
     pub types: BTreeSet<usize>,
     /// per function
     pub drops: Vec<Drops>,
-    /// why the others are not, for `FLEDGE_LINEAR=1`
+    /// why the others are not, for `FLEDGE_LINEAR=2`
     pub why: Vec<String>,
 }
 
