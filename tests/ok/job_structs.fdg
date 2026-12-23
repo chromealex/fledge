@@ -1,0 +1,122 @@
+// jobs of a graph that capture a struct and store memory into it: what they store stays after run(g), when the
+// job's own garbage is freed (src/conc.rs, check::conc::jobs)
+struct V {
+	x: f64
+	y: f64
+}
+
+struct Item {
+	name: str
+	n: int
+}
+
+struct Store {
+	names: [str]
+	rows: [[int]]
+	items: [Item]
+	label: str
+	at: [V]
+	n: [int]
+}
+
+fn make() -> Store {
+	return Store { names: array(8, ""), rows: [array(4, 0)], items: [], label: "", at: array(16, V { x: 0.0, y: 0.0 }), n: array(1, 0) }
+}
+
+fn rename(s: Store, r: int) {
+	for i in 0..len(s.names) {
+		s.names[i] = "name "+str(r*10+i)
+	}
+}
+
+fn regrow(s: Store, r: int) {
+	s.rows[0] = array(100, r)
+	s.label = "round "+str(r)
+}
+
+fn add(s: Store, r: int) {
+	push(s.items, Item { name: "item "+str(r), n: r })
+	s.items[0] = Item { name: "first "+str(r), n: r }
+}
+
+fn moved(s: Store, r: int) {
+	let junk = array(1000, r) // garbage of the job
+	for i in 0..len(s.at) {
+		s.at[i] = V { x: s.at[i].x+1.0, y: f64(junk[i]) }
+	}
+	s.n[0] += r
+}
+
+fn via(s: Store, r: int) {
+	rename(s, r+1)
+}
+
+fn aliased(s: Store, r: int) {
+	let a = s.names
+	a[1] = "alias "+str(r)
+}
+
+// garbage between rounds, which takes memory that was freed
+fn churn(r: int) -> int {
+	var n = 0
+	for i in 0..200 {
+		n += len("churn "+str(i*r))
+	}
+	return n
+}
+
+test "stores of strings, arrays and structs into a captured struct stay" {
+	let frame = array(1, 0)
+	let a = make()
+	let b = make()
+	let c = make()
+	let d = make()
+	let e = make()
+	let g = graph()
+	job(g, () => rename(a, frame[0]))
+	job(g, () => regrow(b, frame[0]))
+	job(g, () => add(c, frame[0]))
+	job(g, () => moved(d, frame[0]))
+	job(g, () => via(e, frame[0]))
+	var n = 0
+	for r in 0..50 {
+		frame[0] = r
+		run(g)
+		n += churn(r)
+	}
+	assert n>0
+	assert a.names[0]=="name 490"&&a.names[7]=="name 497"
+	assert len(b.rows[0])==100&&b.rows[0][99]==49
+	assert b.label=="round 49"
+	assert len(c.items)==50&&c.items[0].name=="first 49"&&c.items[49].name=="item 49"&&c.items[3].n==3
+	assert d.at[15].x==50.0&&d.at[15].y==49.0&&d.n[0]==1225
+	assert e.names[2]=="name 502"
+}
+
+test "a store through another name of the data stays" {
+	let frame = array(1, 0)
+	let s = make()
+	let g = graph()
+	job(g, () => aliased(s, frame[0]))
+	for r in 0..20 {
+		frame[0] = r
+		run(g)
+		assert churn(r)>0
+	}
+	assert s.names[1]=="alias 19"
+}
+
+test "a struct of value structs and numbers keeps nothing and stays right" {
+	let frame = array(1, 0)
+	let s = make()
+	let g = graph()
+	job(g, () => moved(s, frame[0]))
+	for r in 0..100 {
+		frame[0] = r
+		run(g)
+	}
+	assert s.at[0].x==100.0&&s.at[0].y==99.0&&s.n[0]==4950
+}
+
+fn main() {
+}

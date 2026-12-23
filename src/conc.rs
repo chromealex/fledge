@@ -585,23 +585,32 @@ impl Low<'_> {
             d.ents[0] = format!("r {f}");
             d.ents.join("|")
         });
-        // data that can only hold plain values gets no memory of the job from stores into it; the interpreter keeps
-        // value structs on the heap
+        // a captured array or struct keeps the job's memory when the job stores memory into it (check::conc::jobs
+        // says what): a value struct holds none in compiled code, the interpreter keeps value structs on the heap
         let p = &*self.p;
-        let flat = |t: &Ty, heap: bool| matches!(t, Ty::Arr(x) if bits(x) || !heap && p.is_value(x));
         let (mut kc, mut ki) = (false, false);
         let mut offs: Vec<String> = vec![];
         for w in info.split_whitespace() {
-            let (id, grows) = w.split_once(':').unwrap_or((w, "1"));
-            let (id, grows) = (id.parse::<i64>().unwrap_or(-1), grows == "1");
+            let (id, what) = w.split_once(':').unwrap_or((w, "1"));
+            let id = id.parse::<i64>().unwrap_or(-1);
+            let structs: Option<Vec<usize>> = match what {
+                "0" => Some(vec![]),
+                _ => what.strip_prefix('s').and_then(|l| l.split(',').map(|i| i.parse().ok()).collect()),
+            };
             let at = caps.iter().position(|c| matches!(c.k, EK::Var(_, v) if v as i64 == id));
-            match at {
-                Some(k) => {
+            match (at, structs) {
+                (Some(k), Some(ss)) if matches!(tys[k], Ty::Arr(_) | Ty::Struct(_)) => {
                     offs.push(env.off[k].to_string());
-                    kc |= grows || !flat(&tys[k], false);
-                    ki |= grows || !flat(&tys[k], true);
+                    kc |= ss.iter().any(|&i| !p.is_value(&Ty::Struct(i)));
+                    ki |= !ss.is_empty();
                 }
-                None => {
+                (Some(k), _) => {
+                    // grows, or a type whose memory the job may change otherwise: kept as it is
+                    offs.push(env.off[k].to_string());
+                    kc = true;
+                    ki = true;
+                }
+                (None, _) => {
                     offs.push("-1".into());
                     kc = true;
                     ki = true;
