@@ -1720,58 +1720,58 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 ### Compiled: run time, seconds
 
-<!-- chart: zip-time unit=" s" title="zip: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 12; median of 5 runs" -->
+<!-- chart: zip-time unit=" s" title="zip: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-23, load 23; best of 5 runs" -->
 ![zip: Compiled: run time, seconds](../charts/zip-time.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| archive | 🟢 **0.116** | 0.117 | 🟢 **0.115** | 🔴 0.122 | 🟢 **0.113** |
-| compress | 🟢 **0.33** | 🟢 **0.332** | 🟢 **0.334** | 🔴 0.36 | 🟢 **0.339** |
-| decompress | 🟢 **0.0202** | 0.0449 | 🟢 **0.0201** | 🔴 0.0636 | 0.0388 |
+| archive | 0.129 | 0.127 | 🟢 **0.123** | 🔴 0.141 | 0.128 |
+| compress | 🟢 **0.168** | 🟢 **0.164** | 🟢 **0.163** | 🔴 0.36 | 0.331 |
+| decompress | 🟢 **0.0226** | 0.0496 | 0.025 | 🔴 0.0699 | 0.0419 |
 
 ### Interpreters: run time, seconds
 
-<!-- chart: zip-interp-time unit=" s" title="zip: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 12; median of 5 runs" -->
+<!-- chart: zip-interp-time unit=" s" title="zip: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-23, load 23; best of 5 runs" -->
 ![zip: Interpreters: run time, seconds](../charts/zip-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| archive | 🔴 0.173 | 🟢 **0.125** | 0.155 | 🔴 0.168 | – | – |
-| compress | 0.393 | 🟢 **0.372** | 🟢 **0.379** | 0.411 | 🔴 0.425 | 0.386 |
-| decompress | 0.0301 | 🟢 **0.0282** | 0.063 | 0.0883 | 0.0916 | 🔴 0.0982 |
+| archive | 0.154 | 🟢 **0.145** | 🔴 0.172 | 🔴 0.176 | – | – |
+| compress | 0.234 | 🟢 **0.189** | 0.387 | 🔴 0.451 | 0.41 | 0.431 |
+| decompress | 0.0333 | 🟢 **0.0318** | 0.0679 | 0.0971 | 0.105 | 🔴 0.116 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: zip-memory unit=" MB" title="zip: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 12; median of 5 runs" -->
+<!-- chart: zip-memory unit=" MB" title="zip: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-23, load 23; best of 5 runs" -->
 ![zip: Compiled: peak memory, MB](../charts/zip-memory.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| archive | 31.3 | 31 | 31.3 | 🔴 42 | 🟢 **15** |
-| compress | 🟢 **69.9** | 🟢 **69.9** | 🟢 **69.9** | 🔴 78.5 | 🟢 **69.6** |
-| decompress | 🟢 **37.5** | 🟢 **37.5** | 🟢 **37.4** | 🔴 54 | 🔴 53.4 |
+| archive | 33.2 | 32.6 | 32.5 | 🔴 44.1 | 🟢 **16.9** |
+| compress | 🟢 **69.8** | 🟢 **69.8** | 🟢 **69.8** | 🔴 78.5 | 🟢 **69.5** |
+| decompress | 🟢 **37.4** | 🟢 **37.4** | 🟢 **37.5** | 🔴 45.9 | 🟢 **37.4** |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: zip-interp-memory unit=" MB" title="zip: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 12; median of 5 runs" -->
+<!-- chart: zip-interp-memory unit=" MB" title="zip: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-23, load 23; best of 5 runs" -->
 ![zip: Interpreters: peak memory, MB](../charts/zip-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| archive | 🟢 **39** | 47 | 54.4 | 🔴 75.3 | – | – |
-| compress | 🟢 **77.5** | 86 | 93.3 | 123 | 🔴 148 | 94.8 |
-| decompress | 77.4 | 🟢 **53.7** | 56.8 | 90.4 | 🔴 148 | 65 |
+| archive | 🟢 **38.2** | 44.2 | 56.2 | 🔴 76.8 | – | – |
+| compress | 🟢 **74.7** | 80.1 | 97.5 | 123 | 🔴 148 | 95.6 |
+| decompress | 74.3 | 🟢 **49** | 56.7 | 90.9 | 🔴 149 | 66.2 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: zip-size unit=" KB" title="zip: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 9; median of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: zip-size unit=" KB" title="zip: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 9; median of 5 runs; Fledge sizes: 23 December 2026, bench/sizes.py" -->
 ![zip: Compiled: size of the program, KB](../charts/zip-size.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| archive | 🟢 **36** | 112 | 🔴 775 | 🟢 **34** |
-| compress | 🟢 **36** | 95 | 🔴 535 | 🟢 **34** |
-| decompress | 🟢 **35** | 111 | 🔴 498 | 🟢 **33** |
+| archive | 🟢 **36** | 164 | 🔴 775 | 🟢 **34** |
+| compress | 🟢 **37** | 147 | 🔴 535 | 🟢 **34** |
+| decompress | 🟢 **35** | 147 | 🔴 498 | 🟢 **33** |
 
 ### Compiled: source tokens
 

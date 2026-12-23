@@ -16,6 +16,7 @@ int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { return -1; }
 struct tn_co *tn_sleeper_me(void) { return 0; }
 int32_t tn_sleeper_sleep(struct tn_co *s, int64_t ms) { return 0; }
 void tn_sleeper_wake(struct tn_co *s) {}
+int64_t tn_monotonic(void) { return 0; }
 static int bad = 0;
 static void is(const char *what, int64_t got, int64_t want) {
     if (got != want) { printf("FAIL %s: %lld, want %lld\n", what, (long long)got, (long long)want); bad = 1; }
