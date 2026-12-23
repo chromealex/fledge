@@ -3,7 +3,8 @@
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 `delete x` frees one struct, array or map at once. Programs rarely need it: the compiler frees memory by itself (spec/memory.md).
-Use it where a long-running program keeps changing linked structs (lists, trees, graphs, a cache that throws out old
+That includes the nodes of lists and trees where each has one owner (spec/memory.md, "Linked structures"). Use it where a
+long-running program keeps changing linked structs that have several (graphs, lists with `prev`, a cache that throws out old
 entries), when its memory grows and a profile shows that these structs are the reason.
 
 ```

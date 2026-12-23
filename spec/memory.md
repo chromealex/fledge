@@ -220,6 +220,56 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 Data with a cycle in it cannot be copied to another thread (`spawn f(x)`, `send`, `wait`, `lock`): the copy follows the
 cycle and stops with FDG1009, "stack overflow". Pass indices into an array instead of references.
 
+## Linked structures
+
+A list, a stack, a queue or a tree of structs with `next: Node?` fields often lives as long as the program, while its nodes
+come and go. In built programs and `fledge run` the compiler frees such a node as soon as nothing leads to it any more,
+with all that only it leads to, when it can prove for the whole program that every struct of that type has **one owner**
+at a time: a field, an array item or a map value. A variable may name a node besides; the node then stays until the
+variable is read for the last time.
+
+```
+struct Node {
+	value: int
+	next: Node?
+}
+
+struct Stack {
+	top: Node?
+}
+
+fn put(s: Stack, value: int) {
+	s.top = Node { value: value, next: s.top }     // the old top moves from `s.top` to `next`
+}
+
+fn take(s: Stack) -> int {
+	if let n = s.top {
+		s.top = n.next                             // n has no owner now: it is freed when the function ends
+		return n.value
+	}
+	return 0
+}
+
+fn main() {
+	let s = Stack { top: none }
+	for i in 0..1000000 {
+		put(s, i)
+		assert take(s)==i
+	}
+}
+```
+
+The memory of this program does not depend on the number of rounds. Nothing changes in what a program does; a type for
+which the proof fails is freed with its regions, as all others. That is so when
+
+- a node can have two owners: a list with `prev` links, a graph, a node that is in a list and in a map;
+- a node goes to code that is not known when the program is compiled (a function value, C), to a thread, a task or a
+  global;
+- the program deletes structs of this type itself ([delete](delete.md)).
+
+A node that is in an array or map when the whole array or map is replaced stays until its region ends. `fledge run
+--interpret` and `--hot` free nodes only with their regions. Structs that the compiler frees this way have 16 bytes more.
+
 ## Limits
 
 - When a direct call passes a capture-free function literal, the compiler can specialize the callee and
@@ -285,11 +335,11 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   keys before it stores, keeps every array, map or struct it ever stored there until the loop ends, in every mode;
   texts are freed in built programs and `fledge run`, not under `--interpret`. Planned for 1.1
   (tests/growth_known.txt, "map of a field by a function").
-- A known limit of 1.0: a long-running loop that rebuilds a linked structure in older data and moves its nodes between
-  parts of it grows. Example: each round sets `t.piles = array(3, none)`, makes new nodes with `next: T?` links, and
+- A known limit of 1.0: a long-running loop that replaces a whole array of linked structures in older data and moves their
+  nodes between its items grows. Example: each round sets `t.piles = array(3, none)`, makes new nodes with `next: T?` links, and
   helper functions move them between the piles (bench/public/awfy/fdg/towers.fdg keeps about 0.5 KB a round). The old
-  nodes are shared between piles while they move, so the store that replaces `t.piles` cannot prove that nothing else
-  holds them, and they stay until the loop ends. Notice it by peak memory rising with the number of rounds (`/usr/bin/time
+  nodes are in the array that `t.piles = ...` replaces, and that store does not look into it (see "Linked structures"), so
+  they stay until the loop ends. Notice it by peak memory rising with the number of rounds (`/usr/bin/time
   -l`, or tests/growth.py on a small copy). Ways around: make the structure a local of the round (`let t = Towers { .. }`
   inside the loop body) and give back only numbers or texts, or run each batch of rounds in a function that returns
   nothing from the structure. Planned for 1.1, with the map cache above, as one task: freeing a replaced structure
@@ -316,6 +366,9 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
 `src/links.rs` knows which values may be connected: classes of variables and values in each function, and a summary
 of each function for its callers (`Sum`). With `FLEDGE_TEST_NO_LINKS=1` in the environment of the compiler it
 answers "old" to everything; only for tests that compare both.
+`src/linear.rs` finds the places where a node of a linked structure loses its last owner. `FLEDGE_LINEAR=2` in the
+environment of the compiler prints what it proves and why not; `FLEDGE_TEST_NO_LINEAR=1` turns it off, only for tests that
+compare both.
 `src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at four places:
 the loop (`tn_side_enter`, a release per round, `tn_side_exit`), each store into older data (`tn_keep_str`,
 `tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals), each push (`tn_grow_in`), and each
