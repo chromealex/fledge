@@ -1,0 +1,16 @@
+{
+ "text": "```go\npackage main\n\nimport (\n\t\"bufio\"\n\t\"fmt\"\n\t\"os\"\n\t\"strconv\"\n\t\"strings\"\n)\n\nvar months = []int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}\n\nfunc leap(y int) bool {\n\treturn y%4 == 0 && (y%100 != 0 || y%400 == 0)\n}\n\nfunc days(date string) int {\n\tp := strings.Split(date, \"-\")\n\ty, _ := strconv.Atoi(p[0])\n\tm, _ := strconv.Atoi(p[1])\n\td, _ := strconv.Atoi(p[2])\n\tn := 0\n\tfor year := 1; year < y; year++ {\n\t\tif leap(year) {\n\t\t\tn += 366\n\t\t} else {\n\t\t\tn += 365\n\t\t}\n\t}\n\tfor month := 1; month < m; month++ {\n\t\tn += months[month-1]\n\t\tif month == 2 && leap(y) {\n\t\t\tn++\n\t\t}\n\t}\n\treturn n + d - 1\n}\n\nfunc main() {\n\tin := bufio.NewScanner(os.Stdin)\n\tfor in.Scan() {\n\t\tline := strings.TrimSpace(in.Text())\n\t\tif line == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tds := strings.Fields(line)\n\t\tfmt.Println(days(ds[1]) - days(ds[0]))\n\t}\n}\n```",
+ "total_tokens": 197165,
+ "usage": {
+  "in": 6,
+  "cw": 47820,
+  "cr": 147956,
+  "out": 1383
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}

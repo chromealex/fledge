@@ -1,0 +1,16 @@
+{
+ "text": "```cpp\n#include <algorithm>\n#include <iostream>\n#include <iterator>\n#include <string>\n#include <unordered_map>\n#include <utility>\n#include <vector>\n\nstatic bool is_letter(unsigned char c) {\n    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');\n}\n\nint main(int argc, char** argv) {\n    std::ios::sync_with_stdio(false);\n    std::cin.tie(nullptr);\n\n    long long n = 0;\n    if (argc >= 2) {\n        try {\n            n = std::stoll(argv[1]);\n        } catch (const std::exception&) {\n            n = 0;\n        }\n    }\n    if (n < 1) return 0;\n\n    std::string text((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());\n\n    std::unordered_map<std::string, long long> counts;\n    std::string cur;\n    for (char ch : text) {\n        unsigned char c = static_cast<unsigned char>(ch);\n        if (is_letter(c)) {\n            if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');\n            cur.push_back(static_cast<char>(c));\n        } else if (!cur.empty()) {\n            counts[cur]++;\n            cur.clear();\n        }\n    }\n    if (!cur.empty()) counts[cur]++;\n\n    std::vector<std::pair<std::string, long long>> v(counts.begin(), counts.end());\n    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) {\n        if (a.second != b.second) return a.second > b.second;\n        return a.first < b.first;\n    });\n\n    std::string out;\n    size_t limit = std::min<size_t>(v.size(), static_cast<size_t>(n));\n    for (size_t i = 0; i < limit; i++) {\n        out += v[i].first;\n        out += ' ';\n        out += std::to_string(v[i].second);\n        out += '\\n';\n    }\n    std::cout << out;\n    return 0;\n}\n```",
+ "total_tokens": 196512,
+ "usage": {
+  "in": 6,
+  "cw": 47014,
+  "cr": 147772,
+  "out": 1720
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}

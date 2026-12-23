@@ -1,0 +1,16 @@
+{
+ "text": "```rust\nuse std::io::{self, BufRead};\n\nconst MONTHS: [i64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n\nfn leap(y: i64) -> bool {\n    (y % 4 == 0 && y % 100 != 0) || y % 400 == 0\n}\n\nfn days(date: &str) -> i64 {\n    let p: Vec<i64> = date.split('-').map(|x| x.parse().unwrap()).collect();\n    let (y, m, d) = (p[0], p[1], p[2]);\n    let mut n = 0;\n    for year in 1..y {\n        n += if leap(year) { 366 } else { 365 };\n    }\n    for month in 1..m {\n        n += MONTHS[(month - 1) as usize];\n        if month == 2 && leap(y) {\n            n += 1;\n        }\n    }\n    n + d - 1\n}\n\nfn main() {\n    for line in io::stdin().lock().lines() {\n        let line = line.unwrap();\n        let line = line.trim();\n        if line.is_empty() {\n            continue;\n        }\n        let ds: Vec<&str> = line.split_whitespace().collect();\n        println!(\"{}\", days(ds[1]) - days(ds[0]));\n    }\n}\n```",
+ "total_tokens": 198834,
+ "usage": {
+  "in": 6,
+  "cw": 49690,
+  "cr": 147944,
+  "out": 1194
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}

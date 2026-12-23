@@ -1,0 +1,31 @@
+{
+ "versions": {
+  "fdg": "fledge 1.0.0 (231d1d8f99)",
+  "rs": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "go": "go version go1.27.5 darwin/arm64",
+  "py": "Python 3.12.0",
+  "ts": "deno 2.9.9 (stable, release, aarch64-apple-darwin)",
+  "cpp": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+  "zig": "zig 0.17.1"
+ },
+ "model": "Claude Code subagents (general-purpose, claude-opus-5-5) through models/mailbox.py",
+ "hint": "equal",
+ "repairs": 4,
+ "repeats": 1,
+ "seed": 1,
+ "tasks": [
+  "wordfreq",
+  "calc",
+  "dates"
+ ],
+ "langs": [
+  "fdg",
+  "rs",
+  "go",
+  "py",
+  "ts",
+  "cpp",
+  "zig"
+ ],
+ "max_tokens": 16000
+}

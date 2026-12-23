@@ -1,0 +1,16 @@
+{
+ "text": "```go\npackage main\n\nimport (\n\t\"bufio\"\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n\t\"strings\"\n)\n\ntype tok struct {\n\tkind byte // 'n' number, or operator/paren char\n\tval  int64\n}\n\ntype parser struct {\n\ttoks []tok\n\tpos  int\n\tbad  bool\n}\n\nfunc (p *parser) peek() byte {\n\tif p.pos < len(p.toks) {\n\t\treturn p.toks[p.pos].kind\n\t}\n\treturn 0\n}\n\nfunc (p *parser) expr() int64 {\n\tv := p.term()\n\tfor !p.bad {\n\t\tk := p.peek()\n\t\tif k == '+' || k == '-' {\n\t\t\tp.pos++\n\t\t\tr := p.term()\n\t\t\tif p.bad {\n\t\t\t\treturn 0\n\t\t\t}\n\t\t\tif k == '+' {\n\t\t\t\tv += r\n\t\t\t} else {\n\t\t\t\tv -= r\n\t\t\t}\n\t\t} else {\n\t\t\tbreak\n\t\t}\n\t}\n\treturn v\n}\n\nfunc (p *parser) term() int64 {\n\tv := p.unary()\n\tfor !p.bad {\n\t\tk := p.peek()\n\t\tif k == '*' || k == '/' {\n\t\t\tp.pos++\n\t\t\tr := p.unary()\n\t\t\tif p.bad {\n\t\t\t\treturn 0\n\t\t\t}\n\t\t\tif k == '*' {\n\t\t\t\tv *= r\n\t\t\t} else {\n\t\t\t\tif r == 0 {\n\t\t\t\t\tp.bad = true\n\t\t\t\t\treturn 0\n\t\t\t\t}\n\t\t\t\tv /= r\n\t\t\t}\n\t\t} else {\n\t\t\tbreak\n\t\t}\n\t}\n\treturn v\n}\n\nfunc (p *parser) unary() int64 {\n\tif p.bad {\n\t\treturn 0\n\t}\n\tif p.peek() == '-' {\n\t\tp.pos++\n\t\treturn -p.unary()\n\t}\n\treturn p.primary()\n}\n\nfunc (p *parser) primary() int64 {\n\tif p.bad {\n\t\treturn 0\n\t}\n\tk := p.peek()\n\tif k == 'n' {\n\t\tv := p.toks[p.pos].val\n\t\tp.pos++\n\t\treturn v\n\t}\n\tif k == '(' {\n\t\tp.pos++\n\t\tv := p.expr()\n\t\tif p.bad {\n\t\t\treturn 0\n\t\t}\n\t\tif p.peek() != ')' {\n\t\t\tp.bad = true\n\t\t\treturn 0\n\t\t}\n\t\tp.pos++\n\t\treturn v\n\t}\n\tp.bad = true\n\treturn 0\n}\n\nfunc eval(line string) (int64, bool) {\n\tvar toks []tok\n\ti := 0\n\tfor i < len(line) {\n\t\tc := line[i]\n\t\tswitch {\n\t\tcase c == ' ' || c == '\\t':\n\t\t\ti++\n\t\tcase c >= '0' && c <= '9':\n\t\t\tj := i\n\t\t\tvar v int64\n\t\t\tfor j < len(line) && line[j] >= '0' && line[j] <= '9' {\n\t\t\t\tv = v*10 + int64(line[j]-'0')\n\t\t\t\tj++\n\t\t\t}\n\t\t\tif j-i > 12 {\n\t\t\t\treturn 0, false\n\t\t\t}\n\t\t\ttoks = append(toks, tok{'n', v})\n\t\t\ti = j\n\t\tcase c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')':\n\t\t\ttoks = append(toks, tok{c, 0})\n\t\t\ti++\n\t\tdefault:\n\t\t\treturn 0, false\n\t\t}\n\t}\n\tp := &parser{toks: toks}\n\tv := p.expr()\n\tif p.bad || p.pos != len(toks) {\n\t\treturn 0, false\n\t}\n\treturn v, true\n}\n\nfunc main() {\n\tdata, _ := io.ReadAll(os.Stdin)\n\tout := bufio.NewWriter(os.Stdout)\n\tdefer out.Flush()\n\tfor _, line := range strings.Split(string(data), \"\\n\") {\n\t\tline = strings.TrimRight(line, \"\\r\")\n\t\tif strings.Trim(line, \" \\t\") == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tv, ok := eval(line)\n\t\tif ok {\n\t\t\tfmt.Fprintln(out, v)\n\t\t} else {\n\t\t\tfmt.Fprintln(out, \"error\")\n\t\t}\n\t}\n}\n```",
+ "total_tokens": 271024,
+ "usage": {
+  "in": 10,
+  "cw": 48592,
+  "cr": 217871,
+  "out": 4551
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 4
+}

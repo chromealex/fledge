@@ -1,0 +1,16 @@
+{
+ "text": "```\nfn is_letter(c: int) -> bool {\n\treturn (c>='a'&&c<='z')||(c>='A'&&c<='Z')\n}\n\nfn main() {\n\tlet a = args()\n\tif len(a)<1 {\n\t\treturn\n\t}\n\tlet want = int(trim(a[0]))\n\tlet text = read_input()\n\tlet n = len(text)\n\tlet counts: {str: int} = {}\n\tvar i = 0\n\twhile i<n {\n\t\tif is_letter(text[i]) {\n\t\t\tlet start = i\n\t\t\twhile i<n&&is_letter(text[i]) {\n\t\t\t\ti++\n\t\t\t}\n\t\t\tlet w = lower(text[start..i])\n\t\t\tcounts[w] = get(counts, w, 0)+1\n\t\t} else {\n\t\t\ti++\n\t\t}\n\t}\n\tlet ks = keys(counts)\n\tsort_by(ks, (x, y) => counts[x]>counts[y]||(counts[x]==counts[y]&&x<y))\n\tlet limit = min(want, len(ks))\n\tfor j in 0..limit {\n\t\tprint(ks[j]+\" \"+str(counts[ks[j]]))\n\t}\n}\n```",
+ "total_tokens": 198045,
+ "usage": {
+  "in": 6,
+  "cw": 48669,
+  "cr": 147642,
+  "out": 1728
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}

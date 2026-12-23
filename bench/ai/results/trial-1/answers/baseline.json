@@ -1,0 +1,16 @@
+{
+ "text": "ok",
+ "total_tokens": 117010,
+ "usage": {
+  "in": 4,
+  "cw": 62274,
+  "cr": 54594,
+  "out": 138
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 2
+}

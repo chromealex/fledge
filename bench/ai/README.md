@@ -76,3 +76,39 @@ before a call that could pass it.
 repair). At API prices for Opus that is about $25 without extended thinking and $60–130 with it. On a subscription it
 costs part of the limit instead; how much is measured by a trial of 3 tasks x 7 languages x 1 repeat (21 runs, about 5%
 of the full run) before a full run is asked for.
+
+## Without the API: Claude Code subagents
+
+When the `claude` command line is not logged in, a run can be answered by subagents of a Claude Code session on the
+owner's subscription. The runner asks `models/mailbox.py`, which writes each message to `$AI_MAILBOX/pending/`; the
+session starts one fresh subagent per run and tells it to read that one file and use no other tool; the subagent's
+answer and its exact token counts are taken from its transcript by `models/subagent_answer.py`; the runner is run
+again and replays the answers it has. A repair continues the same subagent with the feedback file.
+
+How it differs from `claude -p` and from the API:
+
+- The subagent has Claude Code's own system prompt (about 47,000 tokens with its tool list) before ours, and has
+  tools. The prompt forbids them, and the transcript shows which were used: in trial 1 every subagent made exactly one
+  `Read` (its task file) and its hand-back, nothing else. It could have read the repository; that it did not is
+  checked, not enforced.
+- No temperature, no output limit, no choice of model beyond the session's; the model is the same for every language.
+- Most tokens are that fixed overhead, the same for every language: compare languages by output tokens, repairs and
+  solved, not by total tokens.
+- The comparison between languages stays fair (same model, same overhead, same hint size, the same tests), but the
+  numbers are not the numbers of a bare API call, and cannot be compared with other published benchmarks.
+
+## Trial 1, 23 December 2026
+
+3 open tasks (wordfreq, calc, dates) x 7 languages x 1, Claude Code subagents (Opus 5.5), hints of equal size.
+Results in `results/trial-1/` (`table.md`, `runs.jsonl`, the dialogues and the token counts).
+
+- 21 of 21 solved at the first answer; no repair, no unknown name, in every language. These three tasks are too easy to
+  tell languages apart; the harder ones (wrap, toposort, ledger, roman, runlength, stats) have to do that.
+- Output tokens per language, the three tasks together: Fledge 6,950, Rust 8,956, Go 7,438, Python 5,875,
+  TypeScript 5,313, C++ 7,796, Zig 10,175.
+- All tokens: 4.39 M, of them 3.33 M cache reads and 1.00 M cache writes; 52,500 output. At Opus 5.5 API prices
+  ($4 / $20 per million, cache writes 2x, cache reads 0.05x) about $9.7, $0.46 a run, of which about $0.40 is the
+  fixed overhead of a subagent.
+- Full run (420 runs, with repairs on the harder tasks): about 90–110 M tokens counted this way, about $200–250 of
+  API-equivalent use. How much of a subscription's limit that is cannot be read from one trial while other work
+  shares the limit; a full run should be done in parts, reading the limit before and after each.

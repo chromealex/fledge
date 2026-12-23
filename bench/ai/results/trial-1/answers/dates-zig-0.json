@@ -1,0 +1,16 @@
+{
+ "text": "```zig\nconst std = @import(\"std\");\n\nconst months = [12]i64{ 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };\n\nfn leap(y: i64) bool {\n    return (@mod(y, 4) == 0 and @mod(y, 100) != 0) or @mod(y, 400) == 0;\n}\n\nfn days(date: []const u8) !i64 {\n    var it = std.mem.splitScalar(u8, date, '-');\n    const y = try std.fmt.parseInt(i64, it.next().?, 10);\n    const m = try std.fmt.parseInt(i64, it.next().?, 10);\n    const d = try std.fmt.parseInt(i64, it.next().?, 10);\n    var n: i64 = 0;\n    var year: i64 = 1;\n    while (year < y) : (year += 1) n += if (leap(year)) 366 else 365;\n    var month: i64 = 1;\n    while (month < m) : (month += 1) {\n        n += months[@intCast(month - 1)];\n        if (month == 2 and leap(y)) n += 1;\n    }\n    return n + d - 1;\n}\n\npub fn main(init: std.process.Init) !void {\n    const a = init.arena.allocator();\n    var ib: [4096]u8 = undefined;\n    var r: std.Io.File.Reader = .init(.stdin(), init.io, &ib);\n    const text = try r.interface.allocRemaining(a, .unlimited);\n    var ob: [4096]u8 = undefined;\n    var w: std.Io.File.Writer = .init(.stdout(), init.io, &ob);\n    var lines = std.mem.splitScalar(u8, text, '\\n');\n    while (lines.next()) |raw| {\n        const line = std.mem.trim(u8, raw, \" \\t\\r\");\n        if (line.len == 0) continue;\n        var ds = std.mem.tokenizeAny(u8, line, \" \\t\");\n        const first = try days(ds.next().?);\n        const second = try days(ds.next().?);\n        const diff: i64 = second - first;\n        try w.interface.print(\"{d}\\n\", .{diff});\n    }\n    try w.interface.flush();\n}\n```",
+ "total_tokens": 199918,
+ "usage": {
+  "in": 6,
+  "cw": 50020,
+  "cr": 148020,
+  "out": 1872
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}

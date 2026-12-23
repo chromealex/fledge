@@ -1,0 +1,16 @@
+{
+ "text": "```rust\nuse std::collections::HashMap;\nuse std::io::{self, BufWriter, Read, Write};\n\nfn main() {\n    let args: Vec<String> = std::env::args().skip(1).collect();\n    let n: usize = match args.first().and_then(|a| a.trim().parse::<usize>().ok()) {\n        Some(v) => v,\n        None => return,\n    };\n    let mut buf = Vec::new();\n    io::stdin().read_to_end(&mut buf).unwrap();\n\n    let mut counts: HashMap<Vec<u8>, u64> = HashMap::new();\n    let mut cur: Vec<u8> = Vec::new();\n    for &b in buf.iter() {\n        if b.is_ascii_alphabetic() {\n            cur.push(b.to_ascii_lowercase());\n        } else if !cur.is_empty() {\n            *counts.entry(std::mem::take(&mut cur)).or_insert(0) += 1;\n        }\n    }\n    if !cur.is_empty() {\n        *counts.entry(cur).or_insert(0) += 1;\n    }\n\n    let mut items: Vec<(Vec<u8>, u64)> = counts.into_iter().collect();\n    items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));\n\n    let mut out = BufWriter::new(io::stdout().lock());\n    for (w, c) in items.iter().take(n) {\n        out.write_all(w).unwrap();\n        writeln!(out, \" {}\", c).unwrap();\n    }\n}\n```",
+ "total_tokens": 197754,
+ "usage": {
+  "in": 6,
+  "cw": 48703,
+  "cr": 147706,
+  "out": 1339
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}

@@ -1,0 +1,16 @@
+{
+ "text": "```ts\nconst text = new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer());\n\nclass CalcError extends Error {}\n\ntype Tok = { k: \"num\"; v: bigint } | { k: \"op\"; v: string };\n\nfunction tokenize(line: string): Tok[] {\n  const toks: Tok[] = [];\n  let i = 0;\n  while (i < line.length) {\n    const c = line[i];\n    if (c === \" \" || c === \"\\t\") {\n      i++;\n      continue;\n    }\n    if (c >= \"0\" && c <= \"9\") {\n      let j = i;\n      while (j < line.length && line[j] >= \"0\" && line[j] <= \"9\") j++;\n      if (j - i > 12) throw new CalcError();\n      toks.push({ k: \"num\", v: BigInt(line.slice(i, j)) });\n      i = j;\n      continue;\n    }\n    if (\"+-*/()\".includes(c)) {\n      toks.push({ k: \"op\", v: c });\n      i++;\n      continue;\n    }\n    throw new CalcError();\n  }\n  return toks;\n}\n\nfunction evaluate(line: string): bigint {\n  const toks = tokenize(line);\n  let p = 0;\n  const isOp = (s: string): boolean => p < toks.length && toks[p].k === \"op\" && toks[p].v === s;\n\n  function primary(): bigint {\n    let neg = false;\n    while (isOp(\"-\")) {\n      neg = !neg;\n      p++;\n    }\n    if (p >= toks.length) throw new CalcError();\n    const t = toks[p];\n    let v: bigint;\n    if (t.k === \"num\") {\n      v = t.v;\n      p++;\n    } else if (t.v === \"(\") {\n      p++;\n      v = expr();\n      if (!isOp(\")\")) throw new CalcError();\n      p++;\n    } else {\n      throw new CalcError();\n    }\n    return neg ? -v : v;\n  }\n\n  function term(): bigint {\n    let v = primary();\n    while (isOp(\"*\") || isOp(\"/\")) {\n      const op = (toks[p] as { k: \"op\"; v: string }).v;\n      p++;\n      const r = primary();\n      if (op === \"*\") v = v * r;\n      else {\n        if (r === 0n) throw new CalcError();\n        v = v / r;\n      }\n    }\n    return v;\n  }\n\n  function expr(): bigint {\n    let v = term();\n    while (isOp(\"+\") || isOp(\"-\")) {\n      const op = (toks[p] as { k: \"op\"; v: string }).v;\n      p++;\n      const r = term();\n      v = op === \"+\" ? v + r : v - r;\n    }\n    return v;\n  }\n\n  const v = expr();\n  if (p !== toks.length) throw new CalcError();\n  return v;\n}\n\nconst out: string[] = [];\nfor (const raw of text.split(\"\\n\")) {\n  const line = raw.replace(/\\r$/, \"\");\n  if (/^[ \\t]*$/.test(line)) continue;\n  try {\n    out.push(String(evaluate(line)));\n  } catch (_e) {\n    out.push(\"error\");\n  }\n}\nif (out.length > 0) console.log(out.join(\"\\n\"));\n```",
+ "total_tokens": 197321,
+ "usage": {
+  "in": 6,
+  "cw": 46759,
+  "cr": 147894,
+  "out": 2662
+ },
+ "tools": [
+  "Read",
+  "SubagentHandback"
+ ],
+ "model": "claude-opus-5-5",
+ "assistant_messages": 3
+}
