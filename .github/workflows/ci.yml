@@ -214,7 +214,9 @@ jobs:
     concurrency:
       group: oldest-linux-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
-    timeout-minutes: 60
+    # 90, not 60: the same commit takes 36 to over 60 minutes here depending on the machine GitHub gives (23 Dec:
+    # 3f4fff4d 39 min; 0b4f242a every test 1.5x slower, linux-x86-64 of 27d0ca46 faster than of 3f4fff4d)
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
