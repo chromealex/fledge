@@ -24,7 +24,8 @@ elif [ "$(id -u)" = 0 ]; then
 else
     port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     # Windows: pg_ctl starts the server through cmd, which keeps the quotes of '' and has no Unix socket here: TCP on 127.0.0.1
-    opts="-p $port -k $pgdir -c listen_addresses=''" host=$pgdir
+    # also TCP on 127.0.0.1: tests/data/postgres_threads.fdg connects to localhost, whose name it looks up
+    opts="-p $port -k $pgdir -c listen_addresses=127.0.0.1" host=$pgdir
     case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) opts="-p $port -c listen_addresses=127.0.0.1" host=127.0.0.1 ;; esac
     if LC_ALL=C "$pgbin/initdb" -D "$pgdir/data" -A trust -U fledge -E UTF8 --no-locale >"$pgdir/initdb.log" 2>&1 &&
        LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -o "$opts" -l "$pgdir/log" -w start >/dev/null 2>&1; then
@@ -67,6 +68,7 @@ for f in tests/data/*_test.fdg; do
 done
 # http handler threads sharing a postgres Db (compiled modes only: the interpreter cannot give a handler to C)
 if [ -f "$url_file" ]; then
+    export FLEDGE_TEST_DNS_DELAY_MS=2500 # std/postgres.c: names of servers are looked up this slowly
     out=$("$fledge" run tests/data/postgres_threads.fdg "$url_file" 2>&1)
     [ "$out" = true ] || fail "run tests/data/postgres_threads.fdg: $out"
     for mode in "" --release; do
