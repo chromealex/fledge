@@ -490,6 +490,7 @@ static void h_check_denied(h_call *c) {
     c->denied = 0;
     tn_cap_url(to, h_port(to));
 }
+static int h_on_progress(void *u, int64_t a, int64_t b, int64_t c, int64_t d) { (void)u; (void)a; (void)b; (void)c; (void)d; return tn_stopped(); }
 // Sets up c->easy for the Request r. 0 and c->err on failure.
 static int h_prepare(h_call *c, void *r, int stream) {
     c->url = h_dup(h_get(r, RQ_URL));
@@ -509,6 +510,10 @@ static int h_prepare(h_call *c, void *r, int stream) {
         curl.setopt(e, C_REDIR_PROTOCOLS, 3L);
     }
     curl.setopt(e, C_NOSIGNAL, 1L);
+    if (tn_stoppable()) { // CURLOPT_XFERINFOFUNCTION, CURLOPT_NOPROGRESS: libcurl asks about once a second
+        curl.setopt(e, 20219, h_on_progress);
+        curl.setopt(e, 43, 0L);
+    }
     curl.setopt(e, C_FOLLOWLOCATION, 1L);
     curl.setopt(e, C_MAXREDIRS, 10L);
     curl.setopt(e, C_ACCEPT_ENCODING, ""); // gzip and the others that libcurl knows, unpacked

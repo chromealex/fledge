@@ -62,6 +62,10 @@ python3 "$here/net/late.py" "$dir/late" || { echo "FAIL late clients"; bad=1; }
 # handlers that wait hold no thread
 "$fledge" build --release "$here/net/waits.fdg" -o "$dir/waits" > "$dir/log" || { echo "FAIL build waits: $(cat "$dir/log")"; bad=1; }
 python3 "$here/net/waits.py" "$dir/waits" || { echo "FAIL handlers that wait"; bad=1; }
+# cancel(t) ends what a task waits for in http
+"$fledge" build --release "$here/net/cancel.fdg" -o "$dir/cancel" > "$dir/log" || { echo "FAIL build cancel: $(cat "$dir/log")"; bad=1; }
+python3 "$here/net/cancel.py" "$dir/cancel" || { echo "FAIL cancelled requests"; bad=1; }
+python3 "$here/net/cancel.py" "$dir/cancel" FLEDGE_HTTP_LIBCURL=1 || { echo "FAIL cancelled requests through libcurl"; bad=1; }
 # the client against answers the Fledge server does not give; also through libcurl, which takes requests through a
 # proxy, and the module tests once more that way
 "$fledge" build --release "$here/net/client.fdg" -o "$dir/client" > "$dir/log" || { echo "FAIL build client: $(cat "$dir/log")"; bad=1; }

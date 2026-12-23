@@ -262,10 +262,24 @@ fn main() {
 - Check before work and at intervals in long loops. Finish cleanup and return
   normally. The task releases its working memory on exit as usual. The result
   stays available to repeated calls of `wait`.
-- A request does not interrupt a blocking call, a channel wait or a lock.
-  For a receiver, arrange for the sender to close its channel when work stops.
-  Tasks that never check can run to completion. The operation is separate from
-  `jobs.cancel`, which removes future calls of a timer.
+- A request ends the waits of the task, the one under way and those that begin later. The task goes on and gets a
+  value:
+
+  | Wait | After the request |
+  |---|---|
+  | `time.sleep` | returns; a later sleep takes at most 10 ms, so a loop that only sleeps does not take a whole core |
+  | `receive(c)`, `for x in c` | `none`, also when c has values: they stay for others |
+  | `send(c, x)` | sends when c has room; else returns, and x is not sent |
+  | calls of `http` and `postgres` | the error `cancelled` |
+  | `wait(t)`, `lock` | wait as before, as there is no value to give |
+  | files, `process`, `sqlite`, C code, a host name that is looked up | not interrupted |
+
+- `none` from `receive` means that c is closed and empty, or that the task is cancelled: `cancelled()` tells which.
+- Nothing is closed by a request. Streams and pools that the task opened are closed when it ends, those given to `keep`
+  stay. An open stream can be read on by another task. A database connection whose answer was not read is not used
+  again, and the server rolls back its transaction; a `commit` that was under way may have happened.
+- Cleanup that has to wait runs in a task of its own: `wait(spawn clean_up())`.
+- A time limit: `jobs.after(5.0, () => cancel(t))`. `jobs.cancel` is something else: it removes future calls of a timer.
 
 ## Channels
 
@@ -518,7 +532,7 @@ Habits from other languages are FDG0003, with a fix where one is clear:
 
 ## Limits of the design
 
-- No `select`, no timeouts on `receive`, no forced cancellation of a task. No grain size for `parallel for` (it makes
+- No `select`, no timeouts on `receive`. A task that computes and never asks `cancelled()` runs to its end. No grain size for `parallel for` (it makes
   up to 8 parts per thread). A channel of an enum serves several kinds of
   message; a task ends when it returns.
 - `extern fn` (C code) is outside the check: C code that keeps pointers across threads has to keep the rule itself.

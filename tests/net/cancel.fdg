@@ -1,0 +1,54 @@
+// cancel(t) while http waits, for tests/net/cancel.py: cancel.fdg PORT
+use http
+use time
+
+fn get(ready: chan[int], url: str) -> str {
+	send(ready, 1)
+	let a = http.get(url)
+	if let r = a { return "got "+str(r.status) } else e { return str(e) }
+}
+
+fn reads(ready: chan[int], s: http.Stream) -> str {
+	send(ready, 1)
+	var got = ""
+	while true {
+		let a = http.read(s)
+		if let d = a {
+			if d=="" { return got+"|end" }
+			got += d
+		} else e { return got+"|"+str(e) }
+	}
+	return got
+}
+
+fn try_get(url: str) -> str {
+	let ready: chan[int] = channel(1)
+	let t = spawn get(ready, url)
+	assert (receive(ready)??0)==1
+	time.sleep(200)
+	let start = time.monotonic()
+	cancel(t)
+	let r = wait(t)
+	return r+" after "+str((time.monotonic()-start)/1000000)+" ms"
+}
+
+fn main() {
+	let base = "http://127.0.0.1:"+args()[0]
+	print("silent: "+try_get(base+"/silent"))
+	print("half: "+try_get(base+"/half"))
+	let ready: chan[int] = channel(1)
+	let u = spawn get(ready, base+"/ok")
+	cancel(u)
+	assert (receive(ready)??0)==1
+	print("before: "+wait(u))
+	let s = http.open(http.request("GET", base+"/slow"))?
+	let t = spawn reads(ready, s)
+	assert (receive(ready)??0)==1
+	time.sleep(500)
+	cancel(t)
+	print("stream: "+wait(t))
+	let rest = spawn reads(ready, s)
+	assert (receive(ready)??0)==1
+	print("rest: "+wait(rest))
+	print("ok: "+wait(spawn get(ready, base+"/ok")))
+}

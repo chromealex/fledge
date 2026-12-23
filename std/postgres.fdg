@@ -33,6 +33,8 @@ extern fn _nb_prepare(c: ptr, name: str, sql: str) -> ptr = "fdg_postgres_prepar
 extern fn _nb_result(c: ptr) -> ptr = "fdg_postgres_get_result"
 extern fn _nb_connect(info: str) -> ptr = "fdg_postgres_connect"
 extern fn _nb_reset(c: ptr) = "fdg_postgres_reset"
+extern fn _stopped() -> bool = "fdg_postgres_stopped"
+extern fn _abandon(c: ptr) = "fdg_postgres_abandon"
 extern fn _late(c: ptr) -> bool = "fdg_postgres_late"
 extern fn _unnamed(c: ptr) -> bool = "fdg_postgres_unnamed"
 extern fn _null() -> ptr = "fdg_postgres_null"
@@ -105,11 +107,16 @@ fn open_pool(url: str, size: int) -> Db! {
 // Connection i, connected and healthy: made on first use, reset when broken.
 fn _ready(db: Db, i: int) -> ! {
 	var c = db._conns[i]
+	if _stopped() { // a cancelled task; what it did in an open transaction is rolled back
+		if i==db._tx&&!_is_null(c) { _abandon(c) }
+		fail(_CANCELLED)
+	}
 	if !_is_null(c) {
 		if PQstatus(c)==_OK { return }
 		if _can_wait() { _nb_reset(c) } else { PQreset(c) }
 		_forget(db._slots, long(i))
 		if PQstatus(c)==_OK { return }
+		if _stopped() { fail(_CANCELLED) }
 		fail("postgres: no connection to the server works: "+trim(PQerrorMessage(c)))
 	}
 	_allow(db.url)
@@ -120,6 +127,7 @@ fn _ready(db: Db, i: int) -> ! {
 	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))
 		PQfinish(c)
+		if _stopped() { fail(_CANCELLED) }
 		fail("postgres: "+m)
 	}
 	// no NOTICE lines on standard error
@@ -128,6 +136,7 @@ fn _ready(db: Db, i: int) -> ! {
 	_conn_is(db._slots, long(i), c)
 }
 
+const _CANCELLED = "cancelled"
 const CLOSED = "closed (by close, or the handler or task that opened it is over: postgres.keep(db) keeps it)"
 
 // A pool that a handler, task or part of parallel opens is closed when that work is over; keep leaves it open
@@ -185,6 +194,7 @@ fn _conn(db: Db) -> int! {
 
 fn _free(db: Db) -> int! {
 	let i = int(_take(db._slots))
+	if i==-4 { fail(_CANCELLED) }
 	if i==-2 { fail("postgres: the pool of "+db.url+" is "+CLOSED) }
 	if i<0 { fail("postgres: all "+str(len(db._conns))+" connections still have rows to read for queries of this thread: read them or stop them") }
 	return i
@@ -269,6 +279,7 @@ fn _check(r: ptr, sql: str) -> ptr! {
 	if st==1||st==2 { return r }
 	let m = trim(PQresultErrorMessage(r))
 	PQclear(r)
+	if _stopped() { fail(_CANCELLED) }
 	fail("postgres: "+m+" in: "+sql)
 }
 
@@ -328,6 +339,7 @@ fn _many_on(db: Db, i: int, sql: str, lists: [[Value]], n: int) -> [[[Value]]]! 
 		let r = _result(b, long(j))
 		if _is_null(r) {
 			_results_free(b, long(j), k)
+			if _stopped() { fail(_CANCELLED) }
 			fail("postgres: "+trim(PQerrorMessage(db._conns[i]))+" in: "+sql)
 		}
 		if let ok = _check(r, sql) { push(out, _rows_of(ok)) } else e {
@@ -366,7 +378,7 @@ struct Rows {
 	_i: int
 	_done: bool
 	// what went wrong, for err: 0 nothing, 1 the server's error, with its text in the first _len bytes of _text,
-	// 2 the pool was closed. next must store only numbers (spec/streams.md).
+	// 2 the pool was closed, 3 the task was cancelled. next must store only numbers (spec/streams.md).
 	_bad: int
 	_text: [u8]
 	_len: long
@@ -418,6 +430,7 @@ fn next(q: Rows) -> [Value]? {
 		q._done = true
 		return none
 	}
+	if _stopped() { _abandon(q._db._conns[q._i]) }
 	let r = _result_of(q._db._conns[q._i])
 	if _is_null(r) {
 		_finish(q)
@@ -433,7 +446,7 @@ fn next(q: Rows) -> [Value]? {
 		return _row(q)
 	}
 	if st!=1&&st!=2 {
-		q._bad = 1
+		q._bad = _stopped() ? 3 : 1
 		q._len = _keep(q._text, long(_TEXT), PQresultErrorMessage(r))
 	}
 	PQclear(r)
@@ -466,6 +479,7 @@ fn err(q: Rows) -> str {
 	return match q._bad {
 		0 => ""
 		1 => "postgres: "+trim(str(slice(q._text, 0, int(q._len))))+" in: "+q._sql
+		3 => _CANCELLED
 		_ => "postgres: the pool of "+q._db.url+" is "+CLOSED
 	}
 }

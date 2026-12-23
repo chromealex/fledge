@@ -11,6 +11,8 @@
 #else
 #include <dlfcn.h>
 #include <netdb.h>
+#include <sys/socket.h>
+#include <time.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #ifndef RTLD_DEFAULT
@@ -156,6 +158,7 @@ static CONDITION_VARIABLE pg_cond = CONDITION_VARIABLE_INIT;
 static void pg_lock(void) { AcquireSRWLockExclusive(&pg_mutex); }
 static void pg_unlock(void) { ReleaseSRWLockExclusive(&pg_mutex); }
 static void pg_cond_wait(void) { SleepConditionVariableSRW(&pg_cond, &pg_mutex, INFINITE, 0); }
+static void pg_cond_look(void) { SleepConditionVariableSRW(&pg_cond, &pg_mutex, 50, 0); } // at most 50 ms
 static void pg_cond_wake(void) { WakeAllConditionVariable(&pg_cond); }
 static uint64_t pg_thread(void) { return (uint64_t)GetCurrentThreadId(); }
 #else
@@ -164,6 +167,12 @@ static pthread_cond_t pg_cond = PTHREAD_COND_INITIALIZER;
 static void pg_lock(void) { pthread_mutex_lock(&pg_mutex); }
 static void pg_unlock(void) { pthread_mutex_unlock(&pg_mutex); }
 static void pg_cond_wait(void) { pthread_cond_wait(&pg_cond, &pg_mutex); }
+static void pg_cond_look(void) { // at most 50 ms
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    if ((t.tv_nsec += 50000000) >= 1000000000) { t.tv_nsec -= 1000000000; t.tv_sec++; }
+    pthread_cond_timedwait(&pg_cond, &pg_mutex, &t);
+}
 static void pg_cond_wake(void) { pthread_cond_broadcast(&pg_cond); }
 static uint64_t pg_thread(void) { return (uint64_t)(uintptr_t)pthread_self(); }
 #endif
@@ -176,9 +185,11 @@ int32_t tn_sleeper_sleep(tn_sleeper *s, int64_t timeout_ms);
 void tn_sleeper_wake(tn_sleeper *s);
 typedef struct pg_sleeping { struct pg_sleeping *next; tn_sleeper *s; } pg_sleeping;
 static pg_sleeping *pg_sleepers;
+int32_t tn_stopped(void);   // this work is a task that was cancelled: its waits end, and the calls here fail
+int32_t tn_stoppable(void); // it is a task
 static void pg_wait(void) {
     tn_sleeper *s = tn_sleeper_me();
-    if (!s) { pg_cond_wait(); return; }
+    if (!s) { if (tn_stoppable()) pg_cond_look(); else pg_cond_wait(); return; }
     pg_sleeping me = {pg_sleepers, s};
     pg_sleepers = &me;
     pg_unlock();
@@ -312,12 +323,13 @@ static void pg_line_wake(pg_pool *s) {
     s->first = NULL;
     s->tail = &s->first;
 }
-// -2: closed. -1: this work would wait for its own queries.
+// -2: closed. -1: this work would wait for its own queries. -4: it is cancelled.
 int64_t fdg_postgres_take(void *p) {
     pg_lock();
     for (;;) {
         pg_pool *s = pg_lookup(p);
         if (!s || s->closed) { pg_unlock(); return -2; }
+        if (tn_stopped()) { pg_unlock(); return -4; }
         for (int64_t i = 0; i < s->n; i++)
             if (!s->c[i].busy) {
                 s->c[i].busy = 1;
@@ -644,23 +656,64 @@ static int pa_find(void) {
     return pa_all;
 }
 // whether calls on this connection should wait without the thread now
-_Bool fdg_postgres_can_wait(void) { return tn_can_wait() && pa_find(); }
+_Bool fdg_postgres_can_wait(void) { return (tn_can_wait() || tn_stoppable()) && pa_find(); }
+_Bool fdg_postgres_stopped(void) { return tn_stopped(); }
+// A cancelled task leaves a query whose answer it does not wait for: the server is asked to stop it, from a thread of its
+// own as that takes a connection, and this connection ends here, so that nobody gets the rest of the answer. PQstatus is
+// then CONNECTION_BAD, and the next one who takes it from the pool connects again. The server rolls back what was open.
+static struct { void *(*get)(void *); int (*cancel)(void *, char *, int); void (*free)(void *); } pa_c;
+#ifdef _WIN32
+static DWORD WINAPI pa_cancel(void *k) {
+#else
+static void *pa_cancel(void *k) {
+#endif
+    char err[256];
+    pa_c.cancel(k, err, sizeof err);
+    pa_c.free(k);
+    return 0;
+}
+void fdg_postgres_abandon(void *c) {
+    if (!c || !pa_find() || pa.status_of(c) != 0) return;
+    pg_lock();
+    if (!pa_c.free) {
+        *(void **)&pa_c.get = pg_fn("PQgetCancel");
+        *(void **)&pa_c.cancel = pg_fn("PQcancel");
+        *(void **)&pa_c.free = pg_fn("PQfreeCancel");
+    }
+    pg_unlock();
+    void *k = pa_c.get && pa_c.cancel && pa_c.free ? pa_c.get(c) : NULL;
+#ifdef _WIN32
+    HANDLE t = k ? CreateThread(NULL, 0, pa_cancel, k, 0, NULL) : NULL;
+    if (t) CloseHandle(t); else if (k) pa_c.free(k);
+    int (WINAPI *end)(uintptr_t, int) = (int (WINAPI *)(uintptr_t, int))(uintptr_t)GetProcAddress(GetModuleHandleA("ws2_32.dll"), "shutdown");
+    if (end) end((uintptr_t)pa.socket(c), 2);
+#else
+    pthread_t t;
+    if (k && pthread_create(&t, NULL, pa_cancel, k) == 0) pthread_detach(t); else if (k) pa_c.free(k);
+    shutdown(pa.socket(c), SHUT_RDWR);
+#endif
+    for (int i = 0; i < 100000 && pa.status_of(c) == 0 && pa.consume(c); i++) {} // what came before, then its end
+}
 // Until all that was sent has gone out (the connection is non-blocking); 0 when the connection broke.
 static int pa_flush(void *c) {
     for (;;) {
         int r = pq.flush(c);
         if (r <= 0) return r == 0;
         int got = tn_wait_fd(pa.socket(c), PA_READ | PA_WRITE, -1);
+        if (got < 0 && tn_stopped()) fdg_postgres_abandon(c);
         if (got < 0) return 0;
         if (got & PA_READ && !pa.consume(c)) return 0; // the server may answer before it read all (libpq's advice)
     }
 }
 // PQgetResult, waiting without the thread where it can.
 static void *pq_res(void *c) {
-    if (tn_can_wait() && pa_find()) {
+    if (fdg_postgres_can_wait()) {
         int fd = pa.socket(c);
         while (pa.busy(c))
-            if (tn_wait_fd(fd, PA_READ, -1) < 0 || !pa.consume(c)) break; // PQgetResult then gives the error
+            if (tn_wait_fd(fd, PA_READ, -1) < 0 || !pa.consume(c)) { // PQgetResult then gives the error
+                if (tn_stopped()) fdg_postgres_abandon(c);
+                break;
+            }
     }
     return pq.result(c);
 }
