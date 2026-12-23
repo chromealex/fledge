@@ -135,6 +135,11 @@ extern "C" {
     fn tn_del_new(s: P, off: i64, kind: i64) -> P;
     fn tn_del(p: P, off: i64, kind: i64, line: i64);
     fn tn_del_opt(p: P, off: i64, kind: i64, line: i64);
+    fn tn_del_arr(a: P, size: i64, kind: i64, line: i64);
+    fn tn_del_map(m: P, bx: i64, kind: i64, line: i64);
+    fn tn_del_alive(x: P, map: i64, line: i64);
+    fn tn_del_arr_new(s: P, n: i64, size: i64, kind: i64, line: i64) -> P;
+    fn tn_del_map_new(s: P, n: i64, kind: i64) -> P;
     fn tn_some(s: P, p: P, off: i64) -> P;
     fn tn_objc_pool();
     fn tn_objc_loop() -> P;
@@ -2018,6 +2023,7 @@ impl<'a> C<'a> {
                 let t = self.p.place(l).clone();
                 let ks = key_str(&k.ty);
                 let (mv, kv) = (self.expr(a), self.expr(k));
+                let (del, ln) = (self.p.deletes_data(&a.ty).is_some(), l.sp.line as i64);
                 match op {
                     None => {
                         let v = self.stored(r, &t);
@@ -2025,6 +2031,9 @@ impl<'a> C<'a> {
                             let (mp, k) = (mv(m), kv(m));
                             let v = v(m);
                             leave!(m);
+                            if del {
+                                unsafe { tn_del_alive(ptr(mp), 1, ln) };
+                            }
                             unsafe { set_val(&t, tn_map_put(ptr(mp), bits(k), ks), v) };
                             Flow::Next
                         })
@@ -2350,10 +2359,14 @@ impl<'a> C<'a> {
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let (ks, vt) = (key_str(kt), (**vt).clone());
                 let vs: Vec<(E, E)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, &vt))).collect();
+                let del = self.p.deletes_data(&e.ty);
                 Box::new(move |m| {
                     let kv: Vec<(V, V)> = vs.iter().map(|(k, x)| (k(m), x(m))).collect();
                     unsafe {
-                        let mp = tn_map_new(kv.len() as i64);
+                        let mp = match del {
+                            Some(kind) => tn_del_map_new(std::ptr::null_mut(), kv.len() as i64, kind),
+                            None => tn_map_new(kv.len() as i64),
+                        };
                         for (k, v) in kv {
                             set_val(&vt, tn_map_put(mp, bits(k), ks), v);
                         }
@@ -2415,10 +2428,14 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 let t = (**t).clone();
                 let vs: Vec<E> = v.iter().map(|x| self.stored(x, &t)).collect();
+                let del = self.p.deletes_data(&e.ty);
                 Box::new(move |m| {
                     let at = m.push_all(&vs);
                     unsafe {
-                        let a = tn_arr_new(vs.len() as i64, t.size(), ln);
+                        let a = match del {
+                            Some(kind) => tn_del_arr_new(std::ptr::null_mut(), vs.len() as i64, t.size(), kind, ln),
+                            None => tn_arr_new(vs.len() as i64, t.size(), ln),
+                        };
                         let d = data(a as usize as V);
                         for (k, v) in m.stack[at..].iter().enumerate() {
                             set(&t, d.add(k * t.size() as usize), *v);
@@ -2749,9 +2766,13 @@ impl<'a> C<'a> {
             B::Len => one!(|x| len(x) as V),
             B::Push => {
                 let ln1 = args[1].sp.line as i64;
+                let del = self.p.deletes_data(&args[0].ty).is_some();
                 two!(|a, x| {
                     if item.small() {
                         fit(&item, x, ln1);
+                    }
+                    if del {
+                        tn_del_alive(ptr(a), 0, ln);
                     }
                     push(a, &item, x);
                     0
@@ -2859,9 +2880,13 @@ impl<'a> C<'a> {
             }
             B::Insert => {
                 let ln2 = args[2].sp.line as i64;
+                let del = self.p.deletes_data(&args[0].ty).is_some();
                 three!(|a, i, x| {
                     if item.small() {
                         fit(&item, x, ln2);
+                    }
+                    if del {
+                        tn_del_alive(ptr(a), 0, ln);
                     }
                     set(&item, tn_insert(ptr(a), i as i64, item.size(), ln), x);
                     0
@@ -3006,6 +3031,18 @@ impl<'a> C<'a> {
             B::Min | B::Max => {
                 let op = if b == B::Min { Op::Lt } else { Op::Gt };
                 two!(|x, y| if cmp(op, &ty, y, x) { y } else { x })
+            }
+            B::Delete if self.p.deletes_data(&args[0].ty).is_some() => {
+                let (kind, size) = (self.p.deletes_data(&args[0].ty).unwrap(), item.size());
+                let arr = matches!(args[0].ty, Ty::Arr(_));
+                one!(|a| {
+                    if arr {
+                        tn_del_arr(ptr(a), size, kind, ln);
+                    } else {
+                        tn_del_map(ptr(a), 0, kind, ln); // its boxes may be in variables
+                    }
+                    0
+                })
             }
             B::Delete => {
                 let (opt, s) = self.p.deletes_struct(&args[0].ty);

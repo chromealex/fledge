@@ -603,7 +603,12 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.emit(if t == KU64 { I::LdF64(d, a, off as u32) } else { I::LdF(d, a, off as u32, t) });
                 d
             }
-            // places that `delete` gave back: tn_del_new and tn_some
+            // places that `delete` gave back: tn_del_new, tn_some, tn_del_arr_new and tn_del_map_new
+            EK::Array(_) | EK::Map(_) if self.c.p.deletes_data(&e.ty).is_some() => {
+                let d = self.into(d);
+                self.fallback(e, d);
+                d
+            }
             EK::Struct(..) if matches!(e.ty, Ty::Struct(s) if self.c.p.structs[s].del) => {
                 let d = self.into(d);
                 self.fallback(e, d);

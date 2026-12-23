@@ -2661,7 +2661,18 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
         TN_RECORD(record);
     } else if (outside) tn_loose_add(a, size);
 }
-__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
+// Set by the first `delete` of an array or map (tn_del_arr): from then on growth gives small data back and uses it again.
+// Addresses, so that a program without such a `delete` has none of that code.
+typedef struct { int (*arr)(tn_arr *a, int64_t size); int (*map)(void *m, int64_t kind); } tn_del_growth;
+TN_VAR tn_del_growth tn_del_grows;
+#define TN_DEL_GROW(f, ...) (__builtin_expect(__atomic_load_n(&tn_del_grows.f, __ATOMIC_RELAXED) != 0, 0) && tn_del_grows.f(__VA_ARGS__))
+#define TN_DEAD ((void *)(uintptr_t)64) // the data of a deleted array or map
+#define TN_NO_ROOM ((void *)(uintptr_t)192)
+#define TN_RECORDED ((void *)(uintptr_t)128) // of an empty map: it has a record already
+__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
+    if (TN_DEL_GROW(arr, a, size)) return;
+    tn_grow_rs(a, size, 0);
+}
 
 // push to an array older than the loop round
 static int tn_young_in(const void *p, tn_side *s);
@@ -2669,6 +2680,7 @@ static void tn_pend(tn_side *s, void *p, int64_t n);
 // In a loop that frees (s->f), new room comes from freed blocks, and the room left behind is freed.
 static tn_side *tn_home(const void *p, tn_side *or);
 TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) {
+    if (TN_DEL_GROW(arr, a, size)) return;
     void *p = a->p;
     int64_t b = (int64_t)a->cap * size;
     s = tn_home(a, s); // a may be younger than the arena below s: its items go where it is
@@ -4247,7 +4259,9 @@ static inline uint64_t tn_map_place(tn_map *m, uint32_t h) {
 }
 // The table grows to 2 * cap slots: a new block, with the live entries in their order (s: the kind of key).
 // With many removed entries the order closes its gaps instead.
-TN_FAR void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs, int64_t s) {
+// room: null, or a block for the new table or TN_NO_ROOM (tn_del_map_grow).
+TN_FAR void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs, int64_t s, void *room) {
+    if (!room && TN_DEL_GROW(map, m, s)) return;
     if (m->cap && tn_frozen(m->e)) tn_frozen_fault();
     if (m->n - m->len > m->n / 4) {
         int64_t j = 0;
@@ -4259,7 +4273,7 @@ TN_FAR void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs, int64_t s) {
     if (cap > (int64_t)1 << 30) tn_panic(10, 0, 0, 0);
     tn_map o = *m;
     size_t bytes = tn_map_bytes(cap), old = o.cap ? tn_map_bytes(o.cap) : 0;
-    m->e = tn_data_rs(bytes, 0, rs);
+    m->e = room && room != TN_NO_ROOM ? room : tn_data_rs(bytes, 0, rs);
     memset(m->e, 0, (size_t)cap * 2 * sizeof(tn_ent));
     m->ord = (uint32_t *)(m->e + cap * 2);
     m->cap = cap;
@@ -4281,7 +4295,7 @@ TN_FAR void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs, int64_t s) {
     }
     m->n = j;
     if (old > TN_SMALL) tn_tmp_free(o.e, old);
-    else if (!old) {
+    else if (!old && o.e != TN_RECORDED) {
         if (tn_outside(m)) tn_loose_add(m, 0);
         else TN_RECORD(tn_own_big_rs(m, 0, rs));
     }
@@ -4540,7 +4554,7 @@ TN tn_map *tn_map_new(int64_t n) {
     memset(m, 0, sizeof *m);
     int64_t cap = TN_MAP_FIRST;
     while (cap < n) cap *= 2;
-    if (n) tn_map_grow_rs(m, cap, 0, 0);
+    if (n) tn_map_grow_rs(m, cap, 0, 0, 0);
     return m;
 }
 // address of the value, or null
@@ -4563,7 +4577,7 @@ static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int6
         if (i >= 0) return &m->e[i].val;
     }
     if (m->n == m->cap) {
-        tn_map_grow_rs(m, m->cap ? m->cap * 2 : TN_MAP_FIRST, rs, s);
+        tn_map_grow_rs(m, m->cap ? m->cap * 2 : TN_MAP_FIRST, rs, s, 0);
         i = tn_probe(m, k, s, h);
     }
     uint64_t j = (uint64_t)~i;
@@ -4786,7 +4800,8 @@ _Static_assert(sizeof(tn_hd) == 16, "delete::MARK");
 #define TN_DELETED 0x80000000u
 #define TN_DEL_REGIONS 4095u // the last number stands for it and all above
 typedef struct { void **v; int64_t first, n, cap; } tn_dlist; // v[first..n]
-typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind; int32_t nkinds, used; } tn_dregion;
+// kind: deleted structs, and the headers of deleted arrays and maps, by type; block: the small data of deleted arrays and maps, by size
+typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind, *block; int32_t nkinds, nblocks, used; } tn_dregion;
 typedef struct tn_dels { tn_dregion *v; int64_t n, cap; uint32_t id; } tn_dels; // id: in the bits of tn_hd.mark between the two
 TN_VAR uint32_t tn_dels_id;
 #define TN_HD(p, off) ((tn_hd *)((char *)(p) + (off)))
@@ -4797,12 +4812,15 @@ TN void tn_del_delay(int64_t n) { tn_del_wait = n; }
 static void tn_dregion_clear(tn_dregion *r) {
     if (!r->used) return;
     for (int32_t k = 0; k < r->nkinds; k++) r->kind[k].first = r->kind[k].n = 0;
+    for (int32_t k = 0; k < r->nblocks; k++) r->block[k].n = 0;
     r->used = 0;
 }
 static void tn_dels_free(tn_dels *d) {
     for (int64_t i = 0; i < d->cap; i++) {
         for (int32_t k = 0; k < d->v[i].nkinds; k++) free(d->v[i].kind[k].v);
+        for (int32_t k = 0; k < d->v[i].nblocks; k++) free(d->v[i].block[k].v);
         free(d->v[i].kind);
+        free(d->v[i].block);
     }
     free(d->v);
     free(d);
@@ -4879,19 +4897,27 @@ TN void *tn_some(tn_side *s, void *p, int64_t off) {
     b->tag = 0; b->f0 = p;
     return b;
 }
-// a new struct of `off` bytes and its tn_hd, in the arena of s (null: the current one)
-TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
-    tn_dels *d = tn_dels_now();
+// the number of the region that is current in the arena of s (null: the current one), or -1
+static int64_t tn_del_at(const tn_dels *d, const tn_side *s) {
     int64_t i = d->n - 1;
     if (s) { // the region around the loop of s
         while (i >= 0 && d->v[i].side != s) i--;
         while (i >= 0 && d->v[i].side == s) i--;
     }
-    void *p = 0;
-    if (i >= 0 && kind < d->v[i].nkinds) {
-        tn_dlist *l = &d->v[i].kind[kind];
-        if (l->n - l->first > tn_del_wait) p = tn_del_wait ? l->v[l->first++] : l->v[--l->n];
-    }
+    return i;
+}
+// a place of this kind in region i, or null
+static void *tn_del_place(tn_dels *d, int64_t i, int64_t kind) {
+    if (i < 0 || kind >= d->v[i].nkinds) return 0;
+    tn_dlist *l = &d->v[i].kind[kind];
+    if (l->n - l->first <= tn_del_wait) return 0;
+    return tn_del_wait ? l->v[l->first++] : l->v[--l->n];
+}
+// a new struct of `off` bytes and its tn_hd, in the arena of s (null: the current one)
+TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = tn_del_at(d, s);
+    void *p = tn_del_place(d, i, kind);
     if (p) TN_UNPOISON(p, off);
     else p = s ? tn_alloc_in(s, off + (int64_t)sizeof(tn_hd)) : tn_alloc(off + (int64_t)sizeof(tn_hd));
     tn_hd *h = TN_HD(p, off);
@@ -4899,24 +4925,28 @@ TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
     h->mark = d->id | (i >= 0 && i < TN_DEL_REGIONS ? (uint32_t)i : TN_DEL_REGIONS);
     return p;
 }
-static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
-    if (kind >= r->nkinds) {
-        tn_dlist *k = realloc(r->kind, (size_t)(kind + 1) * sizeof *k);
-        if (!k) return; // the place stays unused
-        memset(k + r->nkinds, 0, (size_t)(kind + 1 - r->nkinds) * sizeof *k);
-        r->kind = k; r->nkinds = (int32_t)kind + 1;
+// adds p to list k of the n lists at *v
+static void tn_dlist_add(tn_dlist **v, int32_t *n, int64_t k, void *p) {
+    if (k >= *n) {
+        tn_dlist *q = realloc(*v, (size_t)(k + 1) * sizeof *q);
+        if (!q) return; // the place stays unused
+        memset(q + *n, 0, (size_t)(k + 1 - *n) * sizeof *q);
+        *v = q; *n = (int32_t)k + 1;
     }
-    tn_dlist *l = &r->kind[kind];
+    tn_dlist *l = &(*v)[k];
     if (l->n == l->cap && l->first > l->n / 2) {
         memmove(l->v, l->v + l->first, (size_t)(l->n - l->first) * sizeof(void *));
         l->n -= l->first; l->first = 0;
     } else if (l->n == l->cap) {
         int64_t cap = l->cap ? l->cap * 2 : 16;
-        void **v = realloc(l->v, (size_t)cap * sizeof(void *));
-        if (!v) return;
-        l->v = v; l->cap = cap;
+        void **q = realloc(l->v, (size_t)cap * sizeof(void *));
+        if (!q) return;
+        l->v = q; l->cap = cap;
     }
     l->v[l->n++] = p;
+}
+static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
+    tn_dlist_add(&r->kind, &r->nkinds, kind, p);
     r->used = 1;
 }
 // delete p, a struct with its tn_hd at `off`
@@ -4941,6 +4971,164 @@ TN void tn_del_opt(void *b, int64_t off, int64_t kind, int64_t line) {
     if (*(int32_t *)b) return; // the box of `none` is aligned as an int32_t
     struct { int32_t tag; void *f0; } *o = b;
     tn_del(o->f0, off, kind, line);
+}
+// `delete xs` of an array or a map gives its data back and leaves it empty, with TN_DEAD for its data: an old reference
+// finds nothing in it, and to add something stops with FDG1035. The header is used again for an array or map of the same
+// type only (`kind`), like the place of a struct. Nobody reaches small data (in the chunks) but through the header, so
+// it serves any later array or map in its region that needs as many bytes (tn_del_grow, tn_del_map_grow).
+// The side arena s of a tn_use(s) that is not over yet, or null. While the arena below a keep loop is current, the
+// regions cannot be told from the chunks.
+static tn_side *tn_used(void) {
+    if (!tn_sides || tn_since(tn_sides->bottom + 1, 0)) return 0;
+    for (tn_side *s = tn_sides; s; s = s->up)
+        for (tn_chunk *c = s->chunk; c; c = c->before) if (c == tn_sides->bottom) return s;
+    return 0;
+}
+// n bytes that were given back in region r, or null
+static void *tn_del_block(tn_dregion *r, int64_t n) {
+    int64_t k = (n + 7) / 8;
+    if (!r || k >= r->nblocks || !r->block[k].n) return 0;
+    void *p = r->block[k].v[--r->block[k].n];
+    TN_UNPOISON(p, k * 8);
+    return p;
+}
+static void tn_del_back(void *p, int64_t n) {
+    int64_t k = (n + 7) / 8;
+    if (!k || ((uintptr_t)p & 7)) return; // (in wasm32 the items of a small array begin 12 bytes after its start)
+    tn_dregion *r = tn_del_region(p);
+    if (!r) return;
+    tn_dlist_add(&r->block, &r->nblocks, k, p);
+    r->used = 1;
+    TN_POISON(p, k * 8);
+}
+static int tn_del_grow(tn_arr *a, int64_t size) {
+    if (a->p == TN_DEAD) tn_panic(35, 0, 0, 0);
+    int64_t old = a->cap * size, n = old ? old * 2 : 4 * size;
+    void *p = a->p;
+    if (old > TN_SMALL || (old && (TN_FOREIGN(p) || tn_frozen(p))) || tn_outside(a)) return 0;
+    tn_side *used = tn_used(), *s;
+    if (used) tn_unuse(used);
+    s = tn_home(a, 0);
+    if (n > TN_SMALL) { tn_use(s); tn_grow_rs(a, size, s && s->f > TN_FREES_ON ? s : 0); tn_unuse(s); }
+    else {
+        void *q = tn_del_block(tn_del_region(a), n);
+        if (!q) q = tn_alloc_in(s, n);
+        if (old) memcpy(q, p, (size_t)old);
+        a->p = q; a->cap = (int32_t)(n / size);
+    }
+    if (old) tn_del_back(p, old);
+    if (used) tn_use(used);
+    return 1;
+}
+static int tn_del_map_grow(void *p, int64_t kind) {
+    tn_map *m = p;
+    if (m->e == TN_DEAD) tn_panic(35, 0, 0, 0);
+    int64_t cap = m->cap ? m->cap * 2 : TN_MAP_FIRST, old = m->cap ? (int64_t)tn_map_bytes(m->cap) : 0;
+    void *e = m->e, *q = 0;
+    if (old > TN_SMALL || (old && tn_frozen(e)) || m->n - m->len > m->n / 4 || tn_outside(m)) return 0;
+    tn_side *used = tn_used(), *s;
+    if (used) tn_unuse(used);
+    s = tn_home(m, 0);
+    if ((int64_t)tn_map_bytes(cap) <= TN_SMALL) q = tn_del_block(tn_del_region(m), (int64_t)tn_map_bytes(cap));
+    tn_use(s);
+    tn_map_grow_rs(m, cap, s && s->f > TN_FREES_ON ? s : 0, kind, q ? q : TN_NO_ROOM);
+    tn_unuse(s);
+    if (old) tn_del_back(e, old);
+    if (used) tn_use(used);
+    return 1;
+}
+static void tn_del_grow_on(void) {
+    if (__atomic_load_n(&tn_del_grows.map, __ATOMIC_RELAXED)) return;
+    __atomic_store_n(&tn_del_grows.arr, tn_del_grow, __ATOMIC_RELEASE);
+    __atomic_store_n(&tn_del_grows.map, tn_del_map_grow, __ATOMIC_RELEASE);
+}
+// the region of the array or map p that is deleted; null: made by a part of `parallel` that ended
+static tn_dregion *tn_del_check(void *p, int dead, int64_t line) {
+    if (dead) tn_panic(35, line, 1, 0);
+    tn_dregion *r = tn_del_region(p);
+    if (r) return r;
+    for (tn_lent *l = tn_loans; l; l = l->up) if (tn_arena_has(&l->a, p)) return 0;
+    tn_panic(35, line, 2, 0);
+}
+// before something is added to an array or map of a type that the program deletes: growth stops too, but knows no line
+TN void tn_del_alive(void *x, int64_t map, int64_t line) {
+    if ((map ? (void *)((tn_map *)x)->e : ((tn_arr *)x)->p) == TN_DEAD) tn_deleted(line);
+}
+TN_FAR void tn_del_arr(tn_arr *a, int64_t size, int64_t kind, int64_t line) {
+    tn_dregion *r = tn_del_check(a, a->p == TN_DEAD, line);
+    int64_t n = a->cap * size;
+    void *p = a->p;
+    if (n && tn_frozen(p)) tn_frozen_fault();
+    tn_del_grow_on();
+    a->len = a->cap = 0; a->p = TN_DEAD;
+    if (n && TN_FOREIGN(p)) return;
+    if (n > TN_SMALL) { tn_tmp_free(p, (size_t)n); return; } // its record still leads here, so the header is not used again
+    if (n && r) tn_del_back(p, n);
+    if (r) tn_del_list(r, a, kind);
+}
+// A map has a record from its first entry on, for its whole region (see tn_map_grow_rs): zs keeps that for the next map
+// in this place. box: the size of the values, when each is in a box of its own (a value struct), else 0.
+TN_FAR void tn_del_map(tn_map *m, int64_t box, int64_t kind, int64_t line) {
+    tn_dregion *r = tn_del_check(m, m->e == TN_DEAD, line);
+    int64_t n = m->cap ? (int64_t)tn_map_bytes(m->cap) : 0;
+    void *e = m->e;
+    if (n && tn_frozen(e)) tn_frozen_fault();
+    tn_del_grow_on();
+    if (box && r) for (int64_t j = 0; j < m->n; j++) {
+        tn_ent *x = tn_map_nth(m, j);
+        if (!x) continue;
+        tn_dlist_add(&r->block, &r->nblocks, (box + 7) / 8, (void *)(intptr_t)x->val); // as old as the map or older
+        r->used = 1;
+        TN_POISON((void *)(intptr_t)x->val, box);
+    }
+    tn_map_free(m);
+    m->zs = n || e == TN_RECORDED;
+    m->e = TN_DEAD;
+    if (!r) return;
+    if (n && n <= TN_SMALL) tn_del_back(e, n);
+    tn_del_list(r, m, kind);
+}
+// a box for a value of such a map, in the arena of s (null: the current one)
+TN void *tn_del_box(tn_side *s, int64_t n) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = tn_del_at(d, s);
+    void *p = tn_del_block(i < 0 ? 0 : &d->v[i], n);
+    return p ? p : tn_alloc_in(s, n);
+}
+// a copy of such a map gets boxes of its own
+TN tn_map *tn_del_boxes(tn_map *m, int64_t box) {
+    for (int64_t j = 0; j < m->n; j++) {
+        tn_ent *x = tn_map_nth(m, j);
+        if (x) x->val = (int64_t)(intptr_t)memcpy(tn_del_box(0, box), (void *)(intptr_t)x->val, (size_t)box);
+    }
+    return m;
+}
+// a new array or map of a type that the program deletes, in the arena of s (null: the current one)
+TN_FAR tn_arr *tn_del_arr_new(tn_side *s, int64_t n, int64_t size, int64_t kind, int64_t line) {
+    int64_t b = n * size;
+    if (n < 0 || n > INT32_MAX || b > TN_SMALL) return tn_arr_new_in(s, n, size, line);
+    tn_dels *d = tn_dels_now();
+    int64_t i = tn_del_at(d, s);
+    tn_arr *a = tn_del_place(d, i, kind);
+    if (!a) a = tn_alloc_in(s, sizeof *a);
+    a->len = a->cap = (int32_t)n;
+    a->p = 0;
+    if (b && !(a->p = tn_del_block(i < 0 ? 0 : &d->v[i], b))) a->p = tn_alloc_in(s, b);
+    return a;
+}
+TN_FAR tn_map *tn_del_map_new(tn_side *s, int64_t n, int64_t kind) {
+    tn_dels *d = tn_dels_now();
+    tn_map *m = tn_del_place(d, tn_del_at(d, s), kind);
+    int recorded = m && m->zs;
+    if (!m) m = tn_alloc_in(s, sizeof *m);
+    memset(m, 0, sizeof *m);
+    if (recorded) m->e = TN_RECORDED;
+    if (n) {
+        int64_t cap = TN_MAP_FIRST;
+        while (cap < n) cap *= 2;
+        tn_use(s); tn_map_grow_rs(m, cap, 0, 0, TN_NO_ROOM); tn_unuse(s);
+    }
+    return m;
 }
 // ---- objc.id (see TN_OBJC) ----
 #if defined(__APPLE__)

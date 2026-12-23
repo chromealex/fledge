@@ -1758,9 +1758,20 @@ impl<'a> C<'a> {
     fn map_ty(&self, t: &Ty) -> String {
         if self.boxed(t) { format!("{} *", self.ty(t)) } else { self.ty(t) }
     }
-    fn map_put(&mut self, m: &str, key: &str, t: &Ty, v: &str) {
+    /// `boxit` for a value of `map`, whose boxes `delete` gives back
+    fn boxit_in(&mut self, map: &Ty, t: &Ty, v: &str, keep: Option<Target>) -> String {
+        let n = self.p.deletes_boxes(map);
+        if n == 0 {
+            return self.boxit(t, v, keep);
+        }
+        self.n += 1;
+        let (ty, b) = (self.ty(t), format!("t{}", self.n));
+        self.line(format!("{ty} *{b} = tn_del_box({}, {n}); *{b} = {v};", keep.map_or("0".into(), |k| k.to_string())));
+        b
+    }
+    fn map_put(&mut self, map: &Ty, m: &str, key: &str, t: &Ty, v: &str) {
         let ty = self.map_ty(t);
-        let v = if self.boxed(t) { self.boxit(t, v, None) } else { v.into() };
+        let v = if self.boxed(t) { self.boxit_in(map, t, v, None) } else { v.into() };
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
     }
     /// A value struct where it is stored, as a C path (`((S_T *)d3)[i].f0`), so that reading a field of it reads
@@ -2186,6 +2197,7 @@ impl<'a> C<'a> {
                         let kv = self.expr(k);
                         let key = self.key(&k.ty, &kv);
                         let Some(op) = op else {
+                            self.undeleted(&a.ty, &m, self.ln(l.sp.line));
                             self.found = None;
                             let rv = match (var(a), var(k)) {
                                 (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
@@ -2193,11 +2205,11 @@ impl<'a> C<'a> {
                             };
                             let drops = (keep == Some(Target::Outer)).then(|| self.keep.of_drop(s)).flatten();
                             if let Some(d) = drops {
+                                let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
                                 // the value it replaces, freed when the caller lets it (`drop_old`): never through `get`'s place
                                 self.found = None;
                                 let ty = self.map_ty(pt);
-                                let rv = if self.boxed(pt) { self.boxit(pt, &rv, keep) } else { rv };
-                                let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+                                let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, keep) } else { rv };
                                 self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, ks, ksd, D) = {rv}; }}", d.join(", ")));
                                 return;
                             }
@@ -2209,16 +2221,16 @@ impl<'a> C<'a> {
                                 // the arena of the caller frees only when the caller lets it: tn_drop_ks above
                                 Some(t) if self.keep.frees(t) && t != Target::Outer => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
                                     self.line(format!("*({ty} *)tn_map_put_drop({m}, {key}, {t}, {d}) = {rv};"));
                                 }
                                 Some(t) => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
                                     self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, {t}) = {rv};"));
                                 }
-                                None => self.map_put(&m, &key, pt, &rv),
+                                None => self.map_put(&a.ty, &m, &key, pt, &rv),
                             }
                             return;
                         };
@@ -2233,7 +2245,7 @@ impl<'a> C<'a> {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
-                        let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
+                        let v = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &v, keep) } else { v };
                         self.drop_old(s, keep, &format!("*(void **){p}"));
                         self.line(format!("*{p} = {v};"));
                         return;
@@ -2799,17 +2811,19 @@ impl<'a> C<'a> {
                 let to = self.keep_to.take();
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let vs: Vec<(String, String)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
+                let del = self.p.deletes_data(&e.ty);
                 let m = match to {
+                    _ if del.is_some() => self.tmp(&e.ty, format!("tn_del_map_new({}, {}, {})", to.map_or("0".into(), |t| t.to_string()), vs.len(), del.unwrap())),
                     Some(t) if vs.is_empty() => self.tmp(&e.ty, format!("tn_map_new_in({t})")),
                     Some(t) => self.tmp(&e.ty, format!("(tn_use({t}), tn_map_new({}))", vs.len())),
                     None => self.tmp(&e.ty, format!("tn_map_new({})", vs.len())),
                 };
-                if let Some(t) = to.filter(|_| !vs.is_empty()) {
+                if let Some(t) = to.filter(|_| del.is_none() && !vs.is_empty()) {
                     self.line(format!("tn_unuse({t});"));
                 }
                 for (k, x) in vs {
                     let key = self.key(kt, &k);
-                    self.map_put(&m, &key, vt, &x);
+                    self.map_put(&e.ty, &m, &key, vt, &x);
                 }
                 m
             }
@@ -2910,6 +2924,10 @@ impl<'a> C<'a> {
                     .collect();
                 let ct = self.item_ty(t);
                 let a = match to {
+                    _ if self.p.deletes_data(&e.ty).is_some() => {
+                        let to = to.map_or("0".into(), |t| t.to_string());
+                        self.tmp(&e.ty, format!("tn_del_arr_new({to}, {}, {}, {}, {ln})", vs.len(), self.size(t), self.p.deletes_data(&e.ty).unwrap()))
+                    }
                     Some(k) => self.tmp(&e.ty, format!("tn_arr_new_in({k}, {}, {}, {ln})", vs.len(), self.size(t))),
                     None => self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), self.size(t))),
                 };
@@ -3074,6 +3092,7 @@ impl<'a> C<'a> {
                     let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                     let x = self.expr(&args[0]);
                     let v = self.kept(&args[1], t, k);
+                    self.undeleted(&args[0].ty, &x, ln);
                     let grow = format!("tn_grow_in({x}, {}, {k});", self.size(t));
                     let grow = if self.call_arenas {
                         let Target::OuterOr(n) = k else { unreachable!() };
@@ -3445,6 +3464,12 @@ impl<'a> C<'a> {
         o
     }
 
+    /// Before something is added to `x`, an array or map of type `t`: was it deleted?
+    fn undeleted(&mut self, t: &Ty, x: &str, ln: usize) {
+        if self.p.deletes_data(t).is_some() {
+            self.line(format!("tn_del_alive({x}, {}, {ln});", matches!(t, Ty::Map(..)) as i32));
+        }
+    }
     /// Add `v` to the end of `x`, an array of `t`.
     fn push(&mut self, x: &str, t: &Ty, v: &str) {
         self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow({x}, {});", self.size(t)));
@@ -3503,6 +3528,7 @@ impl<'a> C<'a> {
             B::Push => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
+                self.undeleted(&args[0].ty, &a[0], ln);
                 self.push(&a[0], t, &v);
                 return String::new();
             }
@@ -3560,6 +3586,7 @@ impl<'a> C<'a> {
             B::Insert => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[2], &args[2].ty, args[2].rg, t, args[2].sp.line) } else { a[2].clone() };
+                self.undeleted(&args[0].ty, &a[0], ln);
                 self.line(format!("*({} *)tn_insert({}, {}, {}, {ln}) = {v};", self.item_ty(t), a[0], a[1], self.size(t)));
                 return String::new();
             }
@@ -3574,6 +3601,14 @@ impl<'a> C<'a> {
             B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
             B::Args => "tn_args()".into(),
+            B::Delete if self.p.deletes_data(&args[0].ty).is_some() => {
+                let kind = self.p.deletes_data(&args[0].ty).unwrap();
+                self.line(match &args[0].ty {
+                    Ty::Arr(t) => format!("tn_del_arr({}, {}, {kind}, {ln});", a[0], self.size(t)),
+                    _ => format!("tn_del_map({}, {}, {kind}, {ln});", a[0], self.p.deletes_boxes(&args[0].ty)),
+                });
+                return String::new();
+            }
             B::Delete => {
                 let (opt, si) = self.p.deletes_struct(&args[0].ty);
                 let f = if opt { "tn_del_opt" } else { "tn_del" };
@@ -3675,7 +3710,10 @@ impl<'a> C<'a> {
             B::Trim => format!("tn_strip({})", a[0]),
             B::Upper | B::Lower => format!("tn_case({}, {})", a[0], (b == B::Upper) as i32),
             B::Copy => match ty {
-                Ty::Map(k, _) => format!("tn_map_copy({}, {})", a[0], key_str(k)),
+                Ty::Map(k, _) => match self.p.deletes_boxes(&args[0].ty) {
+                    0 => format!("tn_map_copy({}, {})", a[0], key_str(k)),
+                    b => format!("tn_del_boxes(tn_map_copy({}, {}), {b})", a[0], key_str(k)),
+                },
                 Ty::Arr(t) => format!("tn_arr_copy({}, {}, {ln})", a[0], self.size(t)),
                 _ => unreachable!(),
             },

@@ -2,7 +2,7 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-`delete x` frees one struct at once. Programs rarely need it: the compiler frees memory by itself (spec/memory.md).
+`delete x` frees one struct, array or map at once. Programs rarely need it: the compiler frees memory by itself (spec/memory.md).
 Use it where a long-running program keeps changing linked structs (lists, trees, graphs, a cache that throws out old
 entries), when its memory grows and a profile shows that these structs are the reason.
 
@@ -26,10 +26,10 @@ fn drop_first(head: Entry) -> Entry? {
 
 - `delete` is a statement. The word is only special in front of a name on the same line, so a function or variable may
   still be called `delete`.
-- `x` is a struct, or a `T?` that holds one: `none` is left alone.
-- **Only this one struct is freed.** The structs, arrays and maps in its fields stay, since something else may use them.
+- `x` is a struct, an array, a map, or a `T?` that holds a struct: `none` is left alone.
+- **Only this one object is freed.** The structs, arrays and maps in it stay, since something else may use them.
   Delete them one by one, the inner ones first, as you would in C.
-- Texts in its fields need no care. A text that something else still uses stays as it is. Its own memory is given back
+- Texts in it need no care. A text that something else still uses stays as it is. Its own memory is given back
   with its region (spec/memory.md), not by `delete`.
 
 ## After delete
@@ -77,7 +77,37 @@ crash. `run`, `test`, `build` and `build -g` wait until 1000 structs of the type
 oldest place again, so tests find most of these mistakes; a release build takes the newest place at once, which is the
 fastest. Set the fields and variables that lead to a deleted struct to something else.
 
-## Lists, maps and loops
+## Arrays and maps
+
+`delete xs` gives the memory of the items back and leaves the array empty; `delete m` does the same for a map. The
+structs in it are not freed. An old reference finds nothing there: `len` is 0, a loop over it has no rounds, an index
+stops with FDG1001 and a missing key with its usual error. Adding to it, or deleting it again, stops with FDG1035.
+
+```
+struct Node {
+	name: str
+	kids: [Node]
+}
+
+fn drop(n: Node) {
+	for k in n.kids {
+		drop(k)
+	}
+	delete n.kids
+	delete n
+}
+
+fn main() {
+	let root = Node { name: "root", kids: [] }
+	push(root.kids, Node { name: "leaf", kids: [] })
+	drop(root)
+}
+```
+
+A field that you delete still holds the empty array. Give it a new one (`n.kids = []`) before you add to it. As with
+structs, a new array or map of the same type may take the place of a deleted one, and an old reference then leads to it.
+
+## Items of a list, and loops
 
 A deleted struct stays in the arrays and maps that hold it, as a reference that must not be used. Take it out first
 (`remove`), or put something else there. Deleting items while a loop goes over them is fine, as long as no later round
@@ -111,8 +141,9 @@ only the struct types that it deletes change:
 
 - each struct has 16 bytes more, and each use of a field first looks whether it was deleted;
 - `T?` of such a type needs no memory of its own any more;
-- texts and other data in the struct stay until their region ends;
+- texts in the struct stay until their region ends;
+- an array or map of a type that the program deletes is checked when something is added to it;
 - a store that replaces such a struct in older data does not free it by itself (spec/memory.md, "Replaced values"),
   because an old reference may be left. Loop rounds and functions still free the ones that nothing can reach.
 
-`delete` cannot free arrays, maps, texts, enums and value structs (FDG0035), nor `@c` structs, whose layout C knows.
+`delete` cannot free texts, enums and value structs (FDG0035), nor `@c` structs, whose layout C knows.

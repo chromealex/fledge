@@ -8,9 +8,9 @@ impl Checker<'_> {
     /// `x` is the checked operand of `delete`.
     pub(super) fn delete(&mut self, x: &Expr) {
         self.deletes = true;
-        let t = match self.wrap_of(&x.ty) {
-            Some((_, w)) if w.err.is_none() => w.val, // `none`: nothing to free
-            _ => x.ty.clone(),
+        let (t, opt) = match self.wrap_of(&x.ty) {
+            Some((_, w)) if w.err.is_none() => (w.val, true), // `none`: nothing to free
+            _ => (x.ty.clone(), false),
         };
         let why = match &t {
             Ty::Err => return,
@@ -18,7 +18,8 @@ impl Checker<'_> {
             Ty::Struct(i) if self.c_structs.contains(i) => "a `@c` struct has the layout of C, without room for the mark that `delete` leaves",
             Ty::Struct(i) if self.shared_types.contains(i) => "threads share it, and it is freed with its last owner",
             Ty::Struct(_) => return,
-            Ty::Arr(_) | Ty::Map(..) => "arrays and maps are freed by the program itself; delete the structs in it, or set the variable or field to an empty one",
+            Ty::Arr(_) | Ty::Map(..) if opt => "take the array or map out first: `if let v = x { delete v }`",
+            Ty::Arr(_) | Ty::Map(..) => return,
             Ty::Str => "a text never changes and may be shared; the program frees it by itself",
             Ty::Enum(_, 0) => "an enum never changes and may be shared; delete the struct inside it",
             Ty::Fn(..) => "a function value may be shared",
@@ -26,7 +27,7 @@ impl Checker<'_> {
             Ty::Param(..) => "a type parameter may stand for a number or a text; delete in the code that knows the type",
             _ => "it is a plain value, not an object",
         };
-        let m = format!("`delete` frees a struct, found {}: {why}", self.name(&x.ty));
+        let m = format!("`delete` frees a struct, an array or a map, found {}: {why}", self.name(&x.ty));
         self.err("FDG0035", x.sp, m);
     }
 }

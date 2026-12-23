@@ -62,7 +62,7 @@ What may change in 1.x even when stable:
 | `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
 | `globals` | stable | module-level `var` and `let`, set before `main` and each test |
-| `delete` | experimental | `delete x` frees a struct by hand; FDG0035, FDG0036, FDG1035 |
+| `delete` | experimental | `delete x` frees a struct, array or map by hand; FDG0035, FDG0036, FDG1035 |
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG0024, FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |

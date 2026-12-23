@@ -55,6 +55,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
+    ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
@@ -1651,6 +1652,17 @@ impl<'a> G<'_, 'a> {
         self.vstore(Mem::Item, t, vs, p, 0);
         p
     }
+    /// The same for a value of `map`, whose boxes `delete` gives back
+    fn boxed_in(&mut self, map: &Ty, t: &Ty, vs: &[Value], to: Option<Target>) -> Value {
+        let n = self.p.deletes_boxes(map);
+        if n == 0 {
+            return self.boxed(t, vs, to);
+        }
+        let (sv, n) = (self.side(to), self.int(n));
+        let p = self.rt("tn_del_box", &[sv, n]).unwrap();
+        self.vstore(Mem::Item, t, vs, p, 0);
+        p
+    }
     /// A `t` in memory: the leaves of a value struct, else one value.
     fn get_at(&mut self, m: Mem, t: &Ty, p: Value, off: i32) -> Vec<Value> {
         match self.p.is_value(t) {
@@ -1879,6 +1891,13 @@ impl<'a> G<'_, 'a> {
         };
         self.b.ins().iadd(data, off)
     }
+    /// Before something is added to `x`, an array or map of type `t`: was it deleted?
+    fn undeleted(&mut self, t: &Ty, x: Value, ln: usize) {
+        if self.p.deletes_data(t).is_some() {
+            let (map, l) = (self.int(matches!(t, Ty::Map(..)) as i64), self.int(ln as i64));
+            self.rt("tn_del_alive", &[x, map, l]);
+        }
+    }
     /// Add `v` to the end of `x`, an array of `t`.
     fn push(&mut self, x: Value, t: &Ty, v: &[Value]) {
         self.push_in(x, t, v, None)
@@ -2067,6 +2086,7 @@ impl<'a> G<'_, 'a> {
                         let m = self.expr(a);
                         let kv = self.expr(k);
                         let Some(op) = op else {
+                            self.undeleted(&a.ty, m, ln);
                             let v = self.value(r, t, keep);
                             match keep {
                                 // in a function that took the caller's arena: freed only when the caller lets it
@@ -2985,8 +3005,9 @@ impl<'a> G<'_, 'a> {
                     let m = self.expr(a);
                     let kv = self.expr(k);
                     let vs = self.vexpr(r);
+                    self.undeleted(&a.ty, m, ln);
                     let keep = self.keep.of_store(s);
-                    let b = self.boxed(&t, &vs, keep);
+                    let b = self.boxed_in(&a.ty, &t, &vs, keep);
                     let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
                     let p = match keep {
                         Some(Target::Outer) if self.ksd.is_some() && self.keep.of_drop(s).is_some() => {
@@ -3230,7 +3251,7 @@ impl<'a> G<'_, 'a> {
                         let x = match self.p.is_value(vt) {
                             true => {
                                 let vs = self.vexpr(x);
-                                self.boxed(vt, &vs, keep)
+                                self.boxed_in(&e.ty, vt, &vs, keep)
                             }
                             false => self.stored(x, vt),
                         };
@@ -3239,6 +3260,10 @@ impl<'a> G<'_, 'a> {
                     .collect();
                 let n = self.int(vs.len() as i64);
                 let m = match to {
+                    _ if self.p.deletes_data(&e.ty).is_some() => {
+                        let (side, kind) = (to.unwrap_or_else(|| self.int(0)), self.int(self.p.deletes_data(&e.ty).unwrap()));
+                        self.rt("tn_del_map_new", &[side, n, kind]).unwrap()
+                    }
                     Some(sv) if vs.is_empty() => self.rt("tn_map_new_in", &[sv]).unwrap(),
                     Some(sv) => {
                         self.rt("tn_use", &[sv]);
@@ -3304,6 +3329,10 @@ impl<'a> G<'_, 'a> {
                 let vs: Vec<Vec<Value>> = v.iter().map(|x| if self.p.is_value(t) { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
                 let (n, s, l) = (self.int(vs.len() as i64), self.int(self.size(t)), self.int(ln as i64));
                 let a = match to {
+                    _ if self.p.deletes_data(&e.ty).is_some() => {
+                        let (side, kind) = (self.side(to), self.int(self.p.deletes_data(&e.ty).unwrap()));
+                        self.rt("tn_del_arr_new", &[side, n, s, kind, l]).unwrap()
+                    }
                     Some(k) => {
                         let sv = self.sv(k);
                         self.rt("tn_arr_new_in", &[sv, n, s, l]).unwrap()
@@ -3395,6 +3424,7 @@ impl<'a> G<'_, 'a> {
                 let x = self.expr(&args[0]);
                 let v = if self.p.is_value(t) { self.vexpr(&args[1]) } else { vec![self.kept(&args[1], t, k)] };
                 let sv = self.sv(k);
+                self.undeleted(&args[0].ty, x, ln);
                 self.push_in(x, t, &v, Some(sv));
                 return None;
             }
@@ -3402,6 +3432,7 @@ impl<'a> G<'_, 'a> {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let x = self.expr(&args[0]);
                 let v = self.vexpr(&args[1]);
+                self.undeleted(&args[0].ty, x, ln);
                 self.push(x, t, &v);
                 return None;
             }
@@ -3733,6 +3764,7 @@ impl<'a> G<'_, 'a> {
                 if t.small() {
                     self.fit(a[1], args[1].rg, t, args[1].sp.line);
                 }
+                self.undeleted(&args[0].ty, a[0], ln);
                 self.push(a[0], t, &[a[1]]);
                 return None;
             }
@@ -3847,6 +3879,7 @@ impl<'a> G<'_, 'a> {
                     self.fit(a[2], args[2].rg, t, args[2].sp.line);
                 }
                 let (i, s, l) = (self.wide(a[1]), self.int(self.size(t)), self.int(ln as i64));
+                self.undeleted(&args[0].ty, a[0], ln);
                 let p = self.rt("tn_insert", &[a[0], i, s, l]).unwrap();
                 self.set(Mem::Item, t, a[2], p, 0);
                 return None;
@@ -4035,7 +4068,14 @@ impl<'a> G<'_, 'a> {
             B::Copy => match ty {
                 Ty::Map(k, _) => {
                     let s = self.int(key_str(k));
-                    self.rt("tn_map_copy", &[a[0], s]).unwrap()
+                    let m = self.rt("tn_map_copy", &[a[0], s]).unwrap();
+                    match self.p.deletes_boxes(&args[0].ty) {
+                        0 => m,
+                        b => {
+                            let b = self.int(b);
+                            self.rt("tn_del_boxes", &[m, b]).unwrap()
+                        }
+                    }
                 }
                 Ty::Arr(t) => {
                     let (s, l) = (self.int(self.size(t)), self.int(ln as i64));
@@ -4046,6 +4086,19 @@ impl<'a> G<'_, 'a> {
             B::Min | B::Max => {
                 let c = self.cmp(if b == B::Min { Op::Lt } else { Op::Gt }, ty, a[1], a[0]);
                 self.b.ins().select(c, a[1], a[0])
+            }
+            B::Delete if self.p.deletes_data(&args[0].ty).is_some() => {
+                let (kind, l) = (self.int(self.p.deletes_data(&args[0].ty).unwrap()), self.int(ln as i64));
+                return match &args[0].ty {
+                    Ty::Arr(t) => {
+                        let s = self.int(self.size(t));
+                        self.rt("tn_del_arr", &[a[0], s, kind, l])
+                    }
+                    t => {
+                        let b = self.int(self.p.deletes_boxes(t));
+                        self.rt("tn_del_map", &[a[0], b, kind, l])
+                    }
+                };
             }
             B::Delete => {
                 let (opt, s) = self.p.deletes_struct(&args[0].ty);

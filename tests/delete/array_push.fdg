@@ -1,0 +1,10 @@
+// Nothing can be added to a deleted array
+//> 0
+//> FDG1035 9
+fn main() {
+	let all = [[1, 2, 3]]
+	let old = all[0]
+	delete all[0]
+	print(len(old))
+	push(old, 4)
+}

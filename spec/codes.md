@@ -684,7 +684,7 @@ fledge fix: no
 
 ## FDG0035 delete of something else
 
-`delete` frees one struct (`fledge spec delete`). Numbers, texts, enums, value structs, arrays and maps need none.
+`delete` frees a struct, array or map (`fledge spec delete`). Numbers, texts, enums and value structs need none.
 
 ```wrong
 fn main() {

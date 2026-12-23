@@ -1098,7 +1098,7 @@ fn shaped(p: &Prog, t: &Ty, shared: &HashSet<String>, moves: bool) -> Vec<i32> {
 fn boxed(p: &Prog, t: &Ty) -> Vec<i32> {
     vec![0, BOX, box_size(p, t) as i32]
 }
-fn box_size(p: &Prog, t: &Ty) -> i64 {
+pub fn box_size(p: &Prog, t: &Ty) -> i64 {
     match (p.value(t), p.venum(t)) {
         (Some(s), _) => p.structs[s].vat.size.max(8),
         (_, Some(e)) => p.enums[e].vat.size.max(8),

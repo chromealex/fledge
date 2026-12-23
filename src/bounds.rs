@@ -571,7 +571,7 @@ fn eff_builtin(b: B, a: &[Expr]) -> Eff {
     let no = Eff::default();
     match b {
         B::Push => Eff { grow: t, ..no },
-        B::Pop => Eff { shrink: t, ..no },
+        B::Pop | B::Delete => Eff { shrink: t, ..no },
         B::Insert => Eff { grow: t, item: t, ..no },
         B::Remove => Eff { shrink: t, item: t, ..no },
         B::Sort | B::SortBy | B::Reverse => Eff { item: t, ..no },
@@ -1488,6 +1488,11 @@ impl Walk<'_> {
                     Ty::Arr(t) if !more => self.typed(t),
                     _ => self.typed(ty),
                 };
+            }
+            B::Delete if arr => {
+                self.kill(eff);
+                self.set_len(v[0], &args[0].ty, ZERO);
+                return self.typed(ty);
             }
             B::Array if num(&args[0].ty) => {
                 let s = self.typed(ty);

@@ -675,6 +675,16 @@ impl Walk<'_> {
         Ok(match (b, &v[..]) {
             (B::Line, [_, x]) => x.clone(),
             (B::Len, [x]) => V::Int(self.len(x)),
+            (B::Delete, [x]) if arr => {
+                match self.obj(x) {
+                    Some(o) => {
+                        self.heap[o] = Obj::Arr((0, 0));
+                        self.changes += 1;
+                    }
+                    None => self.forget(),
+                }
+                V::Unknown
+            }
             (B::Push | B::Insert | B::Pop | B::Remove, [x, ..]) if arr => {
                 let more = matches!(b, B::Push | B::Insert);
                 let n = self.len(x);

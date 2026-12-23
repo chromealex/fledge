@@ -6,6 +6,10 @@
 //! struct looks at the mark first (`tn_live`) and stops with FDG1035. The place of a deleted struct is used again only
 //! for a struct of the same type, so an old reference never sees anything else.
 //!
+//! `delete xs` of an array or map gives back its data and leaves it empty (tn_del_arr, tn_del_map), so its uses need no
+//! mark: the check of the index or key that they have anyway stops them. Arrays and maps of such a type are made by
+//! tn_del_arr_new and tn_del_map_new, which use the headers of deleted ones again.
+//!
 //! Programs without `delete` have none of this.
 use crate::ast::*;
 use crate::fast::{blocks, exprs, parts};
@@ -76,6 +80,17 @@ impl Prog {
     }
     pub fn has_delete(&self) -> bool {
         !self.deleted.is_empty() || self.structs.iter().any(|s| s.del)
+    }
+    /// The number of an array or map type that the program deletes: the kind of its places, after those of the structs
+    pub fn deletes_data(&self, t: &Ty) -> Option<i64> {
+        self.deleted.iter().position(|d| d == t).map(|i| (self.structs.len() + i) as i64)
+    }
+    /// The size of the boxes that hold the values of a map which the program deletes, or 0: they are in the map itself
+    pub fn deletes_boxes(&self, t: &Ty) -> i64 {
+        match t {
+            Ty::Map(_, x) if self.is_value(x) && self.deletes_data(t).is_some() => crate::own::box_size(self, x),
+            _ => 0,
+        }
     }
     /// The struct that a `delete` of a value of type `t` frees, and whether `t` is a `T?`
     pub fn deletes_struct(&self, t: &Ty) -> (bool, usize) {
