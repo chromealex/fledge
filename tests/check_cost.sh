@@ -48,7 +48,8 @@ trap 'rm -rf "$dir"' EXIT
 # the runners of CI have other versions of macOS, whose allocator costs a little more or less
 most=$([ -n "$CI" ] && echo 15 || echo 5)
 
-# 900 functions, so that check stays on one thread: plain, with inline functions, with indexes, with all of it
+# 900 functions, so that check stays on one thread; named g0, g1...: f16 is a type of shaders, and a call of it
+# would make the program one with shaders: plain, with inline functions, with indexes, with all of it
 # (also contracts, strings, matches, maps and structs)
 python3 - "$dir" <<'PY' || exit 1
 import sys
@@ -69,9 +70,9 @@ for kind in ["plain", "inline", "index", "mixed"]:
             b += '\tlet m: {str: P} = {"a": P { x: n, name: $"p{d}" }}\n\tlet p = get(m, "a", P { x: 1, name: "" })\n\ts += p.x+len(p.name)\n'
         if kind == "mixed" and k == 3:
             b += "\ts += match d {\n\t\t0 => 1\n\t\t1 => n\n\t\t_ => len(str(d))\n\t}\n"
-        call = "f%d(n, d-1)" % (i - 1) if i else "n"
-        o.append("fn f%d(n: int, d: int) -> int%s {\n\tif d<=0 {\n\t\treturn n\n\t}\n%s\treturn s%%1000+%s\n}\n" % (i, req, b, call))
-    text = "struct P {\n\tx: int\n\tname: str\n}\n\n" + "\n".join(o) + "\nfn main() {\n\tprint(f899(1, 3))\n}\n"
+        call = "g%d(n, d-1)" % (i - 1) if i else "n"
+        o.append("fn g%d(n: int, d: int) -> int%s {\n\tif d<=0 {\n\t\treturn n\n\t}\n%s\treturn s%%1000+%s\n}\n" % (i, req, b, call))
+    text = "struct P {\n\tx: int\n\tname: str\n}\n\n" + "\n".join(o) + "\nfn main() {\n\tprint(g899(1, 3))\n}\n"
     open("%s/%s.fdg" % (sys.argv[1], kind), "w").write(text)
 PY
 
