@@ -593,7 +593,11 @@ void *fdg_postgres_connect(const char *info) {
     void *c = pa.connect_start(info);
     if (c && pa.status_of(c) != 1 && !pa_connecting(c, pa.connect_poll)) { // not CONNECTION_BAD; then the time ran out
         void (*finish)(void *) = 0;
+#ifdef _WIN32
+        *(void **)&finish = pg_any_fn("PQfinish");
+#else
         *(void **)&finish = dlsym(RTLD_DEFAULT, "PQfinish");
+#endif
         if (finish) finish(c);
         return (void *)1; // see fdg_postgres_late
     }
