@@ -34,5 +34,7 @@ A cell is a row-major index from zero, `y*width+x`. Every function gives `none` 
 `use grid/volume` has `distance`, `flood_fill` (cells in ascending order) and `components` for a
 `volume.Box { width, height, depth }` of up to 1,048,576 cells, with `volume.Six`, `Eighteen` or `TwentySix`
 neighbours. A cell is `(z*height+y)*width+x`.
+`nearest_seed(b, seeds)` gives the nearest of some cells in a straight line for each cell, exactly; with depth 1 it works
+on a flat grid.
 
 Run `fledge test grid.fdg` and `fledge test volume.fdg` to check the package. MIT license.

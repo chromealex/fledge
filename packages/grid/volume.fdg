@@ -99,6 +99,77 @@ fn components(b: Box, mask: [bool], mode: Around) -> [int]? {
 	return labels
 }
 
+// For each cell the nearest seed in a straight line, seen from the middles of cells; -1 without seeds. Exact. Of several
+// seeds that are equally near it gives one, always the same. The time does not depend on the number of seeds.
+fn nearest_seed(b: Box, seeds: [int]) -> [int]? {
+	let count = b.width<1||b.height<1||b.depth<1 ? 0 : long(b.width)*long(b.height)*long(b.depth)
+	if count>MAX_CELLS||!valid(b, int(count)) { return none }
+	let out = array(int(count), -1)
+	for s in seeds {
+		if s<0||s>=len(out) { return none }
+		out[s] = s
+	}
+	let gaps = map(out, s => long(0))
+	let layer = b.width*b.height
+	for z in 0..b.depth {
+		for y in 0..b.height { _nearest_in_line(out, gaps, z*layer+y*b.width, 1, b.width) }
+		for x in 0..b.width { _nearest_in_line(out, gaps, z*layer+x, b.width, b.height) }
+	}
+	if b.depth>1 {
+		for i in 0..layer { _nearest_in_line(out, gaps, i, layer, b.depth) }
+	}
+	return out
+}
+
+// The squared distance between the middles of two cells.
+fn squared_distance(b: Box, one, other: int) -> long {
+	let layer = b.width*b.height
+	let x = long(one%b.width-other%b.width)
+	let y = long(one/b.width%b.height-other/b.width%b.height)
+	let z = long(one/layer-other/layer)
+	return x*x+y*y+z*z
+}
+
+// Each cell of a line knows a seed and its squared distance; afterwards the best of the line for each. Cell q is best
+// for a cell x where gaps[q]+(x-q)^2 is lowest: from start[q] on (Felzenszwalb and Huttenlocher).
+fn _nearest_in_line(seeds: [int], gaps: [long], first, step, n: int) {
+	let from: [int] = []
+	let start: [long] = []
+	let seed: [int] = []
+	let gap: [long] = []
+	for q in 0..n {
+		let s = seeds[first+q*step]
+		if s<0 { continue }
+		let g = gaps[first+q*step]
+		var bound = long(0)
+		while len(from)>0 {
+			let p = from[len(from)-1]
+			let over = g+long(q)*long(q)-gap[len(from)-1]-long(p)*long(p)
+			let double = long(2*(q-p))
+			bound = over/double
+			if over%double>0 { bound++ }
+			if bound>start[len(from)-1] { break }
+			pop(from)
+			pop(start)
+			pop(seed)
+			pop(gap)
+		}
+		if len(from)==0 { bound = 0 }
+		if bound>=n { continue }
+		push(from, q)
+		push(start, bound)
+		push(seed, s)
+		push(gap, g)
+	}
+	if len(from)==0 { return }
+	var k = 0
+	for x in 0..n {
+		while k+1<len(from)&&start[k+1]<=x { k++ }
+		seeds[first+x*step] = seed[k]
+		gaps[first+x*step] = gap[k]+long(x-from[k])*long(x-from[k])
+	}
+}
+
 fn _row(xs: [int]?) -> str {
 	if let v = xs { return join(map(v, x => str(x)), " ") }
 	return "none"
@@ -127,4 +198,13 @@ test "wrong input gives none" {
 	assert _row(distance(b, array(8, true), [8], Six))=="none"
 	assert _row(flood_fill(b, array(8, true), -1, Six))=="none"
 	assert !valid(Box { width: 4096, height: 4096, depth: 4096 }, 0)
+}
+
+test "nearest seeds" {
+	let b = Box { width: 5, height: 4, depth: 3 }
+	let seeds = [7, 33, 34, 58, 7]
+	let found = nearest_seed(b, seeds)??[]
+	for i in 0..60 { assert squared_distance(b, i, found[i])==min(map(seeds, s => squared_distance(b, i, s))) }
+	assert all(nearest_seed(b, [])??[0], s => s==-1)&&nearest_seed(b, [60])==none
+	assert nearest_seed(Box { width: 0, height: 4, depth: 3 }, [])==none
 }

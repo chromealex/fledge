@@ -1,0 +1,188 @@
+// Cubes with a number each in a world of up to 1048576 along each side, where most of it is empty: `use spatial/voxels`.
+// A tree stores only the cubes that are there, and a ray passes empty space in large steps.
+
+value struct Voxel {
+	x, y, z: int    // it covers x to x+1, y to y+1 and z to z+1
+	value: u32
+}
+
+// A node has a bit for each of its eight parts that is not empty: x counts 1, y 2 and z 4. These parts are the nodes
+// `first`, `first+1` and so on, or on the last level the values with these numbers.
+struct Tree {
+	levels: int
+	masks: [u8]
+	first: [int]
+	values: [u32]
+}
+
+const _MAX_LEVELS = 20
+
+// The world is 2^levels long along each side, with levels from 1 to 20. None if a voxel is outside. Of several at the
+// same place the first counts.
+fn tree(levels: int, voxels: [Voxel]) -> Tree? {
+	if levels<1||levels>_MAX_LEVELS { return none }
+	let side = 1<<levels
+	if any(voxels, v => v.x<0||v.y<0||v.z<0||v.x>=side||v.y>=side||v.z>=side) { return none }
+	let keys = map(voxels, v => _spread(v.x)|_spread(v.y)<<1|_spread(v.z)<<2)
+	let order = range(0, len(voxels))
+	sort_by(order, (i, j) => keys[i]<keys[j]||keys[i]==keys[j]&&i<j)
+	let sorted: [long] = []
+	let t = Tree { levels: levels, masks: [], first: [], values: [] }
+	for i in order {
+		if len(sorted)>0&&sorted[len(sorted)-1]==keys[i] { continue }
+		push(sorted, keys[i])
+		push(t.values, voxels[i].value)
+	}
+	if len(sorted)==0 { return t }
+	for level in 0..levels {
+		// a node for each different start of a key
+		let shift = 3*(levels-1-level)
+		var children = level+1==levels ? 0 : -1
+		var last = long(-1)
+		var part = long(-1)
+		for key in sorted {
+			let own = key>>shift
+			if own==part { continue }
+			part = own
+			if own>>3!=last {
+				last = own>>3
+				push(t.masks, 0)
+				push(t.first, max(children, 0))
+			}
+			t.masks[len(t.masks)-1] = int(t.masks[len(t.masks)-1])|1<<int(own&7)
+			if children>=0 { children++ }
+		}
+	}
+	// the children of a level lie behind it, in the same order
+	var next = 1
+	var i = 0
+	for level in 0..levels-1 {
+		let end = next
+		while i<end {
+			t.first[i] = next
+			next += _count(int(t.masks[i]))
+			i++
+		}
+	}
+	return t
+}
+
+fn _spread(x: int) -> long {
+	var a = long(x)
+	a = (a|a<<32)&0x1f00000000ffff
+	a = (a|a<<16)&0x1f0000ff0000ff
+	a = (a|a<<8)&0x100f00f00f00f00f
+	a = (a|a<<4)&0x10c30c30c30c30c3
+	return (a|a<<2)&0x1249249249249249
+}
+
+fn _count(mask: int) -> int {
+	let a = mask-(mask>>1&0x55)
+	let b = (a&0x33)+(a>>2&0x33)
+	return b+(b>>4)&15
+}
+
+value struct _Found {
+	size: int     // how large the empty cube around the place is; 0 if a voxel is there
+	value: u32
+}
+
+fn _look(t: Tree, x, y, z: int) -> _Found {
+	var node = 0
+	for level in 0..t.levels {
+		let shift = t.levels-1-level
+		let bit = 1<<(x>>shift&1|(y>>shift&1)<<1|(z>>shift&1)<<2)
+		let mask = len(t.masks)==0 ? 0 : int(t.masks[node])
+		if mask&bit==0 { return _Found { size: 1<<shift, value: 0 } }
+		node = t.first[node]+_count(mask&(bit-1))
+	}
+	return _Found { size: 0, value: t.values[node] }
+}
+
+// The value of the voxel at a place, if there is one.
+fn get(t: Tree, x, y, z: int) -> long? {
+	let side = 1<<t.levels
+	if x<0||y<0||z<0||x>=side||y>=side||z>=side { return none }
+	let f = _look(t, x, y, z)
+	if f.size>0 { return none }
+	return f.value
+}
+
+value struct Ray {
+	x, y, z: f64       // where it begins
+	dx, dy, dz: f64    // where it goes; at least one is not 0
+}
+
+value struct Hit {
+	voxel: Voxel
+	t: f64    // it is reached at x+dx*t, y+dy*t, z+dz*t; 0 if the ray begins in it
+}
+
+value struct _Way {
+	near, far: f64
+}
+
+fn _slab(w: _Way, o, d, side: f64) -> _Way {
+	if d==0.0 { return o<0.0||o>=side ? _Way { near: 1.0, far: 0.0 } : w }
+	let a = (0.0-o)/d
+	let b = (side-o)/d
+	return _Way { near: max(w.near, min(a, b)), far: min(w.far, max(a, b)) }
+}
+
+// The cell of a place on the side of the world or in it.
+fn _enter(o, d, t, side: f64) -> int {
+	let x = o+d*t
+	let cell = int(max(0.0, min(side-1.0, floor(x))))
+	return d<0.0&&x==f64(cell)&&cell>0 ? cell-1 : cell
+}
+
+fn _leave(o, d: f64, low, size: int) -> f64 {
+	if d==0.0 { return 1.0/0.0 }
+	return (f64(d>0.0 ? low+size : low)-o)/d
+}
+
+fn _stay(o, d, t: f64, low, size: int) -> int {
+	return int(max(f64(low), min(f64(low+size-1), floor(o+d*t))))
+}
+
+// The first voxel on a ray up to t = `most`.
+fn ray(tree: Tree, r: Ray, most: f64) -> Hit? {
+	if !(abs(r.x)<=1e15&&abs(r.y)<=1e15&&abs(r.z)<=1e15&&abs(r.dx)<=1e15&&abs(r.dy)<=1e15&&abs(r.dz)<=1e15) { return none }
+	if r.dx==0.0&&r.dy==0.0&&r.dz==0.0||!(most>=0.0)||len(tree.values)==0 { return none }
+	let side = 1<<tree.levels
+	let wide = f64(side)
+	let w = _slab(_slab(_slab(_Way { near: 0.0, far: most }, r.x, r.dx, wide), r.y, r.dy, wide), r.z, r.dz, wide)
+	if !(w.near<=w.far) { return none }
+	var t = w.near
+	var x = _enter(r.x, r.dx, t, wide)
+	var y = _enter(r.y, r.dy, t, wide)
+	var z = _enter(r.z, r.dz, t, wide)
+	while x>=0&&y>=0&&z>=0&&x<side&&y<side&&z<side&&t<=most {
+		let f = _look(tree, x, y, z)
+		if f.size==0 { return Hit { voxel: Voxel { x: x, y: y, z: z, value: f.value }, t: t } }
+		let lx = x&-f.size
+		let ly = y&-f.size
+		let lz = z&-f.size
+		let tx = _leave(r.x, r.dx, lx, f.size)
+		let ty = _leave(r.y, r.dy, ly, f.size)
+		let tz = _leave(r.z, r.dz, lz, f.size)
+		let first = min(tx, min(ty, tz))
+		t = max(t, first)
+		let axis = tx==first ? 0 : ty==first ? 1 : 2
+		x = axis==0 ? (r.dx>0.0 ? lx+f.size : lx-1) : _stay(r.x, r.dx, t, lx, f.size)
+		y = axis==1 ? (r.dy>0.0 ? ly+f.size : ly-1) : _stay(r.y, r.dy, t, ly, f.size)
+		z = axis==2 ? (r.dz>0.0 ? lz+f.size : lz-1) : _stay(r.z, r.dz, t, lz, f.size)
+	}
+	return none
+}
+
+test "a tree of voxels" {
+	let some = [Voxel { x: 5, y: 6, z: 7, value: 1 }, Voxel { x: 0, y: 0, z: 0, value: 2 }, Voxel { x: 5, y: 6, z: 7, value: 3 }, Voxel { x: 1000000, y: 6, z: 7, value: 4 }]
+	let t = tree(20, some)??Tree { levels: 0, masks: [], first: [], values: [] }
+	assert len(t.values)==3&&get(t, 5, 6, 7)??0==1&&get(t, 1000000, 6, 7)??0==4&&get(t, 5, 6, 6)==none&&get(t, -1, 0, 0)==none
+	assert tree(2, some)==none&&tree(21, [])==none
+	if let h = ray(t, Ray { x: 6.5, y: 6.5, z: 7.5, dx: 2.0, dy: 0.0, dz: 0.0 }, 1e9) { assert h.voxel.value==4&&h.t==499996.75 } else { assert false }
+	assert ray(t, Ray { x: 6.5, y: 6.5, z: 7.5, dx: 2.0, dy: 0.0, dz: 0.0 }, 499996.0)==none
+	assert ray(t, Ray { x: 6.5, y: 6.5, z: 7.5, dx: 0.0, dy: 0.0, dz: -1.0 }, 1e9)==none
+	if let nothing = tree(3, []) { assert get(nothing, 1, 1, 1)==none } else { assert false }
+}
