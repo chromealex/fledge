@@ -294,13 +294,14 @@ unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64
     uint8_t *out = room ? malloc(8 + 25 + 12 + 2 + room + 4 + 12) : 0;
     if (!j.p || !out) { free(j.p); free(out); return 0; }
     // threads: FLEDGE_THREADS of them, or as many as processors with their memory (about 9 MB each) no more than a
-    // fifth of the picture's pixels, and at least 2
+    // fifth of the picture's pixels, and at least 3: on the photo of bench/modules/image 107 MB and 0.79 s (two
+    // threads 103 MB and 1.5 s; Rust's image crate at Best 126 MB and 1.7 s, with load 14 on 23 December)
     int threads = 1;
 #ifndef _WIN32
     long cpus = sysconf(_SC_NPROCESSORS_ONLN);
     const char *th = getenv("FLEDGE_THREADS");
     size_t most = (size_t)w * (size_t)h * 4 / ((size_t)42 << 20);
-    if (most < 2) most = 2;
+    if (most < 3) most = 3;
     threads = (int)((size_t)cpus < most ? (size_t)cpus : most);
     if (th && atoi(th) > 0) threads = atoi(th);
     if (threads > j.n) threads = j.n;
