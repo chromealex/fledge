@@ -39,7 +39,7 @@ pub fn main(init: std.process.Init) !void {
 
 `out.print(fmt, .{args})`: `{d}` integers and floats, `{s}` strings (`[]const u8`), `{c}` a byte as character,
 `{any}` anything (debug form), `{x}` hex, `{d:.2}` 2 decimals, `{d:5}` width 5 right-aligned, `{s:<8}` left-aligned,
-`{d:0>5}` zero-padded, `{}` only for types with a `format` method, bool with `{}`, optionals with `{?d}`.
+`{d:0>5}` zero-padded (a signed integer with a width also prints its sign, `+7`: cast it to an unsigned type first), `{}` only for types with a `format` method, bool with `{}`, optionals with `{?d}`.
 Braces are escaped as `{{` `}}`. The args are always an anonymous struct: `.{x}`, `.{ a, b }`, `.{}`.
 `std.fmt.allocPrint(gpa, "{d}-{s}", .{ n, s })` returns a new `[]u8`; `std.fmt.bufPrint(&buf, ...)` into a buffer.
 
