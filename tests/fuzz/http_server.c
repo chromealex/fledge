@@ -26,6 +26,8 @@ void tn_release(char *m) { (void)m; }
 void tn_thread_new(void) {}
 void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
+int32_t tn_stopped(void) { return 0; }
+int32_t tn_stoppable(void) { return 0; }
 int64_t tn_monotonic(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }

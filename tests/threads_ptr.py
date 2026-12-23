@@ -185,7 +185,8 @@ THREADS = {"src/runtime.c": {"tn_worker": "parallel for", "tn_task_thread": "spa
            "std/http.c": {"h_work": "http handler", "nc_run": "", "f": ""}, "std/websocket.c": {"w_connection": "websocket handler", "w_accepting": "", "nc_run": "", "f": ""},
            "std/jobs.c": {"j_loop": "timer", "j_loop_win": "timer"}, "std/process.c": {"p_writer": "", "p_reader": ""},
            "std/lib/pngsmall.c": {"fdg_small_work": ""},  # compresses rows of pixels, which the caller holds while it waits
-           "std/postgres.c": {"pa_look_thread": ""}}  # looks up names of servers: copies of C texts, no value of the program
+           "std/postgres.c": {"pa_look_thread": "",  # looks up names of servers: copies of C texts, no value of the program
+                              "pa_cancel": ""}}  # asks the server to stop a query, with a key of libpq
 
 
 def entries():
