@@ -103,6 +103,10 @@ as its material, and each point may have values, such as its place in a texture,
 | `inside(s, p)` | whether a point is in a closed mesh |
 | `field(s, low, step, w, h, d)` | the distances on a grid, for `sample`, `slope` and `march` |
 
+`use geometry/sight`: which rooms of a building can be seen, through doors between convex rooms. `rooms(count, doors)`
+makes the plan, `seen_from(r, room, eye, view)` answers for one place and `sets(r, effort)` for every pair of rooms at
+once. No room that can be seen is left out.
+
 `use geometry/exact`: on which side a point lies, decided without rounding: `turn(a, b, c)` and `in_circle(a, b, c, p)`
 in the plane, `side(a, b, c, p)` and `in_sphere(a, b, c, d, p)` in space. Each gives 1, -1, or 0 on the line itself.
 
