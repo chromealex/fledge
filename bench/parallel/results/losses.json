@@ -1,7 +1,6 @@
 {
  "compiled": [
   "pmap @1: Fledge release 0.0777 vs C 0.073",
-  "wcount @1: Fledge release 3.96 vs C 2.55",
   "mandelbrot @28: Fledge release 0.13 vs Rust 0.121"
  ],
  "scripting": [

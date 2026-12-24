@@ -271,5 +271,5 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
   touches about 4.3 MB of state, and each part keeps its output until the parts are joined. With FLEDGE_THREADS=1
   it takes about 165 MB. The image crate's Best compresses on one thread. The file is the smallest of all (24.64 MB
   against Rust's 24.97, Pillow optimize=True 25.54) and, on 28 processors, the fastest.
-- **terminal style, memory (1.3 MB against C's 1.2).** The difference is a few 16 KB pages, and an empty program
+- **terminal style and progress, memory (1.2 MB against C's 1.1, 24 Dec).** The difference is a few 16 KB pages, and an empty program
   (`print(1)`) shows it too: the runtime's own pages, not the work of the module.
