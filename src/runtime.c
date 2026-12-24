@@ -9933,17 +9933,14 @@ TN void tn_loop_end(void) {
     free(l);
 }
 // Whether the ended coroutine c once used more than 512 KB of its stack (as endless recursion does): such a one is not kept,
-// as the pages would stay in use.
+// as the pages would stay in use. This asks the system: looking at the page would take memory for it in every coroutine
+// (16 KB on macOS).
 #ifndef _WIN32
-#if defined(__clang__)
-__attribute__((no_sanitize("address", "thread")))
-#endif
 static int tn_co_deep(tn_co *c) {
     if (c->size < (2 << 20)) return 0;
-    const volatile int64_t *p = (const int64_t *)(c->stack + c->size - (512 << 10));
-    int64_t any = 0;
-    for (int i = 0; i < 16; i++) any |= p[i];
-    return any != 0;
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    char in[1] = {0};
+    return mincore((void *)(((uintptr_t)c->stack + c->size - (512 << 10)) / page * page), page, (void *)in) == 0 && in[0] & 1;
 }
 #else
 static int tn_co_deep(tn_co *c) { (void)c; return 0; }
@@ -9953,7 +9950,6 @@ static int tn_loop_go(tn_loop *l, tn_co *c) {
     int64_t done = tn_co_resume(c);
     l->now = 0;
     if (!done) return 0;
-    if (tn_co_deep(c) && !__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { l->n--; tn_co_free(c); return 1; }
     c->next = l->idle; l->idle = c;
     l->nidle++;
     return 1;
@@ -10011,13 +10007,19 @@ static void tn_loop_keep(tn_loop *l, int64_t most) {
     for (tn_chunk *c = *s, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     *s = 0;
 }
-// About once a second: gives back what was not needed since the last time. Else each thread would keep the stacks and
-// chunks of the most requests it ever had at once.
+// About once a second: gives back what was not needed since the last time, and stacks that recursion used much of. Else each
+// thread would keep the stacks and chunks of the most requests it ever had at once.
 TN void tn_loop_tidy(void) {
     tn_loop *l = tn_loop_now;
     if (!l) return;
     int64_t most = l->nidle - l->rest;
     tn_loop_keep(l, most < 2 ? 2 : most);
+    for (tn_co **p = &l->idle, *c; (c = *p);) {
+        if (!tn_co_deep(c) || __atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { p = &c->next; continue; }
+        *p = c->next;
+        l->nidle--; l->n--;
+        tn_co_free(c);
+    }
     l->rest = l->nidle;
 }
 // Lets the coroutines go on that are ready or whose time is up. Gives how many ms the loop may wait for events, at most `most`.

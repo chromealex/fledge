@@ -2658,24 +2658,27 @@ static int h_serve_conn(h_worker *w, h_conn *c) {
     if (c->in.n == 0 && c->in.cap > (1 << 20)) { free(c->in.p); c->in.p = 0; c->in.cap = 0; }
     return 1;
 }
+// Reads and drops until the client closes, or the time is up (h_sweep). A function of its own, never inlined: with its
+// buffer in the frame of h_job, every handler that waits had two pages of stack more (macOS).
+static __attribute__((noinline)) int h_drop(h_conn *c, h_worker *w) {
+    char b[16384];
+    // at most 256 KB at once, so that a fast client does not hold the thread; what is left wakes it again
+    for (int i = 0; i < 16; i++) {
+        ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : nc_recv(c->fd, b, sizeof b);
+        if (k > 0) { c->seen = w->now; continue; }
+        if (c->ssl ? (k == -TLS_WANT_READ) : (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) return 1;
+        c->eof = 1;
+        return 0;
+    }
+    return 1;
+}
 // Something happened on c. 0 when it is to be closed.
 static int h_event(h_worker *w, h_conn *c) {
     if (c->out_at < c->out.n) {
         if (!h_flush(w, c)) return 0;
         if (c->out_at < c->out.n && c->out.n - c->out_at > H_OUT_MAX) return 1; // still full: wait for the client
     }
-    if (c->lingering) { // read and drop until the client closes, or the time is up (h_sweep)
-        char b[16384];
-        // at most 256 KB at once, so that a fast client does not hold the thread; what is left wakes it again
-        for (int i = 0; i < 16; i++) {
-            ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : nc_recv(c->fd, b, sizeof b);
-            if (k > 0) { c->seen = w->now; continue; }
-            if (c->ssl ? (k == -TLS_WANT_READ) : (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) return 1;
-            c->eof = 1;
-            return 0;
-        }
-        return 1;
-    }
+    if (c->lingering) return h_drop(c, w);
     if (c->closing) return c->out_at < c->out.n; // an error answer that is still being sent
     c->paused = 0;
     return h_serve_conn(w, c);

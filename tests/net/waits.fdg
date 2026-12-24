@@ -45,6 +45,7 @@ fn answer(state: mutex[State], r: http.Request) -> http.Response {
 		let none: [int] = []
 		return http.text(200, str(none[n]))
 	}
+	if r.path=="/nap" { time.sleep(n) }
 	if r.path=="/deep" {
 		time.sleep(n)
 		return http.text(200, str(deep(0)))

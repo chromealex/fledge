@@ -95,6 +95,17 @@ def answer(s, rest=None):
 
 for threads in (1, 4):
     srv = Server(threads)
+    # a handler that waits takes a page of stack, one of its arena and the buffers of its connection
+    srv.many(["/nap?n=1"] * 20)
+    size = srv.rss()
+    all = [srv.ask("/nap?n=2000") for _ in range(200)]
+    time.sleep(1)
+    each = (srv.rss() - size) / 200
+    check(san or tls or each < 56,  # 45 to 49 on macOS, where a page has 16 KB
+          f"{threads}: {each:.0f} KB for each handler that waits")
+    check([answer(s) for s in all] == [(200, "/nap")] * 200, f"{threads}: naps")
+    for s in all:
+        s.close()
     # 300 waits of 300 to 599 ms one after the other are over two minutes
     ms = [300 + i for i in range(300)]
     got, took = srv.many([f"/sleep?n={n}" for n in ms])
@@ -109,6 +120,7 @@ for threads in (1, 4):
             got, _ = srv.many([f"/open?port={srv.port}&n={n}" for n in range(60)])
             check(got == [(200, "/sleep1-199")] * 60, f"{threads}: http.open in a handler: {[g for g in got if g[0] != 200][:3]}")
     # an error after a wait ends that request only, also when the stack is full
+    before = srv.rss()
     s = srv.ask("/sleep?n=700")
     got, _ = srv.many(["/crash?n=5", "/crash?n=6" if san else "/deep?n=5"] * 10 + ["/x"])
     check([g[0] for g in got] == [500] * 20 + [200], f"{threads}: errors after a wait: {got}")
@@ -116,6 +128,13 @@ for threads in (1, 4):
     s.close()
     e = srv.errors()
     check((e.count('"code":"FDG1001"'), e.count('"code":"FDG1009"')) == ((20, 0) if san else (10, 10)), f"{threads}: the error lines: {e[:300]}")
+    # the stacks that recursion filled, ten of 8 MB, are given back about a second later
+    for _ in range(100):
+        full = srv.rss()
+        if full < before + 20000:
+            break
+        time.sleep(0.1)
+    check(san or full < before + 20000, f"{threads}: {full} KB after recursion, {before} before")
     # a mutex: its holder does not leave the thread, and an error gives the mutex free
     got, _ = srv.many(["/lock?n=0", "/lock?n=1"] * 20)
     check(sorted(int(b) for c, b in got if c == 200) == list(range(20)) and sum(c == 500 for c, _ in got) == 20, f"{threads}: lock: {got}")
