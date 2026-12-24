@@ -164,9 +164,10 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Workstream: `proposed: ai-benchmark`
 - State, 19 Dec: moved to 1.x by the owner (19 Dec).
 - State, 23 Dec: two trials on branch claude/ai-bench (9 tasks x 7 languages, Claude Code subagents): every language
-  solved all, Fledge once after one repair. Fledge's code is the third shortest; its thinking is 2.0–2.7 times that of
-  the others, where SPEC.md did not give a tool at hand (bench/ai/results/analysis-1.md there). SPEC.md now names the
-  collections, the shared nested arrays, compound assignment on items and the shortest forms of what is missing.
+  solved all, Fledge one task after one repair. Fledge's code is the third shortest; its thinking is 2.0–2.7 times that
+  of Rust, Go, Python, TS and C++ (Zig's is as long), where SPEC.md did not give a tool at hand
+  (bench/ai/results/analysis-1.md there). SPEC.md now names the collections, the shared nested arrays, compound
+  assignment on items and the shortest forms of what is missing.
 
 ## 20. AIVERSE demo (P1)
 
@@ -175,10 +176,6 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: 1M entities, 10k scripts, jobs, SIMD, stable RSS, hot reload, C++, networking, serialization, graphics and debugger; no full port.
 - Workstream: `proposed: aiverse-acceptance`
 - State, 19 Dec: moved to 1.x by the owner (19 Dec).
-- State, 23 Dec: two trials on branch claude/ai-bench (9 tasks x 7 languages, Claude Code subagents): every language
-  solved all, Fledge once after one repair. Fledge's code is the third shortest; its thinking is 2.0–2.7 times that of
-  the others, where SPEC.md did not give a tool at hand (bench/ai/results/analysis-1.md there). SPEC.md now names the
-  collections, the shared nested arrays, compound assignment on items and the shortest forms of what is missing.
 
 ## 21. Developer tools (P1)
 
