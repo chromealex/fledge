@@ -1,6 +1,6 @@
 """Connections that the other side closes, programs that are started, and output that nobody reads.
 Usage: peer.py PROGRAM [CERT KEY], the program built from peer.fdg; with a certificate also over TLS."""
-import base64, hashlib, os, signal, socket, ssl, struct, subprocess, sys, threading, time
+import base64, hashlib, os, signal, socket, ssl, struct, subprocess, sys, tempfile, threading, time
 
 prog, cert = sys.argv[1], sys.argv[2:4]
 bad = []
@@ -101,9 +101,15 @@ ws = b"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\
 trust = ssl.create_default_context(cafile=cert[0]) if cert else None
 
 
-def servers(s):
+def servers(s, tries=3):
     wp, hp = free(), free()
-    p = start("serve_tls", wp, hp, *cert) if s else start("serve", wp, hp)
+    errors = tempfile.TemporaryFile()
+    p = start("serve_tls", wp, hp, *cert, stderr=errors) if s else start("serve", wp, hp, stderr=errors)
+
+    def ended():
+        errors.seek(0)
+        return f"{said(p.returncode)}: {errors.read()[-600:]!r}"
+
     end = time.time() + 120
     while time.time() < end and p.poll() is None:
         try:
@@ -111,6 +117,11 @@ def servers(s):
             break
         except OSError:
             time.sleep(0.1)
+    if p.poll() is not None:
+        if tries > 1 and "Address already in use" in ended():  # somebody took the port since free()
+            return servers(s, tries - 1)
+        bad.append(f"http{s} server: did not start, ports {wp} and {hp}: {ended()}")
+        return
     for name, port, req in [(f"http{s} server", hp, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"), (f"ws{s} server", wp, ws)]:
         got = 0
         for i in range(20):
@@ -127,7 +138,7 @@ def servers(s):
                 pass
             time.sleep(0.05)
         if p.poll() is not None:
-            bad.append(f"{name}: {said(p.returncode)} after a client went away")
+            bad.append(f"{name}: after a client went away {ended()}")
             return
         if got < 20:
             bad.append(f"{name}: only {got} of 20 clients got an answer")
