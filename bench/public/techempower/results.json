@@ -36,9 +36,9 @@
   }
  },
  "mb": {
-  "Fledge release": 54.5,
-  "Fledge fast": 55.5,
-  "axum (Rust)": 45.3
+  "Fledge release": 54.7,
+  "Fledge fast": 55.2,
+  "axum (Rust)": 43.0
  },
  "errors": {
   "json": {
@@ -72,5 +72,6 @@
    "axum (Rust)": 0
   }
  },
- "load_after": 9.3
+ "load_after": 9.3,
+ "mb_date": "2026-12-24 15:15, macOS 27.3.1, load 5.7-21.8"
 }
