@@ -8,7 +8,7 @@
    "nbody (1.9 vs Rust 1.35)",
    "fannkuchredux (1.54 vs Rust 0.805)",
    "spectralnorm (0.084 vs Rust 0.0503)",
-   "binarytrees (0.793 vs Rust 0.203)",
+   "binarytrees (0.402 vs Rust 0.185)",
    "mandelbrot (0.682 vs Rust 0.113)",
    "fasta (2.78 vs Rust 0.558)",
    "knucleotide (1.3 vs Rust 0.448)",
@@ -27,7 +27,7 @@
   "loss": [
    "fannkuchredux (2.5 vs Swift 1.5)",
    "spectralnorm (4.6 vs C++ 1.6)",
-   "binarytrees (9.96e+03 vs C 136)",
+   "binarytrees (472 vs C 139)",
    "mandelbrot (63.9 vs C 1.2)",
    "knucleotide (389 vs Rust 143)",
    "revcomp (2.42e+03 vs C 516)",

@@ -155,7 +155,7 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   faster (0.040 s), at 4 threads too (0.90 against 1.06). At 28 threads Fledge spends about 12% more CPU time (8.7 s
   against 7.8) in the same instruction under contention on 128 cache lines; the result depends on which cores the
   threads share lines with. Calling the add inline instead of through the runtime gave nothing. Unresolved.
-- **ptree, peak memory (about 88 MB against Rust's 30).** A node is 16 bytes and each `Tree?` in it 16 more, a block of
+- **ptree, peak memory (88 MB against Rust's 21).** A node is 16 bytes and each `Tree?` in it 16 more, a block of
   its own; Rust needs 8 bytes a node. The rest is what stays unused in the chunks of each thread (256 KB since
   22 December, 110 MB before). A `T?` kept as a pointer is being worked on.
 - **psort, peak memory.** Even with Rust since 22 December (194 MB): long arrays of numbers are sorted in place.
@@ -163,7 +163,7 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   and sorts them in place. Fledge has a pointer to each person, the person and its text: 40 bytes, and as many again
   for the keys while it sorts. Sorting in place with 8 bytes a person was tried on 22 December: 55 MB, but 0.31 s
   instead of 0.07. A tie needs structs and short texts inside the array, while structs are shared by reference.
-- **binarytrees 21, peak memory (about 470 MB against C's 136; 9960 MB in the table of before): not for 1.0.** Until
+- **binarytrees 21, peak memory (472 MB against C's 139; 9960 MB until 22 December): not for 1.0.** Until
   22 December a loop in a part of `parallel for` did not use the chunks again that its rounds gave back. What is left:
   a node takes 32 bytes with its two `Node?`, C's 16, and the largest trees of several depths live at the same time.
 - **Parallel, scripting, peak memory against Lua (10-22 MB against 1.5-2.5).** The interpreter and the JIT start

@@ -26,23 +26,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.6; median of 5 runs.
 
 ## Run time, seconds
 
-<!-- chart: threads-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 11.2" -->
+<!-- chart: threads-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 13.8" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, 1 thread | rust std::thread | rust std mpsc | rust crossbeam | go |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| psum | 0.146 | 🔴 2.78 | 0.219 | 0.144 | 🔴 2.78 | 🟢 **0.137** | – | – | – |
-| pmap | 🟢 **0.0357** | 0.083 | 🟢 **0.0351** | 0.061 | 🔴 0.086 | 0.0385 | – | – | – |
-| pipe | 🟢 **0.22** | 🟢 **0.221** | 0.253 | – | – | – | 🔴 1.8 | 0.512 | – |
-| ptree | 🟢 **0.0425** | 0.167 | 0.0495 | 0.307 | 🔴 0.576 | 0.309 | – | – | – |
+| psum | 0.127 | 🔴 2.52 | 0.187 | 0.127 | 🔴 2.52 | 🟢 **0.122** | – | – | – |
+| pmap | 🟢 **0.0311** | 0.0766 | 🟢 **0.0307** | 0.0611 | 🔴 0.0791 | 0.0358 | – | – | – |
+| pipe | 🟢 **0.193** | 🟢 **0.193** | 0.207 | – | – | – | 🔴 1.62 | 0.32 | – |
+| ptree | 🟢 **0.0393** | 0.158 | 0.0464 | 0.296 | 🔴 0.56 | 0.297 | – | – | – |
 
 ## Peak memory, MB
 
-<!-- chart: threads-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 11.2" -->
+<!-- chart: threads-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 13.8" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, 1 thread | rust std::thread | rust std mpsc | rust crossbeam | go |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| psum | 2.1 | 🟢 **1.2** | 2.2 | 🔴 3.1 | 1.5 | 2.4 | – | – | – |
-| pmap | 383.7 | 382.7 | 383.8 | 384.6 | 383.0 | 384.0 | – | – | – |
+| psum | 2.1 | 🟢 **1.2** | 2.2 | 🔴 3.0 | 1.4 | 2.5 | – | – | – |
+| pmap | 383.6 | 382.7 | 383.7 | 384.5 | 382.9 | 384.0 | – | – | – |
 | pipe | 1.7 | 🔴 1.8 | 🔴 1.8 | – | – | – | 🟢 **1.6** | 1.7 | – |
-| ptree | 🔴 111.6 | 73.3 | 🔴 113.3 | 🟢 **25.3** | 27.9 | 26.2 | – | – | – |
+| ptree | 🔴 89.0 | 73.3 | 🔴 90.3 | 20.9 | 🟢 **18.2** | 23.0 | – | – | – |
 
 ## Size of the source: tokens (o200k_base)
 

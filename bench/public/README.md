@@ -66,7 +66,7 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | suite | table | wins | ties | losses | biggest losses |
 |---|---|---:|---:|---:|---|
 | [Benchmarks Game](clbg/README.md) | compiled, time | 0 | 1 | 9 | nbody (1.9 vs Rust 1.35); fannkuchredux (1.54 vs Rust 0.805); spectralnorm (0.084 vs Rust 0.0503) ... |
-| [Benchmarks Game](clbg/README.md) | compiled, memory | 1 | 2 | 7 | fannkuchredux (2.5 vs Swift 1.5); spectralnorm (4.6 vs C++ 1.6); binarytrees (9.96e+03 vs C 136) ... |
+| [Benchmarks Game](clbg/README.md) | compiled, memory | 1 | 2 | 7 | fannkuchredux (2.5 vs Swift 1.5); spectralnorm (4.6 vs C++ 1.6); binarytrees (472 vs C 139) ... |
 | [plb2](plb2/README.md) | compiled, time | 4 | 0 | 0 |  |
 | [plb2](plb2/README.md) | compiled, memory | 1 | 0 | 3 | nqueen (1.3 vs C 1.2); matmul (54.9 vs C 52.8); sudoku (1.38 vs C 1.16) |
 | [plb2](plb2/README.md) | interpreters, time | 0 | 0 | 4 | nqueen (73.8 vs Bun 3.82); matmul (26.1 vs LuaJIT 2.43); sudoku (24.1 vs Bun 3.44) ... |
@@ -83,7 +83,7 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [Are We Fast Yet](awfy/README.md) | compiled, memory | 7 | 3 | 4 | DeltaBlue (44.5 vs C++ 25.9); Havlak (398 vs C++ 38.1); Sieve (1.77 vs C++ 1.25) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, time | 1 | 0 | 13 | DeltaBlue (0.393 vs Bun 0.0681); Richards (1.82 vs Bun 0.0971); Json (0.401 vs Bun 0.0508) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, memory | 0 | 0 | 14 | DeltaBlue (37.2 vs Ruby 27.5); Richards (7.56 vs Lua 2.08); Json (8.9 vs LuaJIT 6) ... |
-| [TechEmpower test types](techempower/README.md) | requests/s | 2 | 0 | 4 | db (58,232 vs 92,842 req/s); queries (4,409 vs 7,130 req/s); fortunes (58,606 vs 82,810 req/s) ... |
+| [TechEmpower test types](techempower/README.md) | requests/s | 3 | 1 | 2 | db (57,777 vs 106,111 req/s); fortunes (57,735 vs 101,507 req/s) |
 
 <!-- /summary -->
 
