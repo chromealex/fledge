@@ -34,13 +34,13 @@ is outside this comparison. Size includes managed packages without their runtime
 | Image size | 10 | 1 | 2 | 0 | 0 | 7 |
 | Latency | 10 | 3 | 2 | 0 | 0 | 5 |
 | Lines | 108 | 65 | 3 | 17 | 1 | 22 |
-| Memory | 290 | 124 | 16 | 21 | 20 | 109 |
+| Memory | 290 | 123 | 17 | 20 | 20 | 110 |
 | Program size | 125 | 54 | 3 | 16 | 48 | 4 |
-| Run time | 456 | 310 | 28 | 4 | 25 | 89 |
+| Run time | 456 | 313 | 28 | 4 | 25 | 86 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
 | Throughput | 13 | 6 | 2 | 0 | 0 | 5 |
 | Tokens | 162 | 99 | 6 | 3 | 9 | 45 |
-| **Total** | 1233 | 686 | 66 | 65 | 109 | 307 |
+| **Total** | 1233 | 688 | 67 | 64 | 109 | 305 |
 
 ## Results by page
 
@@ -53,9 +53,9 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/flagship/README.md | 21 | 16 | 2 | 1 | 0 | 2 |
 | bench/generics/README.md | 6 | 2 | 0 | 0 | 1 | 3 |
 | bench/jobs/README.md | 12 | 9 | 0 | 1 | 0 | 2 |
-| bench/modules/README.md | 615 | 349 | 32 | 45 | 50 | 139 |
+| bench/modules/README.md | 615 | 349 | 32 | 44 | 50 | 140 |
 | bench/objc/README.md | 5 | 0 | 1 | 0 | 3 | 1 |
-| bench/parallel/README.md | 170 | 121 | 11 | 0 | 9 | 29 |
+| bench/parallel/README.md | 170 | 123 | 12 | 0 | 9 | 26 |
 | bench/public/awfy/README.md | 56 | 23 | 2 | 1 | 4 | 26 |
 | bench/public/clbg/README.md | 20 | 1 | 0 | 3 | 0 | 16 |
 | bench/public/hanabi/README.md | 16 | 9 | 1 | 0 | 0 | 6 |
@@ -67,7 +67,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/shaders/README.md | 30 | 13 | 0 | 6 | 4 | 7 |
 | bench/shaders/real/README.md | 28 | 17 | 5 | 0 | 6 | 0 |
 | bench/threads/README.md | 12 | 8 | 1 | 0 | 0 | 3 |
-| **Total** | 1233 | 686 | 66 | 65 | 109 | 307 |
+| **Total** | 1233 | 688 | 67 | 64 | 109 | 305 |
 
 ## Website charts, counted separately
 
@@ -82,7 +82,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | compilers / cpu | 17 | 10 | 1 | 0 | 0 | 6 |
 | compilers / gpu | 5 | 0 | 0 | 0 | 3 | 2 |
 | compilers / gpu_compile | 5 | 0 | 0 | 0 | 0 | 5 |
-| compilers / memory | 17 | 2 | 1 | 1 | 3 | 10 |
+| compilers / memory | 17 | 1 | 2 | 1 | 3 | 10 |
 | compilers / tokens | 17 | 10 | 2 | 0 | 1 | 4 |
 | interpreters / cpu | 18 | 17 | 0 | 0 | 0 | 1 |
 | interpreters / memory | 18 | 13 | 0 | 0 | 0 | 5 |
@@ -125,25 +125,25 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | rtt / p99 (fast) | 8 | 1 | 1 | 0 | 0 | 6 |
 | rtt / process | 1 | 0 | 0 | 0 | 0 | 1 |
 | rtt / process (fast) | 1 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | 327 | 136 | 11 | 5 | 13 | 162 |
+| **Total** | 327 | 135 | 12 | 5 | 13 | 162 |
 
 ## Each Fledge column against other languages
 
 | Column | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
-| fledge | 550 | 263 | 33 | 41 | 34 | 179 |
-| fledge --release | 285 | 145 | 23 | 29 | 46 | 42 |
+| fledge | 550 | 263 | 33 | 39 | 34 | 181 |
+| fledge --release | 285 | 145 | 23 | 28 | 46 | 43 |
 | fledge --release no-asm | 20 | 1 | 5 | 1 | 6 | 7 |
 | fledge --release, 1 thread | 7 | 5 | 0 | 0 | 0 | 2 |
 | fledge after | 6 | 1 | 0 | 0 | 2 | 3 |
 | fledge before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge build | 6 | 6 | 0 | 0 | 0 | 0 |
-| fledge fast | 207 | 49 | 3 | 6 | 10 | 139 |
+| fledge fast | 207 | 48 | 4 | 6 | 12 | 137 |
 | fledge fast, hand-written | 3 | 0 | 0 | 0 | 0 | 3 |
 | fledge interp | 330 | 141 | 8 | 0 | 3 | 178 |
 | fledge jit | 16 | 5 | 1 | 0 | 0 | 10 |
 | fledge json | 2 | 1 | 0 | 0 | 1 | 0 |
-| fledge release | 265 | 105 | 21 | 9 | 45 | 85 |
+| fledge release | 265 | 107 | 22 | 9 | 45 | 82 |
 | fledge release after | 6 | 2 | 1 | 1 | 0 | 2 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge release, 1 thread | 10 | 4 | 0 | 0 | 0 | 6 |
@@ -242,7 +242,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.067x | lines | bench/modules/README.md:2506 collections: Size of the source: lines / tokens | sorted_map | 32 | fledge | 30 | c++ | 8.4 |
 | 1.019x (tie) | lines | bench/shaders/README.md:107 shaders: source, lines | pbr | 53 | fledge | 52 | glsl, hlsl | 6.4 |
 
-## Memory below first place (129 rows)
+## Memory below first place (130 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -260,7 +260,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 5.923x | MB | bench/public/clbg/README.md:132 Benchmarks Game, compiled: peak memory, MB | regexredux fasta 5000000 | 995 | Fledge release | 168 | C | 8-17 |
 | 4.690x | MB | bench/public/clbg/README.md:130 Benchmarks Game, compiled: peak memory, MB | revcomp fasta 100000000 | 2420 | Fledge release | 516 | C | 8-17 |
 | 4.643x | MB | bench/modules/README.md:841 math: peak memory, interpreters | explog | 6.5 | fledge interp | 1.4 | lua | 7.6 |
-| 4.500x | MB | bench/modules/README.md:1600 terminal, interpreters: peak memory, MB | progress | 7.2 | fledge interp | 1.6 | luajit | 24.8 |
 | 4.490x | MB | bench/public/awfy/README.md:227 Are We Fast Yet, interpreters: peak memory, MB | NBody 1 x 250000 | 6.73438 | Fledge interp | 1.5 | Lua | 6-50 |
 | 4.442x | MB | bench/public/awfy/README.md:226 Are We Fast Yet, interpreters: peak memory, MB | Mandelbrot 1 x 500 | 6.59375 | Fledge interp | 1.48438 | Lua | 6-50 |
 | 4.400x | MB | bench/README.md:288 Peak memory, Apple M3 Ultra | words | 110 | Fledge release | 25 | C | 14-31 |
@@ -270,7 +269,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 4.333x | MB | bench/modules/README.md:906 random: peak memory, interpreters | floats | 6.5 | fledge interp | 1.5 | lua | 8.6 |
 | 4.258x | MB | bench/threads/README.md:45 Peak memory, MB | ptree | 89 | fledge --release | 20.9 | rust rayon | 13.8 |
 | 4.246x | MB | bench/parallel/README.md:241 compiled: peak memory at 28 threads, MB | ptree | 87.9 | Fledge release | 20.7 | Rust | 7-50 |
-| 4.235x | MB | bench/modules/README.md:1599 terminal, interpreters: peak memory, MB | style | 7.2 | fledge interp | 1.7 | luajit | 24.8 |
 | 3.824x | MB | bench/modules/README.md:99 c, interpreters: peak memory, MB | add | 6.5 | fledge interp | 1.7 | luajit | 11.3 |
 | 3.824x | MB | bench/modules/README.md:100 c, interpreters: peak memory, MB | text | 6.5 | fledge interp | 1.7 | luajit | 11.3 |
 | 3.726x | MB | bench/modules/README.md:2564 points: peak memory, interpreters | 100k points x 10 | 23.1 | fledge run | 6.2 | luajit | 14.3 |
@@ -291,6 +289,8 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 3.000x | MB | bench/embed/README.md:59 Peak memory of the host process | 10k entities × 100 ticks through host functions | 4.8 | Fledge interp | 1.6 | Lua 5.5 | ? |
 | 2.964x | MB | bench/README.md:698 Peak memory, run from source | hello world | 4.12 | Fledge interp | 1.39 | LuaJIT | 8-11 |
 | 2.941x | MB | bench/public/plb2/README.md:135 plb2, interpreters: peak memory, MB | nqueen 15 | 5 | Fledge interp | 1.7 | LuaJIT | 6-90 |
+| 2.933x | MB | bench/modules/README.md:1599 terminal, interpreters: peak memory, MB | style | 4.4 | fledge interp | 1.5 | lua | 8.8 |
+| 2.933x | MB | bench/modules/README.md:1600 terminal, interpreters: peak memory, MB | progress | 4.4 | fledge interp | 1.5 | lua | 8.8 |
 | 2.889x | MB | bench/embed/README.md:62 Peak memory of the host process | 64×64 diffusion field × 200 ticks | 5.2 | Fledge interp | 1.8 | Lua 5.5 | ? |
 | 2.875x | MB | bench/embed/README.md:63 Peak memory of the host process | start and load the script | 4.6 | Fledge interp | 1.6 | Lua 5.5, LuaJIT | ? |
 | 2.875x | MB | bench/public/clbg/README.md:125 Benchmarks Game, compiled: peak memory, MB | spectralnorm 5500 | 4.6 | Fledge release | 1.6 | C++ | 8-17 |
@@ -323,11 +323,11 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.569x | MB | bench/public/hanabi/README.md:101 hanabi1224 Programming-Language-Benchmarks, compiled: peak memory, MB | merkletrees 17 | 50.2 | Fledge release | 32 | Rust | 13-89 |
 | 1.483x | MB | bench/public/awfy/README.md:221 Are We Fast Yet, interpreters: peak memory, MB | Json 1 x 100 | 8.9 | Fledge interp | 6 | LuaJIT | 6-50 |
 | 1.413x | MB | bench/public/awfy/README.md:186 Are We Fast Yet, compiled: peak memory, MB | Sieve 10 x 3000 | 1.76562 | Fledge release | 1.25 | C++ | 6-50 |
+| 1.411x | MB | bench/parallel/README.md:477 scripting: peak memory at 28 threads, MB | wcount | 645 | Fledge run | 457.1 | Python | 9-38 |
 | 1.407x | MB | bench/public/kostya/README.md:92 kostya/benchmarks, compiled: peak memory, MB | primes 5M, prefix 32338 | 99.9844 | Fledge release | 71.0469 | C++ | 13-57 |
 | 1.385x | MB | bench/parallel/README.md:475 scripting: peak memory at 28 threads, MB | ptree | 34.2 | Fledge run | 24.7 | Python | 9-38 |
 | 1.353x | MB | bench/public/awfy/README.md:219 Are We Fast Yet, interpreters: peak memory, MB | DeltaBlue 1 x 12000 | 37.2 | Fledge interp | 27.5 | Ruby | 6-50 |
 | 1.222x | MB | bench/modules/README.md:2494 collections: peak memory, interpreters | set | 19.3 | fledge interp | 15.8 | luajit | 8.4 |
-| 1.217x | MB | bench/parallel/README.md:477 scripting: peak memory at 28 threads, MB | wcount | 556.3 | Fledge run | 457.1 | Python | 9-38 |
 | 1.203x | MB | bench/public/techempower/README.md:69 Results: server memory | memory after the tests, MB (largest server) | 54.5 | Fledge release | 45.3 | axum (Rust) | 7.7-9.3 |
 | 1.189x | MB | bench/public/plb2/README.md:113 plb2, compiled: peak memory, MB | sudoku 200 x 20 | 1.375 | Fledge release | 1.15625 | C | 6-58 |
 | 1.156x | MB | bench/modules/README.md:1974 postgres: Compiled: peak memory, MB | lookup | 4.88 | fledge --release | 4.22 | rust | 10 |
@@ -335,7 +335,8 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.133x | MB | bench/public/kostya/README.md:91 kostya/benchmarks, compiled: peak memory, MB | brainfuck mandel.b | 1.7 | Fledge release | 1.5 | C | 13-57 |
 | 1.118x | MB | bench/public/kostya/README.md:90 kostya/benchmarks, compiled: peak memory, MB | brainfuck bench.b | 1.32812 | Fledge release | 1.1875 | C | 13-57 |
 | 1.107x | MB | bench/jobs/README.md:41 Peak memory, MB | ecs | 16.6 | fledge --release | 15 | c++ threads | 20.9 |
-| 1.083x | MB | bench/modules/README.md:1560 terminal: peak memory, MB | style | 1.3 | fledge --release | 1.2 | c | 26.0 |
+| 1.091x | MB | bench/modules/README.md:1560 terminal: peak memory, MB | style | 1.2 | fledge --release | 1.1 | c | 9.5 |
+| 1.091x | MB | bench/modules/README.md:1561 terminal: peak memory, MB | progress | 1.2 | fledge --release | 1.1 | c | 9.5 |
 | 1.083x | MB | bench/public/plb2/README.md:111 plb2, compiled: peak memory, MB | nqueen 15 | 1.3 | Fledge release | 1.2 | C | 6-58 |
 | 1.077x | MB | bench/modules/README.md:2450 collections: peak memory, compiled | heap | 5.6 | fledge --release | 5.2 | rust | 8.4 |
 | 1.073x | MB | bench/modules/README.md:2105 json: peak memory, interpreters | parse | 66.2 | fledge interp | 61.7 | bun | 12.6 |
@@ -433,7 +434,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.006x (tie) | KB | bench/README.md:412 Program size against C#, Java, Kotlin, Go, Swift, Zig | collatz, 5M | 32.9 | Fledge release | 32.7 | C | 14-31 |
 | 1.006x (tie) | KB | bench/README.md:483 Fledge vs Zero 0.3.4: program size | collatz, 5M | 33.6 | Fledge release | 33.4 | C | 11-20 |
 
-## Run time below first place (114 rows)
+## Run time below first place (111 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -466,19 +467,17 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.646x | s | bench/generics/README.md:22 Run time of generic code, seconds | binary search, `T: ord`, 2M calls on [long] and [f64] | 0.209 | Fledge release | 0.127 | C++ | 9-13 |
 | 1.630x | ns | bench/modules/README.md:90 c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up) | text | 8.8 | fledge run | 5.4 | luajit | 11.3 |
 | 1.566x | s | bench/modules/README.md:2095 json: run time, interpreters | read | 0.0573 | fledge run | 0.0366 | bun | 12.6 |
-| 1.553x | s | bench/parallel/README.md:207 compiled: run time at 1 thread, s | wcount 50_000_000 | 3.96 | Fledge release | 2.55 | C | 7-50 |
-| 1.553x | s | bench/parallel/README.md:347 Compiled languages: wcount 50_000_000 | 1 thread | 3.96 | Fledge release | 2.55 | C | 16.0–16.2 |
 | 1.551x | s | bench/README.md:268 Run time, Apple M3 Ultra | collatz, 5M | 0.659 | Fledge release | 0.425 | ASM ARM opt | 14-31 |
 | 1.542x | s | bench/modules/README.md:2096 json: run time, interpreters | write | 0.0694 | fledge run | 0.045 | bun | 12.6 |
 | 1.501x | ms | bench/embed/README.md:33 Embedded interpreters: game-script work | 1M string events (dispatch on the name, some text building) | 150.7 | Fledge interp | 100.4 | Lua 5.5 | ? |
 | 1.500x | s | bench/modules/README.md:733 llm (interpreters): run time | stream, 200,000 pieces | 0.09 | fledge run | 0.06 | bun | 10 |
 | 1.448x | s | bench/modules/README.md:2281 process: run time, interpreters | spawn | 2.49 | fledge interp | 1.72 | bun | 13.3 |
+| 1.430x | s | bench/parallel/README.md:348 Compiled languages: wcount 50_000_000 | 4 threads | 1.63 | Fledge release | 1.14 | C, Zig | 16.0–16.2 |
 | 1.421x | s | bench/README.md:265 Run time, Apple M3 Ultra | sieve, 50M | 0.152 | Fledge release | 0.107 | ASM ARM opt | 14-31 |
 | 1.407x | s | bench/public/clbg/README.md:105 Benchmarks Game, compiled: run time, seconds | nbody 50000000 | 1.9 | Fledge release | 1.35 | Rust | 8-17 |
 | 1.396x | s | bench/parallel/README.md:554 Scripting languages: ptree 16 | 4 threads | 0.0416 | Fledge run | 0.0298 | Bun | 38.5–36.2 |
 | 1.380x | s | bench/modules/README.md:171 regex: run time, compiled | captures | 0.0472 | fledge --release | 0.0342 | c | 6.9 |
 | 1.339x | s | bench/modules/README.md:831 math: run time, interpreters | explog | 0.0932 | fledge run | 0.0696 | luajit | 7.6 |
-| 1.307x | s | bench/parallel/README.md:348 Compiled languages: wcount 50_000_000 | 4 threads | 1.49 | Fledge release | 1.14 | C, Zig | 16.0–16.2 |
 | 1.306x | s | bench/modules/README.md:1628 crypto: Compiled: run time, seconds | sign | 1.62 | fledge --release | 1.24 | rust | 9 |
 | 1.301x | s | bench/public/awfy/README.md:166 Are We Fast Yet, compiled: run time, seconds | Towers 10 x 600 | 0.128 | Fledge release | 0.0984 | C++ | 6-50 |
 | 1.254x | s | bench/modules/README.md:832 math: run time, interpreters | trig | 0.117 | fledge run | 0.0933 | luajit | 7.6 |
@@ -490,6 +489,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.168x | s | bench/README.md:379 Run time against C#, Java, Kotlin, Go, Swift, Zig | text | 0.105 | Fledge release | 0.0899 | Zig fast | 14-31 |
 | 1.162x | s | bench/modules/README.md:2159 config: run time, interpreters | toml | 0.0509 | fledge run | 0.0438 | bun | 6.7 |
 | 1.148x | s | bench/public/kostya/README.md:80 kostya/benchmarks, compiled: run time, seconds | brainfuck mandel.b | 9.8 | Fledge release | 8.54 | C# | 13-57 |
+| 1.143x | s | bench/modules/README.md:1589 terminal, interpreters: run time, seconds | style, 1M | 0.144 | fledge run | 0.126 | bun | 8.8 |
 | 1.124x | s | bench/public/awfy/README.md:158 Are We Fast Yet, compiled: run time, seconds | Bounce 10 x 1500 | 0.0994 | Fledge release | 0.0884 | C++ | 6-50 |
 | 1.115x | s | bench/parallel/README.md:378 Compiled languages: mandelbrot 16000 | 16 threads | 0.174 | Fledge release | 0.156 | Rust | 16.2–14.4 |
 | 1.115x | s | bench/modules/README.md:2341 log: run time, interpreters | jsonl | 0.389 | fledge run | 0.349 | bun | 14.0 |
@@ -498,11 +498,9 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.094x | s | bench/modules/README.md:207 regex: run time, interpreters | captures | 0.0581 | fledge run | 0.0531 | bun | 6.9 |
 | 1.086x | s | bench/modules/README.md:2436 collections: run time, compiled | heap | 0.126 | fledge --release | 0.116 | Swift | 8.4 |
 | 1.079x | s | bench/parallel/README.md:376 Compiled languages: mandelbrot 16000 | 4 threads | 0.628 | Fledge release | 0.582 | Rust | 16.2–14.4 |
-| 1.078x | s | bench/parallel/README.md:349 Compiled languages: wcount 50_000_000 | 8 threads | 1.04 | Fledge release | 0.965 | Zig | 16.0–16.2 |
 | 1.074x | s | bench/README.md:566 Threads | mandelbrot | 0.13 | Fledge release | 0.121 | Rust | ? |
 | 1.074x | s | bench/parallel/README.md:191 compiled: run time at 28 threads, s | mandelbrot 16000 | 0.13 | Fledge release | 0.121 | Rust | 7-50 |
 | 1.074x | s | bench/parallel/README.md:379 Compiled languages: mandelbrot 16000 | 28 threads | 0.13 | Fledge release | 0.121 | Rust | 16.2–14.4 |
-| 1.074x | s | bench/modules/README.md:1589 terminal, interpreters: run time, seconds | style, 1M | 0.175 | fledge run | 0.163 | bun | 24.8 |
 | 1.073x | s | bench/modules/README.md:295 csv: run time, interpreters | write | 0.263 | fledge run | 0.245 | php | 6.0 |
 | 1.067x | s | bench/parallel/README.md:377 Compiled languages: mandelbrot 16000 | 8 threads | 0.317 | Fledge release | 0.297 | Rust | 16.2–14.4 |
 | 1.065x | s | bench/public/awfy/README.md:159 Are We Fast Yet, compiled: run time, seconds | List 10 x 1500 | 0.179 | Fledge release | 0.168 | C++ | 6-50 |
@@ -907,5 +905,5 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
   SPIR-V's 0.332.** Fledge's MSL of `reduce` is the hand-written one in structure but not in its order of barriers
   and loads; `mandel` is 3.3%, just over the tie line, and the other routes of the same MSL (0.342-0.344) tie. Not
   looked into further before 1.0.
-- **terminal style, memory (1.3 MB against C's 1.2).** The difference is a few 16 KB pages, and an empty program
+- **terminal style and progress, memory (1.2 MB against C's 1.1, 24 Dec).** The difference is a few 16 KB pages, and an empty program
   (`print(1)`) shows it too: the runtime's own pages, not the work of the module.

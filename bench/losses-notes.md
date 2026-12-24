@@ -276,5 +276,5 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
   SPIR-V's 0.332.** Fledge's MSL of `reduce` is the hand-written one in structure but not in its order of barriers
   and loads; `mandel` is 3.3%, just over the tie line, and the other routes of the same MSL (0.342-0.344) tie. Not
   looked into further before 1.0.
-- **terminal style, memory (1.3 MB against C's 1.2).** The difference is a few 16 KB pages, and an empty program
+- **terminal style and progress, memory (1.2 MB against C's 1.1, 24 Dec).** The difference is a few 16 KB pages, and an empty program
   (`print(1)`) shows it too: the runtime's own pages, not the work of the module.

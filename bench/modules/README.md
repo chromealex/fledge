@@ -1538,27 +1538,27 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 `progress`: 1M progress bars of 40 cells. C uses snprintf, Rust the colored and strip-ansi-escapes crates; the
 interpreters put ANSI codes in strings and strip them with a regex (Lua a pattern).
 
-Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.15, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-22 at revision `ba446259`, load 26 (other benchmarks); median of 5 runs (`bench.py 5`); the size of the program from bench/sizes.py.
+Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.15, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-24 at revision `b5d280b6`, load 9.5 (macOS services; a quiet night); median of 5 runs (`bench.py 5`); the size of the program from bench/sizes.py.
 
 ### terminal: run time, seconds
 
-<!-- chart: terminal-run-time unit=" s" title="terminal: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 26.0" -->
+<!-- chart: terminal-run-time unit=" s" title="terminal: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 9.5" -->
 ![terminal: run time, seconds](../charts/terminal-run-time.svg)
 
 | | fledge --release | fledge | c | rust colored |
 |---|---:|---:|---:|---:|
-| style, 1M | 🟢 **0.0966** | 0.13 | 0.12 | 🔴 1.4 |
-| progress, 1M | 0.0299 | 🟢 **0.0268** | 0.0941 | 🔴 0.184 |
+| style, 1M | 🟢 **0.0845** | 0.111 | 0.104 | 🔴 1.18 |
+| progress, 1M | 🟢 **0.0209** | 0.0231 | 0.0808 | 🔴 0.217 |
 
 ### terminal: peak memory, MB
 
-<!-- chart: terminal-memory unit=" MB" title="terminal: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 26.0" -->
+<!-- chart: terminal-memory unit=" MB" title="terminal: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 9.5" -->
 ![terminal: peak memory, MB](../charts/terminal-memory.svg)
 
 | | fledge --release | fledge | c | rust colored |
 |---|---:|---:|---:|---:|
-| style | 1.3 | 🟢 **1.2** | 🟢 **1.2** | 🔴 3.1 |
-| progress | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 🔴 2.0 |
+| style | 1.2 | 1.2 | 🟢 **1.1** | 🔴 1.5 |
+| progress | 1.2 | 1.2 | 🟢 **1.1** | 🔴 1.4 |
 
 ### terminal: size of the program, KB
 
@@ -1581,23 +1581,23 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 ### terminal, interpreters: run time, seconds
 
-<!-- chart: terminal-interp-run-time unit=" s" title="terminal, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 24.8" -->
+<!-- chart: terminal-interp-run-time unit=" s" title="terminal, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 8.8" -->
 ![terminal, interpreters: run time, seconds](../charts/terminal-interp-run-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| style, 1M | 0.517 | 0.175 | 0.841 | 0.271 | 0.269 | 🟢 **0.163** | 0.912 | 0.753 | 🔴 1.85 |
-| progress, 1M | 0.0739 | 🟢 **0.0316** | 0.536 | 0.186 | 0.124 | 0.104 | 0.546 | 0.0364 | 🔴 0.692 |
+| style, 1M | 0.449 | 0.144 | 0.755 | 0.231 | 0.185 | 🟢 **0.126** | 0.769 | 0.617 | 🔴 1.55 |
+| progress, 1M | 0.0692 | 🟢 **0.0277** | 0.49 | 0.17 | 0.115 | 0.0872 | 0.502 | 0.0339 | 🔴 0.624 |
 
 ### terminal, interpreters: peak memory, MB
 
-<!-- chart: terminal-interp-memory unit=" MB" title="terminal, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 24.8" -->
+<!-- chart: terminal-interp-memory unit=" MB" title="terminal, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 8.8" -->
 ![terminal, interpreters: peak memory, MB](../charts/terminal-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| style | 7.2 | 13.2 | 13.4 | 23.0 | 🔴 57.3 | 52.8 | 2.3 | 🟢 **1.7** | 16.4 |
-| progress | 7.2 | 13.6 | 11.9 | 22.9 | 40.8 | 🔴 49.6 | 2.3 | 🟢 **1.6** | 15.4 |
+| style | 4.4 | 7.5 | 11.7 | 22.1 | 🔴 54.7 | 52.5 | 🟢 **1.5** | 1.7 | 14.1 |
+| progress | 4.4 | 7.5 | 11.7 | 22.0 | 39.6 | 🔴 49.4 | 🟢 **1.5** | 1.6 | 13.9 |
 
 ### terminal, interpreters: size of the source
 
