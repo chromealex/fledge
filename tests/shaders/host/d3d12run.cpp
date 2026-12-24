@@ -2,7 +2,12 @@
 //
 //   d3d12run compute CS.dxil GX GY GZ  RES...                dispatch GX*GY*GZ workgroups
 //   d3d12run mesh MS.dxil PS.dxil W H OUT GX GY GZ  RES...   draw into a W x H rgba32float target, write OUT
+//   d3d12run render VS.dxil PS.dxil W H OUT N  RES...        the same with N instances of 3 vertices (no vertex buffer)
 //   RES: cbv@N:PATH | srv@N:PATH (a raw buffer) | uav@N:PATH (written back to PATH.out)
+//        tabletex@N:W:H:L:PATH (register tN of space1, where the tables of textures are): rgba32float, L mip levels
+//                              one after the other, each half the size
+//        smp@N:linear|nearest[:repeat]  the sampler of binding N: naga's HLSL takes it from a heap of samplers
+//                              (s0 of space0) at the place nagaGroup0SamplerIndexArray (t0 of space255) gives
 //        accel@N:PATH (register tN): one instance, identity, mask 0xff, id 0, of the opaque triangles of PATH
 //                                    (9 floats per triangle), as metalrun.m has it
 // Exit code 77 and a line SKIP when WARP lacks what the run needs (f16, ray queries, mesh shaders).
@@ -13,6 +18,7 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -87,8 +93,8 @@ struct Bound {
 
 int main(int argc, char **argv) {
     if (argc < 6) { fprintf(stderr, "usage: see d3d12run.cpp\n"); return 2; }
-    bool mesh = !strcmp(argv[1], "mesh");
-    if (mesh && argc < 10) { fprintf(stderr, "usage: see d3d12run.cpp\n"); return 2; }
+    bool mesh = !strcmp(argv[1], "mesh"), render = !strcmp(argv[1], "render");
+    if ((mesh && argc < 10) || (render && argc < 8)) { fprintf(stderr, "usage: see d3d12run.cpp\n"); return 2; }
     ComPtr<IDXGIFactory4> fac;
     ComPtr<IDXGIAdapter> warp;
     ok(CreateDXGIFactory1(IID_PPV_ARGS(&fac)), "CreateDXGIFactory1");
@@ -124,10 +130,24 @@ int main(int argc, char **argv) {
     std::vector<Bound> outs;
     std::vector<D3D12_ROOT_PARAMETER> params;
     std::vector<D3D12_GPU_VIRTUAL_ADDRESS> at;
-    for (int i = mesh ? 10 : 6; i < argc; i++) {
+    // tables of textures (one SRV range of space1) and samplers (naga's heap): descriptor tables
+    struct Tex { unsigned reg, w, h, levels; std::string path; };
+    struct Smp { unsigned at; std::string how; };
+    std::vector<Tex> texs;
+    std::vector<Smp> smps;
+    for (int i = mesh ? 10 : render ? 8 : 6; i < argc; i++) {
         char kind[16], path[4096];
         unsigned reg;
         if (sscanf(argv[i], "%15[a-z]@%u:%4095[^\n]", kind, &reg, path) != 3) { fprintf(stderr, "d3d12run: bad %s\n", argv[i]); return 2; }
+        if (!strcmp(kind, "smp")) { smps.push_back({reg, path}); continue; }
+        if (!strcmp(kind, "tabletex")) {
+            Tex t = {reg};
+            char file[4096];
+            if (sscanf(path, "%u:%u:%u:%4095[^\n]", &t.w, &t.h, &t.levels, file) != 4) { fprintf(stderr, "d3d12run: bad %s\n", argv[i]); return 2; }
+            t.path = file;
+            texs.push_back(t);
+            continue;
+        }
         std::vector<char> d = readAll(path);
         D3D12_ROOT_PARAMETER p = {};
         p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -185,6 +205,118 @@ int main(int argc, char **argv) {
         }
         params.push_back(p);
     }
+    ComPtr<ID3D12DescriptorHeap> srvHeap, smpHeap;
+    std::vector<ID3D12DescriptorHeap *> heaps;
+    std::vector<std::pair<UINT, D3D12_GPU_DESCRIPTOR_HANDLE>> tables; // root parameter, its descriptors
+    D3D12_DESCRIPTOR_RANGE ranges[3] = {};
+    if (!texs.empty()) {
+        UINT n = 0;
+        for (Tex &t : texs) n = std::max(n, t.reg + 1);
+        D3D12_DESCRIPTOR_HEAP_DESC hd = {D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, n, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
+        ok(dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&srvHeap)), "CreateDescriptorHeap (textures)");
+        UINT step = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        for (Tex &t : texs) {
+            D3D12_HEAP_PROPERTIES hp = {};
+            hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+            D3D12_RESOURCE_DESC td = {};
+            td.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            td.Width = t.w;
+            td.Height = t.h;
+            td.DepthOrArraySize = 1;
+            td.MipLevels = (UINT16)t.levels;
+            td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+            td.SampleDesc.Count = 1;
+            Res r;
+            ok(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&r)), "a texture");
+            std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> fp(t.levels);
+            UINT64 total = 0;
+            dev->GetCopyableFootprints(&td, 0, t.levels, 0, fp.data(), nullptr, nullptr, &total);
+            std::vector<char> d = readAll(t.path), up((size_t)total);
+            size_t from = 0;
+            for (UINT l = 0; l < t.levels; l++) {
+                UINT w = std::max(1u, t.w >> l), h = std::max(1u, t.h >> l);
+                if (from + (size_t)w * h * 16 > d.size()) { fprintf(stderr, "d3d12run: %s is too short for %u levels\n", t.path.c_str(), t.levels); return 2; }
+                for (UINT y = 0; y < h; y++) memcpy(&up[fp[l].Offset + (size_t)y * fp[l].Footprint.RowPitch], &d[from + (size_t)y * w * 16], (size_t)w * 16);
+                from += (size_t)w * h * 16;
+            }
+            Res u = upload(up.data(), up.size());
+            for (UINT l = 0; l < t.levels; l++) {
+                D3D12_TEXTURE_COPY_LOCATION to = {}, src = {};
+                to.pResource = r.Get();
+                to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                to.SubresourceIndex = l;
+                src.pResource = u.Get();
+                src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                src.PlacedFootprint = fp[l];
+                cl->CopyTextureRegion(&to, 0, 0, 0, &src, nullptr);
+            }
+            D3D12_RESOURCE_BARRIER b = trans(r.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                                             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            cl->ResourceBarrier(1, &b);
+            D3D12_SHADER_RESOURCE_VIEW_DESC sv = {};
+            sv.Format = td.Format;
+            sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            sv.Texture2D.MipLevels = t.levels;
+            D3D12_CPU_DESCRIPTOR_HANDLE h = srvHeap->GetCPUDescriptorHandleForHeapStart();
+            h.ptr += (SIZE_T)t.reg * step;
+            dev->CreateShaderResourceView(r.Get(), &sv, h);
+            keep.push_back(r);
+            keep.push_back(u);
+        }
+        ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, n, 0, 1, 0};
+        D3D12_ROOT_PARAMETER p = {};
+        p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        p.DescriptorTable = {1, &ranges[0]};
+        tables.push_back({(UINT)params.size(), srvHeap->GetGPUDescriptorHandleForHeapStart()});
+        params.push_back(p);
+        at.push_back(0);
+        heaps.push_back(srvHeap.Get());
+    }
+    if (!smps.empty()) {
+        // naga declares 2048 samplers and 2048 comparison samplers (s0 of space1): both tables start at the same heap
+        D3D12_DESCRIPTOR_HEAP_DESC hd = {D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 2048, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
+        ok(dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&smpHeap)), "CreateDescriptorHeap (samplers)");
+        UINT step = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        std::vector<UINT> index;
+        for (Smp &m : smps) {
+            bool lin = m.how.rfind("linear", 0) == 0, repeat = m.how.find(":repeat") != std::string::npos;
+            D3D12_SAMPLER_DESC sd = {};
+            sd.Filter = lin ? D3D12_FILTER_MIN_MAG_MIP_LINEAR : D3D12_FILTER_MIN_MAG_MIP_POINT;
+            sd.AddressU = sd.AddressV = sd.AddressW = repeat ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            sd.MaxLOD = D3D12_FLOAT32_MAX;
+            sd.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+            D3D12_CPU_DESCRIPTOR_HANDLE h = smpHeap->GetCPUDescriptorHandleForHeapStart();
+            h.ptr += (SIZE_T)m.at * step;
+            dev->CreateSampler(&sd, h);
+            if (index.size() <= m.at) index.resize(m.at + 1);
+            index[m.at] = m.at;
+        }
+        for (UINT space = 0; space < 2; space++) {
+            ranges[1 + space] = {D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 2048, 0, space, 0};
+            D3D12_ROOT_PARAMETER p = {};
+            p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+            p.DescriptorTable = {1, &ranges[1 + space]};
+            tables.push_back({(UINT)params.size(), smpHeap->GetGPUDescriptorHandleForHeapStart()});
+            params.push_back(p);
+            at.push_back(0);
+        }
+        Res r = upload(index.data(), index.size() * 4);
+        keep.push_back(r);
+        D3D12_ROOT_PARAMETER p = {};
+        p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        p.Descriptor = {0, 255};
+        params.push_back(p);
+        at.push_back(r->GetGPUVirtualAddress());
+        heaps.push_back(smpHeap.Get());
+    }
+    auto table = [&](UINT k) {
+        for (auto &t : tables) if (t.first == k) return t.second;
+        return D3D12_GPU_DESCRIPTOR_HANDLE{0};
+    };
     D3D12_ROOT_SIGNATURE_DESC rd = {};
     rd.NumParameters = (UINT)params.size();
     rd.pParameters = params.data();
@@ -198,15 +330,17 @@ int main(int argc, char **argv) {
     Res target, back;
     ComPtr<ID3D12DescriptorHeap> heap;
     UINT W = 0, H = 0, pitch = 0;
-    if (!mesh) {
+    if (!mesh && !render) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
         pd.pRootSignature = root.Get();
         pd.CS = {code.data(), code.size()};
         ok(dev->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pso)), "CreateComputePipelineState");
         cl->SetPipelineState(pso.Get());
+        if (!heaps.empty()) cl->SetDescriptorHeaps((UINT)heaps.size(), heaps.data());
         cl->SetComputeRootSignature(root.Get());
         for (UINT k = 0; k < params.size(); k++) {
-            if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV) cl->SetComputeRootConstantBufferView(k, at[k]);
+            if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) cl->SetComputeRootDescriptorTable(k, table(k));
+            else if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV) cl->SetComputeRootConstantBufferView(k, at[k]);
             else if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_UAV) cl->SetComputeRootUnorderedAccessView(k, at[k]);
             else cl->SetComputeRootShaderResourceView(k, at[k]);
         }
@@ -238,8 +372,23 @@ int main(int argc, char **argv) {
         s.rt.v.NumRenderTargets = 1;
         s.rt.v.RTFormats[0] = DXGI_FORMAT_R32G32B32A32_FLOAT;
         s.sample.v.Count = 1;
-        D3D12_PIPELINE_STATE_STREAM_DESC sd = {sizeof s, &s};
-        ok(dev->CreatePipelineState(&sd, IID_PPV_ARGS(&pso)), "CreatePipelineState (mesh)");
+        if (render) {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC gd = {};
+            gd.pRootSignature = root.Get();
+            gd.VS = {code.data(), code.size()};
+            gd.PS = s.ps.v;
+            gd.BlendState = s.blend.v;
+            gd.SampleMask = ~0u;
+            gd.RasterizerState = s.raster.v;
+            gd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+            gd.NumRenderTargets = 1;
+            gd.RTVFormats[0] = DXGI_FORMAT_R32G32B32A32_FLOAT;
+            gd.SampleDesc.Count = 1;
+            ok(dev->CreateGraphicsPipelineState(&gd, IID_PPV_ARGS(&pso)), "CreateGraphicsPipelineState");
+        } else {
+            D3D12_PIPELINE_STATE_STREAM_DESC sd = {sizeof s, &s};
+            ok(dev->CreatePipelineState(&sd, IID_PPV_ARGS(&pso)), "CreatePipelineState (mesh)");
+        }
 
         D3D12_HEAP_PROPERTIES hp = {};
         hp.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -260,9 +409,11 @@ int main(int argc, char **argv) {
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = heap->GetCPUDescriptorHandleForHeapStart();
         dev->CreateRenderTargetView(target.Get(), nullptr, rtv);
         cl->SetPipelineState(pso.Get());
+        if (!heaps.empty()) cl->SetDescriptorHeaps((UINT)heaps.size(), heaps.data());
         cl->SetGraphicsRootSignature(root.Get());
         for (UINT k = 0; k < params.size(); k++) {
-            if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV) cl->SetGraphicsRootConstantBufferView(k, at[k]);
+            if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) cl->SetGraphicsRootDescriptorTable(k, table(k));
+            else if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV) cl->SetGraphicsRootConstantBufferView(k, at[k]);
             else if (params[k].ParameterType == D3D12_ROOT_PARAMETER_TYPE_UAV) cl->SetGraphicsRootUnorderedAccessView(k, at[k]);
             else cl->SetGraphicsRootShaderResourceView(k, at[k]);
         }
@@ -273,7 +424,12 @@ int main(int argc, char **argv) {
         cl->RSSetScissorRects(1, &sc);
         cl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
         cl->ClearRenderTargetView(rtv, zero, 0, nullptr);
-        cl->DispatchMesh(atoi(argv[7]), atoi(argv[8]), atoi(argv[9]));
+        if (render) {
+            cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            cl->DrawInstanced(3, atoi(argv[7]), 0, 0);
+        } else {
+            cl->DispatchMesh(atoi(argv[7]), atoi(argv[8]), atoi(argv[9]));
+        }
         D3D12_RESOURCE_BARRIER t = trans(target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
         cl->ResourceBarrier(1, &t);
         D3D12_TEXTURE_COPY_LOCATION to = {}, from = {};
@@ -302,7 +458,7 @@ int main(int argc, char **argv) {
         ok(b.back->Map(0, nullptr, &p), "Map");
         writeAll(b.path + ".out", p, b.size);
     }
-    if (mesh) {
+    if (mesh || render) {
         char *p;
         ok(back->Map(0, nullptr, (void **)&p), "Map");
         std::vector<char> t((size_t)W * H * 16);
