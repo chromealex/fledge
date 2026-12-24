@@ -80,7 +80,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 |---|---:|---:|---:|---:|---:|---:|
 | compilers / compile | 4 | 2 | 0 | 0 | 0 | 2 |
 | compilers / cpu | 17 | 10 | 1 | 0 | 0 | 6 |
-| compilers / gpu | 5 | 0 | 0 | 3 | 1 | 1 |
+| compilers / gpu | 5 | 0 | 0 | 0 | 3 | 2 |
 | compilers / gpu_compile | 5 | 0 | 0 | 0 | 0 | 5 |
 | compilers / memory | 17 | 2 | 1 | 1 | 3 | 10 |
 | compilers / tokens | 17 | 10 | 2 | 0 | 1 | 4 |
@@ -125,7 +125,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | rtt / p99 (fast) | 8 | 1 | 1 | 0 | 0 | 6 |
 | rtt / process | 1 | 0 | 0 | 0 | 0 | 1 |
 | rtt / process (fast) | 1 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | 327 | 136 | 11 | 8 | 11 | 161 |
+| **Total** | 327 | 136 | 11 | 5 | 13 | 162 |
 
 ## Each Fledge column against other languages
 
@@ -896,5 +896,13 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
 
 ### media modules: 22 December
 
+- **shaders, compile time (4.8-5.2 ms to MSL, 3.7-4.3 to SPIR-V, against naga's 3.8-4.0 for WGSL; 24 Dec, load
+  6).** Checking `pbr` takes 0.7 ms and writing its SPIR-V 0.4 ms; most of the rest is starting the `fledge` process,
+  which naga's smaller program does faster. A faster start goes to 1.1 (ROADMAP-1.0.md). At load 12 on 21 Dec Fledge
+  was ahead; naga gains more from a quiet machine.
+- **shaders, GPU time: `reduce` 0.156 ms against hand-written MSL's 0.146, `mandel` 0.343 against Slang through
+  SPIR-V's 0.332.** Fledge's MSL of `reduce` is the hand-written one in structure but not in its order of barriers
+  and loads; `mandel` is 3.3%, just over the tie line, and the other routes of the same MSL (0.342-0.344) tie. Not
+  looked into further before 1.0.
 - **terminal style, memory (1.3 MB against C's 1.2).** The difference is a few 16 KB pages, and an empty program
   (`print(1)`) shows it too: the runtime's own pages, not the work of the module.

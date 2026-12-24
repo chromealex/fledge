@@ -325,6 +325,10 @@ prototypes made by hand in generated C, 28 threads, M3 Ultra, 22 Dec: ptree 20 t
 
 DeltaBlue and Havlak use `T?` too and were not measured.
 
+1.1 also gets a faster start of `fledge shader` (decided 24 Dec). At load 6, 24 Dec, it took 4.8-5.2 ms to MSL and
+3.7-4.3 ms to SPIR-V, against naga's 3.8-4.0 ms for WGSL; checking `pbr` takes 0.7 ms of that and writing its SPIR-V
+0.4 ms, so the rest is starting the process (bench/shaders/README.md, bench/losses-notes.md).
+
 Breaking changes wait for 2.0.
 
 ## Packages of algorithms after 1.0
