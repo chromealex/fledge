@@ -2,9 +2,12 @@
 // simd in every system. Prints one JSON line every `every` frames: time of a frame and of each system, the memory
 // of the process and a digest of the world, which must not depend on the number of threads.
 //   fledge build --release main.fdg -o aiverse && ./aiverse [entities] [scripted] [frames] [every] [fps, 0: as fast as it goes]
+//   ./aiverse 1000000 10000 300 60 0 world.bin   saves the world after its frames; ./aiverse 0 0 300 60 0 - world.bin
+//   loads it and goes on from there (the digest is that of 600 frames in one go)
 //   fledge run --hot main.fdg 100000 10000 3600 60 60   (paced at 60 frames a second; edit scripts.fdg meanwhile:
 //   the next frame runs the new behaviours)
 use world
+use save
 use time
 
 fn arg(i: int, default: int) -> int {
@@ -19,6 +22,14 @@ fn us(ns: long) -> long {
 	return ns/1000
 }
 
+fn text_arg(i: int) -> str {
+	let a = args()
+	if len(a)>i&&a[i]!="-" {
+		return a[i]
+	}
+	return ""
+}
+
 fn main() {
 	let n = arg(0, 1000000)
 	let scripted = arg(1, 10000)
@@ -26,7 +37,17 @@ fn main() {
 	let every = arg(3, 60)
 	let fps = arg(4, 0)
 	let t0 = world.now_ns()
-	let w = world.make(n, scripted)
+	let save_to = text_arg(5)
+	let load_from = text_arg(6)
+	var w = world.make(0, 0)
+	if load_from=="" {
+		w = world.make(n, scripted)
+	} else if let l = save.load(load_from) {
+		w = l
+	} else e {
+		print($"{{\"error\":\"{e}\"}}")
+		return
+	}
 	let made = world.now_ns()-t0
 	let dt = 1.0/60.0
 	let t_think = [long(0)]
@@ -48,7 +69,8 @@ fn main() {
 	job(g, () => world.fight(frame, px, py, hp, cell, count, t_fight))
 	print($"{{\"start\":{{\"entities\":{w.n},\"scripted\":{w.scripted},\"make_us\":{us(made)},\"rss_mb\":{world.rss()/1048576}}}}}")
 	let times: [long] = array(every, long(0))
-	for f in 0..frames {
+	let first = w.frame[0]
+	for f in first..first+frames {
 		let a = world.now_ns()
 		run(g)
 		frame[0] = f+1
@@ -68,6 +90,14 @@ fn main() {
 			t_move[0] = 0
 			t_grid[0] = 0
 			t_fight[0] = 0
+		}
+	}
+	if save_to!="" {
+		let s0 = world.now_ns()
+		if let _ = save.save(w, save_to) {
+			print($"{{\"saved\":{{\"path\":\"{save_to}\",\"frame\":{frame[0]},\"us\":{us(world.now_ns()-s0)},\"digest\":{world.digest(w)}}}}}")
+		} else e {
+			print($"{{\"error\":\"{e}\"}}")
 		}
 	}
 	print($"{{\"end\":{{\"peak_rss_mb\":{world.peak_rss()/1048576}}}}}")

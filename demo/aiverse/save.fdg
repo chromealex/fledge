@@ -1,0 +1,88 @@
+// Saving and loading the world: the state that the next frame needs, as bytes (little-endian), so that a world loaded
+// in another process goes on as if it had never stopped (the same digest). cell and count are not saved: the grid
+// system makes them again before fight reads them.
+//   "FDGW", version (u32), entities, scripted, frame (i64 each), then for each group of 4: px, py, vx, vy (4 f64
+//   each) and hp (4 i32)
+use world
+use simd
+use encoding
+use fs
+
+const VERSION = 1
+const HEAD = 32
+const GROUP = 144 // bytes of a group: 16 f64 and 4 i32
+
+fn f64s(buf: [u8], at: int, v: simd.f64x4) -> int {
+	for k in 0..4 {
+		encoding.put_le(buf, at+k*8, encoding.f64_bits(v[k]), 8)
+	}
+	return at+32
+}
+
+fn save(w: world.World, path: str) -> ! {
+	let groups = len(w.px)
+	let buf: [u8] = array(HEAD+groups*GROUP, 0)
+	buf[0] = 70
+	buf[1] = 68
+	buf[2] = 71
+	buf[3] = 87
+	encoding.put_le(buf, 4, u64(long(VERSION)), 4)
+	encoding.put_le(buf, 8, u64(long(w.n)), 8)
+	encoding.put_le(buf, 16, u64(long(w.scripted)), 8)
+	encoding.put_le(buf, 24, u64(long(w.frame[0])), 8)
+	var at = HEAD
+	for c in 0..groups {
+		at = f64s(buf, at, w.px[c])
+		at = f64s(buf, at, w.py[c])
+		at = f64s(buf, at, w.vx[c])
+		at = f64s(buf, at, w.vy[c])
+		let h = w.hp[c]
+		for k in 0..4 {
+			encoding.put_le(buf, at+k*4, u64(long(h[k])&4294967295), 4)
+		}
+		at += 16
+	}
+	fs.write(path, str(buf))?
+}
+
+fn f64x4_at(data: str, at: int) -> simd.f64x4 {
+	let a = encoding.f64_from_bits(encoding.from_u64_le(data, at))
+	let b = encoding.f64_from_bits(encoding.from_u64_le(data, at+8))
+	let c = encoding.f64_from_bits(encoding.from_u64_le(data, at+16))
+	let d = encoding.f64_from_bits(encoding.from_u64_le(data, at+24))
+	return simd.f64x4(a, b, c, d)
+}
+
+fn load(path: str) -> world.World! {
+	let data = fs.read(path, 0, fs.info(path)?.size)?
+	if len(data)<HEAD||slice(data, 0, 4)!="FDGW" {
+		fail($"{path}: not a saved world")
+	}
+	if encoding.from_u32_le(data, 4)!=long(VERSION) {
+		fail($"{path}: a saved world of version {encoding.from_u32_le(data, 4)}, this demo reads {VERSION}")
+	}
+	let n = int(encoding.from_i64_le(data, 8))
+	let scripted = int(encoding.from_i64_le(data, 16))
+	let groups = n/4
+	if n<0||n%4!=0||len(data)!=HEAD+groups*GROUP {
+		fail($"{path}: {len(data)} bytes, not a world of {n} entities")
+	}
+	let w = world.make(0, scripted)
+	let px: [simd.f64x4] = array(groups, simd.f64x4(0.0))
+	let py: [simd.f64x4] = array(groups, simd.f64x4(0.0))
+	let vx: [simd.f64x4] = array(groups, simd.f64x4(0.0))
+	let vy: [simd.f64x4] = array(groups, simd.f64x4(0.0))
+	let hp: [simd.i32x4] = array(groups, simd.i32x4(0))
+	parallel for c in 0..groups {
+		let at = HEAD+c*GROUP
+		px[c] = f64x4_at(data, at)
+		py[c] = f64x4_at(data, at+32)
+		vx[c] = f64x4_at(data, at+64)
+		vy[c] = f64x4_at(data, at+96)
+		hp[c] = simd.i32x4(encoding.from_i32_le(data, at+128), encoding.from_i32_le(data, at+132), encoding.from_i32_le(data, at+136), encoding.from_i32_le(data, at+140))
+	}
+	return world.World {
+		n: n, scripted: scripted, frame: [int(encoding.from_i64_le(data, 24))],
+		px: px, py: py, vx: vx, vy: vy, hp: hp, cell: array(groups, simd.i32x4(0)), count: w.count,
+	}
+}

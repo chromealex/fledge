@@ -15,6 +15,7 @@ fledge run --hot main.fdg 100000 10000 3600 60 60   # paced at 60 frames a secon
 | `world.fdg` | the components and the systems |
 | `scripts.fdg` | the behaviours of the scripted entities, plain functions that hot reload replaces |
 | `main.fdg` | builds the job graph and runs the frames, then prints one JSON line every N frames |
+| `save.fdg` | saves the world to one binary file and loads it back, the decoding in `parallel for` |
 | `probe.c` | nanosecond clock, resident and peak resident memory of the process (`link`, `extern fn`) |
 
 - **Components.** Entities come in groups of 4, one lane each, as arrays of `simd.f64x4` (position, velocity) and
@@ -27,6 +28,10 @@ fledge run --hot main.fdg 100000 10000 3600 60 60   # paced at 60 frames a secon
   - `fight` takes damage from the enemies in the cell and brings dead entities back elsewhere.
 - **Determinism.** The same digest of the world on 1, 5 and 28 threads, in release builds and under `fledge run`.
 - **Hot reload.** A change of `scripts.fdg` is taken on the next frame, and the world stays.
+- **Save and load.** `./aiverse 100000 10000 300 60 0 world.bin` saves after 300 frames, and
+  `./aiverse 0 0 300 60 0 - world.bin` loads that and runs 300 more. The digest at frame 600 is the same as for 600
+  frames in one go. The file is a 32-byte header (`FDGW`, version, entities, scripted, frame) and 144 bytes for each
+  group of 4. A short or foreign file is an error, not a crash. 100,000 entities make 3.6 MB, saved in 1.8 ms.
 
 ## Measured, 23 December, M3 Ultra under load from other work
 
@@ -46,8 +51,8 @@ fledge run --hot main.fdg 100000 10000 3600 60 60   # paced at 60 frames a secon
 - **Memory growth, fixed in src/conc.rs on this branch:** memory grew by 0.75 MB a frame. A `parallel for` that stores
   a simd vector, a value struct, into an array from outside was taken to store memory there. So it kept the memory of
   its parts until the loop of frames ended. In compiled code a value struct is in place and holds none.
-- **Open:** a job that captures a struct, such as `job(g, () => move(w))` with `w: World`, is taken to store memory into
-  it. The runtime then keeps what all jobs of the graph make, until the loop of frames ends. That was another 40 KB a
+- **Fixed in branch claude/job-struct-keeps, waiting to land:** a job that captures a struct, such as
+  `job(g, () => move(w))` with `w: World`, was taken to store memory into it. The runtime then keeps what all jobs of the graph make, until the loop of frames ends. That was another 40 KB a
   frame. The systems therefore take the component arrays.
 - **Open:** a hot reload of this program lists the operators of `simd` as added functions each time. That is about 160
   of the 4,096 places of a run, and about 12 MB of memory a reload.
@@ -56,4 +61,4 @@ fledge run --hot main.fdg 100000 10000 3600 60 60   # paced at 60 frames a secon
 
 ## Next
 
-Saving and loading the world, then snapshots over a websocket, then a C++ host through embedding, then the debugger.
+Snapshots over a websocket, then a C++ host through embedding, then the debugger.
