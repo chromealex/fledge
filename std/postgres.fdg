@@ -121,6 +121,7 @@ fn _ready(db: Db, i: int) -> ! {
 	}
 	_allow(db.url)
 	if _can_wait() { c = _nb_connect(db.url) } else { c = PQconnectdb(db.url) }
+	if (_late(c)||_unnamed(c))&&_stopped() { fail(_CANCELLED) }
 	if _late(c) { fail("postgres: the server did not answer within connect_timeout") }
 	if _unnamed(c) { fail("postgres: the name of the server was not found within connect_timeout") }
 	if _is_null(c) { fail("postgres: out of memory") }

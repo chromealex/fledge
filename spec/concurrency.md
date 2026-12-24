@@ -272,7 +272,7 @@ fn main() {
   | `send(c, x)` | sends when c has room; else returns, and x is not sent |
   | calls of `http` and `postgres` | the error `cancelled` |
   | `wait(t)`, `lock` | wait as before, as there is no value to give |
-  | files, `process`, `sqlite`, C code, a host name that is looked up | not interrupted |
+  | files, `process`, `sqlite`, C code, a host name that `http` looks up | not interrupted |
 
 - `none` from `receive` means that c is closed and empty, or that the task is cancelled: `cancelled()` tells which.
 - Nothing is closed by a request. Streams and pools that the task opened are closed when it ends, those given to `keep`

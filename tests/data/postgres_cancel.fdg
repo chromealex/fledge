@@ -50,6 +50,19 @@ fn leaves(db: postgres.Db, ready: chan[int], k: int) -> str! {
 	return "done"
 }
 
+// the name of the server takes 2.5 s to look up here (FLEDGE_TEST_DNS_DELAY_MS, set by tests/data.sh)
+fn connects(ready: chan[int], url: str) -> str! {
+	send(ready, 1)
+	if let _ = postgres.open_pool(url, 1) { return "connected" } else e { return str(e) }
+}
+
+fn port_of(url: str) -> str {
+	for w in split(url, " ") {
+		if starts_with(w, "port=") { return slice(w, 5, len(w)) }
+	}
+	return "5432"
+}
+
 fn timed(t: task[str!]) -> str! {
 	time.sleep(150)
 	let start = time.monotonic()
@@ -75,6 +88,12 @@ fn main() {
 		time.sleep(100)
 	}
 	assert left==0
+	let named = $"host=localhost port={port_of(url)} user=fledge dbname=postgres"
+	let n = spawn connects(ready, named)
+	begun(ready)
+	let start = time.monotonic()
+	assert timed(n)?=="cancelled"
+	assert (time.monotonic()-start)/1000000<2000 // the lookup had not ended
 	let q = spawn numbers(ready, url)
 	begun(ready)
 	assert timed(q)?=="true cancelled"

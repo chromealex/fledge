@@ -909,7 +909,7 @@ static char *pa_join(char *a, const char *b) { // a + "," + b, a freed
     return t;
 }
 // PQconnectStart(info), with the names of the servers looked up first in a thread of its own; (void *)2 when that took
-// longer than connect_timeout
+// longer than connect_timeout or the task was cancelled
 static void *pa_start(const char *info) {
     char *err = NULL;
     pa_opt *all = pa.conninfo_parse(info, &err), *host = 0, *port = 0;
@@ -951,7 +951,8 @@ static void *pa_start(const char *info) {
             int64_t left = ms < 0 ? -1 : (end - tn_monotonic()) / 1000000;
             if (ms >= 0 && left <= 0) break;
             tn_sleeper *s = tn_sleeper_me();
-            if (!s) { // not in a coroutine after all: wait here
+            if (!s) { // a task, or not in a coroutine after all: wait here
+                if (tn_stopped()) break;
                 pg_unlock();
 #ifdef _WIN32
                 Sleep(1);
