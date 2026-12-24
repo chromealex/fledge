@@ -24,22 +24,16 @@ const NO: u32 = u32::MAX;
 
 pub fn ranges(p: &mut Prog) {
     let modes = Modes::new(&p.modes);
-    let mut found = vec![];
-    for (i, f) in p.funcs.iter().enumerate() {
+    let many = p.funcs.len() >= 64;
+    crate::modules::parallel(p.funcs.iter_mut().collect(), many, |f| {
         if f.body.is_empty() || f.ext.is_some() || !has_int_var(&f.body) {
-            continue;
+            return;
         }
         let reads = Walk::run(f, &modes);
         if !reads.is_empty() {
-            found.push((i, reads));
+            f.body.iter_mut().for_each(|s| fix_stmt(s, &reads, &modes));
         }
-    }
-    for (i, reads) in found {
-        let f = &mut p.funcs[i];
-        for s in &mut f.body {
-            fix_stmt(s, &reads, &modes);
-        }
-    }
+    });
 }
 
 /// A `var` of an int or long, and a loop: else the checker's ranges are all there is to know.

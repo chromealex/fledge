@@ -22,11 +22,13 @@ pub const DELAY: i64 = 1000;
 
 /// Sets `Struct::del` and `Prog::deleted`. After checking and before `values::decide`, which makes room for the mark.
 pub fn mark(p: &mut Prog) {
-    let mut found = vec![];
-    for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
+    // in the order of the functions, whatever thread looked at them: it gives the types their numbers
+    let found = crate::modules::parallel(p.funcs.iter().filter(|f| f.ext.is_none()).collect(), p.funcs.len() >= 64, |f| {
+        let mut found = vec![];
         block(&f.body, &mut found);
-    }
-    for t in found {
+        found
+    });
+    for t in found.into_iter().flatten() {
         let t = match &t {
             Ty::Enum(i, 0) => p.enums[*i].variants[0].tys[0].clone(), // T?
             _ => t,

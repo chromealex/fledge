@@ -334,6 +334,12 @@ DeltaBlue and Havlak use `T?` too and were not measured.
 3.7-4.3 ms to SPIR-V, against naga's 3.8-4.0 ms for WGSL; checking `pbr` takes 0.7 ms of that and writing its SPIR-V
 0.4 ms, so the rest is starting the process (bench/shaders/README.md, bench/losses-notes.md).
 
+1.1 also makes the check and the fast build of very large programs quicker again. A program of 1M lines (bench/scale)
+builds in 4.8 s, 2.8 s with the compiler of 18 December, on the same machine in the same minutes: the passes added since
+run on one thread. What is left for 1.1: the facts about memory (src/fast.rs with src/links.rs and src/own.rs), about
+0.5 s, and the checks of parallel code (src/check/conc.rs, src/check/shared.rs), about 0.4 s. Both share state between
+functions and repeat until nothing changes, so they need more than a thread for each function.
+
 Breaking changes wait for 2.0.
 
 1.1 also gets the helpers that the AI benchmark of 23 Dec missed (stage 19; SPEC.md shows how to write each meanwhile):
