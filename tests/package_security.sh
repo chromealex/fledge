@@ -357,8 +357,9 @@ s = S(("127.0.0.1", 0), H)
 open(sys.argv[3], "w").write(str(s.server_address[1])); s.serve_forever()
 E
     python3 -I "$dir/serve.py" "$dir/www" "$dir/posts" "$dir/port" > "$dir/serve.log" 2>&1 & server=$!
-    for _ in $(seq 100); do [ -s "$dir/port" ] && break; sleep 0.1; done
-    [ -s "$dir/port" ] || { echo "FAIL the web server of this test did not start in 10 s: $(tail -5 "$dir/serve.log")"; exit 1; }
+    # up to 60 s: under the load of a full run python alone took over 10 s to start (23 Dec, twice)
+    for _ in $(seq 600); do [ -s "$dir/port" ] && break; kill -0 $server 2> /dev/null || break; sleep 0.1; done
+    [ -s "$dir/port" ] || { echo "FAIL the web server of this test did not start in 60 s: $(tail -5 "$dir/serve.log")"; exit 1; }
     web="http://127.0.0.1:$(cat "$dir/port")"; export FLEDGE_INDEX="$web/"
     w() { printf '{"name":"w","versions":[%s]}' "$(ver 1.0.0 "$1" "sha256-$H0" "")" > "$dir/www/packages/w.json"; app a15; }
     w "\"dl\":\"$file/payload\""; no "a local dl from a host" FDG0027 "files of this machine" "$fledge" add w
