@@ -2049,6 +2049,7 @@ static void hc_end(h_call *c) {
 #define H_MAX_HEADS 100        // header lines
 #define H_OUT_MAX (1 << 20)    // answers waiting to be sent: above this, no more requests are read
 #define H_SWEEP_MS 1000
+#define H_SPARE 32             // empty buffers that one thread keeps
 #define H_LATE_MAX 256         // connections of one thread that got their last answer and still send (lingering)
 
 // A Fledge function value (spec/functions.md): a closure whose first word is the code, which takes the closure
@@ -2096,6 +2097,8 @@ struct h_worker {
     h_conn *conns;  // all open connections of this thread
     h_conn *late, *late_last; // the lingering ones, the oldest first
     int late_n;
+    h_buf spare[2][H_SPARE]; // empty buffers for h_conn.in [0] and .out [1] of any connection
+    int nspare[2];
     char date[64];  // Date header, made once a second
     time_t date_at;
     int64_t now;    // ms, once per turn of the loop
@@ -2206,8 +2209,21 @@ static void h_call_handler(void *u) {
     q->answer = H_CALL(q->handler, r);
 }
 
+// A connection has buffers only while something is in them: one that waits for its next request leaves them to the
+// others of its thread (1024 open connections kept 16 MB). Those over 32 KB stay with it, for the next large body.
+static void h_take(h_worker *w, h_buf *b, int out) {
+    if (!b->p && w->nspare[out]) *b = w->spare[out][--w->nspare[out]];
+}
+static void h_leave(h_worker *w, h_buf *b, int out) {
+    if (!b->p || b->n || (b->cap > 32768 && b->cap <= (1 << 20))) return;
+    if (b->cap <= 32768 && w->nspare[out] < H_SPARE) w->spare[out][w->nspare[out]++] = *b;
+    else free(b->p);
+    *b = (h_buf){0};
+}
+
 static void h_simple(h_conn *c, h_worker *w, int status, const char *msg, int close) {
     h_date(w);
+    h_take(w, &c->out, 1);
     h_printf(&c->out, "HTTP/1.1 %d %s\r\nDate: %s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %zu\r\n%s\r\n",
              status, h_reason(status), w->date, strlen(msg), close ? "Connection: close\r\n" : "");
     h_puts(&c->out, msg);
@@ -2279,6 +2295,7 @@ static void h_answer(h_conn *c, h_worker *w, h_req *q) {
     if (status < 100 || status > 999) status = 500;
     void *hm = h_get(r, RS_HEADERS), *body = h_get(r, RS_BODY), *k, *v;
     h_date(w);
+    h_take(w, &c->out, 1);
     h_printf(&c->out, "HTTP/1.1 %d %s\r\nDate: %s\r\n", status, h_reason(status), w->date);
     int has_type = 0;
     for (int64_t i = 0; tn_module_map_entry(hm, i, &k, &v); i++) {
@@ -2624,6 +2641,7 @@ static int h_serve_conn(h_worker *w, h_conn *c) {
     h_server *s = w->srv;
     int eof = 0;
     c->tls_write = 0;
+    h_take(w, &c->in, 0);
     while (!c->closing) {
         if (c->out.n - c->out_at > H_OUT_MAX) break; // answers pile up: read again once they are sent
         if (c->in.cap - c->in.n < 16384) {
@@ -2655,7 +2673,8 @@ static int h_serve_conn(h_worker *w, h_conn *c) {
     if (eof) h_eof(c, w);
     c->paused = c->out.n - c->out_at > H_OUT_MAX;
     if (!h_flush(w, c)) return 0;
-    if (c->in.n == 0 && c->in.cap > (1 << 20)) { free(c->in.p); c->in.p = 0; c->in.cap = 0; }
+    h_leave(w, &c->in, 0);
+    h_leave(w, &c->out, 1);
     return 1;
 }
 // Reads and drops until the client closes, or the time is up (h_sweep). A function of its own, never inlined: with its
@@ -2946,6 +2965,7 @@ static void *h_work(void *u) {
     }
     while (w->conns) h_close(w, w->conns);
     h_bury(w);
+    for (int o = 0; o < 2; o++) while (w->nspare[o]) free(w->spare[o][--w->nspare[o]].p);
     tn_loop_end();
 #ifdef _WIN32
     free(w->pf); free(w->who);

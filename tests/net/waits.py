@@ -106,6 +106,17 @@ for threads in (1, 4):
     check([answer(s) for s in all] == [(200, "/nap")] * 200, f"{threads}: naps")
     for s in all:
         s.close()
+    # connections that wait for their next request have no buffers
+    size = srv.rss()
+    all = [srv.ask("/a") for _ in range(400)]
+    check([answer(s) for s in all] == [(200, "/a")] * 400, f"{threads}: connections that stay open")
+    each = (srv.rss() - size) / 400
+    check(san or tls or each < 6, f"{threads}: {each:.0f} KB for each open connection")  # 16 with a buffer of its own
+    for s in all:
+        s.sendall(b"GET /b HTTP/1.1\r\nHost: x\r\n\r\n")
+    check([answer(s) for s in all] == [(200, "/b")] * 400, f"{threads}: the second request of open connections")
+    for s in all:
+        s.close()
     # 300 waits of 300 to 599 ms one after the other are over two minutes
     ms = [300 + i for i in range(300)]
     got, took = srv.many([f"/sleep?n={n}" for n in ms])
