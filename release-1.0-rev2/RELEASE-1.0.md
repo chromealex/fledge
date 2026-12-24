@@ -69,7 +69,7 @@ Repeat the comparisons on a quiet machine on the exact release commit.
       level, arrays in structs, depth output), except the five blocks that pass addresses in buffers or encode draws.
       1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original
       (62 drawn at random, 2 chosen for texture tables; HLSL with glslang only, one not at all: experiments/aiverse/README.md).
-      Texture tables are EXPERIMENTAL and not run on D3D12. The rest is ported when AIVERSE moves, after 1.0.
+      Texture tables are EXPERIMENTAL; on D3D12 they run on WARP in CI since 24 Dec. The rest is ported when AIVERSE moves, after 1.0.
 
 ## Added on 20 December
 

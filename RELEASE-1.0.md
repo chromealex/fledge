@@ -72,7 +72,7 @@
   Fledge, after 1.0.
   On 19 Dec 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original
   (62 drawn at random, 2 chosen for texture tables; HLSL with glslang only, one not at all: experiments/aiverse/README.md).
-  Texture tables are EXPERIMENTAL and not run on D3D12.
+  Texture tables are EXPERIMENTAL; on D3D12 they run on WARP in CI since 24 Dec (tests/shaders/dxc.sh: tables, tablefrag).
 
 ## Explicitly after 1.0
 
