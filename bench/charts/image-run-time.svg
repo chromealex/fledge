@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 508" width="700" height="508" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 586" width="700" height="586" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
 <style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
 <text class="t" x="0" y="18" font-size="15">image: run time, seconds</text>
 <text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
@@ -6,38 +6,43 @@
 <rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge</text>
 <rect x="350" y="50" width="12" height="12" rx="2" fill="#6c86c4"/><text x="368" y="60">c stb</text>
 <rect x="525" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="543" y="60">rust image</text>
-<line class="ax" x1="170.0" y1="64" x2="170.0" y2="466"/><text class="m" x="170.0" y="480" text-anchor="middle">0x</text>
-<line class="ax" x1="225.0" y1="64" x2="225.0" y2="466"/><text class="m" x="225.0" y="480" text-anchor="middle">1x</text>
-<line class="ax" x1="280.0" y1="64" x2="280.0" y2="466"/><text class="m" x="280.0" y="480" text-anchor="middle">2x</text>
-<line class="ax" x1="335.0" y1="64" x2="335.0" y2="466"/><text class="m" x="335.0" y="480" text-anchor="middle">3x</text>
-<line class="ax" x1="390.0" y1="64" x2="390.0" y2="466"/><text class="m" x="390.0" y="480" text-anchor="middle">4x</text>
-<line class="ax" x1="445.0" y1="64" x2="445.0" y2="466"/><text class="m" x="445.0" y="480" text-anchor="middle">5x</text>
-<line class="ax" x1="500.0" y1="64" x2="500.0" y2="466"/><text class="m" x="500.0" y="480" text-anchor="middle">6x</text>
-<line class="ax" x1="555.0" y1="64" x2="555.0" y2="466"/><text class="m" x="555.0" y="480" text-anchor="middle">7x</text>
-<line class="ax" x1="610.0" y1="64" x2="610.0" y2="466"/><text class="m" x="610.0" y="480" text-anchor="middle">8x</text>
+<line class="ax" x1="170.0" y1="64" x2="170.0" y2="544"/><text class="m" x="170.0" y="558" text-anchor="middle">0x</text>
+<line class="ax" x1="225.0" y1="64" x2="225.0" y2="544"/><text class="m" x="225.0" y="558" text-anchor="middle">1x</text>
+<line class="ax" x1="280.0" y1="64" x2="280.0" y2="544"/><text class="m" x="280.0" y="558" text-anchor="middle">2x</text>
+<line class="ax" x1="335.0" y1="64" x2="335.0" y2="544"/><text class="m" x="335.0" y="558" text-anchor="middle">3x</text>
+<line class="ax" x1="390.0" y1="64" x2="390.0" y2="544"/><text class="m" x="390.0" y="558" text-anchor="middle">4x</text>
+<line class="ax" x1="445.0" y1="64" x2="445.0" y2="544"/><text class="m" x="445.0" y="558" text-anchor="middle">5x</text>
+<line class="ax" x1="500.0" y1="64" x2="500.0" y2="544"/><text class="m" x="500.0" y="558" text-anchor="middle">6x</text>
+<line class="ax" x1="555.0" y1="64" x2="555.0" y2="544"/><text class="m" x="555.0" y="558" text-anchor="middle">7x</text>
+<line class="ax" x1="610.0" y1="64" x2="610.0" y2="544"/><text class="m" x="610.0" y="558" text-anchor="middle">8x</text>
 <text x="160" y="105.0" text-anchor="end" font-weight="600">png-read</text>
-<rect x="170" y="68" width="71.0" height="13" rx="2" fill="#f76707"/><text x="246.0" y="79">0.0974 s</text>
-<rect x="170" y="84" width="71.6" height="13" rx="2" fill="#f76707"/><text x="246.6" y="95">0.0983 s</text>
-<rect x="170" y="100" width="150.8" height="13" rx="2" fill="#6c86c4"/><text x="325.8" y="111">0.207 s</text>
-<rect x="170" y="116" width="55.0" height="13" rx="2" fill="#9c7b6b"/><text x="230.0" y="127" font-weight="600">0.0755 s</text>
+<rect x="170" y="68" width="55.8" height="13" rx="2" fill="#f76707"/><text x="230.8" y="79" font-weight="600">0.0601 s</text>
+<rect x="170" y="84" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="95" font-weight="600">0.0592 s</text>
+<rect x="170" y="100" width="202.5" height="13" rx="2" fill="#6c86c4"/><text x="377.5" y="111">0.218 s</text>
+<rect x="170" y="116" width="63.0" height="13" rx="2" fill="#9c7b6b"/><text x="238.0" y="127">0.0678 s</text>
 <text x="160" y="183.0" text-anchor="end" font-weight="600">jpeg-read</text>
-<rect x="170" y="146" width="56.4" height="13" rx="2" fill="#f76707"/><text x="231.4" y="157" font-weight="600">0.0472 s</text>
-<rect x="170" y="162" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="173" font-weight="600">0.046 s</text>
-<rect x="170" y="178" width="118.1" height="13" rx="2" fill="#6c86c4"/><text x="293.1" y="189">0.0988 s</text>
-<rect x="170" y="194" width="64.1" height="13" rx="2" fill="#9c7b6b"/><text x="239.1" y="205">0.0536 s</text>
+<rect x="170" y="146" width="57.1" height="13" rx="2" fill="#f76707"/><text x="232.1" y="157">0.0433 s</text>
+<rect x="170" y="162" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="173" font-weight="600">0.0417 s</text>
+<rect x="170" y="178" width="119.8" height="13" rx="2" fill="#6c86c4"/><text x="294.8" y="189">0.0908 s</text>
+<rect x="170" y="194" width="60.9" height="13" rx="2" fill="#9c7b6b"/><text x="235.9" y="205">0.0462 s</text>
 <text x="160" y="261.0" text-anchor="end" font-weight="600">resize</text>
-<rect x="170" y="224" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="235" font-weight="600">0.064 s</text>
-<rect x="170" y="240" width="55.6" height="13" rx="2" fill="#f76707"/><text x="230.6" y="251" font-weight="600">0.0647 s</text>
-<rect x="170" y="272" width="118.6" height="13" rx="2" fill="#9c7b6b"/><text x="293.6" y="283">0.138 s</text>
+<rect x="170" y="224" width="55.2" height="13" rx="2" fill="#f76707"/><text x="230.2" y="235" font-weight="600">0.0593 s</text>
+<rect x="170" y="240" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="251" font-weight="600">0.0591 s</text>
+<rect x="170" y="272" width="117.3" height="13" rx="2" fill="#9c7b6b"/><text x="292.3" y="283">0.126 s</text>
 <text x="160" y="339.0" text-anchor="end" font-weight="600">png-write</text>
-<rect x="170" y="302" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="313" font-weight="600">0.105 s</text>
-<rect x="170" y="318" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="329" font-weight="600">0.105 s</text>
-<rect x="170" y="334" width="440.0" height="13" rx="2" fill="#6c86c4"/><text x="615.0" y="345">1.73 s</text>
-<rect x="170" y="350" width="62.9" height="13" rx="2" fill="#9c7b6b"/><text x="237.9" y="361">0.12 s</text>
+<rect x="170" y="302" width="55.4" height="13" rx="2" fill="#f76707"/><text x="230.4" y="313" font-weight="600">0.0993 s</text>
+<rect x="170" y="318" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="329" font-weight="600">0.0985 s</text>
+<rect x="170" y="334" width="440.0" height="13" rx="2" fill="#6c86c4"/><text x="615.0" y="345">1.48 s</text>
+<rect x="170" y="350" width="62.0" height="13" rx="2" fill="#9c7b6b"/><text x="237.0" y="361">0.111 s</text>
 <text x="160" y="417.0" text-anchor="end" font-weight="600">jpeg-write</text>
-<rect x="170" y="380" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="391" font-weight="600">0.123 s</text>
-<rect x="170" y="396" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="407" font-weight="600">0.123 s</text>
-<rect x="170" y="412" width="114.5" height="13" rx="2" fill="#6c86c4"/><text x="289.5" y="423">0.256 s</text>
-<rect x="170" y="428" width="92.6" height="13" rx="2" fill="#9c7b6b"/><text x="267.6" y="439">0.207 s</text>
-<text class="m" x="700" y="502" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.8</text>
+<rect x="170" y="380" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="391" font-weight="600">0.118 s</text>
+<rect x="170" y="396" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="407" font-weight="600">0.118 s</text>
+<rect x="170" y="412" width="113.3" height="13" rx="2" fill="#6c86c4"/><text x="288.3" y="423">0.243 s</text>
+<rect x="170" y="428" width="90.9" height="13" rx="2" fill="#9c7b6b"/><text x="265.9" y="439">0.195 s</text>
+<text x="160" y="495.0" text-anchor="end" font-weight="600">png-small</text>
+<rect x="170" y="458" width="55.5" height="13" rx="2" fill="#f76707"/><text x="230.5" y="469" font-weight="600">0.682 s</text>
+<rect x="170" y="474" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="485" font-weight="600">0.676 s</text>
+<rect x="170" y="490" width="104.1" height="13" rx="2" fill="#6c86c4"/><text x="279.1" y="501">1.28 s</text>
+<rect x="170" y="506" width="61.4" height="13" rx="2" fill="#9c7b6b"/><text x="236.4" y="517">0.755 s</text>
+<text class="m" x="700" y="580" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 9.0</text>
 </svg>

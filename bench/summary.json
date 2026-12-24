@@ -215,26 +215,26 @@
      "better": "lower",
      "tests": ["pbr", "reduce", "blur", "mandel", "particles"],
      "series": {
-      "fledge": [0.0559, 0.147, 0.338, 0.342, 0.366],
-      "glsl": [0.0558, 0.149, 0.339, 0.339, 0.369],
-      "hlsl": [0.0557, 0.151, 0.34, 0.342, 0.366],
-      "wgsl": [0.0558, 0.149, 0.665, 0.479, 0.366],
-      "msl": [0.0559, 0.153, 0.34, 0.342, 0.366],
-      "slang": [0.0564, 0.147, 0.42, 0.342, 0.366],
-      "rust-gpu": [0.0559, 0.157, 0.339, 0.344, 0.373],
-      "fledge-spirv": [0.0559, 0.152, 0.339, 0.342, 0.365],
-      "slang-spirv": [0.0561, 0.149, 0.338, 0.33, 0.366]
+      "fledge": [0.0569, 0.156, 0.342, 0.343, 0.377],
+      "glsl": [0.0563, 0.157, 0.344, 0.339, 0.384],
+      "hlsl": [0.0571, 0.149, 0.342, 0.343, 0.383],
+      "wgsl": [0.0571, 0.161, 0.671, 0.49, 0.387],
+      "msl": [0.0572, 0.146, 0.338, 0.342, 0.376],
+      "slang": [0.0571, 0.157, 0.418, 0.343, 0.388],
+      "rust-gpu": [0.0573, 0.16, 0.347, 0.344, 0.384],
+      "fledge-spirv": [0.0565, 0.155, 0.346, 0.343, 0.378],
+      "slang-spirv": [0.058, 0.153, 0.345, 0.332, 0.386]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 5},
       "glsl": {"ratio": 1.0, "tests": 5},
-      "hlsl": {"ratio": 1.0, "tests": 5},
-      "wgsl": {"ratio": 1.225, "tests": 5},
-      "msl": {"ratio": 1.008, "tests": 5},
-      "slang": {"ratio": 1.044, "tests": 5},
-      "rust-gpu": {"ratio": 1.013, "tests": 5},
-      "fledge-spirv": {"ratio": 1.007, "tests": 5},
-      "slang-spirv": {"ratio": 0.993, "tests": 5}
+      "hlsl": {"ratio": 0.991, "tests": 5},
+      "wgsl": {"ratio": 1.237, "tests": 5},
+      "msl": {"ratio": 0.987, "tests": 5},
+      "slang": {"ratio": 1.041, "tests": 5},
+      "rust-gpu": {"ratio": 1.0, "tests": 5},
+      "fledge-spirv": {"ratio": 1.0, "tests": 5},
+      "slang-spirv": {"ratio": 0.994, "tests": 5}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "The languages are shader languages here. Every version gives the same output.", "Only the five small shaders: the ports of real shaders are to be measured again."],
      "source": ["bench/shaders/README.md", "bench/shaders/real/results.json"],
@@ -253,7 +253,7 @@
       {
        "id": "small",
        "name": "small shaders",
-       "measured": "Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1",
+       "measured": "Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 6.4",
        "tests": ["pbr", "reduce", "blur", "mandel", "particles"]
       }
      ]
@@ -266,26 +266,26 @@
      "better": "lower",
      "tests": ["pbr", "reduce", "blur", "mandel", "particles"],
      "series": {
-      "fledge": [6.9, 6.3, 7.1, 6.1, 6.1],
-      "glsl": [127.4, 62.8, 66.4, 62.7, 64.1],
-      "hlsl": [42.1, 20.3, 23.9, 20.4, 21.3],
-      "wgsl": [5.3, 5.1, 5.8, 4.9, 5.0],
-      "msl": [32.6, 31.2, 108.8, 34.6, 30.7],
-      "slang": [137.8, 153.0, 135.1, 169.6, 119.7],
-      "rust-gpu": [614.3, 2191.9, 519.5, 1878.5, 622.5],
-      "fledge-spirv": [6.3, 5.7, 7.3, 5.8, 5.6],
-      "slang-spirv": [139.9, 128.3, 143.7, 139.5, 121.0]
+      "fledge": [5.2, 4.9, 4.8, 4.8, 5.0],
+      "glsl": [113.7, 56.2, 55.7, 55.4, 55.4],
+      "hlsl": [35.9, 18.0, 18.7, 18.0, 18.1],
+      "wgsl": [4.0, 3.8, 4.0, 3.8, 3.9],
+      "msl": [27.4, 24.7, 92.0, 25.7, 25.1],
+      "slang": [123.0, 104.9, 115.5, 108.0, 104.3],
+      "rust-gpu": [426.4, 399.6, 421.7, 401.6, 400.4],
+      "fledge-spirv": [4.3, 3.7, 3.8, 3.7, 3.9],
+      "slang-spirv": [126.4, 106.9, 119.2, 109.9, 106.7]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 5},
-      "glsl": {"ratio": 11.32, "tests": 5},
-      "hlsl": {"ratio": 3.781, "tests": 5},
-      "wgsl": {"ratio": 0.803, "tests": 5},
-      "msl": {"ratio": 6.339, "tests": 5},
-      "slang": {"ratio": 21.898, "tests": 5},
-      "rust-gpu": {"ratio": 148.09, "tests": 5},
-      "fledge-spirv": {"ratio": 0.937, "tests": 5},
-      "slang-spirv": {"ratio": 20.69, "tests": 5}
+      "glsl": {"ratio": 13.006, "tests": 5},
+      "hlsl": {"ratio": 4.222, "tests": 5},
+      "wgsl": {"ratio": 0.79, "tests": 5},
+      "msl": {"ratio": 6.718, "tests": 5},
+      "slang": {"ratio": 22.463, "tests": 5},
+      "rust-gpu": {"ratio": 82.988, "tests": 5},
+      "fledge-spirv": {"ratio": 0.785, "tests": 5},
+      "slang-spirv": {"ratio": 22.999, "tests": 5}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "MSL is compiled further than the others, to Apple's AIR; rust-gpu runs cargo and rustc."],
      "source": ["bench/shaders/README.md"],
@@ -304,7 +304,7 @@
       {
        "id": "small",
        "name": "small shaders",
-       "measured": "Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1",
+       "measured": "Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 6.4",
        "tests": ["pbr", "reduce", "blur", "mandel", "particles"]
       }
      ]
