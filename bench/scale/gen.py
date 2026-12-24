@@ -484,6 +484,23 @@ def other_update(lang, m, j, shape, rng):
 Mod.rs_path = lambda m: f"{m.path.split('/')[0]}::{m.name}"
 
 
+def deep_headers(m, step=90):
+    """Headers to include before that of m, from the lowest: clang stops at 200 nested #include, and the longest
+    chain of a 1M line program is longer. The compiler still reads each header once, only less nested."""
+    if "depth" not in m.__dict__ or m.depth > step:
+        seen, todo = {m.k: m}, [m]
+        while todo:
+            for d in todo.pop().deps:
+                if d.k not in seen:
+                    seen[d.k] = d
+                    todo.append(d)
+        for d in sorted(seen.values(), key=lambda d: d.k):  # a module depends only on earlier ones
+            if "depth" not in d.__dict__:
+                d.depth = 1 + max((x.depth for x in d.deps), default=0)
+        return sorted((d for d in seen.values() if d is not m and d.depth % step == 0), key=lambda d: d.k)
+    return []
+
+
 def c_files(m, rng):
     a, b, _ = m.structs
     dep = m.deps[0] if m.deps else None
@@ -501,7 +518,7 @@ def c_files(m, rng):
     for j in range(m.nf):
         h.append(f"long {m.name}_update{j}(int depth, long seed);")
     h.append(f"long {m.name}_entry(int depth);")
-    c = [f'#include "{m.name}.h"', f"#define SCALE {m.k % 7 + 2}"]
+    c = [f'#include "{d.name}.h"' for d in deep_headers(m)] + [f'#include "{m.name}.h"', f"#define SCALE {m.k % 7 + 2}"]
     c.append(f"{m.name}_{a} {m.name}_make_item(long seed) {{ {m.name}_{a} r = {{ seed % 1000, (int)(seed % 50), \"{m.name}\", 1.0 }}; return r; }}")
     c.append(f"{m.name}_{a} *{m.name}_make_list(int n, long seed) {{ {m.name}_{a} *o = malloc(sizeof *o * n); for (int i = 0; i < n; i++) o[i] = {m.name}_make_item(seed + i); return o; }}")
     link = f" s.link = {dep.name}_make_item(seed);" if dep else ""
@@ -612,7 +629,7 @@ def generate(lines, out, lang="fdg", plain=False, seed=1):
         elif lang == "rs":
             put(f"src/{m.path}.rs", rs_file(m, rng))
         else:
-            put(f"{m.path}/{m.name}.go", go_file(m, rng))
+            put(f"{m.path}/{m.name}_.go", go_file(m, rng))  # path_386.go would be for the 386 only
     if lang == "fdg":
         for p, ms in pkgs.items():
             put(f"{SUBSYS[p % len(SUBSYS)]}{p // len(SUBSYS)}/index.fdg", fdg_index(p, ms))

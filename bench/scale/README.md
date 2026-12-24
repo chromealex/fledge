@@ -34,11 +34,21 @@ rebuild after an edit.
 
 ## Results
 
-Apple M-series, 28 cores in use for C units, macOS. Seconds, best of 3 (1M: best of 1), and in parentheses the
-peak memory of the compiler. The machine was shared with other agents; the tables marked *preliminary* were
-measured outside `job --bench` and will be replaced by its runs.
+Apple M3 Ultra, 28 cores, macOS, 24 December 2026, Fledge 1.0.0 (b5d280b6), a quiet machine. Seconds, and in
+parentheses the peak memory of the largest process of the compiler. Best of 3, but builds from nothing of Rust, Go
+and `build --release`, and builds after one change, are measured once. The 10k row, the table "before and after" and
+the LSP table are older (18 December) and were measured on a shared machine.
 
-### Fledge, by size (preliminary)
+Two changes came after those times. The memory of `build --release` is that of 0fdbc414, which keeps the C of the
+runtime once and not in the text of each unit: before it, 100k took 546 MB and 1M 4.9 GB. And `build` of 1M got about
+0.4 s shorter, 4.32 s in a run of the same day (two passes on all threads); the table has the time before.
+
+On 18 December `build` of 1M took 3.5 s. It did get slower: the compiler of that day (8e616cc3) and that of 24 December,
+one after the other on the same machine, took 2.75 and 4.83 s. The passes added since, mostly on one thread, take the
+difference; release-1.0-rev2/ROADMAP-1.0.md says what is left for 1.1. `build --release` took 160 s then, on a machine
+with other work.
+
+### Fledge, by size
 
 `run` is the whole program compiled by Cranelift and run (the program itself takes about 0.1 s at 1M).
 `build --release` is C through clang -O3, one unit of about 20 KB of C per process, all cores, cached by the
@@ -50,8 +60,8 @@ hash of each unit's text; "one change" is one constant in one module of the midd
 | program | check | run (JIT) | build | build --release (cold) | release, nothing changed | release, one change |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 10k | 0.045 (39 MB) | 0.054 (49 MB) | 0.23 (53 MB) | 2.74 (102 MB) | 🟢 **0.29** | 🔴 0.36 |
-| 100k | 0.21 (221 MB) | 0.33 (264 MB) | 0.56 (258 MB) | 38.9 (343 MB) | 🟢 **1.84** | 🔴 2.37 |
-| 1M | 1.7 (2.0 GB) | 5.5 (2.0 GB) | 3.5 (2.1 GB) | 160 (2.9 GB) | 🟢 **5.3** | 🔴 5.5 |
+| 100k | 0.169 (247 MB) | 0.382 (273 MB) | 0.451 (282 MB) | 9.33 (261 MB) | 🟢 **0.518** | 🔴 0.649 |
+| 1M | 1.73 (1.9 GB) | 4.39 (2.1 GB) | 4.75 (2.2 GB) | 91.3 (2.1 GB) | 🟢 **5.22** | 🔴 5.72 |
 
 Inside the 1M build after one change (`--time`): check 1.7 s, C of all 5438 units 0.67 s, hashes and cache
 0.47 s, clang of the one unit changed, link 0.78 s. The rest of the wall time is the process starting and
@@ -76,10 +86,31 @@ crate (as a Fledge program is one unit), cargo with incremental compilation. Go:
 cache, then again after one change.
 
 <!-- chart: scale-others -->
+![scale-others](../charts/scale-others.svg)
 
 | program | compiler | full build | after one change |
 | --- | --- | ---: | ---: |
-| *pending: job --bench run* |  |  |  |
+| 100k C (79200 lines) | clang -O0 | 0.951 | – |
+| 100k C (79200 lines) | clang -O2 | 1.58 | – |
+| 100k Rust (63444 lines) | cargo build debug | 4.84 (931 MB) | 1.12 |
+| 100k Rust (63444 lines) | cargo build release | 5.73 (828 MB) | 1.74 |
+| 100k Go (94746 lines) | go build | 2.26 (301 MB) | 0.587 |
+| 100k Fledge (101250 lines) | check | 0.078 (212 MB) | – |
+| 100k Fledge (101250 lines) | build | 0.327 (254 MB) | – |
+| 100k Fledge (101250 lines) | build --release | 4.81 (494 MB) | 0.576 |
+| 1M C (814776 lines) | clang -O0 | 37.3 | – |
+| 1M C (814776 lines) | clang -O2 | 29.2 | – |
+| 1M Rust (628830 lines) | cargo build debug | 50.9 (8.2 GB) | 11.0 |
+| 1M Rust (628830 lines) | cargo build release | 67.2 (7.3 GB) | 21.4 |
+| 1M Go (938935 lines) | go build | 15.6 (750 MB) | 4.14 |
+| 1M Fledge (1003395 lines) | check | 0.793 (1.7 GB) | – |
+| 1M Fledge (1003395 lines) | build | 3.36 (2.0 GB) | – |
+| 1M Fledge (1003395 lines) | build --release | 47.6 (4.4 GB) | 4.21 |
+
+A full `go build` of 1M lines is three times as fast as `fledge build --release`, and C and Go build 100k lines
+faster than it. The C program of 1M lines spends most of its time on headers (one file reads up to about 3300 of
+them), so -O0 and -O2 differ by chance there; C has no time after one change, because the script has no make file.
+The Go and Fledge rows of 1M come from a second run a minute after the C and Rust ones.
 
 ### LSP
 

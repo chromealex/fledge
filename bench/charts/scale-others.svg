@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 854" width="700" height="854" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">scale-others</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#8e9aaf"/><text x="18" y="60">full build</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#b5838d"/><text x="193" y="60">after one change</text>
+<line class="ax" x1="170.0" y1="64" x2="170.0" y2="812"/><text class="m" x="170.0" y="826" text-anchor="middle">0x</text>
+<line class="ax" x1="610.0" y1="64" x2="610.0" y2="812"/><text class="m" x="610.0" y="826" text-anchor="middle">1x</text>
+<text x="160" y="89.0" text-anchor="end" font-weight="600">100k C (79200 lines)</text>
+<rect x="170" y="68" width="440.0" height="13" rx="2" fill="#8e9aaf"/><text x="615.0" y="79" font-weight="600">0.951</text>
+<text x="160" y="135.0" text-anchor="end" font-weight="600">100k C (79200 lines)</text>
+<rect x="170" y="114" width="440.0" height="13" rx="2" fill="#8e9aaf"/><text x="615.0" y="125" font-weight="600">1.58</text>
+<text x="160" y="181.0" text-anchor="end" font-weight="600">100k Rust (63444 lines)</text>
+<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="187" font-weight="600">1.12</text>
+<text x="160" y="227.0" text-anchor="end" font-weight="600">100k Rust (63444 lines)</text>
+<rect x="170" y="222" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="233" font-weight="600">1.74</text>
+<text x="160" y="273.0" text-anchor="end" font-weight="600">100k Go (94746 lines)</text>
+<rect x="170" y="268" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="279" font-weight="600">0.587</text>
+<text x="160" y="319.0" text-anchor="end" font-weight="600">100k Fledge (101250 lines)</text>
+<text x="160" y="365.0" text-anchor="end" font-weight="600">100k Fledge (101250 lines)</text>
+<text x="160" y="411.0" text-anchor="end" font-weight="600">100k Fledge (101250 lines)</text>
+<rect x="170" y="406" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="417" font-weight="600">0.576</text>
+<text x="160" y="457.0" text-anchor="end" font-weight="600">1M C (814776 lines)</text>
+<rect x="170" y="436" width="440.0" height="13" rx="2" fill="#8e9aaf"/><text x="615.0" y="447" font-weight="600">37.3</text>
+<text x="160" y="503.0" text-anchor="end" font-weight="600">1M C (814776 lines)</text>
+<rect x="170" y="482" width="440.0" height="13" rx="2" fill="#8e9aaf"/><text x="615.0" y="493" font-weight="600">29.2</text>
+<text x="160" y="549.0" text-anchor="end" font-weight="600">1M Rust (628830 lines)</text>
+<rect x="170" y="544" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="555" font-weight="600">11</text>
+<text x="160" y="595.0" text-anchor="end" font-weight="600">1M Rust (628830 lines)</text>
+<rect x="170" y="590" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="601" font-weight="600">21.4</text>
+<text x="160" y="641.0" text-anchor="end" font-weight="600">1M Go (938935 lines)</text>
+<rect x="170" y="636" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="647" font-weight="600">4.14</text>
+<text x="160" y="687.0" text-anchor="end" font-weight="600">1M Fledge (1003395 lines)</text>
+<text x="160" y="733.0" text-anchor="end" font-weight="600">1M Fledge (1003395 lines)</text>
+<text x="160" y="779.0" text-anchor="end" font-weight="600">1M Fledge (1003395 lines)</text>
+<rect x="170" y="774" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="785" font-weight="600">4.21</text>
+</svg>

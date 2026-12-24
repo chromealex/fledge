@@ -87,7 +87,7 @@ def one_change(d, ext):
     elif ext == ".c":
         new = re.sub(r"#define SCALE (\d+)", lambda m: f"#define SCALE {int(m.group(1)) + 1}", text, count=1)
     else:
-        new = re.sub(r"% 1000003 \+ 1", "% 1000003 + 2", text, count=1)
+        new = re.sub(r"(% ?1000003) \+ 1", r"\1 + 2", text, count=1)  # gofmt writes seed%1000003
     assert new != text, f
     return f, text, new
 

@@ -27,6 +27,7 @@ All measurements of Fledge, with the programs, the method and the rows that Fled
 | [generics](generics/README.md) | generic code against hand-written code |
 | [fixed](fixed/README.md) | Q32.32 arithmetic with saturation in Fledge, C and Rust |
 | [f32](f32/README.md) | f32 against f64 |
+| [runtime](runtime/README.md) | start of a program and the allocator on 1 to 28 threads, against C, Rust and Go |
 | [scale](scale/README.md) | the compiler and the language server on very large programs |
 | [rattle](rattle/README.md) | source size and mistakes found, against Rust checked by Rattle |
 
