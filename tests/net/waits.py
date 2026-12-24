@@ -128,7 +128,8 @@ for threads in (1, 4):
     # clients that leave while their request sleeps; the memory of the server stays the same. After the first six
     # rounds the allocator still takes a few MB now and then (9 MB in six rounds, seen once; over 1000 rounds it
     # levels off), so only growth in each of three stretches of six rounds is a leak.
-    size, grew = 0, []
+    # On Windows rss() is always 0: one stretch, which grows by 0.
+    size, grew = None, []
     for i in range(24):
         gone = [srv.ask("/sleep?n=50") for _ in range(100)]
         for s in gone:
@@ -137,7 +138,7 @@ for threads in (1, 4):
         check(got == [(200, "/sleep60-199")] * 20, f"{threads}: after clients left: {got[:3]}")
         if i % 6 == 5:
             now = srv.rss()
-            if size:
+            if size is not None:
                 grew.append(now - size)
                 if san or grew[-1] < 5000:
                     break
