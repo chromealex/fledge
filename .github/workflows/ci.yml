@@ -130,7 +130,7 @@ jobs:
       # macOS: stopped 5 minutes before its job, so that tests.log, whose last "run" line names what hung, is kept
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: ${{ runner.os == 'macOS' && 55 || 300 }}
+        timeout-minutes: ${{ runner.os == 'macOS' && 85 || 300 }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh 2>&1 | tee tests.log
       # the log as a file too: a runner that hangs later never uploads the logs of its steps (seen on Intel Macs)
       - uses: actions/upload-artifact@v4
@@ -196,7 +196,8 @@ jobs:
     concurrency:
       group: test-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ matrix.name == 'macos-arm64' && 'macos-latest' || 'macos-15-intel' }}
-    timeout-minutes: 60 # the whole suite took 44 to 47 minutes on macos-latest on 21 Dec (tests/memory.sh 7 to 11)
+    timeout-minutes: 90 # the whole suite took 44 to 47 minutes on macos-latest on 21 Dec (tests/memory.sh 7 to 11), 56 on 24 Dec
+    # and then over 60, with tests/memory.sh at 6 to 9 minutes and the steps before the tests at 4 to 6
     strategy:
       fail-fast: false
       matrix:
