@@ -202,14 +202,16 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   thread for each connection, so with 64 connections it uses more than one core. Fledge's one thread spends over 90%
   of its time in `recvfrom`, `sendto` and `kevent` (`sample` of the hello test). "CPU per request" compares the cost
   of each server, and there Fledge ties or wins.
-- **TechEmpower db and fortunes against axum (61,000 and 59,000 requests a second against 93,000 and 80,000).**
-  A Fledge handler holds its thread while it waits for PostgreSQL, so at most 28 queries are out at once; the server
-  spends most samples in `poll`, and PostgreSQL uses under two cores. axum runs one single-thread runtime a core,
-  each with one connection that carries the queries of all its requests. More HTTP threads (56 to 256, pool up to
-  256) and a shared pipeline of the threads' single queries (7 to 28 connections) did not help. Winning needs
-  handlers that do not hold a thread while they wait. Queries and updates are wins since 22 December
-  (`postgres.rows_many`: the 20 queries of a request in pipeline mode, a Sync after each, as axum's tokio-postgres
-  does them); memory is a win (39.0 MB against 40.3).
+- **TechEmpower db and fortunes against axum (58,000 and 58,000 requests a second against 106,000 and 102,000,
+  24 December, quiet machine).** Since 23 December a handler that waits for PostgreSQL no longer holds its thread
+  (267ec3d9: each request in a coroutine, libpq non-blocking), so up to 56 queries are out at once instead of 28; the
+  figures did not move (61,000 and 59,000 before). So the thread was not the limit. axum runs one single-thread
+  runtime a core, each with one connection that carries the queries of all its requests in one pipeline; Fledge sends
+  each request's query on a connection of its own and waits for its answer. What is left to try (1.1): the queries
+  of the requests of one thread together on one connection, in pipeline mode. Queries and updates are wins since
+  22 December (`postgres.rows_many`: the 20 queries of a request in pipeline mode, a Sync after each, as axum's
+  tokio-postgres does them). json is a tie since this run (141,400 against 138,200; it was 127,400 against 113,300).
+  Memory after the tests is a loss since the coroutines: 54.5 MB against axum's 45.3 (it was 39.0 against 40.3).
 - **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
   (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
   that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.
