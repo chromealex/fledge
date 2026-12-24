@@ -1388,7 +1388,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         // the runtime unit is compiled for the target too
         let tool = cross::tool(target)?;
         let extra: Vec<String> = if lib.is_some() { vec!["-fvisibility=hidden".into()] } else { vec![] };
-        let objs = cross::objects(&c.units, RUNTIME_C, &tool, dir, &extra)?;
+        let objs = cross::objects(&c, RUNTIME_C, &tool, dir, &extra)?;
         return Ok(Objects { objs, cc: tool.cc, rt_a: None, header: c.header, cflags: tool.flags, ar: Some(tool.ar) });
     }
     let t = Instant::now();
@@ -1454,9 +1454,12 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     let cache = cache_dir();
     let texts = &c.units;
     // the name of each object and whether the cache has it, on all cores: a large program has thousands of units
+    // the hash of the start that they share is made once
+    let id_hash = hash(&[&id]);
+    let start_hash = hash_on(id_hash, c.start.as_bytes());
     let found = fledge::modules::parallel(texts.iter().enumerate().collect(), texts.len() >= 64, |(i, text)| match &cache {
         Some(d) => {
-            let o = d.join(format!("{:032x}.o", hash(&[&id, text.as_bytes()])));
+            let o = d.join(format!("{:032x}.o", hash_on(hash_on(if i < c.parts { start_hash } else { id_hash }, text.as_bytes()), &[0xff])));
             let have = touch(&o);
             (o, have)
         }
@@ -1477,10 +1480,10 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     // unit then reads only its own code. The header text stays next to it, unchanged, as clang wants.
     // A build that finds none makes it beside its units, for the builds after it: made first, it would cost as
     // much time as it saves.
-    let head = &texts.first().map_or("", |t| &t[..c.head]);
+    let head = &c.start[..];
     let mut making = None;
     let pch = match &cache {
-        Some(d) if c.head > 0 && String::from_utf8_lossy(&version).contains("clang") && todo.iter().any(|i| texts[*i].starts_with(head)) => {
+        Some(d) if !head.is_empty() && String::from_utf8_lossy(&version).contains("clang") && todo.iter().any(|i| *i < c.parts) => {
             let base = d.join(format!("{:032x}", hash(&[&id, head.as_bytes()])));
             let (h, pch) = (base.with_extension("h"), base.with_extension("pch"));
             if h.exists() && touch(&pch) {
@@ -1508,13 +1511,13 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
                 let src = dir.join(format!("u{i}.c"));
                 // written under another name first, so that no other build sees half a file
                 let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
-                let with_pch = pch.as_ref().filter(|_| texts[i].starts_with(head));
-                let r = std::fs::write(&src, with_pch.map_or(&texts[i][..], |_| &texts[i][head.len()..])).map_err(|e| e.to_string()).and_then(|_| {
+                let with_pch = pch.as_ref().filter(|_| i < c.parts);
+                let r = write_joined(&src, [if with_pch.is_some() { "" } else { c.start_of(i) }, &texts[i]]).map_err(|e| e.to_string()).and_then(|_| {
                     let mut o = std::process::Command::new(&cc).args(&flags).args(with_pch.map(|p| ["-include-pch".as_ref(), p.as_os_str()]).into_iter().flatten()).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
                     if !o.status.success() && with_pch.is_some() {
                         // a header of the system changed since the precompiled header was made, or it was pruned
                         let _ = std::fs::remove_file(with_pch.unwrap());
-                        std::fs::write(&src, &texts[i]).map_err(|e| e.to_string())?;
+                        write_joined(&src, [c.start_of(i), &texts[i]]).map_err(|e| e.to_string())?;
                         o = std::process::Command::new(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
                     }
                     if !o.status.success() {
@@ -1842,10 +1845,21 @@ fn prune(d: &std::path::Path, live: usize) {
 fn hash(parts: &[&[u8]]) -> u128 {
     let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
     for p in parts {
-        for b in p.iter().chain(&[0xff]) {
-            h ^= *b as u128;
-            h = h.wrapping_mul(0x0000000001000000000000000000013B);
-        }
+        h = hash_on(hash_on(h, p), &[0xff]);
     }
     h
+}
+/// The hash `h` continued over more bytes.
+fn hash_on(h: u128, bytes: &[u8]) -> u128 {
+    bytes.iter().fold(h, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B))
+}
+/// The hash of `hash(&[.., text])`, where `h` is that of the parts before and `text` is in two pieces.
+fn hash_joined(h: u128, text: &[&str; 2]) -> u128 {
+    hash_on(text.iter().fold(h, |h, t| hash_on(h, t.as_bytes())), &[0xff])
+}
+/// Writes a file from two pieces, without a copy of both in memory.
+fn write_joined(path: &std::path::Path, text: [&str; 2]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::File::create(path)?;
+    text.iter().try_for_each(|t| f.write_all(t.as_bytes()))
 }

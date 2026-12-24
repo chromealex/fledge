@@ -194,7 +194,7 @@ const FLAGS: &[&str] = &["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off
 
 /// Object files of the program for one target: its units and the runtime unit, compiled in parallel and kept in
 /// the cache of release builds.
-pub fn objects(units: &[String], runtime: &str, tool: &Tool, dir: &Path, extra: &[String]) -> Result<Vec<PathBuf>, String> {
+pub fn objects(units: &cgen::Units, runtime: &str, tool: &Tool, dir: &Path, extra: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut flags: Vec<String> = tool.flags.clone();
     flags.extend(FLAGS.iter().map(|s| s.to_string()));
     flags.extend(extra.iter().cloned());
@@ -205,13 +205,13 @@ pub fn objects(units: &[String], runtime: &str, tool: &Tool, dir: &Path, extra: 
     let cache = crate::cache_dir();
     // the runtime unit, then the units of the program
     let rt = format!("#define TN_UNIT_RT 1\n{runtime}");
-    let texts: Vec<&str> = std::iter::once(rt.as_str()).chain(units.iter().map(|u| u.as_str())).collect();
+    let texts: Vec<[&str; 2]> = std::iter::once(["", rt.as_str()]).chain(units.units.iter().enumerate().map(|(i, u)| [units.start_of(i), u])).collect();
     let tag = format!("{:08x}", crate::hash(&[&id]) as u32);
     let objs: Vec<PathBuf> = texts
         .iter()
         .enumerate()
         .map(|(i, text)| match &cache {
-            Some(d) => d.join(format!("{:032x}.o", crate::hash(&[&id, text.as_bytes()]))),
+            Some(d) => d.join(format!("{:032x}.o", crate::hash_joined(crate::hash(&[&id]), text))),
             None => dir.join(format!("{tag}-u{i}.o")),
         })
         .collect();
@@ -226,7 +226,7 @@ pub fn objects(units: &[String], runtime: &str, tool: &Tool, dir: &Path, extra: 
                 let Some(&i) = todo.get(k) else { break };
                 let src = dir.join(format!("{tag}-u{i}.c"));
                 let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
-                let r = std::fs::write(&src, texts[i]).map_err(|e| e.to_string()).and_then(|_| {
+                let r = crate::write_joined(&src, texts[i]).map_err(|e| e.to_string()).and_then(|_| {
                     run(std::process::Command::new(&tool.cc).args(&flags).arg("-c").arg(&src).arg("-o").arg(&tmp))?;
                     std::fs::rename(&tmp, &objs[i]).map_err(|e| e.to_string())
                 });
@@ -244,7 +244,7 @@ pub fn objects(units: &[String], runtime: &str, tool: &Tool, dir: &Path, extra: 
 }
 
 /// The C of the program in units, with the C of the standard modules it uses.
-pub fn units(p: &ast::Prog, runtime: &str, keep: Option<&str>) -> Result<Vec<String>, String> {
+pub fn units(p: &ast::Prog, runtime: &str, keep: Option<&str>) -> Result<cgen::Units, String> {
     let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
@@ -252,7 +252,7 @@ pub fn units(p: &ast::Prog, runtime: &str, keep: Option<&str>) -> Result<Vec<Str
     if let Some(keep) = keep {
         std::fs::write(keep, &cgen::emit(p, runtime, &std_c, true).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
-    Ok(cgen::emit(p, runtime, &std_c, false).units)
+    Ok(cgen::emit(p, runtime, &std_c, false))
 }
 
 /// C files of `link "x.c"`, compiled for the target.

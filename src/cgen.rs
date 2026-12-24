@@ -371,14 +371,22 @@ pub struct C<'a> {
 /// cache can keep apart. Each starts with the runtime; their shared state is in the runtime unit (TN_UNIT_RT).
 /// With `one`, a single unit that holds everything, for `--emit-c`.
 pub struct Units {
+    /// Each without the start it shares with others, see `start_of`.
     pub units: Vec<String>,
-    /// The first `head` bytes of every unit of the program (not the unit of standard module C) are the same and
-    /// depend only on the runtime and the modules used: clang can read them once, as a precompiled header.
-    pub head: usize,
+    /// The start of every unit of the program (not of the unit of standard module C), which depends only on the
+    /// runtime and the modules used: clang can read it once, as a precompiled header. Kept once: with the runtime
+    /// in each text, the 5400 units of a program of 1M lines took 2.6 GB. Empty with `one`.
+    pub start: String,
     /// for `--lib`: the C header
     pub header: String,
     /// how many of `units` hold the program's own code
     pub parts: usize,
+}
+impl Units {
+    /// What comes before `units[i]` in its C file.
+    pub fn start_of(&self, i: usize) -> &str {
+        if i < self.parts { &self.start } else { "" }
+    }
 }
 
 /// The start of every unit, and the pieces of C that define the types and C names of the program. A unit of a
@@ -393,11 +401,9 @@ impl Head {
     fn add(&mut self, names: Vec<String>, text: String) {
         self.pieces.push((names, text));
     }
-    /// Everything, for a program in one unit.
+    /// All pieces, for a program in one unit.
     fn all(&self) -> String {
-        let mut o = self.start.clone();
-        self.pieces.iter().for_each(|p| o.push_str(&p.1));
-        o
+        self.pieces.iter().map(|p| p.1.as_str()).collect()
     }
 }
 /// Which pieces of a Head each name needs, and which pieces each piece needs.
@@ -420,8 +426,8 @@ impl Needs {
     fn named<'a>(&'a self, text: &'a str) -> impl Iterator<Item = usize> + 'a {
         words(text).filter_map(|w| self.by_name.get(w)).flatten().copied()
     }
-    /// The start and the pieces that `text` needs, in their order.
-    fn head(&self, h: &Head, text: &str) -> String {
+    /// The pieces that `text` needs, in their order.
+    fn pieces(&self, h: &Head, text: &str) -> String {
         let mut want = vec![false; h.pieces.len()];
         let mut todo: Vec<usize> = self.named(text).collect();
         while let Some(i) = todo.pop() {
@@ -430,9 +436,7 @@ impl Needs {
                 todo.extend(&self.deps[i]);
             }
         }
-        let mut o = h.start.clone();
-        h.pieces.iter().zip(want).filter(|x| x.1).for_each(|(p, _)| o.push_str(&p.1));
-        o
+        h.pieces.iter().zip(want).filter(|x| x.1).map(|(p, _)| p.1.as_str()).collect()
     }
 }
 /// The words of C text.
@@ -575,8 +579,6 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // the C of standard modules that units may inline, see inline.rs
     let head = if one { c.front(ONE_FILE, &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let needs = Needs::new(&head);
-    // the part before the program's own types, the same in every unit of the program: a precompiled header
-    let shared_head = if one { 0 } else { head.start.len() };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size; and the
     // functions its C names
@@ -745,7 +747,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 }
                 u.push_str(rest);
             }
-            if one || dbg.is_some() { head.all() + &u } else { needs.head(&head, &u) + &u }
+            if one { format!("{}{}{u}", head.start, head.all()) } else if dbg.is_some() { head.all() + &u } else { needs.pieces(&head, &u) + &u }
         });
     if !p.files.is_empty() && !one {
         units.push(format!("const char tn_prog_files[] = {{ {}0 }};\n", c_str(&p.files)));
@@ -753,7 +755,8 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units, head: shared_head, header, parts }
+    let start = if one { String::new() } else { head.start };
+    Units { units, start, header, parts }
 }
 
 /// A small fixed triangle of pairs. Unrolling its outer loop exposes the
