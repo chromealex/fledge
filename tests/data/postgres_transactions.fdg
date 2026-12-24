@@ -57,10 +57,12 @@ fn check(url: str, threads: int, size: int) -> ! {
 	let o = http.options()
 	o.threads = threads
 	let s = http.start_with(0, o, r => handle(db, r))?
-	let calls = map(range(0, N), k => spawn call(s.port, k))
-	for c in calls {
-		let bad = wait(c)
-		if bad!="" { fail(bad) }
+	for from in range(0, N/100) { // at most 100 at once: macOS keeps 128 new connections of a server that is busy, and resets the rest
+		let calls = map(range(from*100, from*100+100), k => spawn call(s.port, k))
+		for c in calls {
+			let bad = wait(c)
+			if bad!="" { fail(bad) }
+		}
 	}
 	http.stop(s)
 	let all = number(db, "select count(*) from tx")?
