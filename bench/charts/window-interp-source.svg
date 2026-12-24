@@ -9,22 +9,22 @@
 <rect x="0" y="72" width="12" height="12" rx="2" fill="#4b5d8f"/><text x="18" y="82">lua</text>
 <rect x="175" y="72" width="12" height="12" rx="2" fill="#b5656b"/><text x="193" y="82">ruby</text>
 <line class="ax" x1="170.0" y1="86" x2="170.0" y2="318"/><text class="m" x="170.0" y="332" text-anchor="middle">0x</text>
-<line class="ax" x1="307.5" y1="86" x2="307.5" y2="318"/><text class="m" x="307.5" y="332" text-anchor="middle">1x</text>
-<line class="ax" x1="445.0" y1="86" x2="445.0" y2="318"/><text class="m" x="445.0" y="332" text-anchor="middle">2x</text>
-<line class="ax" x1="582.5" y1="86" x2="582.5" y2="318"/><text class="m" x="582.5" y="332" text-anchor="middle">3x</text>
+<line class="ax" x1="291.0" y1="86" x2="291.0" y2="318"/><text class="m" x="291.0" y="332" text-anchor="middle">1x</text>
+<line class="ax" x1="412.0" y1="86" x2="412.0" y2="318"/><text class="m" x="412.0" y="332" text-anchor="middle">2x</text>
+<line class="ax" x1="533.0" y1="86" x2="533.0" y2="318"/><text class="m" x="533.0" y="332" text-anchor="middle">3x</text>
 <text x="160" y="143.0" text-anchor="end" font-weight="600">lines</text>
-<rect x="170" y="90" width="198.0" height="13" rx="2" fill="#ffd8a8"/><text x="373.0" y="101">36</text>
-<rect x="170" y="106" width="137.5" height="13" rx="2" fill="#c9b458"/><text x="312.5" y="117" font-weight="600">25</text>
+<rect x="170" y="90" width="121.0" height="13" rx="2" fill="#ffd8a8"/><text x="296.0" y="101" font-weight="600">22</text>
+<rect x="170" y="106" width="137.5" height="13" rx="2" fill="#c9b458"/><text x="312.5" y="117">25</text>
 <rect x="170" y="122" width="187.0" height="13" rx="2" fill="#7d86b8"/><text x="362.0" y="133">34</text>
 <rect x="170" y="138" width="308.0" height="13" rx="2" fill="#7fa36b"/><text x="483.0" y="149">56</text>
 <rect x="170" y="154" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="165">80</text>
 <rect x="170" y="170" width="352.0" height="13" rx="2" fill="#b5656b"/><text x="527.0" y="181">64</text>
 <text x="160" y="253.0" text-anchor="end" font-weight="600">tokens</text>
-<rect x="170" y="200" width="137.5" height="13" rx="2" fill="#ffd8a8"/><text x="312.5" y="211" font-weight="600">391</text>
-<rect x="170" y="216" width="165.6" height="13" rx="2" fill="#c9b458"/><text x="340.6" y="227">471</text>
-<rect x="170" y="232" width="220.8" height="13" rx="2" fill="#7d86b8"/><text x="395.8" y="243">628</text>
-<rect x="170" y="248" width="423.4" height="13" rx="2" fill="#7fa36b"/><text x="598.4" y="259">1204</text>
-<rect x="170" y="264" width="397.4" height="13" rx="2" fill="#4b5d8f"/><text x="572.4" y="275">1130</text>
-<rect x="170" y="280" width="323.2" height="13" rx="2" fill="#b5656b"/><text x="498.2" y="291">919</text>
-<text class="m" x="700" y="354" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.0</text>
+<rect x="170" y="200" width="121.0" height="13" rx="2" fill="#ffd8a8"/><text x="296.0" y="211" font-weight="600">385</text>
+<rect x="170" y="216" width="148.0" height="13" rx="2" fill="#c9b458"/><text x="323.0" y="227">471</text>
+<rect x="170" y="232" width="197.4" height="13" rx="2" fill="#7d86b8"/><text x="372.4" y="243">628</text>
+<rect x="170" y="248" width="378.4" height="13" rx="2" fill="#7fa36b"/><text x="553.4" y="259">1204</text>
+<rect x="170" y="264" width="355.1" height="13" rx="2" fill="#4b5d8f"/><text x="530.1" y="275">1130</text>
+<rect x="170" y="280" width="288.8" height="13" rx="2" fill="#b5656b"/><text x="463.8" y="291">919</text>
+<text class="m" x="700" y="354" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-24, load 7.2</text>
 </svg>
