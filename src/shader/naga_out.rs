@@ -94,7 +94,79 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
         let name = name.as_deref().unwrap_or(&e.name);
         head.push_str(&format!("// {}: dxc -HV 2018{half} -T {stage}_{sm} -E {name}\n", e.name));
     }
-    Ok(head + &s)
+    Ok(head + &non_uniform_sizes(&s))
+}
+
+/// naga asks the size of a texture of a table through a function that takes the texture, as
+/// `NagaDimensions2D(t[NonUniformResourceIndex(k)])`: through the parameter DXC loses that the index differs
+/// between threads, and every thread of a wave gets the size of the first one's texture (WARP does so, also with
+/// `t[NonUniformResourceIndex(k)].GetDimensions` itself). Such a call becomes a function of the index,
+/// `NagaDimensions2D_t(k)`, that asks the size of each texture of the table by its constant index, and keeps the
+/// one of k (a loop over the indices of the wave, with WaveReadLaneFirst, did not help either).
+fn non_uniform_sizes(hlsl: &str) -> String {
+    const MARK: &str = "[NonUniformResourceIndex(";
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(hlsl.len());
+    let mut made: Vec<(String, String)> = vec![];
+    let mut rest = hlsl;
+    while let Some(at) = rest.find("Naga") {
+        let name_end = at + rest[at..].find(|c| !word(c)).unwrap_or(rest.len() - at);
+        let name = &rest[at..name_end];
+        // NAME(TABLE[NonUniformResourceIndex(INDEX)]...: INDEX up to its `)`, which `]` follows
+        let call = rest[name_end..].strip_prefix('(').and_then(|a| {
+            let t = a.find(MARK).filter(|&t| t > 0 && a[..t].chars().all(word))?;
+            let inner = &a[t + MARK.len()..];
+            let mut depth = 1;
+            let close = inner.char_indices().find(|&(_, c)| {
+                depth += (c == '(') as i32 - (c == ')') as i32;
+                depth == 0
+            })?.0;
+            inner[close..].starts_with(")]").then(|| (&a[..t], &inner[..close], &inner[close + 2..]))
+        });
+        match call {
+            Some((table, index, tail)) if name.contains("Dimensions") || name.contains("NumLevels") => {
+                out.push_str(&rest[..at]);
+                out.push_str(&format!("{name}_{table}({index}"));
+                if !made.iter().any(|(n, t)| n == name && t == table) {
+                    made.push((name.to_string(), table.to_string()));
+                }
+                rest = tail;
+            }
+            _ => {
+                out.push_str(&rest[..name_end]);
+                rest = &rest[name_end..];
+            }
+        }
+    }
+    out.push_str(rest);
+    // each function of an index after the function of a texture it is made from: `TYPE tex` becomes `uint naga_k`
+    for (name, table) in made {
+        let Some(start) = out.find(&format!(" {name}(")).map(|i| out[..i].rfind('\n').map_or(0, |n| n + 1)) else { continue };
+        let Some(end) = out[start..].find("\n}\n").map(|e| start + e + 3) else { continue };
+        let f = &out[start..end];
+        let (Some(open), Some(param)) = (f.find('('), f.find(" tex")) else { continue };
+        // the length of the table, from `Texture2D<float4> t[N] : register(...)`
+        let Some(n) = out.find(&format!(" {table}[")).and_then(|d| {
+            let l = &out[d + table.len() + 2..];
+            l[..l.find(']')?].parse::<u32>().ok()
+        }) else {
+            continue;
+        };
+        // each statement on the texture once for each texture of the table, by its own constant index
+        let g: String = format!("{}_{table}(uint naga_k{}", &f[..open], &f[param + 4..])
+            .split_inclusive('\n')
+            .map(|l| match l.find("tex.") {
+                Some(t) => format!(
+                    "{}[unroll] for (uint naga_j = 0u; naga_j < {n}u; naga_j++) {{ if (naga_j == naga_k) {{ {} }} }}\n",
+                    &l[..t],
+                    l[t..].trim_end().replacen("tex.", &format!("{table}[naga_j]."), 1)
+                ),
+                None => l.to_string(),
+            })
+            .collect();
+        out.insert_str(end, &format!("\n{g}"));
+    }
+    out
 }
 
 /// GLSL ES of each entry point (`name`, stage) of the WGSL, one text after the other, each with its own
@@ -179,4 +251,16 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
         out.push('\n');
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sizes_of_a_table_keep_the_index_non_uniform() {
+        let h = "Texture2D<float4> look_t[5] : register(t0, space1);\nuint2 NagaDimensions2D(Texture2D<float4> tex)\n{\n    uint4 ret;\n    tex.GetDimensions(0, ret.x, ret.y, ret.z);\n    return ret.xy;\n}\n\nvoid f() {\n    int2 s = int2(NagaDimensions2D(look_t[NonUniformResourceIndex(min(uint(k), 4u))]));\n    int2 u = int2(NagaDimensions2D(look_o));\n}\n";
+        let o = super::non_uniform_sizes(h);
+        assert!(o.contains("int2(NagaDimensions2D_look_t(min(uint(k), 4u)))"), "{o}");
+        assert!(o.contains("int2(NagaDimensions2D(look_o))"), "{o}");
+        assert!(o.contains("uint2 NagaDimensions2D_look_t(uint naga_k)\n{\n    uint4 ret;\n    [unroll] for (uint naga_j = 0u; naga_j < 5u; naga_j++) { if (naga_j == naga_k) { look_t[naga_j].GetDimensions(0, ret.x, ret.y, ret.z); } }\n    return ret.xy;"), "{o}");
+    }
 }
