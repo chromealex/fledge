@@ -211,9 +211,12 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   of the requests of one thread together on one connection, in pipeline mode. Queries and updates are wins since
   22 December (`postgres.rows_many`: the 20 queries of a request in pipeline mode, a Sync after each, as axum's
   tokio-postgres does them). json is a tie since this run (141,400 against 138,200; it was 127,400 against 113,300).
-  Memory after the tests is a loss since the coroutines: 54.7 MB against axum's 43.0 (24 December 15:15, macOS
-  27.3.1, main 8566fbd9 with the 16 KB stacks of fb2e73ea; it was 39.0 against 40.3). It grows by test: 13 MB
-  at start, 18.5 after json, 34.8 after plaintext (1,024 connections), 47.6 after db, 53 after fortunes.
+  Memory after the tests is a win: 36.5 MB against axum's 42.9 (24 December 17:57, main 6526dbe7, macOS 27.3.1,
+  `bench.py memory 3`, median of 3; runs 36.2-36.7, fast build 36.2-37.1, axum 42.9 each time). Every column now
+  runs as two processes, json and plaintext in one and the database tests in the other, as axum's two binaries;
+  the figure is the larger one. Before 6526dbe7 a connection waiting for its next request kept a 16 KB read
+  buffer, and Fledge took 54.7 MB in one process against 43.0. The requests a second above are from the night
+  run, when Fledge ran all tests in one process.
 - **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
   (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
   that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.

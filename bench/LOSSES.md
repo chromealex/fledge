@@ -34,13 +34,13 @@ is outside this comparison. Size includes managed packages without their runtime
 | Image size | 10 | 1 | 2 | 0 | 0 | 7 |
 | Latency | 10 | 3 | 2 | 0 | 0 | 5 |
 | Lines | 108 | 65 | 3 | 17 | 1 | 22 |
-| Memory | 297 | 125 | 18 | 20 | 21 | 113 |
+| Memory | 297 | 126 | 18 | 20 | 21 | 112 |
 | Program size | 125 | 54 | 3 | 16 | 48 | 4 |
 | Run time | 462 | 319 | 28 | 4 | 25 | 86 |
 | Startup | 5 | 0 | 0 | 0 | 1 | 4 |
 | Throughput | 13 | 6 | 2 | 0 | 0 | 5 |
 | Tokens | 162 | 99 | 6 | 3 | 9 | 45 |
-| **Total** | 1248 | 696 | 68 | 64 | 111 | 309 |
+| **Total** | 1248 | 697 | 68 | 64 | 111 | 308 |
 
 ## Results by page
 
@@ -63,12 +63,12 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/public/multipl-e/README.md | 2 | 0 | 0 | 1 | 0 | 1 |
 | bench/public/plb2/README.md | 16 | 11 | 0 | 0 | 0 | 5 |
 | bench/public/rosetta/README.md | 12 | 5 | 0 | 0 | 0 | 7 |
-| bench/public/techempower/README.md | 7 | 3 | 1 | 0 | 0 | 3 |
+| bench/public/techempower/README.md | 7 | 4 | 1 | 0 | 0 | 2 |
 | bench/runtime/README.md | 15 | 8 | 1 | 0 | 2 | 4 |
 | bench/shaders/README.md | 30 | 13 | 0 | 6 | 4 | 7 |
 | bench/shaders/real/README.md | 28 | 17 | 5 | 0 | 6 | 0 |
 | bench/threads/README.md | 12 | 8 | 1 | 0 | 0 | 3 |
-| **Total** | 1248 | 696 | 68 | 64 | 111 | 309 |
+| **Total** | 1248 | 697 | 68 | 64 | 111 | 308 |
 
 ## Website charts, counted separately
 
@@ -139,12 +139,12 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | fledge after | 6 | 1 | 0 | 0 | 2 | 3 |
 | fledge before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge build | 21 | 13 | 0 | 0 | 1 | 7 |
-| fledge fast | 207 | 48 | 4 | 6 | 12 | 137 |
+| fledge fast | 207 | 49 | 4 | 6 | 12 | 136 |
 | fledge fast, hand-written | 3 | 0 | 0 | 0 | 0 | 3 |
 | fledge interp | 330 | 141 | 8 | 0 | 3 | 178 |
 | fledge jit | 16 | 5 | 1 | 0 | 0 | 10 |
 | fledge json | 2 | 1 | 0 | 0 | 1 | 0 |
-| fledge release | 265 | 107 | 22 | 9 | 45 | 82 |
+| fledge release | 265 | 108 | 22 | 9 | 45 | 81 |
 | fledge release after | 6 | 2 | 1 | 1 | 0 | 2 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge release, 1 thread | 10 | 4 | 0 | 0 | 0 | 6 |
@@ -157,7 +157,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 ## Strict memory target
 
 - Below C in 30 of 107 rows that include it.
-- Below Rust in 103 of 149 rows that include it.
+- Below Rust in 104 of 149 rows that include it.
 
 ## Build below first place (14 rows)
 
@@ -243,7 +243,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.067x | lines | bench/modules/README.md:2506 collections: Size of the source: lines / tokens | sorted_map | 32 | fledge | 30 | c++ | 8.4 |
 | 1.019x (tie) | lines | bench/shaders/README.md:107 shaders: source, lines | pbr | 53 | fledge | 52 | glsl, hlsl | 6.4 |
 
-## Memory below first place (134 rows)
+## Memory below first place (133 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -328,7 +328,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.407x | MB | bench/public/kostya/README.md:92 kostya/benchmarks, compiled: peak memory, MB | primes 5M, prefix 32338 | 99.9844 | Fledge release | 71.0469 | C++ | 13-57 |
 | 1.385x | MB | bench/parallel/README.md:475 scripting: peak memory at 28 threads, MB | ptree | 34.2 | Fledge run | 24.7 | Python | 9-38 |
 | 1.353x | MB | bench/public/awfy/README.md:219 Are We Fast Yet, interpreters: peak memory, MB | DeltaBlue 1 x 12000 | 37.2 | Fledge interp | 27.5 | Ruby | 6-50 |
-| 1.272x | MB | bench/public/techempower/README.md:69 Results: server memory | memory after the tests, MB (largest server) | 54.7 | Fledge release | 43 | axum (Rust) | 7.7-9.3 |
 | 1.263x | MB | bench/runtime/README.md:52 Allocator: peak memory, MB | 2 threads | 2.4 | Fledge --release | 1.9 | C | 45.3 |
 | 1.222x | MB | bench/modules/README.md:2494 collections: peak memory, interpreters | set | 19.3 | fledge interp | 15.8 | luajit | 8.4 |
 | 1.189x | MB | bench/public/plb2/README.md:113 plb2, compiled: peak memory, MB | sudoku 200 x 20 | 1.375 | Fledge release | 1.15625 | C | 6-58 |
@@ -847,9 +846,12 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   of the requests of one thread together on one connection, in pipeline mode. Queries and updates are wins since
   22 December (`postgres.rows_many`: the 20 queries of a request in pipeline mode, a Sync after each, as axum's
   tokio-postgres does them). json is a tie since this run (141,400 against 138,200; it was 127,400 against 113,300).
-  Memory after the tests is a loss since the coroutines: 54.7 MB against axum's 43.0 (24 December 15:15, macOS
-  27.3.1, main 8566fbd9 with the 16 KB stacks of fb2e73ea; it was 39.0 against 40.3). It grows by test: 13 MB
-  at start, 18.5 after json, 34.8 after plaintext (1,024 connections), 47.6 after db, 53 after fortunes.
+  Memory after the tests is a win: 36.5 MB against axum's 42.9 (24 December 17:57, main 6526dbe7, macOS 27.3.1,
+  `bench.py memory 3`, median of 3; runs 36.2-36.7, fast build 36.2-37.1, axum 42.9 each time). Every column now
+  runs as two processes, json and plaintext in one and the database tests in the other, as axum's two binaries;
+  the figure is the larger one. Before 6526dbe7 a connection waiting for its next request kept a 16 KB read
+  buffer, and Fledge took 54.7 MB in one process against 43.0. The requests a second above are from the night
+  run, when Fledge ran all tests in one process.
 - **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
   (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
   that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.

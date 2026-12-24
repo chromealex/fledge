@@ -36,9 +36,9 @@
   }
  },
  "mb": {
-  "Fledge release": 54.7,
-  "Fledge fast": 55.2,
-  "axum (Rust)": 43.0
+  "Fledge release": 36.5,
+  "Fledge fast": 36.8,
+  "axum (Rust)": 42.9
  },
  "errors": {
   "json": {
@@ -73,5 +73,23 @@
   }
  },
  "load_after": 9.3,
- "mb_date": "2026-12-24 15:15, macOS 27.3.1, load 5.7-21.8"
+ "mb_date": "2026-12-24 15:15, macOS 27.3.1, load 5.7-21.8",
+ "mb_runs": {
+  "Fledge release": [
+   36.7,
+   36.2,
+   36.5
+  ],
+  "Fledge fast": [
+   36.8,
+   36.2,
+   37.1
+  ],
+  "axum (Rust)": [
+   42.9,
+   42.9,
+   42.9
+  ]
+ },
+ "mb_note": "2026-12-24 17:57, median of 3, load 6.1-7.8"
 }

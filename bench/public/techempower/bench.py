@@ -8,7 +8,10 @@ from POSTGRES_URL with its pool size 56). may-minihttp (programs/may-minihttp) p
 PostgreSQL 17 (tools/pg.sh) with the suite's hello_world data. Load: wrk as in the suite's toolset/wrk scripts,
 one concurrency level per test. Nothing here is a TechEmpower submission.
 
-Usage: bench.py verify | measure [RUNS] | tables
+Every column runs as two processes, one for json and plaintext and one for the database tests (axum's two
+binaries); its memory is the larger of the two after its tests.
+
+Usage: bench.py verify | measure [RUNS] | memory [RUNS] | tables
 """
 import json, os, re, shutil, socket, subprocess, sys, time
 
@@ -74,7 +77,9 @@ def builds():
     for col, flags in (("Fledge release", ["--release", "--native"]), ("Fledge fast", [])):
         b = os.path.join(OUT, "server-" + ("release" if flags else "fast"))
         make([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", "server.fdg"), "-o", b])
-        out[col] = [([b, "{port}", "{db}"], None, "queries", set(TESTS))]
+        # one process for json and plaintext, another for the database tests, as axum's two binaries
+        out[col] = [([b, "{port}", "{db}"], None, "queries", {"json", "plaintext"}),
+                    ([b, "{port}", "{db}"], None, "queries", DBTESTS)]
     d, bins = cargo("axum", ["axum", "axum-pg"])
     make(["cargo", "build", "--release", "-q", *bins], cwd=d, env=dict(os.environ, RUSTFLAGS="-C target-cpu=native"))
     rel = os.path.join(d, "target", "release")
@@ -232,6 +237,37 @@ def measure(runs):
     json.dump(res, open(os.path.join(HERE, "results.json"), "w"), indent=1)
 
 
+def memory(runs):
+    """memory only, requests a second kept: each run starts every server, gives it one wrk run of each of its
+    tests and reads its RSS; a column's figure is the median over the runs of its larger process"""
+    db = db_url()
+    res = json.load(open(os.path.join(HERE, "results.json")))
+    load = round(os.getloadavg()[0], 1)
+    seen = {}
+    for _ in range(runs):
+        for col, servers in builds().items():
+            top = 0.0
+            for cmd, fixed, q, tests in servers:
+                p, port = start(cmd, db, fixed)
+                try:
+                    if check(port, q, tests):
+                        sys.exit(f"{col} fails the checks")
+                    for t, (path, conns, depth) in TESTS.items():
+                        if t in tests:
+                            wrk(port, path.replace("{q}", q), conns, depth)
+                    top = max(top, rss_mb(p.pid) or 0)
+                finally:
+                    p.terminate()
+                    p.wait()
+            seen.setdefault(col, []).append(top)
+            print(col, top, flush=True)
+    res["mb"] = {c: sorted(v)[len(v) // 2] for c, v in seen.items()}
+    res["mb_runs"] = seen
+    res["mb_note"] = (f"{time.strftime('%Y-%m-%d %H:%M')}, median of {runs}, "
+                      f"load {load}-{round(os.getloadavg()[0], 1)}")
+    json.dump(res, open(os.path.join(HERE, "results.json"), "w"), indent=1)
+
+
 def tables():
     res = json.load(open(os.path.join(HERE, "results.json")))
     cap = f"M3 Ultra, {res['date'][:10]}, wrk {res['seconds']} s, best of {res['runs']}, load {res['load_before']}-{res['load_after']}"
@@ -244,12 +280,14 @@ def tables():
         k = "tie" if abs(f - other) <= 0.03 * max(f, other) else ("win" if f > other else "loss")
         summary[k].append(f"{t} ({f:,} vs {other:,} req/s)")
     mem = ["| | " + " | ".join(COLS) + " |", "|---|" + "---:|" * len(COLS),
-           "| memory after the tests, MB (largest server) | " + " | ".join(mark_row([str(res["mb"].get(c, "–")) for c in COLS])) + " |"]
+           "| memory after the tests, MB (larger of its two processes) | " + " | ".join(mark_row([str(res["mb"].get(c, "–")) for c in COLS])) + " |"]
     errs = {t: {c: n for c, n in v.items() if n} for t, v in res["errors"].items()}
     errs = {t: v for t, v in errs.items() if v}
     text = (f'### requests per second\n\n<!-- chart: public-techempower-rps unit=" req/s" title="TechEmpower test types, '
             f'local run: requests per second" caption="{cap}" -->\n\n<!-- higher is better -->\n' + "\n".join(rows) +
             "\n\n### server memory\n\n" + "\n".join(mem) + "\n\n" +
+            (f"Memory: {res['mb_note']}; every column as two processes, json and plaintext in one, the database "
+             "tests in the other.\n\n" if "mb_note" in res else "") +
             (f"Non-2xx answers during the runs: {json.dumps(errs)}\n\n" if errs else "No non-2xx answers during the runs.\n\n") +
             f"System load: {res['load_before']} before, {res['load_after']} after.\n")
     readme = os.path.join(HERE, "README.md")
@@ -271,6 +309,8 @@ if __name__ == "__main__":
         built.seal(OUT)
     elif a and a[0] == "measure":
         measure(int(a[1]) if len(a) > 1 else 5)
+    elif a and a[0] == "memory":
+        memory(int(a[1]) if len(a) > 1 else 3)
     elif a and a[0] == "may":
         may()
     elif a and a[0] == "tables":

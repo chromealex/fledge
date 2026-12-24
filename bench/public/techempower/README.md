@@ -66,7 +66,9 @@ database, the server and the load generator together, with one concurrency level
 
 | | Fledge release | Fledge fast | axum (Rust) |
 |---|---:|---:|---:|
-| memory after the tests, MB (largest server) | 🔴 54.7 | 🔴 55.2 | 🟢 **43.0** |
+| memory after the tests, MB (larger of its two processes) | 🟢 **36.5** | 🟢 **36.8** | 🔴 42.9 |
+
+Memory: 2026-12-24 17:57, median of 3, load 6.1-7.8; every column as two processes, json and plaintext in one, the database tests in the other.
 
 No non-2xx answers during the runs.
 
