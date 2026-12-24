@@ -83,7 +83,11 @@ if [ -f "$url_file" ]; then
     for mode in "" --release; do
         if "$fledge" build $mode tests/data/postgres_transactions.fdg -o "$tmp/transactions" >"$tmp/log" 2>&1; then
             out=$("$tmp/transactions" "$url_file" 2>"$tmp/log")
-            [ "$out" = true ] || fail "build $mode tests/data/postgres_transactions.fdg: $out $(tail -c 600 "$tmp/log")"
+            [ "$out" = true ] || {
+                fail "build $mode tests/data/postgres_transactions.fdg: $out $(tail -c 600 "$tmp/log")"
+                # Windows once refused a connection for want of buffers or ports: who had them?
+                [ -n "$win" ] && netstat -ano | awk '$1=="TCP"{c[$4" of pid "$5]++} $1=="UDP"{c["UDP of pid "$4]++} END{for(s in c) print c[s], s}' | sort -rn | head -8
+            }
         else
             fail "build $mode tests/data/postgres_transactions.fdg: $(head -c 600 "$tmp/log")"
         fi

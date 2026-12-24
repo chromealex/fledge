@@ -208,6 +208,30 @@ static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), vo
 }
 static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
 #endif
+// A socket connected to address a (blocking, with ms for sending), or -1 and the reason in why
+static __attribute__((unused)) int nc_connect(const struct addrinfo *a, int ms, char *why, size_t whyn) {
+#ifdef _WIN32
+    // Windows can refuse a connection for a moment with WSAENOBUFS, before anything was sent: no port or no memory is
+    // free. Then it is tried again for up to 0.6 s.
+    for (int wait = 5, left = ms;; wait *= 2) {
+#endif
+    int fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0) return -1;
+    nc_timeout(fd, SO_SNDTIMEO, ms);
+    if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) return fd;
+#ifdef _WIN32
+    int e = WSAGetLastError();
+#endif
+    snprintf(why, whyn, "%s", nc_error());
+    nc_close(fd);
+#ifdef _WIN32
+    if (e != WSAENOBUFS || wait > 320 || (left -= wait) <= 0) return -1;
+    Sleep((DWORD)wait);
+    }
+#else
+    return -1;
+#endif
+}
 #endif // FDG_NET_COMPAT
 
 #ifdef __APPLE__
@@ -1244,12 +1268,7 @@ static int nc_dial(const char *host, const char *port, int timeout_ms, char *err
     if (g != 0) { snprintf(err, errn, "cannot find the server %s: %s", host, gai_strerror(g)); return -1; }
     int fd = -1;
     char why[200] = "";
-    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
-        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0) continue;
-        nc_timeout(fd, SO_SNDTIMEO, timeout_ms);
-        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
-    }
+    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) fd = nc_connect(a, timeout_ms, why, sizeof why);
     freeaddrinfo(ai);
     if (fd < 0) { snprintf(err, errn, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return -1; }
     nc_timeout(fd, SO_RCVTIMEO, timeout_ms);

@@ -206,6 +206,30 @@ static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), vo
 }
 static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
 #endif
+// A socket connected to address a (blocking, with ms for sending), or -1 and the reason in why
+static __attribute__((unused)) int nc_connect(const struct addrinfo *a, int ms, char *why, size_t whyn) {
+#ifdef _WIN32
+    // Windows can refuse a connection for a moment with WSAENOBUFS, before anything was sent: no port or no memory is
+    // free. Then it is tried again for up to 0.6 s.
+    for (int wait = 5, left = ms;; wait *= 2) {
+#endif
+    int fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0) return -1;
+    nc_timeout(fd, SO_SNDTIMEO, ms);
+    if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) return fd;
+#ifdef _WIN32
+    int e = WSAGetLastError();
+#endif
+    snprintf(why, whyn, "%s", nc_error());
+    nc_close(fd);
+#ifdef _WIN32
+    if (e != WSAENOBUFS || wait > 320 || (left -= wait) <= 0) return -1;
+    Sleep((DWORD)wait);
+    }
+#else
+    return -1;
+#endif
+}
 #endif // FDG_NET_COMPAT
 
 char *tn_mark(void);
@@ -877,12 +901,7 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
     int fd = -1;
     int t = timeout_ms > 0 ? timeout_ms : 30000;
     char why[200] = "";
-    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
-        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0) continue;
-        nc_timeout(fd, SO_SNDTIMEO, t);
-        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
-    }
+    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) fd = nc_connect(a, t, why, sizeof why);
     freeaddrinfo(ai);
     if (fd < 0) { char e[300]; snprintf(e, sizeof e, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return w_conn_result(0, e); }
     int one = 1;
