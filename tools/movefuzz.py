@@ -497,16 +497,16 @@ def one(a, seed):
     if out([a.fledge, "run", b + ".fdg"])[0] != want:
         bad.append("run")
     if a.release or a.asan:
-        t, c = out([a.fledge, "build", "--release", b + ".fdg", "-o", b + ".bin", "--emit-c", b + ".c"], 120)
+        t, c = out([a.fledge, "build", "--release", b + ".fdg", "-o", b + ".exe", "--emit-c", b + ".c"], 120)
         if c != 0:
             bad.append("build " + t[:200])
-        elif out([b + ".bin"])[0] != want:
+        elif out([b + ".exe"])[0] != want:
             bad.append("release")
         if a.asan and c == 0:
             t, c = out(["clang", "-O1", "-g", "-fsanitize=address,undefined", "-fwrapv", "-w", b + ".c", "-o", b + ".asan", "-lm"], 120)
             if c != 0 or out([b + ".asan"], 120)[0] != want:
                 bad.append("asan")
-        for x in (".bin", ".asan", ".c"):
+        for x in (".exe", ".asan", ".c"):
             if os.path.exists(b + x):
                 os.remove(b + x)
         subprocess.run(["rm", "-rf", b + ".asan.dSYM"])
