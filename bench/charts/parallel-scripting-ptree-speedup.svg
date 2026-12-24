@@ -13,57 +13,57 @@
 <text x="490.0" y="346" text-anchor="middle">28</text>
 <line class="ax" x1="50" y1="330.0" x2="490" y2="330.0"/>
 <text x="44" y="334.0" text-anchor="end">0x</text>
-<line class="ax" x1="50" y1="265.6" x2="490" y2="265.6"/>
-<text x="44" y="269.6" text-anchor="end">2x</text>
-<line class="ax" x1="50" y1="201.1" x2="490" y2="201.1"/>
-<text x="44" y="205.1" text-anchor="end">4x</text>
-<line class="ax" x1="50" y1="136.7" x2="490" y2="136.7"/>
-<text x="44" y="140.7" text-anchor="end">6x</text>
-<line class="ax" x1="50" y1="72.3" x2="490" y2="72.3"/>
-<text x="44" y="76.3" text-anchor="end">8x</text>
+<line class="ax" x1="50" y1="262.5" x2="490" y2="262.5"/>
+<text x="44" y="266.5" text-anchor="end">2x</text>
+<line class="ax" x1="50" y1="195.1" x2="490" y2="195.1"/>
+<text x="44" y="199.1" text-anchor="end">4x</text>
+<line class="ax" x1="50" y1="127.6" x2="490" y2="127.6"/>
+<text x="44" y="131.6" text-anchor="end">6x</text>
+<line class="ax" x1="50" y1="60.1" x2="490" y2="60.1"/>
+<text x="44" y="64.1" text-anchor="end">8x</text>
 <text x="270.0" y="366" text-anchor="middle">threads</text>
-<line x1="50.0" y1="297.8" x2="180.4" y2="40.0" stroke="#7d8590" stroke-opacity=".5" stroke-dasharray="4 4"/>
-<polyline points="50.0,297.8 98.9,234.1 164.1,154.6 294.4,40.0 490.0,74.5" fill="none" stroke="#ffd8a8" stroke-width="3"/>
-<circle cx="50.0" cy="297.8" r="2.5" fill="#ffd8a8"/>
-<circle cx="98.9" cy="234.1" r="2.5" fill="#ffd8a8"/>
-<circle cx="164.1" cy="154.6" r="2.5" fill="#ffd8a8"/>
+<line x1="50.0" y1="296.3" x2="173.8" y2="40.0" stroke="#7d8590" stroke-opacity=".5" stroke-dasharray="4 4"/>
+<polyline points="50.0,296.3 98.9,229.5 164.1,148.1 294.4,40.0 490.0,47.2" fill="none" stroke="#ffd8a8" stroke-width="3"/>
+<circle cx="50.0" cy="296.3" r="2.5" fill="#ffd8a8"/>
+<circle cx="98.9" cy="229.5" r="2.5" fill="#ffd8a8"/>
+<circle cx="164.1" cy="148.1" r="2.5" fill="#ffd8a8"/>
 <circle cx="294.4" cy="40.0" r="2.5" fill="#ffd8a8"/>
-<circle cx="490.0" cy="74.5" r="2.5" fill="#ffd8a8"/>
-<polyline points="50.0,297.8 98.9,252.9 164.1,218.3 294.4,196.9 490.0,243.5" fill="none" stroke="#f76707" stroke-width="3"/>
-<circle cx="50.0" cy="297.8" r="2.5" fill="#f76707"/>
-<circle cx="98.9" cy="252.9" r="2.5" fill="#f76707"/>
-<circle cx="164.1" cy="218.3" r="2.5" fill="#f76707"/>
-<circle cx="294.4" cy="196.9" r="2.5" fill="#f76707"/>
-<circle cx="490.0" cy="243.5" r="2.5" fill="#f76707"/>
-<polyline points="50.0,297.8 98.9,294.6 164.1,296.0 294.4,301.5 490.0,309.7" fill="none" stroke="#7fa36b" stroke-width="1.6"/>
-<circle cx="50.0" cy="297.8" r="2.5" fill="#7fa36b"/>
-<circle cx="98.9" cy="294.6" r="2.5" fill="#7fa36b"/>
-<circle cx="164.1" cy="296.0" r="2.5" fill="#7fa36b"/>
-<circle cx="294.4" cy="301.5" r="2.5" fill="#7fa36b"/>
-<circle cx="490.0" cy="309.7" r="2.5" fill="#7fa36b"/>
-<polyline points="50.0,297.8 98.9,289.8 164.1,295.3 294.4,305.9 490.0,313.2" fill="none" stroke="#d1a3b5" stroke-width="1.6"/>
-<circle cx="50.0" cy="297.8" r="2.5" fill="#d1a3b5"/>
-<circle cx="98.9" cy="289.8" r="2.5" fill="#d1a3b5"/>
-<circle cx="164.1" cy="295.3" r="2.5" fill="#d1a3b5"/>
-<circle cx="294.4" cy="305.9" r="2.5" fill="#d1a3b5"/>
-<circle cx="490.0" cy="313.2" r="2.5" fill="#d1a3b5"/>
-<polyline points="50.0,297.8 98.9,285.3 164.1,282.9 294.4,288.2 490.0,297.3" fill="none" stroke="#c9b458" stroke-width="1.6"/>
-<circle cx="50.0" cy="297.8" r="2.5" fill="#c9b458"/>
-<circle cx="98.9" cy="285.3" r="2.5" fill="#c9b458"/>
-<circle cx="164.1" cy="282.9" r="2.5" fill="#c9b458"/>
-<circle cx="294.4" cy="288.2" r="2.5" fill="#c9b458"/>
-<circle cx="490.0" cy="297.3" r="2.5" fill="#c9b458"/>
-<polyline points="50.0,297.8 98.9,290.4 164.1,294.1 294.4,301.9 490.0,308.4" fill="none" stroke="#7d86b8" stroke-width="1.6"/>
-<circle cx="50.0" cy="297.8" r="2.5" fill="#7d86b8"/>
-<circle cx="98.9" cy="290.4" r="2.5" fill="#7d86b8"/>
-<circle cx="164.1" cy="294.1" r="2.5" fill="#7d86b8"/>
-<circle cx="294.4" cy="301.9" r="2.5" fill="#7d86b8"/>
-<circle cx="490.0" cy="308.4" r="2.5" fill="#7d86b8"/>
-<text x="498" y="78.5" fill="#ffd8a8" style="fill:#ffd8a8">Fledge interp 7.9x</text>
-<text x="498" y="247.5" fill="#f76707" style="fill:#f76707">Fledge run 2.7x</text>
-<text x="498" y="301.3" fill="#c9b458" style="fill:#c9b458">Python 1.0x</text>
-<text x="498" y="314.3" fill="#7d86b8" style="fill:#7d86b8">PHP 0.7x</text>
-<text x="498" y="327.3" fill="#7fa36b" style="fill:#7fa36b">Node.js 0.6x</text>
-<text x="498" y="340.3" fill="#d1a3b5" style="fill:#d1a3b5">Bun 0.5x</text>
-<text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-22, load 14-38, best of 3</text>
+<circle cx="490.0" cy="47.2" r="2.5" fill="#ffd8a8"/>
+<polyline points="50.0,296.3 98.9,258.8 164.1,219.5 294.4,202.3 490.0,243.9" fill="none" stroke="#f76707" stroke-width="3"/>
+<circle cx="50.0" cy="296.3" r="2.5" fill="#f76707"/>
+<circle cx="98.9" cy="258.8" r="2.5" fill="#f76707"/>
+<circle cx="164.1" cy="219.5" r="2.5" fill="#f76707"/>
+<circle cx="294.4" cy="202.3" r="2.5" fill="#f76707"/>
+<circle cx="490.0" cy="243.9" r="2.5" fill="#f76707"/>
+<polyline points="50.0,296.3 98.9,292.9 164.1,294.4 294.4,300.2 490.0,308.7" fill="none" stroke="#7fa36b" stroke-width="1.6"/>
+<circle cx="50.0" cy="296.3" r="2.5" fill="#7fa36b"/>
+<circle cx="98.9" cy="292.9" r="2.5" fill="#7fa36b"/>
+<circle cx="164.1" cy="294.4" r="2.5" fill="#7fa36b"/>
+<circle cx="294.4" cy="300.2" r="2.5" fill="#7fa36b"/>
+<circle cx="490.0" cy="308.7" r="2.5" fill="#7fa36b"/>
+<polyline points="50.0,296.3 98.9,287.9 164.1,293.6 294.4,304.7 490.0,312.4" fill="none" stroke="#d1a3b5" stroke-width="1.6"/>
+<circle cx="50.0" cy="296.3" r="2.5" fill="#d1a3b5"/>
+<circle cx="98.9" cy="287.9" r="2.5" fill="#d1a3b5"/>
+<circle cx="164.1" cy="293.6" r="2.5" fill="#d1a3b5"/>
+<circle cx="294.4" cy="304.7" r="2.5" fill="#d1a3b5"/>
+<circle cx="490.0" cy="312.4" r="2.5" fill="#d1a3b5"/>
+<polyline points="50.0,296.3 98.9,283.2 164.1,280.7 294.4,286.2 490.0,295.7" fill="none" stroke="#c9b458" stroke-width="1.6"/>
+<circle cx="50.0" cy="296.3" r="2.5" fill="#c9b458"/>
+<circle cx="98.9" cy="283.2" r="2.5" fill="#c9b458"/>
+<circle cx="164.1" cy="280.7" r="2.5" fill="#c9b458"/>
+<circle cx="294.4" cy="286.2" r="2.5" fill="#c9b458"/>
+<circle cx="490.0" cy="295.7" r="2.5" fill="#c9b458"/>
+<polyline points="50.0,296.3 98.9,288.5 164.1,292.4 294.4,300.6 490.0,307.4" fill="none" stroke="#7d86b8" stroke-width="1.6"/>
+<circle cx="50.0" cy="296.3" r="2.5" fill="#7d86b8"/>
+<circle cx="98.9" cy="288.5" r="2.5" fill="#7d86b8"/>
+<circle cx="164.1" cy="292.4" r="2.5" fill="#7d86b8"/>
+<circle cx="294.4" cy="300.6" r="2.5" fill="#7d86b8"/>
+<circle cx="490.0" cy="307.4" r="2.5" fill="#7d86b8"/>
+<text x="498" y="51.2" fill="#ffd8a8" style="fill:#ffd8a8">Fledge interp 8.4x</text>
+<text x="498" y="247.9" fill="#f76707" style="fill:#f76707">Fledge run 2.6x</text>
+<text x="498" y="299.7" fill="#c9b458" style="fill:#c9b458">Python 1.0x</text>
+<text x="498" y="312.7" fill="#7d86b8" style="fill:#7d86b8">PHP 0.7x</text>
+<text x="498" y="325.7" fill="#7fa36b" style="fill:#7fa36b">Node.js 0.6x</text>
+<text x="498" y="338.7" fill="#d1a3b5" style="fill:#d1a3b5">Bun 0.5x</text>
+<text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-24, load 14-38, best of 3</text>
 </svg>

@@ -40,17 +40,17 @@
 <rect x="170" y="406" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="417">3.45 s</text>
 <rect x="170" y="422" width="440.0" height="13" rx="2" fill="#7d86b8"/><text x="615.0" y="433">0.72 s</text>
 <text x="160" y="529.0" text-anchor="end" font-weight="600">ptree 16</text>
-<rect x="170" y="468" width="88.6" height="13" rx="2" fill="#ffd8a8"/><text x="263.6" y="479">0.058 s</text>
-<rect x="170" y="484" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="495" font-weight="600">0.036 s</text>
-<rect x="170" y="500" width="206.3" height="13" rx="2" fill="#7fa36b"/><text x="381.2" y="511">0.135 s</text>
-<rect x="170" y="516" width="109.1" height="13" rx="2" fill="#d1a3b5"/><text x="284.1" y="527">0.0714 s</text>
-<rect x="170" y="532" width="284.2" height="13" rx="2" fill="#c9b458"/><text x="459.2" y="543">0.186 s</text>
-<rect x="170" y="548" width="311.7" height="13" rx="2" fill="#7d86b8"/><text x="486.7" y="559">0.204 s</text>
+<rect x="170" y="468" width="84.1" height="13" rx="2" fill="#ffd8a8"/><text x="259.1" y="479">0.0526 s</text>
+<rect x="170" y="484" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="495" font-weight="600">0.0344 s</text>
+<rect x="170" y="500" width="215.8" height="13" rx="2" fill="#7fa36b"/><text x="390.8" y="511">0.135 s</text>
+<rect x="170" y="516" width="114.2" height="13" rx="2" fill="#d1a3b5"/><text x="289.2" y="527">0.0714 s</text>
+<rect x="170" y="532" width="297.4" height="13" rx="2" fill="#c9b458"/><text x="472.4" y="543">0.186 s</text>
+<rect x="170" y="548" width="326.2" height="13" rx="2" fill="#7d86b8"/><text x="501.2" y="559">0.204 s</text>
 <text x="160" y="655.0" text-anchor="end" font-weight="600">psort 5_000_000</text>
-<rect x="170" y="594" width="88.5" height="13" rx="2" fill="#ffd8a8"/><text x="263.6" y="605">0.0322 s</text>
-<rect x="170" y="610" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="621" font-weight="600">0.02 s</text>
+<rect x="170" y="594" width="93.4" height="13" rx="2" fill="#ffd8a8"/><text x="268.4" y="605">0.0309 s</text>
+<rect x="170" y="610" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="621" font-weight="600">0.0182 s</text>
 <rect x="170" y="626" width="440.0" height="13" rx="2" fill="#7fa36b"/><text x="615.0" y="637">0.198 s</text>
-<rect x="170" y="642" width="368.5" height="13" rx="2" fill="#d1a3b5"/><text x="543.5" y="653">0.134 s</text>
+<rect x="170" y="642" width="404.9" height="13" rx="2" fill="#d1a3b5"/><text x="579.9" y="653">0.134 s</text>
 <rect x="170" y="658" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="669">1.27 s</text>
 <rect x="170" y="674" width="440.0" height="13" rx="2" fill="#7d86b8"/><text x="615.0" y="685">0.466 s</text>
 <text x="160" y="781.0" text-anchor="end" font-weight="600">wcount 5_000_000</text>
@@ -90,5 +90,5 @@
 <rect x="170" y="1272" width="423.9" height="13" rx="2" fill="#d1a3b5"/><text x="598.9" y="1283">0.121 s</text>
 <rect x="170" y="1288" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1299">0.597 s</text>
 <rect x="170" y="1320" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1331">1.51 s</text>
-<text class="m" x="700" y="1394" text-anchor="end" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-23, load 9-38, best of 3</text>
+<text class="m" x="700" y="1394" text-anchor="end" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-24, load 9-38, best of 3</text>
 </svg>
