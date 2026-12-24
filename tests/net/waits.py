@@ -125,17 +125,24 @@ for threads in (1, 4):
     got = [answer(s, rest)[1] for _ in range(4)]
     check(got == ["/sleep200-199", "/a", "/sleep1-199", "/b"], f"{threads}: pipelined: {got}")
     s.close()
-    # clients that leave while their request sleeps; the memory of the server stays the same
-    size = 0
-    for i in range(12):
+    # clients that leave while their request sleeps; the memory of the server stays the same. After the first six
+    # rounds the allocator still takes a few MB now and then (9 MB in six rounds, seen once; over 1000 rounds it
+    # levels off), so only growth in each of three stretches of six rounds is a leak.
+    size, grew = 0, []
+    for i in range(24):
         gone = [srv.ask("/sleep?n=50") for _ in range(100)]
         for s in gone:
             s.close()
         got, _ = srv.many(["/sleep?n=60"] * 20)
         check(got == [(200, "/sleep60-199")] * 20, f"{threads}: after clients left: {got[:3]}")
-        if i == 5:
-            size = srv.rss()
-    check(san or srv.rss() < size + 8000, f"{threads}: memory grew from {size} to {srv.rss()} KB")
+        if i % 6 == 5:
+            now = srv.rss()
+            if size:
+                grew.append(now - size)
+                if san or grew[-1] < 5000:
+                    break
+            size = now
+    check(san or grew[-1] < 5000, f"{threads}: memory grew by {grew} KB in stretches of six rounds, to {size} KB")
     # http.stop lets the requests that run end
     all = [srv.ask("/sleep?n=800") for _ in range(50)]
     time.sleep(0.3)
