@@ -142,6 +142,15 @@ pub const CCS: &[&str] = if cfg!(all(windows, target_arch = "aarch64")) {
 } else {
     &["cc", "clang", "gcc"]
 };
+/// macOS: the C compiler makes code for the architecture of this fledge. Without the flag it takes that of the program
+/// that started fledge, x86-64 under an Intel shell or terminal on Apple silicon, and the parts do not link.
+pub const ARCH: &[&str] = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    &["-arch", "arm64"]
+} else if cfg!(target_os = "macos") {
+    &["-arch", "x86_64"]
+} else {
+    &[]
+};
 /// Linker flags that drop functions and data nothing refers to (the runtime has many a program does not use).
 pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
     &["-Wl,-dead_strip"]
@@ -161,7 +170,7 @@ pub const UNALIGNED: &[&str] = if cfg!(all(windows, target_arch = "x86_64")) { &
 /// Run the first C compiler of `cmds` that is installed.
 pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
     for c in cmds {
-        match std::process::Command::new(c).args(args).output() {
+        match std::process::Command::new(c).args(ARCH).args(args).output() {
             Ok(o) if o.status.success() => return Ok(()),
             Ok(o) => return Err(format!("{c} failed: {}", String::from_utf8_lossy(&o.stderr))),
             Err(_) => continue,

@@ -330,8 +330,6 @@ fn shared(p: &Prog) -> Result<String, String> {
     let mut a: Vec<String> = ["-shared", "-fPIC", "-O2", "-w", "-o", &tmp].map(String::from).to_vec();
     if MAC {
         a.extend(["-undefined", "dynamic_lookup"].map(String::from)); // functions of the libraries, loaded before
-        // the architecture of this fledge, which may differ from the machine's (Rosetta)
-        a.extend(["-arch", if cfg!(target_arch = "x86_64") { "x86_64" } else { "arm64" }].map(String::from));
     }
     a.extend(p.native.cfiles.iter().cloned());
     if WIN {

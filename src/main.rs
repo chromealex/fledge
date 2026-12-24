@@ -1246,7 +1246,7 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         // for a small program. Debuggers and profilers get them from a build with -g.
         libs.push("-Wl,-x".into());
     }
-    let r = std::process::Command::new(&o.cc).args(&o.objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
+    let r = std::process::Command::new(&o.cc).args(fledge::ARCH).args(&o.objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !r.status.success() {
         return Err(format!("{} failed: {}", o.cc.display(), String::from_utf8_lossy(&r.stderr)));
     }
@@ -1282,6 +1282,7 @@ fn runtime_library(p: &ast::Prog, cc: &std::path::Path, time: bool) -> Result<st
     let version = compiler_version(cc)?;
     let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-common", "-fPIC", "-w", "-c"].map(String::from).to_vec();
     flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    flags.extend(fledge::ARCH.iter().map(|a| a.to_string()));
     let links: Vec<String> = native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?.into_iter().filter(|a| a != "-O3" && !p.native.cfiles.contains(a)).collect();
     let units = [format!("#define TN_UNIT_RT\n#define TN_SHARED\n{RUNTIME_C}"), if std_c.is_empty() { String::new() } else { format!("#define TN_UNIT\n#define FDG_HOME\n{RUNTIME_C}\n{std_c}") }];
     let id = hash(&[&version, flags.join(" ").as_bytes(), links.join(" ").as_bytes(), units[0].as_bytes(), units[1].as_bytes(), RUNTIME_A, std::env::consts::ARCH.as_bytes()]);
@@ -1309,7 +1310,7 @@ fn runtime_library(p: &ast::Prog, cc: &std::path::Path, time: bool) -> Result<st
     std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
     let tmp = dir.join(format!("{name}.{pid}.tmp"));
     let mut cmd = std::process::Command::new(cc);
-    cmd.args(&objs).arg(&a);
+    cmd.args(fledge::ARCH).args(&objs).arg(&a);
     if cfg!(target_os = "macos") {
         cmd.arg("-dynamiclib").arg(format!("-Wl,-install_name,@rpath/{name}"));
     } else {
@@ -1440,6 +1441,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
             flags.push("-mcmodel=small".into());
         }
     }
+    flags.extend(fledge::ARCH.iter().map(|a| a.to_string()));
     if time {
         eprintln!("find compiler: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
@@ -1448,7 +1450,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     let mut id = cc.to_string_lossy().into_owned().into_bytes();
     id.extend(&version);
     id.extend(flags.join(" ").bytes());
-    // what clang takes from outside the command: the architecture (that of this fledge, under Rosetta too) and macOS version
+    // what clang takes from outside the command: the macOS version
     id.extend(std::env::consts::ARCH.bytes());
     id.extend(std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default().bytes());
     let cache = cache_dir();
@@ -1558,7 +1560,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         std::fs::write(&a, deps).map_err(|e| e.to_string())?;
         rt_a = Some(a);
     }
-    Ok(Objects { objs, cc, rt_a, header: c.header, cflags: vec![], ar: None })
+    Ok(Objects { objs, cc, rt_a, header: c.header, cflags: fledge::ARCH.iter().map(|a| a.to_string()).collect(), ar: None })
 }
 
 /// What `--lib` makes: shared or static, a debug library (without --release), with AddressSanitizer, `--prefix`.

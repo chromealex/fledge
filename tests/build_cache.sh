@@ -112,4 +112,19 @@ done
 export FLEDGE_CACHE="$dir/cache"
 
 FLEDGE_CACHE=off build && [ "$(./prog)" = $want ] || fail "without a cache"
+
+# Started by an Intel program on Apple silicon (a shell or terminal under Rosetta), clang makes x86-64 code by itself:
+# builds must still get the architecture of fledge, and the cache no objects of the other one.
+if [ "$(uname -s)" = Darwin ] && /usr/bin/arch -x86_64 /usr/bin/true 2> /dev/null && /usr/bin/arch -arm64 /usr/bin/true 2> /dev/null; then
+    export FLEDGE_CACHE="$dir/intel"
+    under() { /usr/bin/arch -x86_64 /bin/bash -c '"$@"' - "$fledge" "$@" > log.txt 2>&1; }
+    want=$("$fledge" run main.fdg)
+    for how in "" --release "--release -g" "--release --shared-runtime"; do
+        rm -f prog
+        under build $how main.fdg -o prog && [ "$(./prog)" = "$want" ] || fail "build $how under Rosetta: $(head -c 500 log.txt)"
+        "$fledge" build $how main.fdg -o prog > log.txt 2>&1 && [ "$(./prog)" = "$want" ] || fail "build $how after one under Rosetta: $(head -c 500 log.txt)"
+    done
+else
+    echo "SKIP builds started by an Intel program: only on Apple silicon with Rosetta"
+fi
 exit $bad
