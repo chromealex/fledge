@@ -81,7 +81,7 @@ fn tables(k: int) -> ! {
 	if k==34 { csv_again()? } // done
 	if k==35 { csv_at(0, 1000) } // error
 	if k==36 { csv_at(-5, 3) } // error
-	if k==37 { print(len(encoding._decoded("", "", "x")?)) } // done
+	if k==37 { print(len(encoding.from_base64("")?)) } // done
 }
 
 fn csv_again() -> ! {
@@ -89,7 +89,7 @@ fn csv_again() -> ! {
 	let r = csv.open("x.csv")?
 	while csv.next(r)!=none {}
 	for _ in 0..3 {
-		r._more = true
+		r.more = true
 		assert csv.next(r)==none
 	}
 }
@@ -122,10 +122,10 @@ fn streams(k: int) -> ! {
 	let s = inflate.open(inflate.Deflate, 0)?
 	let hello: [u8] = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0xd7, 0x51, 0xc8, 0x40, 0xa2, 0x00]
 	inflate.feed(s, str(hello), true)
-	if k==38 { s._out = [0] } // done
-	if k==39 { s._out = [] } // error
-	if k==40 { s._at = 1000000000000 } // error
-	if k==41 { s._at = -1 } // error
+	if k==38 { s.out = [0] } // done
+	if k==39 { s.out = [] } // error
+	if k==40 { s.at = 1000000000000 } // error
+	if k==41 { s.at = -1 } // error
 	if k==42 { closed(s)? } // done
 	if k!=42 { assert rest(s)?=="hello, hello, hello" }
 	if k==43 { inflate.close(s) } // done

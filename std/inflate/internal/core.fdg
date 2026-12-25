@@ -1,0 +1,27 @@
+// What std/inflate.fdg keeps for itself.
+
+use inflate
+
+extern fn new(format: int, limit: long) -> ptr = "fdg_inflate_new"
+extern fn free(d: ptr) = "fdg_inflate_free"
+extern fn null() -> ptr = "fdg_inflate_null"
+extern fn is_null(d: ptr) -> bool = "fdg_inflate_is_null"
+extern fn guess(data: str, n: long) -> long = "fdg_inflate_guess"
+extern fn all(d: ptr, data: str, n: long, out: [u8], room: long) -> int = "fdg_inflate_all"
+extern fn step(d: ptr, data: str, n: long, at: long, out: [u8], room: long, last: bool) -> long = "fdg_inflate_step"
+extern fn copy(to: [u8], from: [u8], n: long) = "fdg_inflate_copy"
+extern fn used(d: ptr) -> long = "fdg_inflate_used"
+extern fn made(d: ptr) -> long = "fdg_inflate_made"
+extern fn status(d: ptr) -> int = "fdg_inflate_status"
+extern fn text(status: int) -> str = "fdg_inflate_what"
+extern fn exact(data: str, n: long) -> long = "fdg_inflate_exact"
+extern fn into_text(d: ptr, data: str, n: long, size: long) -> str = "fdg_inflate_text"
+
+fn format(f: inflate.Format) -> int {
+	return match f {
+		Deflate => 0
+		Zlib => 1
+		Gzip => 2
+		Auto => 3
+	}
+}

@@ -1,0 +1,236 @@
+// What std/zip.fdg keeps for itself.
+
+use zip
+use inflate
+
+link "z"
+link "zip"
+
+extern fn zlibVersion() -> str
+extern fn deflateInit2_(s: ptr, level: int, method: int, bits: int, mem: int, strategy: int, version: str, size: int) -> int
+extern fn deflateEnd(s: ptr) -> int
+extern fn zsize() -> int = "fdg_zip_zsize"
+extern fn stream() -> ptr = "fdg_zip_stream"
+extern fn feed(s: ptr, data: str, n: long) -> int = "fdg_zip_feed"
+extern fn out_room(s: ptr, n: long) = "fdg_zip_out_room"
+extern fn out_text(s: ptr) -> str = "fdg_zip_out_text"
+extern fn room(n: long) -> ptr = "fdg_zip_room"
+extern fn room_text(p: ptr, n: long) -> str = "fdg_zip_room_text"
+extern fn msg(s: ptr) -> str = "fdg_zip_msg"
+extern fn stream_free(s: ptr) = "fdg_zip_stream_free"
+extern fn copy(data: str, n: long) -> ptr = "fdg_zip_copy"
+extern fn in_place(data: str, n: long) -> ptr = "fdg_zip_in_place"
+extern fn drop() = "fdg_zip_drop"
+extern fn is_null(p: ptr) -> bool = "fdg_zip_is_null"
+extern fn gzip_room(n: long) -> long = "fdg_zip_gzip_room"
+extern fn gzip(data: str, n: long, level: int, out: ptr, room: long) -> long = "fdg_zip_gzip"
+
+extern fn zip_open(path: str, flags: int, err: [int]) -> ptr
+extern fn zip_close(z: ptr) -> int
+extern fn zip_discard(z: ptr)
+extern fn zip_strerror(z: ptr) -> str
+extern fn zip_error_init_with_code(e: [u64], code: int)
+extern fn zip_error_strerror(e: [u64]) -> str
+extern fn zip_error_fini(e: [u64])
+extern fn zip_get_num_entries(z: ptr, flags: u32) -> long
+extern fn zip_get_name(z: ptr, i: u64, flags: u32) -> str
+extern fn zip_name_locate(z: ptr, name: str, flags: u32) -> long
+extern fn zip_stat_index(z: ptr, i: u64, flags: u32, st: [u64]) -> int
+extern fn zip_fopen_index(z: ptr, i: u64, flags: u32) -> ptr
+extern fn zip_fread(f: ptr, buf: [u8], n: u64) -> long
+extern fn fread(f: ptr, buf: ptr, n: u64) -> long = "zip_fread"
+extern fn zip_fclose(f: ptr) -> int
+extern fn zip_source_buffer(z: ptr, data: ptr, n: u64, free: int) -> ptr
+extern fn zip_source_free(s: ptr)
+extern fn zip_file_add(z: ptr, name: str, src: ptr, flags: u32) -> long
+extern fn mkdir(path: str) -> int = "fdg_zip_mkdir"
+extern fn allow(path: str, how: int) = "fdg_zip_allow"
+extern fn is_link(path: str) -> bool = "fdg_zip_is_link"
+extern fn odd(name: str) -> bool = "fdg_zip_odd"
+
+// The output of the stream, which is then freed; err: what went wrong, if anything.
+fn finish(s: ptr, err: str) -> str! {
+	var out = ""
+	if err=="" { out = out_text(s) }
+	deflateEnd(s)
+	stream_free(s)
+	if err!="" { fail("zip: "+err) }
+	return out
+}
+
+// limit: 0 for none
+fn unpack(data: str, limit: long) -> str! {
+	if let out = inflate.all(data, inflate.Auto, limit) { return out } else e {
+		fail("zip: decompress: "+slice(e, len("inflate: "), len(e)))
+	}
+}
+
+fn open(path: str, flags: int) -> ptr! {
+	let err: [int] = [0]
+	allow(path, flags&1)
+	let z = zip_open(path, flags, err)
+	if is_null(z) {
+		let e: [u64] = [u64(0), u64(0), u64(0)]
+		zip_error_init_with_code(e, err[0])
+		let m = zip_error_strerror(e)
+		zip_error_fini(e)
+		fail("zip: "+path+": "+m)
+	}
+	return z
+}
+
+fn entry(z: ptr, i: long) -> zip.Entry! {
+	let st: [u64] = array(8, u64(0))
+	return entry_with_stat(z, i, st)?
+}
+
+fn entry_with_stat(z: ptr, i: long, st: [u64]) -> zip.Entry! {
+	if zip_stat_index(z, u64(i), 0, st)!=0 { fail("zip: "+zip_strerror(z)) }
+	let name = zip_get_name(z, u64(i), 0)
+	return zip.Entry { name: name, size: to_long(st[3], name)?, packed: to_long(st[4], name)? }
+}
+
+// A size from the archive, which may hold any 64 bits.
+fn to_long(n: u64, name: str) -> long! {
+	if n>>63!=0 { fail("zip: "+name+": the archive is damaged") }
+	return long(n)
+}
+
+// max: the most bytes the entry may have, -1 for any number
+fn read(z: ptr, i: long, max: long) -> str! {
+	let st: [u64] = array(8, u64(0))
+	return read_with_stat(z, i, st, max)?
+}
+
+fn read_with_stat(z: ptr, i: long, st: [u64], max: long) -> str! {
+	if zip_stat_index(z, u64(i), 0, st)!=0 { fail("zip: "+zip_strerror(z)) }
+	let size = to_long(st[3], zip_get_name(z, u64(i), 0))?
+	if size>2147483647 { fail("zip: "+zip_get_name(z, u64(i), 0)+": larger than 2147483647 bytes") }
+	if max>=0&&size>max { fail("zip: "+zip_get_name(z, u64(i), 0)+": the output is over the limit") }
+	let f = zip_fopen_index(z, u64(i), 0)
+	if is_null(f) { fail("zip: "+zip_get_name(z, u64(i), 0)+": "+zip_strerror(z)) }
+	// read straight into the text, with no copy
+	let b = room(size)
+	let n = fread(f, b, u64(size))
+	// libzip checks the sum of the data only when it is asked for more than there is
+	let more: [u8] = [0]
+	let end = zip_fread(f, more, u64(1))
+	zip_fclose(f)
+	if n!=size||end!=0 { fail("zip: "+zip_get_name(z, u64(i), 0)+": cannot read, the archive is damaged") }
+	return room_text(b, size)
+}
+
+fn read_named(path: str, name: str, max: long) -> str! {
+	let z = open(path, 16)?
+	let i = zip_name_locate(z, name, 0)
+	if i<0 {
+		zip_discard(z)
+		fail("zip: "+path+": no file "+name)
+	}
+	let data = read(z, i, max)
+	zip_discard(z)
+	return data?
+}
+
+fn read_files(path: str, max: long) -> [zip.File]! {
+	let z = open(path, 16)?
+	var left = max
+	var out: [zip.File] = []
+	let st: [u64] = array(8, u64(0))
+	for i in 0..zip_get_num_entries(z, 0) {
+		let name = zip_get_name(z, u64(i), 0)
+		if ends_with(name, "/") { continue }
+		if let data = read_with_stat(z, i, st, left) {
+			if max>=0 { left -= long(len(data)) }
+			push(out, zip.File { name: name, data: data })
+		} else m {
+			zip_discard(z)
+			fail(m)
+		}
+	}
+	zip_discard(z)
+	return out
+}
+
+// A name that stays inside the target folder: relative, without `..` parts.
+fn safe(name: str) -> bool {
+	let n = len(name)
+	if n==0||name[0]=='/' { return false }
+	var start = 0
+	for i in 0..n {
+		let ch = name[i]
+		if ch==92||ch==':' { return false }
+		if ch=='/' {
+			if i-start==2&&name[start]=='.'&&name[start+1]=='.' { return false }
+			start = i+1
+		}
+	}
+	if n-start==2&&name[start]=='.'&&name[start+1]=='.' { return false }
+	return true
+}
+
+// The first link below dir on the way to name, or "": a file written there would land elsewhere.
+fn link(dir: str, name: str) -> str {
+	for i in 0..len(name)+1 {
+		if i==len(name)||name[i]=='/' {
+			if is_link(dir+"/"+slice(name, 0, i)) { return slice(name, 0, i) }
+		}
+	}
+	return ""
+}
+
+fn make_dirs(dir: str, name: str) {
+	for i in 0..len(name) {
+		if name[i]=='/' {
+			let at = dir+"/"+slice(name, 0, i)
+			allow(at, 1)
+			mkdir(at)
+		}
+	}
+}
+
+fn extract(path: str, dir: str, max: long) -> int! {
+	let z = open(path, 16)?
+	let n = zip_get_num_entries(z, 0)
+	for i in 0..n {
+		let name = zip_get_name(z, u64(i), 0)
+		if !safe(name)||odd(name) {
+			zip_discard(z)
+			fail("zip: "+path+": unsafe name "+name)
+		}
+		let link = link(dir, name)
+		if link!="" {
+			zip_discard(z)
+			fail("zip: "+path+": "+name+" goes through the link "+link+" in "+dir)
+		}
+	}
+	allow(dir, 1)
+	mkdir(dir)
+	var files = 0
+	var left = max
+	let st: [u64] = array(8, u64(0))
+	for i in 0..n {
+		let name = zip_get_name(z, u64(i), 0)
+		if ends_with(name, "/") {
+			make_dirs(dir, name)
+		} else {
+			if let data = read_with_stat(z, i, st, left) {
+				if max>=0 { left -= long(len(data)) }
+				make_dirs(dir, name)
+				write_file(dir+"/"+name, data)
+			} else m {
+				zip_discard(z)
+				fail(m+"; files written before it: "+str(files))
+			}
+			files += 1
+		}
+	}
+	zip_discard(z)
+	return files
+}
+
+// Gives up the archive that is being written, and frees the copies of its data.
+fn discard(z: ptr) {
+	zip_discard(z)
+	drop()
+}

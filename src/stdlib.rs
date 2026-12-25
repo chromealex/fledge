@@ -15,6 +15,12 @@ macro_rules! module {
     };
 }
 
+macro_rules! internal {
+    ($n:literal) => {
+        Module { name: concat!($n, "/internal/core"), src: include_str!(concat!("../std/", $n, "/internal/core.fdg")), spec: "" }
+    };
+}
+
 /// One line per module, in alphabetical order.
 pub static MODULES: &[Module] = &[
     module!("audio"),
@@ -84,8 +90,51 @@ pub const WASM_MISSING: &[(&str, &str)] = &[
 /// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
 pub static STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 
+/// What a module keeps for itself, std/NAME/internal/core.fdg: only the standard modules can use it.
+pub const INTERNAL: &[Module] = &[
+    internal!("audio"),
+    internal!("c"),
+    internal!("cli"),
+    internal!("collections"),
+    internal!("com"),
+    internal!("config"),
+    internal!("crypto"),
+    internal!("csv"),
+    internal!("encoding"),
+    internal!("fs"),
+    internal!("http"),
+    internal!("image"),
+    internal!("inflate"),
+    internal!("jobs"),
+    internal!("json"),
+    internal!("llm"),
+    internal!("log"),
+    internal!("mail"),
+    internal!("math"),
+    internal!("objc"),
+    internal!("postgres"),
+    internal!("process"),
+    internal!("prop"),
+    internal!("random"),
+    internal!("reflect"),
+    internal!("regex"),
+    internal!("sqlite"),
+    internal!("terminal"),
+    internal!("time"),
+    internal!("unicode"),
+    internal!("vk"),
+    internal!("websocket"),
+    internal!("window"),
+    internal!("zip"),
+];
+
+/// The module that a file of std belongs to: `csv` for `csv/internal/core`.
+pub fn module_of(path: &str) -> &str {
+    path.split("/internal/").next().unwrap_or(path)
+}
+
 pub fn get(name: &str) -> Option<&'static Module> {
-    MODULES.iter().find(|m| m.name == name)
+    MODULES.iter().chain(INTERNAL).find(|m| m.name == name)
 }
 
 macro_rules! topic {

@@ -1,0 +1,55 @@
+// What std/image.fdg keeps for itself.
+
+use image
+
+extern fn load(path: str) -> ptr = "fdg_image_load"
+extern fn decode(data: [u8], n: long) -> ptr = "fdg_image_decode"
+extern fn encode(px: [u8], w: int, h: int, format: int, quality: int) -> ptr = "fdg_image_encode"
+extern fn encode_small(px: [u8], w: int, h: int) -> ptr = "fdg_image_encode_small"
+extern fn write(path: str, px: [u8], w: int, h: int, format: int, quality: int) -> bool = "fdg_image_write"
+extern fn buf_w(b: ptr) -> int = "fdg_image_buf_w"
+extern fn buf_h(b: ptr) -> int = "fdg_image_buf_h"
+extern fn buf_len(b: ptr) -> long = "fdg_image_buf_len"
+extern fn buf_take(b: ptr, to: [u8]) -> bool = "fdg_image_buf_take"
+extern fn resize(src: [u8], sw: int, sh: int, dst: [u8], dw: int, dh: int) = "fdg_image_resize"
+extern fn gray(px: [u8], n: long) = "fdg_image_gray"
+extern fn paste(dst: [u8], dw: int, dh: int, src: [u8], sw: int, sh: int, x: int, y: int) = "fdg_image_paste"
+extern fn crop(src: [u8], sw: int, dst: [u8], x: int, y: int, w: int, h: int) = "fdg_image_crop"
+extern fn fill(px: [u8], n: long, rgba: long) = "fdg_image_fill"
+extern fn is_null(p: ptr) -> bool = "fdg_image_null"
+extern fn error() -> str = "fdg_image_error"
+
+// Whether there are pixels for this size; every function that gives pixels to C asserts it.
+fn fits(width: int, height: int, pixels: [u8]) -> bool {
+	return width>=0&&height>=0&&long(width)*long(height)<=long(len(pixels)/4)
+}
+
+fn take(b: ptr) -> image.Image! {
+	if is_null(b) {
+		fail(error())
+	}
+	let w = buf_w(b)
+	let h = buf_h(b)
+	let px: [u8] = array(int(buf_len(b)), 0)
+	if !buf_take(b, px) {
+		fail(error())
+	}
+	return image.Image { width: w, height: h, pixels: px }
+}
+
+fn format(name: str) -> int {
+	let n = lower(name)
+	if ends_with(n, "png") {
+		return 1
+	}
+	if ends_with(n, "jpg")||ends_with(n, "jpeg") {
+		return 2
+	}
+	if ends_with(n, "bmp") {
+		return 3
+	}
+	if ends_with(n, "tga") {
+		return 4
+	}
+	return 0
+}

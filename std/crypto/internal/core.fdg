@@ -1,0 +1,52 @@
+// What std/crypto.fdg keeps for itself.
+
+link "sodium"
+
+extern fn sodium_init() -> int
+extern fn sodium_bin2hex(hex: [u8], hex_max: u64, bin: [u8], n: u64) -> str
+extern fn sodium_bin2base64(b64: [u8], b64_max: u64, bin: [u8], n: u64, variant: int) -> str
+extern fn sodium_memcmp(a: str, b: str, n: u64) -> int
+extern fn randombytes_buf(buf: [u8], n: u64)
+extern fn crypto_hash_sha512(out: [u8], data: str, n: u64) -> int
+extern fn sha256(out: [u8], data: str, n: long) = "fdg_crypto_sha256"
+extern fn blake2b(out: [u8], out_n: long, data: str, n: long, key: str, key_n: long) -> int = "fdg_crypto_blake2b"
+extern fn crypto_auth_hmacsha256_statebytes() -> u64
+extern fn crypto_auth_hmacsha256_init(state: [u8], key: str, key_n: u64) -> int
+extern fn crypto_auth_hmacsha256_update(state: [u8], data: str, n: u64) -> int
+extern fn crypto_auth_hmacsha256_final(state: [u8], out: [u8]) -> int
+extern fn crypto_auth_hmacsha512_statebytes() -> u64
+extern fn crypto_auth_hmacsha512_init(state: [u8], key: str, key_n: u64) -> int
+extern fn crypto_auth_hmacsha512_update(state: [u8], data: str, n: u64) -> int
+extern fn crypto_auth_hmacsha512_final(state: [u8], out: [u8]) -> int
+extern fn crypto_pwhash_argon2id_str(out: [u8], pw: str, n: u64, ops: u64, mem: u64) -> int
+extern fn crypto_pwhash_argon2id_str_verify(hash: str, pw: str, n: u64) -> int
+extern fn crypto_pwhash_argon2id_opslimit_interactive() -> u64
+extern fn crypto_pwhash_argon2id_memlimit_interactive() -> u64
+extern fn crypto_sign_ed25519_keypair(public: [u8], secret: [u8]) -> int
+extern fn crypto_sign_ed25519_detached(sig: [u8], sig_n: [u64], m: str, n: u64, secret: str) -> int
+extern fn crypto_sign_ed25519_verify_detached(sig: str, m: str, n: u64, public: str) -> int
+extern fn crypto_secretbox_xchacha20poly1305_easy(out: ptr, m: ptr, n: u64, nonce: [u8], key: str) -> int
+extern fn crypto_secretbox_xchacha20poly1305_open_easy(out: ptr, c: ptr, n: u64, nonce: ptr, key: str) -> int
+extern fn at(s: str, n: long, k: long) -> ptr = "fdg_crypto_at"
+extern fn room(n: long, b: [u8], k: long) -> ptr = "fdg_crypto_room"
+extern fn buffer_at(p: ptr, k: long) -> ptr = "fdg_crypto_in"
+extern fn finished(p: ptr, n: long) -> str = "fdg_crypto_text"
+
+const NONCE = 24
+const TAG = 16
+
+// libsodium is ready after this; it fails only without a source of randomness, which then stops the program
+fn init() {
+	assert sodium_init()>=0
+}
+
+fn hex(b: [u8]) -> str {
+	let out: [u8] = array(2*len(b)+1, 0)
+	return sodium_bin2hex(out, u64(len(out)), b, u64(len(b)))
+}
+
+fn key(k: str) -> ! {
+	if len(k)!=32 {
+		fail("crypto: a key for encrypt and decrypt has 32 bytes (crypto.key()), got "+str(len(k)))
+	}
+}

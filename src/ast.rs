@@ -828,7 +828,7 @@ impl Prog {
     }
     /// The standard module that has this place, if any.
     pub fn std_at(&self, sp: Span) -> Option<&str> {
-        self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| m.0.as_str())
+        self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| crate::stdlib::module_of(&m.0))
     }
     /// `postgres.Db`: one for all threads, also when a function value that uses it is copied.
     pub fn is_database(&self, s: &Struct) -> bool {

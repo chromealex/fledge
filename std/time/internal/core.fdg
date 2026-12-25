@@ -1,0 +1,17 @@
+// What std/time.fdg keeps for itself.
+
+use time
+
+extern fn offset(t: long) -> long = "fdg_time_offset"
+extern fn split(t: long, offset: long, out: [long]) = "fdg_time_split"
+extern fn format(t: long, offset: long, f: str, n: long) -> str = "fdg_time_format"
+extern fn parse(s: str, n: long, f: str, m: long, out: [long]) -> int = "fdg_time_parse"
+fn date(t: long, offset: long) -> time.Date {
+	let p: [long] = array(10, 0)
+	split(t, offset, p)
+	return time.Date { year: int(p[0]), month: int(p[1]), day: int(p[2]), hour: int(p[3]), minute: int(p[4]), second: int(p[5]),
+		ms: int(p[6]), weekday: int(p[7]), yearday: int(p[8]), offset: int(p[9]) }
+}
+fn rest(s: str, at: int) -> str {
+	return "\""+slice(s, at, min(at+10, len(s)))+"\""
+}

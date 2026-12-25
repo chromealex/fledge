@@ -1,0 +1,644 @@
+// What std/llm.fdg keeps for itself.
+
+use llm
+use http
+use time
+
+struct Conf {
+	provider: str
+	url: str
+	model: str
+	headers: {str: str}
+}
+
+extern fn getenv(name: str) -> str = "getenv"
+extern fn get_text(json: str, path: str) -> str = "fdg_llm_get"
+extern fn text(json: str, path: str) -> str = "fdg_llm_text"
+extern fn count_l(json: str, path: str) -> long = "fdg_llm_count"
+extern fn valid(json: str) -> long = "fdg_llm_valid"
+extern fn quote(s: str) -> str = "fdg_llm_quote"
+extern fn piece(line: str, block: long) -> str = "fdg_llm_piece"
+extern fn buf() -> ptr = "fdg_llm_buf"
+extern fn add(b: ptr, s: str) = "fdg_llm_add"
+extern fn whole(b: ptr) -> str = "fdg_llm_whole"
+extern fn drop(b: ptr) = "fdg_llm_drop"
+extern fn size(b: ptr) -> long = "fdg_llm_size"
+extern fn add_range(b: ptr, src: ptr, from: long, to: long) = "fdg_llm_add_range"
+extern fn add_quoted(b: ptr, src: ptr, from: long, to: long) = "fdg_llm_add_quoted"
+// the next connection is this module's, which `allow llm` permits without `net` (spec/permissions.md)
+extern fn net() = "fdg_llm_net"
+
+const ANTHROPIC = "https://api.anthropic.com"
+const OPENAI = "https://api.openai.com/v1"
+const VERSION = "2026-10-21"
+
+fn msg(role: str, content: str) -> llm.Message {
+	let calls: [llm.ToolCall] = []
+	return llm.Message { role: role, content: content, calls: calls, call_id: "", error: false, raw: "" }
+}
+
+fn call(tools: [llm.Tool], call: llm.ToolCall) -> llm.Message {
+	for t in tools {
+		if t.name==call.name {
+			if !llm.is_json(call.input) {
+				let m = llm.result(call, "the input is not valid JSON: "+call.input)
+				m.error = true
+				return m
+			}
+			let f = t.run
+			if let out = f(call.input) {
+				return llm.result(call, out)
+			} else e {
+				let m = llm.result(call, e)
+				m.error = true
+				return m
+			}
+		}
+	}
+	let m = llm.result(call, "there is no tool named "+call.name)
+	m.error = true
+	return m
+}
+
+// ---- provider, address and key ----
+
+fn env(name: str) -> str {
+	return getenv(name)
+}
+
+fn conf(o: llm.Options) -> Conf! {
+	var p = o.provider
+	if p=="" {
+		if o.base_url!="" {
+			p = "openai"
+			if contains(o.base_url, "anthropic") { p = "anthropic" }
+		} else if starts_with(o.model, "claude") {
+			p = "anthropic"
+		} else if o.model!=""&&(starts_with(o.model, "gpt")||starts_with(o.model, "o1")||starts_with(o.model, "o3")||starts_with(o.model, "o4")) {
+			p = "openai"
+		} else if env("ANTHROPIC_API_KEY")!=""||env("ANTHROPIC_BASE_URL")!="" {
+			p = "anthropic"
+		} else if env("OPENAI_API_KEY")!=""||env("OPENAI_BASE_URL")!="" {
+			p = "openai"
+		} else {
+			fail("llm: no API key: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or options.key, or options.base_url for a local server")
+		}
+	}
+	if p!="anthropic"&&p!="openai" {
+		fail($"llm: unknown provider \"{p}\": write \"anthropic\" or \"openai\" (also for OpenAI-compatible servers)")
+	}
+	let up = upper(p)
+	var base = o.base_url
+	if base=="" { base = env(up+"_BASE_URL") }
+	let standard = base==""
+	if standard {
+		base = OPENAI
+		if p=="anthropic" { base = ANTHROPIC }
+	}
+	while ends_with(base, "/") { base = base[..len(base)-1] }
+	var key = o.key
+	if key=="" { key = env(up+"_API_KEY") }
+	if key==""&&standard {
+		fail($"llm: no API key for {p}: set {up}_API_KEY or options.key")
+	}
+	var model = o.model
+	if model=="" { model = env("LLM_MODEL") }
+	if model=="" {
+		if p!="anthropic" { fail("llm: options.model is empty: name a model of the OpenAI-compatible server") }
+		model = "claude-opus-5-5"
+	}
+	let h: {str: str} = {"content-type": "application/json"}
+	var url = ""
+	if p=="anthropic" {
+		url = base+"/v1/messages"
+		if ends_with(base, "/v1") { url = base+"/messages" }
+		h["anthropic-version"] = VERSION
+		if key!="" { h["x-api-key"] = key }
+		if o.fallback!="" { h["anthropic-beta"] = "server-side-fallback-2026-07-01" }
+	} else {
+		url = base+"/chat/completions"
+		if key!="" { h["authorization"] = "Bearer "+key }
+	}
+	for k in keys(o.headers) {
+		h[lower(k)] = o.headers[k]
+	}
+	return Conf { provider: p, url: url, model: model, headers: h }
+}
+
+// ---- request bodies ----
+
+fn q(s: str) -> str {
+	return quote(s)
+}
+
+fn body(c: Conf, msgs: [llm.Message], o: llm.Options, streaming: bool) -> str! {
+	if o.schema!=""&&!llm.is_json(o.schema) { fail("llm: options.schema is not valid JSON") }
+	for t in o.tools {
+		if t.schema!=""&&!llm.is_json(t.schema) { fail($"llm: the schema of tool {t.name} is not valid JSON") }
+	}
+	if len(msgs)==0 { fail("llm: no messages") }
+	if c.provider=="anthropic" {
+		return anthropic_body(c, msgs, o, streaming)
+	}
+	return openai_body(c, msgs, o, streaming)
+}
+
+fn schema(t: llm.Tool) -> str {
+	if t.schema=="" { return "{\"type\":\"object\",\"properties\":{}}" }
+	return t.schema
+}
+
+fn anthropic_body(c: Conf, msgs: [llm.Message], o: llm.Options, streaming: bool) -> str {
+	var system = o.system
+	var out: [str] = []
+	var results: [str] = []
+	for m in msgs {
+		if m.role=="tool" {
+			var r = "{\"type\":\"tool_result\",\"tool_use_id\":"+q(m.call_id)+",\"content\":"+q(m.content)
+			if m.error { r += ",\"is_error\":true" }
+			push(results, r+"}")
+			continue
+		}
+		if len(results)>0 {
+			push(out, "{\"role\":\"user\",\"content\":["+join(results, ",")+"]}")
+			results = []
+		}
+		if m.role=="system" {
+			if system!="" { system += "\n\n" }
+			system += m.content
+		} else if m.role=="assistant" {
+			if m.raw!="" {
+				push(out, "{\"role\":\"assistant\",\"content\":"+m.raw+"}")
+			} else if len(m.calls)==0 {
+				push(out, "{\"role\":\"assistant\",\"content\":"+q(m.content)+"}")
+			} else {
+				var blocks: [str] = []
+				if m.content!="" { push(blocks, "{\"type\":\"text\",\"text\":"+q(m.content)+"}") }
+				for k in m.calls {
+					var input = k.input
+					if !llm.is_json(input) { input = "{}" }
+					push(blocks, "{\"type\":\"tool_use\",\"id\":"+q(k.id)+",\"name\":"+q(k.name)+",\"input\":"+input+"}")
+				}
+				push(out, "{\"role\":\"assistant\",\"content\":["+join(blocks, ",")+"]}")
+			}
+		} else {
+			push(out, "{\"role\":\"user\",\"content\":"+q(m.content)+"}")
+		}
+	}
+	if len(results)>0 {
+		push(out, "{\"role\":\"user\",\"content\":["+join(results, ",")+"]}")
+	}
+	var max_tokens = o.max_tokens
+	if max_tokens<=0 {
+		max_tokens = 16000
+		if streaming { max_tokens = 64000 }
+	}
+	var b = "{\"model\":"+q(c.model)+$",\"max_tokens\":{max_tokens}"
+	if system!="" { b += ",\"system\":"+q(system) }
+	b += ",\"messages\":["+join(out, ",")+"]"
+	if len(o.tools)>0 {
+		let ts = map(o.tools, t => "{\"name\":"+q(t.name)+",\"description\":"+q(t.description)+",\"input_schema\":"+schema(t)+"}")
+		b += ",\"tools\":["+join(ts, ",")+"]"
+	}
+	var cfg: [str] = []
+	if o.effort!="" { push(cfg, "\"effort\":"+q(o.effort)) }
+	if o.schema!="" { push(cfg, "\"format\":{\"type\":\"json_schema\",\"schema\":"+o.schema+"}") }
+	if len(cfg)>0 { b += ",\"output_config\":{"+join(cfg, ",")+"}" }
+	if o.fallback=="default" {
+		b += ",\"fallbacks\":\"default\""
+	} else if o.fallback!="" {
+		b += ",\"fallbacks\":[{\"model\":"+q(o.fallback)+"}]"
+	}
+	if streaming { b += ",\"stream\":true" }
+	return b+"}"
+}
+
+fn openai_body(c: Conf, msgs: [llm.Message], o: llm.Options, streaming: bool) -> str {
+	var out: [str] = []
+	if o.system!="" { push(out, "{\"role\":\"system\",\"content\":"+q(o.system)+"}") }
+	for m in msgs {
+		if m.role=="tool" {
+			push(out, "{\"role\":\"tool\",\"tool_call_id\":"+q(m.call_id)+",\"content\":"+q(m.content)+"}")
+		} else if m.role=="assistant"&&len(m.calls)>0 {
+			var content = "null"
+			if m.content!="" { content = q(m.content) }
+			let calls = map(m.calls, k => "{\"id\":"+q(k.id)+",\"type\":\"function\",\"function\":{\"name\":"+q(k.name)+",\"arguments\":"+q(k.input)+"}}")
+			push(out, "{\"role\":\"assistant\",\"content\":"+content+",\"tool_calls\":["+join(calls, ",")+"]}")
+		} else {
+			push(out, "{\"role\":"+q(m.role)+",\"content\":"+q(m.content)+"}")
+		}
+	}
+	var b = "{\"model\":"+q(c.model)+",\"messages\":["+join(out, ",")+"]"
+	if o.max_tokens>0 {
+		if starts_with(c.url, OPENAI) {
+			b += $",\"max_completion_tokens\":{o.max_tokens}"
+		} else {
+			b += $",\"max_tokens\":{o.max_tokens}"
+		}
+	}
+	if len(o.tools)>0 {
+		let ts = map(o.tools, t => "{\"type\":\"function\",\"function\":{\"name\":"+q(t.name)+",\"description\":"+q(t.description)+",\"parameters\":"+schema(t)+"}}")
+		b += ",\"tools\":["+join(ts, ",")+"]"
+	}
+	if o.effort!="" { b += ",\"reasoning_effort\":"+q(o.effort) }
+	if o.schema!="" {
+		b += ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"reply\",\"schema\":"+o.schema+"}}"
+	}
+	if streaming { b += ",\"stream\":true,\"stream_options\":{\"include_usage\":true}" }
+	return b+"}"
+}
+
+// ---- sending, with retries ----
+
+fn request(c: Conf, body: str, o: llm.Options) -> http.Request {
+	let r = http.request("POST", c.url)
+	for k in keys(c.headers) {
+		r.headers[k] = c.headers[k]
+	}
+	r.body = body
+	r.timeout = 600.0
+	if o.timeout>0.0 { r.timeout = o.timeout }
+	return r
+}
+
+fn retryable(status: int) -> bool {
+	return status==408||status==409||status==429||status>=500
+}
+
+// waits before try n+1: what retry-after asks (at most 60 s), else 0.5 s, 1 s, 2 s ... up to 8 s
+fn wait(n: int, h: {str: str}) {
+	var ms: long = 500
+	for i in 0..min(n, 4) { ms *= 2 }
+	let after = get(h, "retry-after-ms", "")
+	let secs = get(h, "retry-after", "")
+	if after!=""&&is_f64(after) {
+		ms = long(f64(after))
+	} else if secs!=""&&is_f64(secs) {
+		ms = long(f64(secs)*1000.0)
+	} else {
+		ms += time.monotonic()%(ms/4+1)
+	}
+	time.sleep(max(0, min(ms, 60000)))
+}
+
+fn post(c: Conf, body: str, o: llm.Options) -> http.Response! {
+	let empty: {str: str} = {}
+	var h = empty
+	var why = ""
+	for n in 0..max(o.retries, 0)+1 {
+		if n>0 { wait(n-1, h) }
+		let rq = request(c, body, o)
+		net()
+		if let a = http.send(rq) {
+			if a.status>=200&&a.status<300 { return a }
+			why = error(c, a.status, a.body)
+			if !retryable(a.status) { fail(why) }
+			h = a.headers
+		} else e {
+			why = c.provider+": "+e
+			h = empty
+		}
+	}
+	fail(why)
+}
+
+fn open(c: Conf, body: str, o: llm.Options) -> http.Stream! {
+	let empty: {str: str} = {}
+	var h = empty
+	var why = ""
+	for n in 0..max(o.retries, 0)+1 {
+		if n>0 { wait(n-1, h) }
+		let rq = request(c, body, o)
+		net()
+		if let s = http.open(rq) {
+			if s.status>=200&&s.status<300 { return s }
+			var text = ""
+			while true {
+				let part = http.read(s)??""
+				if part=="" { break }
+				text += part
+			}
+			http.close(s)
+			why = error(c, s.status, text)
+			if !retryable(s.status) { fail(why) }
+			h = s.headers
+		} else e {
+			why = c.provider+": "+e
+			h = empty
+		}
+	}
+	fail(why)
+}
+
+// "anthropic: 401 authentication_error: invalid x-api-key"
+fn error(c: Conf, status: int, body: str) -> str {
+	var msg = text(body, "error.message")
+	var kind = text(body, "error.type")
+	if kind=="" { kind = text(body, "error.code") }
+	if msg=="" {
+		msg = text(body, "error")
+		if msg=="" { msg = trim(body[..min(len(body), 300)]) }
+	}
+	var s = $"{c.provider}: {status}"
+	if kind!="" { s += " "+kind }
+	if msg!="" { s += ": "+msg }
+	if status==401||status==403 { s += $" (check the API key: options.key or {upper(c.provider)}_API_KEY)" }
+	if status==404 { s += $" (check options.model and options.base_url; the request went to {c.url})" }
+	return s
+}
+
+// ---- answers ----
+
+fn count(json: str, path: str) -> int {
+	return int(count_l(json, path))
+}
+
+fn small_int(s: str) -> int {
+	if is_int(s) { return int(s) }
+	return 0
+}
+
+fn stop(s: str) -> str {
+	return match s {
+		"end_turn"|"stop"|"stop_sequence" => "end"
+		"tool_use"|"tool_calls"|"function_call" => "tools"
+		"max_tokens"|"length" => "length"
+		"refusal"|"content_filter" => "refusal"
+		_ => s
+	}
+}
+
+fn anthropic_reply(body: str) -> llm.Reply! {
+	let content = get_text(body, "content")
+	if content=="" { fail("anthropic: the answer has no content: "+body[..min(len(body), 300)]) }
+	var text = ""
+	let calls: [llm.ToolCall] = []
+	let n = count(content, "")
+	for i in 0..n {
+		let kind = text(content, $"{i}.type")
+		if kind=="text" {
+			text += text(content, $"{i}.text")
+		} else if kind=="tool_use" {
+			push(calls, llm.ToolCall { id: text(content, $"{i}.id"), name: text(content, $"{i}.name"), input: get_text(content, $"{i}.input") })
+		}
+	}
+	let u = llm.Usage { input_tokens: small_int(get_text(body, "usage.input_tokens")), output_tokens: small_int(get_text(body, "usage.output_tokens")) }
+	return llm.Reply { text: text, calls: calls, stop: stop(text(body, "stop_reason")), usage: u, model: text(body, "model"), raw: content }
+}
+
+fn openai_reply(body: str) -> llm.Reply! {
+	let m = get_text(body, "choices.0.message")
+	if m=="" { fail("openai: the answer has no choices.0.message: "+body[..min(len(body), 300)]) }
+	let calls: [llm.ToolCall] = []
+	let n = count(m, "tool_calls")
+	for i in 0..max(n, 0) {
+		push(calls, llm.ToolCall { id: text(m, $"tool_calls.{i}.id"), name: text(m, $"tool_calls.{i}.function.name"), input: text(m, $"tool_calls.{i}.function.arguments") })
+	}
+	let u = llm.Usage { input_tokens: small_int(get_text(body, "usage.prompt_tokens")), output_tokens: small_int(get_text(body, "usage.completion_tokens")) }
+	return llm.Reply { text: text(m, "content"), calls: calls, stop: stop(text(body, "choices.0.finish_reason")), usage: u, model: text(body, "model"), raw: m }
+}
+
+// ---- server-sent events ----
+
+struct Acc {
+	text: ptr          // the text so far (a growing buffer of std/llm.c)
+	stop: str
+	model: str
+	input_tokens: int
+	output_tokens: int
+	kinds: [str]       // per content block (Anthropic) or tool call (OpenAI)
+	parts: [ptr]       // per block: its thinking or input JSON so far, in such buffers; text only when own
+	from: [long]       // per text block: where its text is in text, from..to, while it is the end of text
+	to: [long]
+	own: [bool]        // a text block that has its text in parts: another block's text came after it
+	ids: [str]
+	names: [str]
+	sigs: [str]
+	starts: [str]      // Anthropic: the block as content_block_start gave it
+	open: int          // Anthropic: the block that deltas go to
+	done: bool
+	error: str
+}
+
+fn slot(a: Acc, i: int) {
+	while len(a.kinds)<=i {
+		push(a.kinds, "")
+		push(a.parts, buf())
+		push(a.from, -1)
+		push(a.to, -1)
+		push(a.own, false)
+		push(a.ids, "")
+		push(a.names, "")
+		push(a.sigs, "")
+		push(a.starts, "")
+	}
+}
+
+// A piece t of the text of block i (Anthropic): added to text, and to the block's own buffer only when its text
+// is no longer the end of text.
+fn text_to(a: Acc, i: int, t: str) {
+	slot(a, i)
+	let n = size(a.text)
+	if a.from[i]<0 {
+		a.from[i] = n
+		a.to[i] = n
+	}
+	if !a.own[i]&&a.to[i]!=n {
+		a.own[i] = true
+		add_range(a.parts[i], a.text, a.from[i], a.to[i])
+	}
+	if a.own[i] { add(a.parts[i], t) }
+	add(a.text, t)
+	a.to[i] = size(a.text)
+}
+
+// Block i's text as a JSON string, added to b.
+fn quoted_text(a: Acc, i: int, b: ptr) {
+	if a.own[i] {
+		add_quoted(b, a.parts[i], 0, size(a.parts[i]))
+	} else if a.from[i]>=0 {
+		add_quoted(b, a.text, a.from[i], a.to[i])
+	} else {
+		add(b, "\"\"")
+	}
+}
+
+fn read_events(c: Conf, s: http.Stream, on_text: fn(str)) -> llm.Reply! {
+	let e: [str] = []
+	let parts: [ptr] = []
+	let at: [long] = []
+	let own: [bool] = []
+	let a = Acc { text: buf(), stop: "", model: "", input_tokens: 0, output_tokens: 0, kinds: e, parts: parts, from: at, to: copy(at), own: own, ids: copy(e),
+		names: copy(e), sigs: copy(e), starts: copy(e), open: 0, done: false, error: "" }
+	let r = events(c, s, a, on_text)
+	drop(a.text)
+	for p in a.parts { drop(p) }
+	return r
+}
+
+fn events(c: Conf, s: http.Stream, a: Acc, on_text: fn(str)) -> llm.Reply! {
+	let anthropic = c.provider=="anthropic"
+	let other = chr(1)
+	var rest = ""
+	while !a.done {
+		let part = http.read(s)?
+		if part=="" { break }
+		let lines = split(rest+part, "\n")
+		rest = lines[len(lines)-1]
+		for i in 0..len(lines)-1 {
+			let line = lines[i]
+			let t = piece(line, anthropic ? long(a.open) : -1)
+			if t!=other {
+				if t!="" {
+					if anthropic { text_to(a, a.open, t) } else { add(a.text, t) }
+					on_text(t)
+				}
+			} else if starts_with(line, "data:") {
+				var d = line[5..]
+				if ends_with(d, "\r") { d = d[..len(d)-1] }
+				if anthropic { anthropic_event(a, trim(d), on_text) } else { openai_event(a, trim(d), on_text) }
+				if a.error!="" { fail(c.provider+": "+a.error) }
+			}
+		}
+	}
+	if starts_with(rest, "data:") {
+		if anthropic { anthropic_event(a, trim(rest[5..]), on_text) } else { openai_event(a, trim(rest[5..]), on_text) }
+		if a.error!="" { fail(c.provider+": "+a.error) }
+	}
+	if a.stop==""&&!a.done { fail(c.provider+": the stream ended early") }
+	let calls: [llm.ToolCall] = []
+	// raw: the blocks as JSON, made in one buffer, with the texts quoted straight from where they are
+	let b = buf()
+	add(b, "[")
+	var first = true
+	for i in 0..len(a.kinds) {
+		let k = a.kinds[i]
+		if !anthropic||k=="text"||k=="thinking"||k=="tool_use"||a.starts[i]!="" {
+			if anthropic&&!first { add(b, ",") }
+			if anthropic { first = false }
+		}
+		if k=="text" {
+			if anthropic {
+				add(b, "{\"type\":\"text\",\"text\":")
+				quoted_text(a, i, b)
+				add(b, "}")
+			}
+		} else if k=="thinking" {
+			if anthropic {
+				add(b, "{\"type\":\"thinking\",\"thinking\":")
+				add_quoted(b, a.parts[i], 0, size(a.parts[i]))
+				add(b, ",\"signature\":"+q(a.sigs[i])+"}")
+			}
+		} else {
+			var input = whole(a.parts[i])
+			if trim(input)=="" { input = "{}" }
+			if k=="tool_use"||k=="function" {
+				push(calls, llm.ToolCall { id: a.ids[i], name: a.names[i], input: input })
+			}
+			if anthropic {
+				if k=="tool_use" {
+					if !llm.is_json(input) { input = "{}" }
+					add(b, "{\"type\":\"tool_use\",\"id\":"+q(a.ids[i])+",\"name\":"+q(a.names[i])+",\"input\":"+input+"}")
+				} else if a.starts[i]!="" {
+					add(b, a.starts[i])
+				}
+			}
+		}
+	}
+	var raw = ""
+	if anthropic {
+		add(b, "]")
+		raw = whole(b)
+	}
+	drop(b)
+	let u = llm.Usage { input_tokens: a.input_tokens, output_tokens: a.output_tokens }
+	return llm.Reply { text: whole(a.text), calls: calls, stop: stop(a.stop), usage: u, model: a.model, raw: raw }
+}
+
+fn anthropic_event(a: Acc, d: str, on_text: fn(str)) {
+	let kind = text(d, "type")
+	if kind=="content_block_delta" {
+		let i = small_int(get_text(d, "index"))
+		slot(a, i)
+		let dk = text(d, "delta.type")
+		if dk=="text_delta" {
+			let t = text(d, "delta.text")
+			text_to(a, i, t)
+			on_text(t)
+		} else if dk=="input_json_delta" {
+			add(a.parts[i], text(d, "delta.partial_json"))
+		} else if dk=="thinking_delta" {
+			add(a.parts[i], text(d, "delta.thinking"))
+		} else if dk=="signature_delta" {
+			a.sigs[i] = text(d, "delta.signature")
+		}
+	} else if kind=="content_block_start" {
+		let i = small_int(get_text(d, "index"))
+		slot(a, i)
+		a.open = i
+		a.kinds[i] = text(d, "content_block.type")
+		a.ids[i] = text(d, "content_block.id")
+		a.names[i] = text(d, "content_block.name")
+		a.starts[i] = get_text(d, "content_block")
+		if a.kinds[i]=="text" {
+			let t = text(d, "content_block.text")
+			if t!="" {
+				text_to(a, i, t)
+				on_text(t)
+			}
+		}
+	} else if kind=="message_start" {
+		a.model = text(d, "message.model")
+		a.input_tokens = small_int(get_text(d, "message.usage.input_tokens"))
+	} else if kind=="message_delta" {
+		let st = text(d, "delta.stop_reason")
+		if st!="" { a.stop = st }
+		let out = get_text(d, "usage.output_tokens")
+		if out!="" { a.output_tokens = small_int(out) }
+	} else if kind=="message_stop" {
+		a.done = true
+	} else if kind=="error" {
+		a.error = text(d, "error.type")+": "+text(d, "error.message")
+	}
+}
+
+fn openai_event(a: Acc, d: str, on_text: fn(str)) {
+	if d=="[DONE]" {
+		a.done = true
+		return
+	}
+	if a.model=="" { a.model = text(d, "model") }
+	let err = text(d, "error.message")
+	if err!="" {
+		a.error = err
+		return
+	}
+	let u = get_text(d, "usage")
+	if u!=""&&u!="null" {
+		a.input_tokens = small_int(get_text(u, "prompt_tokens"))
+		a.output_tokens = small_int(get_text(u, "completion_tokens"))
+	}
+	let delta = get_text(d, "choices.0.delta")
+	if delta=="" { return }
+	let t = text(delta, "content")
+	if t!="" {
+		add(a.text, t)
+		on_text(t)
+	}
+	let n = count(delta, "tool_calls")
+	for j in 0..max(n, 0) {
+		let k = get_text(delta, $"tool_calls.{j}")
+		let idx = get_text(k, "index")
+		var i = j
+		if idx!="" { i = small_int(idx) }
+		slot(a, i)
+		a.kinds[i] = "function"
+		let id = text(k, "id")
+		if id!="" { a.ids[i] = id }
+		let name = text(k, "function.name")
+		if name!="" { a.names[i] = a.names[i]+name }
+		add(a.parts[i], text(k, "function.arguments"))
+	}
+	let f = text(d, "choices.0.finish_reason")
+	if f!="" { a.stop = f }
+}

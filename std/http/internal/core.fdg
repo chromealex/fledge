@@ -1,0 +1,40 @@
+// What std/http.fdg keeps for itself.
+
+use http
+use inflate
+
+// What the C code gives: an answer, or why there is none (status 0)
+struct Reply {
+	status: int
+	headers: {str: str}
+	body: str
+	error: str
+}
+struct Opened {
+	id: long
+	status: int
+	headers: {str: str}
+	error: str
+}
+struct Part {
+	data: str
+}
+
+extern fn send(r: http.Request) -> Reply = "fdg_http_send"
+extern fn open(r: http.Request) -> Opened = "fdg_http_open"
+extern fn read(id: long) -> Part = "fdg_http_read"
+extern fn stream_error(id: long) -> str = "fdg_http_stream_error"
+extern fn close(id: long) = "fdg_http_close"
+extern fn keep(id: long) = "fdg_http_keep"
+extern fn serve(port: int, handler: fn(http.Request) -> http.Response, o: http.Options) -> str = "fdg_http_serve"
+extern fn start(port: int, handler: fn(http.Request) -> http.Response, o: http.Options) -> long = "fdg_http_start"
+extern fn start_error() -> str = "fdg_http_start_error"
+extern fn port(server: long) -> int = "fdg_http_port"
+extern fn stop(server: long) = "fdg_http_stop"
+
+fn hex(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	if c>='A'&&c<='F' { return c-'A'+10 }
+	return -1
+}

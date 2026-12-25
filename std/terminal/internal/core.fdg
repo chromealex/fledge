@@ -1,0 +1,20 @@
+// What std/terminal.fdg keeps for itself.
+
+extern fn isatty(fd: int) -> bool = "fdg_terminal_isatty"
+extern fn color_on() -> bool = "fdg_terminal_color_on"
+extern fn size(which: int) -> int = "fdg_terminal_size"
+extern fn raw(on: bool) -> bool = "fdg_terminal_raw"
+extern fn strip(s: str, n: long) -> str = "fdg_terminal_strip"
+extern fn codes(s: str, n: long) -> int = "fdg_terminal_codes"
+extern fn progress(done: long, total: long, width: int) -> str = "fdg_terminal_progress"
+
+// the escape character (byte 27), here as it is in the text, and what starts and ends a style
+const CSI = "["
+const END = "[0m"
+
+fn wrap(s: str, code: str) -> str {
+	if !color_on() {
+		return s
+	}
+	return CSI+code+"m"+s+END
+}

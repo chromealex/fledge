@@ -1,23 +1,16 @@
 // Standard module `objc`: Objective-C on macOS and iOS: classes, messages, strings, blocks, classes of your own.
 // Page: fledge spec objc. Bindings of whole frameworks: tools/objc_bindgen.py.
-link "objc"
-link "Foundation.framework"
 
 // Objects are `objc.id`: the region of the value that holds one releases it (spec/modules/objc.md), so programs call
 // neither retain nor release. A class lives as long as the program.
 
+use objc/internal/core
+
 // the class of that name; nil when there is none
 extern fn cls(name: str) -> objc.id = "objc_getClass"
-extern fn _sel(name: str, n: long) -> ptr = "fdg_objc_sel"
 // the selector of a method name such as "setDelegate:"; cached, so cheap for a literal
 fn sel(name: str) -> ptr {
-	return _sel(name, long(len(name)))
-}
-
-extern fn _sel_at(name: str, n: long) -> ptr = "fdg_objc_sel_lit"
-// sel of a literal: the compiler calls this for `objc.sel("name")` (modules.rs, selector_refs)
-fn _sel_lit(name: str) -> ptr {
-	return _sel_at(name, long(len(name)))
+	return core.sel(name, long(len(name)))
 }
 extern fn protocol(name: str) -> ptr = "objc_getProtocol"
 
@@ -46,72 +39,47 @@ extern fn retain_count(o: objc.id) -> long = "fdg_objc_retain_count"
 // one of its own (spec/modules/objc.md).
 extern fn pool() -> ptr = "fdg_objc_pool"
 extern fn drain(p: ptr) = "fdg_objc_drain"
-
-extern fn _send(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
-extern fn _send_p(o: objc.id, s: ptr, a: objc.id) -> ptr = "objc_msgSend"
-extern fn _send_s(o: objc.id, s: ptr, t: str) -> ptr = "objc_msgSend"
-extern fn _send_text(o: objc.id, s: ptr) -> str = "objc_msgSend"
-extern fn _send_bool(o: objc.id, s: ptr, a: objc.id) -> bool = "objc_msgSend"
 // a +1 reference for a message that consumes its receiver (init...)
 extern fn lend(o: objc.id) -> ptr = "objc_retain"
-extern fn _family(name: str, n: long) -> int = "fdg_objc_family"
-
-extern fn _gives(o: objc.id, s: ptr) -> bool = "fdg_objc_gives"
-
-// The objc.id of a message result by the rules of ARC: methods of the alloc, new, copy and mutableCopy families
-// give +1, init consumes its receiver and gives +1, the others +0. nil for a method that gives no object.
-fn _result(name: str, gives: bool, r: ptr) -> objc.id {
-	if !gives {
-		return nil()
-	}
-	return match _family(name, long(len(name)))==0 { true => take(r), false => own(r) }
-}
 // a message without arguments whose result is an object (or nothing, then nil): send(app, "run")
 fn send(o: objc.id, name: str) -> objc.id {
-	if _family(name, long(len(name)))==2 {
-		return own(_send(borrow(lend(o)), sel(name)))
+	if core.family(name, long(len(name)))==2 {
+		return own(core.send(borrow(lend(o)), sel(name)))
 	}
-	let gives = _gives(o, sel(name))
-	return _result(name, gives, _send(o, sel(name)))
+	let gives = core.gives(o, sel(name))
+	return core.result(name, gives, core.send(o, sel(name)))
 }
 // a message with one object argument: send1(window, "setContentView:", view)
 fn send1(o: objc.id, name: str, a: objc.id) -> objc.id {
-	if _family(name, long(len(name)))==2 {
-		return own(_send_p(borrow(lend(o)), sel(name), a))
+	if core.family(name, long(len(name)))==2 {
+		return own(core.send_p(borrow(lend(o)), sel(name), a))
 	}
-	let gives = _gives(o, sel(name))
-	return _result(name, gives, _send_p(o, sel(name), a))
+	let gives = core.gives(o, sel(name))
+	return core.result(name, gives, core.send_p(o, sel(name), a))
 }
 // [[Name alloc] init]
 fn new(class_name: str) -> objc.id {
-	return own(_send(borrow(_send(cls(class_name), sel("alloc"))), sel("init")))
+	return own(core.send(borrow(core.send(cls(class_name), sel("alloc"))), sel("init")))
 }
 // an NSString of s
 fn nsstr(s: str) -> objc.id {
-	return take(_send_s(cls("NSString"), sel("stringWithUTF8String:"), s))
+	return take(core.send_s(cls("NSString"), sel("stringWithUTF8String:"), s))
 }
 // the text of an NSString; "" for nil
 fn text(o: objc.id) -> str {
 	if is_nil(o) {
 		return ""
 	}
-	return _send_text(o, sel("UTF8String"))
+	return core.send_text(o, sel("UTF8String"))
 }
 // [o isKindOfClass: Name]
 fn is_a(o: objc.id, class_name: str) -> bool {
-	return _send_bool(o, sel("isKindOfClass:"), cls(class_name))
+	return core.send_bool(o, sel("isKindOfClass:"), cls(class_name))
 }
 // the description of an object, as NSLog prints it
 fn describe(o: objc.id) -> str {
 	return text(send(o, "description"))
 }
-
-extern fn _new_class(base: objc.id, name: str, extra: long) -> objc.id = "objc_allocateClassPair"
-extern fn _register(c: objc.id) = "objc_registerClassPair"
-extern fn _add_method(c: objc.id, s: ptr, imp: ptr, types: str) -> bool = "class_addMethod"
-extern fn _add_protocol(c: objc.id, p: ptr) -> bool = "class_addProtocol"
-extern fn _imp(block: objc.id) -> ptr = "imp_implementationWithBlock"
-extern fn _null(p: ptr) -> bool = "fdg_objc_is_null"
 
 // A class of your own: subclass("NSObject", "AppDelegate", ["NSApplicationDelegate"]); then add its methods and
 // call `register`. Fails when the base class is missing or the name is taken.
@@ -120,26 +88,26 @@ fn subclass(base: str, name: str, protocols: [str]) -> objc.id! {
 	if is_nil(b) {
 		fail($"no Objective-C class {base}")
 	}
-	let c = _new_class(b, name, 0)
+	let c = core.new_class(b, name, 0)
 	if is_nil(c) {
 		fail($"the Objective-C class {name} exists already")
 	}
 	for p in protocols {
 		let pr = protocol(p)
-		if !_null(pr) {
-			_add_protocol(c, pr)
+		if !core.null(pr) {
+			core.add_protocol(c, pr)
 		}
 	}
 	return c
 }
 // makes a class of `subclass` usable; add no methods after this
 fn register(c: objc.id) {
-	_register(c)
+	core.register(c)
 }
 // Adds a method whose code is a block (see `block`): its function takes self and then the arguments of the
 // message, without the selector. types: the Objective-C type encoding, such as "v@:@" for -(void)f:(id)x.
 fn method(c: objc.id, name: str, types: str, block: objc.id) -> bool {
-	return _add_method(c, sel(name), _imp(block), types)
+	return core.add_method(c, sel(name), core.imp(block), types)
 }
 
 // Blocks: a block that calls a function value; the API that keeps it copies it. One function per type of

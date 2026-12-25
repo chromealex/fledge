@@ -3,13 +3,8 @@
 // that draws values many times and shrinks a failing case (src/prop.rs). The choices live in std/prop.c.
 // The gen_ functions are for the made code only: they are not on the page and may change.
 
-extern fn _draw(n: long) -> long = "fdg_prop_draw"
-extern fn _note(s: str, n: long) = "fdg_prop_note"
-extern fn _cases(n: long) = "fdg_prop_cases"
-extern fn _reject() = "fdg_prop_reject"
-extern fn _int(a: int, b: int) -> int = "fdg_prop_int"
-extern fn _long(a: long, b: long) -> long = "fdg_prop_long"
-extern fn _f64(a: f64, b: f64) -> f64 = "fdg_prop_f64"
+use prop/internal/core
+
 extern fn gen_int() -> int = "fdg_prop_any_int"
 extern fn gen_long() -> long = "fdg_prop_any_long"
 extern fn gen_u64() -> u64 = "fdg_prop_any_u64"
@@ -17,28 +12,25 @@ extern fn gen_f64() -> f64 = "fdg_prop_any_f64"
 extern fn gen_f32() -> f64 = "fdg_prop_any_f32"
 extern fn gen_index(n: int) -> int = "fdg_prop_index"
 extern fn gen_in(a: int, b: int) -> int = "fdg_prop_small"
-extern fn _more(n: int) -> bool = "fdg_prop_more"
-
-const _CHARS = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // An int from a to b, both included; the one nearest to 0 is the simplest.
 fn int(a: int, b: int) -> int {
 	assert a<=b
-	let v = _int(a, b)
+	let v = core.int(a, b)
 	note(str(v))
 	return v
 }
 
 fn long(a: long, b: long) -> long {
 	assert a<=b
-	let v = _long(a, b)
+	let v = core.long(a, b)
 	note(str(v))
 	return v
 }
 
 fn f64(a: f64, b: f64) -> f64 {
 	assert a<=b
-	let v = _f64(a, b)
+	let v = core.f64(a, b)
 	note(str(v))
 	return v
 }
@@ -47,7 +39,7 @@ fn f64(a: f64, b: f64) -> f64 {
 fn text(chars: str, max: int) -> str {
 	assert len(chars)>0
 	let parts: [str] = []
-	while len(parts)<max&&_more(len(parts)) {
+	while len(parts)<max&&core.more(len(parts)) {
 		let i = gen_index(len(chars))
 		push(parts, chars[i..i+1])
 	}
@@ -65,7 +57,7 @@ fn pick[T](items: [T]) -> T {
 // An array of up to `max` values that `gen` makes.
 fn list[T](max: int, gen: fn() -> T) -> [T] {
 	let a: [T] = []
-	while len(a)<max&&_more(len(a)) {
+	while len(a)<max&&core.more(len(a)) {
 		push(a, gen())
 	}
 	return a
@@ -73,18 +65,18 @@ fn list[T](max: int, gen: fn() -> T) -> [T] {
 
 // Shows `s` with the values of a failing case.
 fn note(s: str) {
-	_note(s, len(s))
+	core.note(s, len(s))
 }
 
 // Runs the current test n times instead of 100 (`fledge test --cases N` sets the default).
 fn cases(n: int) {
-	_cases(n)
+	core.cases(n)
 }
 
 // Drops the current case if `ok` is false: it counts neither as passed nor as failed.
 fn assume(ok: bool) {
 	if !ok {
-		_reject()
+		core.reject()
 		assert ok
 	}
 }
@@ -92,22 +84,22 @@ fn assume(ok: bool) {
 // ---- for the code that prop.any makes ----
 
 fn gen_bool() -> bool {
-	return _draw(1)==1
+	return core.draw(1)==1
 }
 
 fn gen_long_in(a: long, b: long) -> long {
-	return a+_draw(b-a)
+	return a+core.draw(b-a)
 }
 
 fn gen_i128() -> i128 {
-	if _draw(3)<3 {
+	if core.draw(3)<3 {
 		return i128(gen_long())
 	}
 	return (i128(gen_long())<<64)|i128(gen_u64())
 }
 
 fn gen_u128() -> u128 {
-	if _draw(3)<3 {
+	if core.draw(3)<3 {
 		return u128(gen_u64())
 	}
 	return (u128(gen_u64())<<64)|u128(gen_u64())
@@ -115,15 +107,15 @@ fn gen_u128() -> u128 {
 
 // Whether an array, map or str of n items at depth d gets one more.
 fn gen_more(n: int, d: int) -> bool {
-	return d<4&&_more(n)
+	return d<4&&core.more(n)
 }
 
 // One character: mostly letters and digits, sometimes other ASCII, spaces, or a longer UTF-8 character.
 fn gen_char() -> str {
 	let k = gen_index(10)
 	if k<6 {
-		let i = gen_index(len(_CHARS))
-		return _CHARS[i..i+1]
+		let i = gen_index(len(core.CHARS))
+		return core.CHARS[i..i+1]
 	}
 	if k<8 {
 		return chr(32+gen_index(95))

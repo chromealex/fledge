@@ -545,7 +545,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }).map(|(i, _)| i).collect(),
         libm: p.funcs.iter().enumerate().filter(|(_, f)| {
             let file = &files.all[files.at(f.sp.s)];
-            file.std && file.path == "math" && f.ext.is_some()
+            file.std && crate::stdlib::module_of(&file.path) == "math" && f.ext.is_some()
         }).map(|(i, _)| i).collect(),
         fence: 0,
         takes: p.funcs.iter().enumerate().filter(|(_, f)| takes_line(f)).map(|(i, _)| i).collect(),
@@ -4473,7 +4473,9 @@ impl<'a> Checker<'a> {
             return Some(Ty::Err);
         }
         let mut a = args.pop().unwrap();
-        let helper = |c: &Self, name: &str| c.funcs.of(file, name).map(|x| x.0).expect("helpers of std/random.fdg");
+        // they are in std/random/internal/core.fdg
+        let own = self.files.all.iter().position(|f| f.std && f.path == "random/internal/core");
+        let helper = |c: &Self, name: &str| own.map_or_else(|| c.funcs.of(file, name), |o| c.funcs.of(o, &name[1..])).map(|x| x.0).expect("helpers of std/random.fdg");
         let item = |c: &Self, x: Expr, name: &str, ty: Ty| Expr { k: EK::Call(n.clone(), nsp, vec![x], Callee::User(helper(c, name))), sp: e.sp, ty, paren: false, height: 1, rg: ANY };
         if shuffle {
             let size = Expr { k: EK::Int(t.size() as i128), sp: e.sp, ty: Ty::Long, paren: false, height: 0, rg: (t.size(), t.size()) };

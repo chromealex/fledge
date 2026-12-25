@@ -1,0 +1,119 @@
+// What std/regex.fdg keeps for itself.
+
+use regex
+
+extern fn error(p: str, pn: long) -> str = "fdg_regex_error"
+extern fn groups(p: str, pn: long) -> int = "fdg_regex_groups"
+extern fn group(p: str, pn: long, name: str) -> int = "fdg_regex_group"
+extern fn run(p: str, pn: long, s: str, n: long, mode: int) -> long = "fdg_regex_run"
+extern fn take(out: [long]) = "fdg_regex_take"
+extern fn count(p: str, pn: long, s: str, n: long) -> long = "fdg_regex_count"
+extern fn step(p: str, pn: long, s: str, n: long, st: [long]) -> int = "fdg_regex_step"
+extern fn replace(p: str, pn: long, s: str, n: long, to: str, to_n: long) -> str = "fdg_regex_replace"
+extern fn same() -> int = "fdg_regex_same"
+
+// Stops the program when the pattern is not valid: a mistake in the program, as an index out of range.
+// `fledge check` reports literal patterns before; check others with `error`.
+fn stop(p: str, found: long) {
+	if found==-1 {
+		print("regex: "+error(p, len(p))+" in pattern `"+p+"`")
+		exit(1)
+	}
+	if found<0 {
+		print("regex: out of memory")
+		exit(1)
+	}
+}
+
+// Runs the search and gives the positions: 2 per group of each match, or of the whole match only.
+fn positions(p: str, s: str, mode: int) -> [long] {
+	let found = run(p, len(p), s, len(s), mode)
+	stop(p, found)
+	var per = 2
+	if mode==0||mode==2 { per = 2*groups(p, len(p)) }
+	let pos = array(int(found)*per, long(0))
+	take(pos)
+	return pos
+}
+
+fn make_match(p: str, s: str, pos: [long], at: int, groups: int) -> regex.Match {
+	var gs: [str] = []
+	for g in 0..groups {
+		let a = pos[at+2*g]
+		if a<0 {
+			push(gs, "")
+		} else {
+			push(gs, slice(s, int(a), int(pos[at+2*g+1])))
+		}
+	}
+	return regex.Match { start: int(pos[at]), end: int(pos[at+1]), text: gs[0], groups: gs, pattern: p }
+}
+
+// `to` in pieces: text, and -1 - g for group g.
+struct To {
+	text: [str]
+	group: [int]
+}
+
+fn to(p: str, to: str) -> To {
+	let t = To { text: [], group: [] }
+	let n = len(to)
+	var from = 0
+	var i = 0
+	while i<n {
+		if to[i]!='$' {
+			i += 1
+			continue
+		}
+		if from<i {
+			push(t.text, slice(to, from, i))
+			push(t.group, 0)
+		}
+		if i+1<n&&to[i+1]=='$' {
+			push(t.text, "$")
+			push(t.group, 0)
+			i += 2
+			from = i
+			continue
+		}
+		let braces = i+1<n&&to[i+1]=='{'
+		var a = i+1
+		if braces { a += 1 }
+		var b = a
+		while b<n&&(word(to[b])) {
+			b += 1
+		}
+		if b==a||(braces&&(b>=n||to[b]!='}')) {
+			// a lone $ stays as it is
+			push(t.text, "$")
+			push(t.group, 0)
+			i += 1
+			from = i
+			continue
+		}
+		let name = slice(to, a, b)
+		var g = -1
+		if is_int(name)&&len(name)<6 {
+			g = int(name)
+			if g>=groups(p, len(p)) { g = -1 }
+		} else {
+			g = group(p, len(p), name)
+		}
+		if g>=0 {
+			push(t.text, "")
+			push(t.group, -1-g)
+		}
+		i = b
+		if braces { i += 1 }
+		from = i
+	}
+	if from<n {
+		push(t.text, slice(to, from, n))
+		push(t.group, 0)
+	}
+	return t
+}
+
+fn word(c: int) -> bool {
+	return (c>='0'&&c<='9')||(c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_'
+}

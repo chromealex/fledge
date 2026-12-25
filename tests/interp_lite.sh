@@ -28,7 +28,7 @@ done < "$tmp/list"
 # errors that name what a module has, though the program calls none of it
 i=0
 for src in 'use json\nprint(json.pars("1"))' 'use collections\nlet s = collections.set([1])\nprint(collections.set_length(s))' \
-    'use time\nprint(time._offset(1))' 'use random\nrandom.shufle([1])' 'print(math.sine(1.0))' 'use fs\nprint(1 + "a")' \
+    'use time\nprint(time.offset(1))' 'use random\nrandom.shufle([1])' 'print(math.sine(1.0))' 'use fs\nprint(1 + "a")' \
     'use c\nextern fn now() -> int = "fdg_time_now"\nprint(time.now() + now())'; do
     i=$((i + 1)); printf "$src\n" > "$tmp/e$i.fdg"
     a=$("$fledge" check "$tmp/e$i.fdg" 2>/dev/null); ca=$?

@@ -1,7 +1,8 @@
 // Standard module `llm`: requests to language models (Anthropic Messages API, OpenAI-compatible chat
 // completions), tools, streaming, JSON output. Page: fledge spec llm. Native part: std/llm.c (JSON helpers).
+
+use llm/internal/core
 use http
-use time
 
 // One turn of a conversation.
 struct Message {
@@ -59,34 +60,6 @@ struct Options {
 	fallback: str        // Anthropic: "" off; "default", or a model, answers a refusal again with another model
 }
 
-struct _Conf {
-	provider: str
-	url: str
-	model: str
-	headers: {str: str}
-}
-
-extern fn _getenv(name: str) -> str = "getenv"
-extern fn _get(json: str, path: str) -> str = "fdg_llm_get"
-extern fn _text(json: str, path: str) -> str = "fdg_llm_text"
-extern fn _count_l(json: str, path: str) -> long = "fdg_llm_count"
-extern fn _valid(json: str) -> long = "fdg_llm_valid"
-extern fn _quote(s: str) -> str = "fdg_llm_quote"
-extern fn _piece(line: str, block: long) -> str = "fdg_llm_piece"
-extern fn _buf() -> ptr = "fdg_llm_buf"
-extern fn _add(b: ptr, s: str) = "fdg_llm_add"
-extern fn _whole(b: ptr) -> str = "fdg_llm_whole"
-extern fn _drop(b: ptr) = "fdg_llm_drop"
-extern fn _size(b: ptr) -> long = "fdg_llm_size"
-extern fn _add_range(b: ptr, src: ptr, from: long, to: long) = "fdg_llm_add_range"
-extern fn _add_quoted(b: ptr, src: ptr, from: long, to: long) = "fdg_llm_add_quoted"
-// the next connection is this module's, which `allow llm` permits without `net` (spec/permissions.md)
-extern fn _net() = "fdg_llm_net"
-
-const _ANTHROPIC = "https://api.anthropic.com"
-const _OPENAI = "https://api.openai.com/v1"
-const _VERSION = "2026-10-21"
-
 fn options() -> Options {
 	let tools: [Tool] = []
 	let h: {str: str} = {}
@@ -94,33 +67,28 @@ fn options() -> Options {
 		tools: tools, timeout: 0.0, retries: 2, max_turns: 20, headers: h, fallback: "" }
 }
 
-fn _msg(role: str, content: str) -> Message {
-	let calls: [ToolCall] = []
-	return Message { role: role, content: content, calls: calls, call_id: "", error: false, raw: "" }
-}
-
 fn user(text: str) -> Message {
-	return _msg("user", text)
+	return core.msg("user", text)
 }
 
 fn assistant(text: str) -> Message {
-	return _msg("assistant", text)
+	return core.msg("assistant", text)
 }
 
 fn system(text: str) -> Message {
-	return _msg("system", text)
+	return core.msg("system", text)
 }
 
 // the answer to a tool call
 fn result(call: ToolCall, text: str) -> Message {
-	let m = _msg("tool", text)
+	let m = core.msg("tool", text)
 	m.call_id = call.id
 	return m
 }
 
 // the reply as a message, to go on with the conversation
 fn message(r: Reply) -> Message {
-	let m = _msg("assistant", r.text)
+	let m = core.msg("assistant", r.text)
 	m.calls = r.calls
 	if starts_with(r.raw, "[") {
 		m.raw = r.raw
@@ -134,12 +102,12 @@ fn tool(name: str, description: str, schema: str, run: fn(str) -> str!) -> Tool 
 
 // a value of JSON text by path, "city" or "items.0.name": strings decoded, numbers and objects as JSON, "" if missing
 fn field(json: str, path: str) -> str {
-	return _text(json, path)
+	return core.text(json, path)
 }
 
 // whether the text is one valid JSON value
 fn is_json(s: str) -> bool {
-	return _valid(s)==1
+	return core.valid(s)==1
 }
 
 // One question, the answer's text.
@@ -151,21 +119,21 @@ fn ask(prompt: str) -> str! {
 
 // One request: the model's next turn. Tool calls come back in reply.calls; llm.run carries them out.
 fn chat(msgs: [Message], o: Options) -> Reply! {
-	let c = _conf(o)?
-	let body = _body(c, msgs, o, false)?
-	let a = _post(c, body, o)?
+	let c = core.conf(o)?
+	let body = core.body(c, msgs, o, false)?
+	let a = core.post(c, body, o)?
 	if c.provider=="anthropic" {
-		return _anthropic_reply(a.body)
+		return core.anthropic_reply(a.body)
 	}
-	return _openai_reply(a.body)
+	return core.openai_reply(a.body)
 }
 
 // Like chat, and calls on_text with each piece of text as it comes.
 fn stream(msgs: [Message], o: Options, on_text: fn(str)) -> Reply! {
-	let c = _conf(o)?
-	let body = _body(c, msgs, o, true)?
-	let s = _open(c, body, o)?
-	let r = _read_events(c, s, on_text)
+	let c = core.conf(o)?
+	let body = core.body(c, msgs, o, true)?
+	let s = core.open(c, body, o)?
+	let r = core.read_events(c, s, on_text)
 	http.close(s)
 	return r
 }
@@ -180,614 +148,8 @@ fn run(msgs: [Message], o: Options) -> Reply! {
 			return r
 		}
 		for call in r.calls {
-			push(msgs, _call(o.tools, call))
+			push(msgs, core.call(o.tools, call))
 		}
 	}
 	fail($"llm.run: the model still calls tools after {max(o.max_turns, 1)} turns (options.max_turns)")
-}
-
-fn _call(tools: [Tool], call: ToolCall) -> Message {
-	for t in tools {
-		if t.name==call.name {
-			if !is_json(call.input) {
-				let m = result(call, "the input is not valid JSON: "+call.input)
-				m.error = true
-				return m
-			}
-			let f = t.run
-			if let out = f(call.input) {
-				return result(call, out)
-			} else e {
-				let m = result(call, e)
-				m.error = true
-				return m
-			}
-		}
-	}
-	let m = result(call, "there is no tool named "+call.name)
-	m.error = true
-	return m
-}
-
-// ---- provider, address and key ----
-
-fn _env(name: str) -> str {
-	return _getenv(name)
-}
-
-fn _conf(o: Options) -> _Conf! {
-	var p = o.provider
-	if p=="" {
-		if o.base_url!="" {
-			p = "openai"
-			if contains(o.base_url, "anthropic") { p = "anthropic" }
-		} else if starts_with(o.model, "claude") {
-			p = "anthropic"
-		} else if o.model!=""&&(starts_with(o.model, "gpt")||starts_with(o.model, "o1")||starts_with(o.model, "o3")||starts_with(o.model, "o4")) {
-			p = "openai"
-		} else if _env("ANTHROPIC_API_KEY")!=""||_env("ANTHROPIC_BASE_URL")!="" {
-			p = "anthropic"
-		} else if _env("OPENAI_API_KEY")!=""||_env("OPENAI_BASE_URL")!="" {
-			p = "openai"
-		} else {
-			fail("llm: no API key: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or options.key, or options.base_url for a local server")
-		}
-	}
-	if p!="anthropic"&&p!="openai" {
-		fail($"llm: unknown provider \"{p}\": write \"anthropic\" or \"openai\" (also for OpenAI-compatible servers)")
-	}
-	let up = upper(p)
-	var base = o.base_url
-	if base=="" { base = _env(up+"_BASE_URL") }
-	let standard = base==""
-	if standard {
-		base = _OPENAI
-		if p=="anthropic" { base = _ANTHROPIC }
-	}
-	while ends_with(base, "/") { base = base[..len(base)-1] }
-	var key = o.key
-	if key=="" { key = _env(up+"_API_KEY") }
-	if key==""&&standard {
-		fail($"llm: no API key for {p}: set {up}_API_KEY or options.key")
-	}
-	var model = o.model
-	if model=="" { model = _env("LLM_MODEL") }
-	if model=="" {
-		if p!="anthropic" { fail("llm: options.model is empty: name a model of the OpenAI-compatible server") }
-		model = "claude-opus-5-5"
-	}
-	let h: {str: str} = {"content-type": "application/json"}
-	var url = ""
-	if p=="anthropic" {
-		url = base+"/v1/messages"
-		if ends_with(base, "/v1") { url = base+"/messages" }
-		h["anthropic-version"] = _VERSION
-		if key!="" { h["x-api-key"] = key }
-		if o.fallback!="" { h["anthropic-beta"] = "server-side-fallback-2026-07-01" }
-	} else {
-		url = base+"/chat/completions"
-		if key!="" { h["authorization"] = "Bearer "+key }
-	}
-	for k in keys(o.headers) {
-		h[lower(k)] = o.headers[k]
-	}
-	return _Conf { provider: p, url: url, model: model, headers: h }
-}
-
-// ---- request bodies ----
-
-fn _q(s: str) -> str {
-	return _quote(s)
-}
-
-fn _body(c: _Conf, msgs: [Message], o: Options, streaming: bool) -> str! {
-	if o.schema!=""&&!is_json(o.schema) { fail("llm: options.schema is not valid JSON") }
-	for t in o.tools {
-		if t.schema!=""&&!is_json(t.schema) { fail($"llm: the schema of tool {t.name} is not valid JSON") }
-	}
-	if len(msgs)==0 { fail("llm: no messages") }
-	if c.provider=="anthropic" {
-		return _anthropic_body(c, msgs, o, streaming)
-	}
-	return _openai_body(c, msgs, o, streaming)
-}
-
-fn _schema(t: Tool) -> str {
-	if t.schema=="" { return "{\"type\":\"object\",\"properties\":{}}" }
-	return t.schema
-}
-
-fn _anthropic_body(c: _Conf, msgs: [Message], o: Options, streaming: bool) -> str {
-	var system = o.system
-	var out: [str] = []
-	var results: [str] = []
-	for m in msgs {
-		if m.role=="tool" {
-			var r = "{\"type\":\"tool_result\",\"tool_use_id\":"+_q(m.call_id)+",\"content\":"+_q(m.content)
-			if m.error { r += ",\"is_error\":true" }
-			push(results, r+"}")
-			continue
-		}
-		if len(results)>0 {
-			push(out, "{\"role\":\"user\",\"content\":["+join(results, ",")+"]}")
-			results = []
-		}
-		if m.role=="system" {
-			if system!="" { system += "\n\n" }
-			system += m.content
-		} else if m.role=="assistant" {
-			if m.raw!="" {
-				push(out, "{\"role\":\"assistant\",\"content\":"+m.raw+"}")
-			} else if len(m.calls)==0 {
-				push(out, "{\"role\":\"assistant\",\"content\":"+_q(m.content)+"}")
-			} else {
-				var blocks: [str] = []
-				if m.content!="" { push(blocks, "{\"type\":\"text\",\"text\":"+_q(m.content)+"}") }
-				for k in m.calls {
-					var input = k.input
-					if !is_json(input) { input = "{}" }
-					push(blocks, "{\"type\":\"tool_use\",\"id\":"+_q(k.id)+",\"name\":"+_q(k.name)+",\"input\":"+input+"}")
-				}
-				push(out, "{\"role\":\"assistant\",\"content\":["+join(blocks, ",")+"]}")
-			}
-		} else {
-			push(out, "{\"role\":\"user\",\"content\":"+_q(m.content)+"}")
-		}
-	}
-	if len(results)>0 {
-		push(out, "{\"role\":\"user\",\"content\":["+join(results, ",")+"]}")
-	}
-	var max_tokens = o.max_tokens
-	if max_tokens<=0 {
-		max_tokens = 16000
-		if streaming { max_tokens = 64000 }
-	}
-	var b = "{\"model\":"+_q(c.model)+$",\"max_tokens\":{max_tokens}"
-	if system!="" { b += ",\"system\":"+_q(system) }
-	b += ",\"messages\":["+join(out, ",")+"]"
-	if len(o.tools)>0 {
-		let ts = map(o.tools, t => "{\"name\":"+_q(t.name)+",\"description\":"+_q(t.description)+",\"input_schema\":"+_schema(t)+"}")
-		b += ",\"tools\":["+join(ts, ",")+"]"
-	}
-	var cfg: [str] = []
-	if o.effort!="" { push(cfg, "\"effort\":"+_q(o.effort)) }
-	if o.schema!="" { push(cfg, "\"format\":{\"type\":\"json_schema\",\"schema\":"+o.schema+"}") }
-	if len(cfg)>0 { b += ",\"output_config\":{"+join(cfg, ",")+"}" }
-	if o.fallback=="default" {
-		b += ",\"fallbacks\":\"default\""
-	} else if o.fallback!="" {
-		b += ",\"fallbacks\":[{\"model\":"+_q(o.fallback)+"}]"
-	}
-	if streaming { b += ",\"stream\":true" }
-	return b+"}"
-}
-
-fn _openai_body(c: _Conf, msgs: [Message], o: Options, streaming: bool) -> str {
-	var out: [str] = []
-	if o.system!="" { push(out, "{\"role\":\"system\",\"content\":"+_q(o.system)+"}") }
-	for m in msgs {
-		if m.role=="tool" {
-			push(out, "{\"role\":\"tool\",\"tool_call_id\":"+_q(m.call_id)+",\"content\":"+_q(m.content)+"}")
-		} else if m.role=="assistant"&&len(m.calls)>0 {
-			var content = "null"
-			if m.content!="" { content = _q(m.content) }
-			let calls = map(m.calls, k => "{\"id\":"+_q(k.id)+",\"type\":\"function\",\"function\":{\"name\":"+_q(k.name)+",\"arguments\":"+_q(k.input)+"}}")
-			push(out, "{\"role\":\"assistant\",\"content\":"+content+",\"tool_calls\":["+join(calls, ",")+"]}")
-		} else {
-			push(out, "{\"role\":"+_q(m.role)+",\"content\":"+_q(m.content)+"}")
-		}
-	}
-	var b = "{\"model\":"+_q(c.model)+",\"messages\":["+join(out, ",")+"]"
-	if o.max_tokens>0 {
-		if starts_with(c.url, _OPENAI) {
-			b += $",\"max_completion_tokens\":{o.max_tokens}"
-		} else {
-			b += $",\"max_tokens\":{o.max_tokens}"
-		}
-	}
-	if len(o.tools)>0 {
-		let ts = map(o.tools, t => "{\"type\":\"function\",\"function\":{\"name\":"+_q(t.name)+",\"description\":"+_q(t.description)+",\"parameters\":"+_schema(t)+"}}")
-		b += ",\"tools\":["+join(ts, ",")+"]"
-	}
-	if o.effort!="" { b += ",\"reasoning_effort\":"+_q(o.effort) }
-	if o.schema!="" {
-		b += ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"reply\",\"schema\":"+o.schema+"}}"
-	}
-	if streaming { b += ",\"stream\":true,\"stream_options\":{\"include_usage\":true}" }
-	return b+"}"
-}
-
-// ---- sending, with retries ----
-
-fn _request(c: _Conf, body: str, o: Options) -> http.Request {
-	let r = http.request("POST", c.url)
-	for k in keys(c.headers) {
-		r.headers[k] = c.headers[k]
-	}
-	r.body = body
-	r.timeout = 600.0
-	if o.timeout>0.0 { r.timeout = o.timeout }
-	return r
-}
-
-fn _retryable(status: int) -> bool {
-	return status==408||status==409||status==429||status>=500
-}
-
-// waits before try n+1: what retry-after asks (at most 60 s), else 0.5 s, 1 s, 2 s ... up to 8 s
-fn _wait(n: int, h: {str: str}) {
-	var ms: long = 500
-	for i in 0..min(n, 4) { ms *= 2 }
-	let after = get(h, "retry-after-ms", "")
-	let secs = get(h, "retry-after", "")
-	if after!=""&&is_f64(after) {
-		ms = long(f64(after))
-	} else if secs!=""&&is_f64(secs) {
-		ms = long(f64(secs)*1000.0)
-	} else {
-		ms += time.monotonic()%(ms/4+1)
-	}
-	time.sleep(max(0, min(ms, 60000)))
-}
-
-fn _post(c: _Conf, body: str, o: Options) -> http.Response! {
-	let empty: {str: str} = {}
-	var h = empty
-	var why = ""
-	for n in 0..max(o.retries, 0)+1 {
-		if n>0 { _wait(n-1, h) }
-		let rq = _request(c, body, o)
-		_net()
-		if let a = http.send(rq) {
-			if a.status>=200&&a.status<300 { return a }
-			why = _error(c, a.status, a.body)
-			if !_retryable(a.status) { fail(why) }
-			h = a.headers
-		} else e {
-			why = c.provider+": "+e
-			h = empty
-		}
-	}
-	fail(why)
-}
-
-fn _open(c: _Conf, body: str, o: Options) -> http.Stream! {
-	let empty: {str: str} = {}
-	var h = empty
-	var why = ""
-	for n in 0..max(o.retries, 0)+1 {
-		if n>0 { _wait(n-1, h) }
-		let rq = _request(c, body, o)
-		_net()
-		if let s = http.open(rq) {
-			if s.status>=200&&s.status<300 { return s }
-			var text = ""
-			while true {
-				let part = http.read(s)??""
-				if part=="" { break }
-				text += part
-			}
-			http.close(s)
-			why = _error(c, s.status, text)
-			if !_retryable(s.status) { fail(why) }
-			h = s.headers
-		} else e {
-			why = c.provider+": "+e
-			h = empty
-		}
-	}
-	fail(why)
-}
-
-// "anthropic: 401 authentication_error: invalid x-api-key"
-fn _error(c: _Conf, status: int, body: str) -> str {
-	var msg = _text(body, "error.message")
-	var kind = _text(body, "error.type")
-	if kind=="" { kind = _text(body, "error.code") }
-	if msg=="" {
-		msg = _text(body, "error")
-		if msg=="" { msg = trim(body[..min(len(body), 300)]) }
-	}
-	var s = $"{c.provider}: {status}"
-	if kind!="" { s += " "+kind }
-	if msg!="" { s += ": "+msg }
-	if status==401||status==403 { s += $" (check the API key: options.key or {upper(c.provider)}_API_KEY)" }
-	if status==404 { s += $" (check options.model and options.base_url; the request went to {c.url})" }
-	return s
-}
-
-// ---- answers ----
-
-fn _count(json: str, path: str) -> int {
-	return int(_count_l(json, path))
-}
-
-fn _int(s: str) -> int {
-	if is_int(s) { return int(s) }
-	return 0
-}
-
-fn _stop(s: str) -> str {
-	return match s {
-		"end_turn"|"stop"|"stop_sequence" => "end"
-		"tool_use"|"tool_calls"|"function_call" => "tools"
-		"max_tokens"|"length" => "length"
-		"refusal"|"content_filter" => "refusal"
-		_ => s
-	}
-}
-
-fn _anthropic_reply(body: str) -> Reply! {
-	let content = _get(body, "content")
-	if content=="" { fail("anthropic: the answer has no content: "+body[..min(len(body), 300)]) }
-	var text = ""
-	let calls: [ToolCall] = []
-	let n = _count(content, "")
-	for i in 0..n {
-		let kind = _text(content, $"{i}.type")
-		if kind=="text" {
-			text += _text(content, $"{i}.text")
-		} else if kind=="tool_use" {
-			push(calls, ToolCall { id: _text(content, $"{i}.id"), name: _text(content, $"{i}.name"), input: _get(content, $"{i}.input") })
-		}
-	}
-	let u = Usage { input_tokens: _int(_get(body, "usage.input_tokens")), output_tokens: _int(_get(body, "usage.output_tokens")) }
-	return Reply { text: text, calls: calls, stop: _stop(_text(body, "stop_reason")), usage: u, model: _text(body, "model"), raw: content }
-}
-
-fn _openai_reply(body: str) -> Reply! {
-	let m = _get(body, "choices.0.message")
-	if m=="" { fail("openai: the answer has no choices.0.message: "+body[..min(len(body), 300)]) }
-	let calls: [ToolCall] = []
-	let n = _count(m, "tool_calls")
-	for i in 0..max(n, 0) {
-		push(calls, ToolCall { id: _text(m, $"tool_calls.{i}.id"), name: _text(m, $"tool_calls.{i}.function.name"), input: _text(m, $"tool_calls.{i}.function.arguments") })
-	}
-	let u = Usage { input_tokens: _int(_get(body, "usage.prompt_tokens")), output_tokens: _int(_get(body, "usage.completion_tokens")) }
-	return Reply { text: _text(m, "content"), calls: calls, stop: _stop(_text(body, "choices.0.finish_reason")), usage: u, model: _text(body, "model"), raw: m }
-}
-
-// ---- server-sent events ----
-
-struct _Acc {
-	text: ptr          // the text so far (a growing buffer of std/llm.c)
-	stop: str
-	model: str
-	input_tokens: int
-	output_tokens: int
-	kinds: [str]       // per content block (Anthropic) or tool call (OpenAI)
-	parts: [ptr]       // per block: its thinking or input JSON so far, in such buffers; text only when own
-	from: [long]       // per text block: where its text is in text, from..to, while it is the end of text
-	to: [long]
-	own: [bool]        // a text block that has its text in parts: another block's text came after it
-	ids: [str]
-	names: [str]
-	sigs: [str]
-	starts: [str]      // Anthropic: the block as content_block_start gave it
-	open: int          // Anthropic: the block that deltas go to
-	done: bool
-	error: str
-}
-
-fn _slot(a: _Acc, i: int) {
-	while len(a.kinds)<=i {
-		push(a.kinds, "")
-		push(a.parts, _buf())
-		push(a.from, -1)
-		push(a.to, -1)
-		push(a.own, false)
-		push(a.ids, "")
-		push(a.names, "")
-		push(a.sigs, "")
-		push(a.starts, "")
-	}
-}
-
-// A piece t of the text of block i (Anthropic): added to text, and to the block's own buffer only when its text
-// is no longer the end of text.
-fn _text_to(a: _Acc, i: int, t: str) {
-	_slot(a, i)
-	let n = _size(a.text)
-	if a.from[i]<0 {
-		a.from[i] = n
-		a.to[i] = n
-	}
-	if !a.own[i]&&a.to[i]!=n {
-		a.own[i] = true
-		_add_range(a.parts[i], a.text, a.from[i], a.to[i])
-	}
-	if a.own[i] { _add(a.parts[i], t) }
-	_add(a.text, t)
-	a.to[i] = _size(a.text)
-}
-
-// Block i's text as a JSON string, added to b.
-fn _quoted_text(a: _Acc, i: int, b: ptr) {
-	if a.own[i] {
-		_add_quoted(b, a.parts[i], 0, _size(a.parts[i]))
-	} else if a.from[i]>=0 {
-		_add_quoted(b, a.text, a.from[i], a.to[i])
-	} else {
-		_add(b, "\"\"")
-	}
-}
-
-fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
-	let e: [str] = []
-	let parts: [ptr] = []
-	let at: [long] = []
-	let own: [bool] = []
-	let a = _Acc { text: _buf(), stop: "", model: "", input_tokens: 0, output_tokens: 0, kinds: e, parts: parts, from: at, to: copy(at), own: own, ids: copy(e),
-		names: copy(e), sigs: copy(e), starts: copy(e), open: 0, done: false, error: "" }
-	let r = _events(c, s, a, on_text)
-	_drop(a.text)
-	for p in a.parts { _drop(p) }
-	return r
-}
-
-fn _events(c: _Conf, s: http.Stream, a: _Acc, on_text: fn(str)) -> Reply! {
-	let anthropic = c.provider=="anthropic"
-	let other = chr(1)
-	var rest = ""
-	while !a.done {
-		let part = http.read(s)?
-		if part=="" { break }
-		let lines = split(rest+part, "\n")
-		rest = lines[len(lines)-1]
-		for i in 0..len(lines)-1 {
-			let line = lines[i]
-			let t = _piece(line, anthropic ? long(a.open) : -1)
-			if t!=other {
-				if t!="" {
-					if anthropic { _text_to(a, a.open, t) } else { _add(a.text, t) }
-					on_text(t)
-				}
-			} else if starts_with(line, "data:") {
-				var d = line[5..]
-				if ends_with(d, "\r") { d = d[..len(d)-1] }
-				if anthropic { _anthropic_event(a, trim(d), on_text) } else { _openai_event(a, trim(d), on_text) }
-				if a.error!="" { fail(c.provider+": "+a.error) }
-			}
-		}
-	}
-	if starts_with(rest, "data:") {
-		if anthropic { _anthropic_event(a, trim(rest[5..]), on_text) } else { _openai_event(a, trim(rest[5..]), on_text) }
-		if a.error!="" { fail(c.provider+": "+a.error) }
-	}
-	if a.stop==""&&!a.done { fail(c.provider+": the stream ended early") }
-	let calls: [ToolCall] = []
-	// raw: the blocks as JSON, made in one buffer, with the texts quoted straight from where they are
-	let b = _buf()
-	_add(b, "[")
-	var first = true
-	for i in 0..len(a.kinds) {
-		let k = a.kinds[i]
-		if !anthropic||k=="text"||k=="thinking"||k=="tool_use"||a.starts[i]!="" {
-			if anthropic&&!first { _add(b, ",") }
-			if anthropic { first = false }
-		}
-		if k=="text" {
-			if anthropic {
-				_add(b, "{\"type\":\"text\",\"text\":")
-				_quoted_text(a, i, b)
-				_add(b, "}")
-			}
-		} else if k=="thinking" {
-			if anthropic {
-				_add(b, "{\"type\":\"thinking\",\"thinking\":")
-				_add_quoted(b, a.parts[i], 0, _size(a.parts[i]))
-				_add(b, ",\"signature\":"+_q(a.sigs[i])+"}")
-			}
-		} else {
-			var input = _whole(a.parts[i])
-			if trim(input)=="" { input = "{}" }
-			if k=="tool_use"||k=="function" {
-				push(calls, ToolCall { id: a.ids[i], name: a.names[i], input: input })
-			}
-			if anthropic {
-				if k=="tool_use" {
-					if !is_json(input) { input = "{}" }
-					_add(b, "{\"type\":\"tool_use\",\"id\":"+_q(a.ids[i])+",\"name\":"+_q(a.names[i])+",\"input\":"+input+"}")
-				} else if a.starts[i]!="" {
-					_add(b, a.starts[i])
-				}
-			}
-		}
-	}
-	var raw = ""
-	if anthropic {
-		_add(b, "]")
-		raw = _whole(b)
-	}
-	_drop(b)
-	let u = Usage { input_tokens: a.input_tokens, output_tokens: a.output_tokens }
-	return Reply { text: _whole(a.text), calls: calls, stop: _stop(a.stop), usage: u, model: a.model, raw: raw }
-}
-
-fn _anthropic_event(a: _Acc, d: str, on_text: fn(str)) {
-	let kind = _text(d, "type")
-	if kind=="content_block_delta" {
-		let i = _int(_get(d, "index"))
-		_slot(a, i)
-		let dk = _text(d, "delta.type")
-		if dk=="text_delta" {
-			let t = _text(d, "delta.text")
-			_text_to(a, i, t)
-			on_text(t)
-		} else if dk=="input_json_delta" {
-			_add(a.parts[i], _text(d, "delta.partial_json"))
-		} else if dk=="thinking_delta" {
-			_add(a.parts[i], _text(d, "delta.thinking"))
-		} else if dk=="signature_delta" {
-			a.sigs[i] = _text(d, "delta.signature")
-		}
-	} else if kind=="content_block_start" {
-		let i = _int(_get(d, "index"))
-		_slot(a, i)
-		a.open = i
-		a.kinds[i] = _text(d, "content_block.type")
-		a.ids[i] = _text(d, "content_block.id")
-		a.names[i] = _text(d, "content_block.name")
-		a.starts[i] = _get(d, "content_block")
-		if a.kinds[i]=="text" {
-			let t = _text(d, "content_block.text")
-			if t!="" {
-				_text_to(a, i, t)
-				on_text(t)
-			}
-		}
-	} else if kind=="message_start" {
-		a.model = _text(d, "message.model")
-		a.input_tokens = _int(_get(d, "message.usage.input_tokens"))
-	} else if kind=="message_delta" {
-		let st = _text(d, "delta.stop_reason")
-		if st!="" { a.stop = st }
-		let out = _get(d, "usage.output_tokens")
-		if out!="" { a.output_tokens = _int(out) }
-	} else if kind=="message_stop" {
-		a.done = true
-	} else if kind=="error" {
-		a.error = _text(d, "error.type")+": "+_text(d, "error.message")
-	}
-}
-
-fn _openai_event(a: _Acc, d: str, on_text: fn(str)) {
-	if d=="[DONE]" {
-		a.done = true
-		return
-	}
-	if a.model=="" { a.model = _text(d, "model") }
-	let err = _text(d, "error.message")
-	if err!="" {
-		a.error = err
-		return
-	}
-	let u = _get(d, "usage")
-	if u!=""&&u!="null" {
-		a.input_tokens = _int(_get(u, "prompt_tokens"))
-		a.output_tokens = _int(_get(u, "completion_tokens"))
-	}
-	let delta = _get(d, "choices.0.delta")
-	if delta=="" { return }
-	let t = _text(delta, "content")
-	if t!="" {
-		_add(a.text, t)
-		on_text(t)
-	}
-	let n = _count(delta, "tool_calls")
-	for j in 0..max(n, 0) {
-		let k = _get(delta, $"tool_calls.{j}")
-		let idx = _get(k, "index")
-		var i = j
-		if idx!="" { i = _int(idx) }
-		_slot(a, i)
-		a.kinds[i] = "function"
-		let id = _text(k, "id")
-		if id!="" { a.ids[i] = id }
-		let name = _text(k, "function.name")
-		if name!="" { a.names[i] = a.names[i]+name }
-		_add(a.parts[i], _text(k, "function.arguments"))
-	}
-	let f = _text(d, "choices.0.finish_reason")
-	if f!="" { a.stop = f }
 }

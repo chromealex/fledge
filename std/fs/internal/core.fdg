@@ -1,0 +1,40 @@
+// What std/fs.fdg keeps for itself.
+
+use fs
+
+extern fn list(dir: str) -> long = "fdg_fs_list"
+extern fn text() -> str = "fdg_fs_text"
+extern fn error() -> str = "fdg_fs_error"
+extern fn stat(path: str, out: [long]) -> int = "fdg_fs_stat"
+extern fn kind(path: str) -> int = "fdg_fs_kind"
+extern fn mkdir(path: str) -> int = "fdg_fs_mkdir"
+extern fn unlink(path: str) -> int = "fdg_fs_unlink"
+extern fn rmdir(path: str) -> int = "fdg_fs_rmdir"
+extern fn remove_tree(path: str) -> int = "fdg_fs_remove_tree"
+extern fn rename(from: str, to: str) -> int = "fdg_fs_rename"
+extern fn write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_write"
+extern fn is_link(path: str) -> int = "fdg_fs_is_link"
+extern fn copy(from: str, to: str) -> int = "fdg_fs_copy"
+extern fn clone(from: str, to: str) -> int = "fdg_fs_clone"
+extern fn read(at: long, n: long, path: str) -> str = "fdg_fs_read"
+extern fn read_failed() -> int = "fdg_fs_read_failed"
+extern fn temp(folder: int) -> int = "fdg_fs_temp"
+extern fn last_errno() -> int = "fdg_fs_errno"
+extern fn system(e: int) -> str = "fdg_fs_system"
+extern fn lines(path: str) -> ptr = "fdg_fs_lines"
+extern fn lines_close(l: ptr) = "fdg_fs_lines_close"
+extern fn next_line(l: ptr) -> long = "fdg_fs_next_line"
+extern fn line() -> str = "fdg_fs_line"
+extern fn null(p: ptr) -> bool = "fdg_fs_null"
+extern fn files(dir: str, info: int) -> ptr = "fdg_fs_files"
+extern fn files_close(w: ptr) = "fdg_fs_files_close"
+extern fn files_next(w: ptr, out: [long]) -> int = "fdg_fs_files_next"
+extern fn file() -> str = "fdg_fs_file"
+
+fn why(what: str, path: str) -> str {
+	return "fs: cannot "+what+" "+path+": "+error()
+}
+
+fn info(v: [long]) -> fs.Info {
+	return fs.Info { size: v[0], modified: f64(v[1])+f64(v[2])/1e9, is_dir: v[3]==2, is_file: v[3]==1, mode: int(v[4]) }
+}

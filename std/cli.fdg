@@ -1,6 +1,6 @@
 // Standard module `cli`: options, arguments and --help for command-line programs. Page: fledge spec cli
 
-extern fn _eprint(s: str) = "fdg_cli_eprint"
+use cli/internal/core
 
 struct Opt {
 	name: str
@@ -55,10 +55,10 @@ fn rest(o: Options, name: str, help: str) {
 // Reads the arguments of the program. Prints the help and ends the program with code 0 on --help,
 // or prints the error and the usage to stderr and ends with code 2 when they are wrong.
 fn parse(o: Options) -> Parsed {
-	let p = _empty(o)
-	let err = _parse(o, args(), p)
+	let p = core.empty(o)
+	let err = core.parse(o, args(), p)
 	if err!="" {
-		_eprint(o.program+": "+err+"\n"+usage(o)+"\nTry `"+o.program+" --help`.\n")
+		core.eprint(o.program+": "+err+"\n"+usage(o)+"\nTry `"+o.program+" --help`.\n")
 		exit(2)
 	}
 	if p.help {
@@ -70,161 +70,12 @@ fn parse(o: Options) -> Parsed {
 
 // The same for the given words, without ending the program: wrong words are an error; --help sets `help`.
 fn parse_args(o: Options, words: [str]) -> Parsed! {
-	let p = _empty(o)
-	let err = _parse(o, words, p)
+	let p = core.empty(o)
+	let err = core.parse(o, words, p)
 	if err!="" {
 		fail(err)
 	}
 	return p
-}
-
-fn _empty(o: Options) -> Parsed {
-	let p = Parsed { flags: {}, values: {}, rest: [], help: false }
-	for x in o.opts {
-		if x.kind==0 {
-			p.flags[x.name] = false
-		} else if x.kind==1 {
-			p.values[x.name] = x.default
-		}
-	}
-	return p
-}
-
-fn _find(o: Options, long: str, short: str) -> int {
-	for i in 0..len(o.opts) {
-		let x = o.opts[i]
-		if x.kind<2&&(long!=""&&x.name==long||short!=""&&x.short==short) { return i }
-	}
-	return -1
-}
-
-fn _unknown(o: Options, word: str) -> str {
-	var best = ""
-	var score = 3
-	let name = _trim(word)
-	for x in o.opts {
-		if x.kind<2 {
-			let d = _distance(name, x.name)
-			if d<score {
-				score = d
-				best = x.name
-			}
-		}
-	}
-	if best!="" { return "unknown option "+word+"; did you mean --"+best+"?" }
-	return "unknown option "+word
-}
-
-fn _trim(s: str) -> str {
-	var i = 0
-	while i<len(s)&&s[i]=='-' { i += 1 }
-	return slice(s, i, len(s))
-}
-
-// Edits between two short words.
-fn _distance(a: str, b: str) -> int {
-	var row = range(0, len(b)+1)
-	for i in 1..len(a)+1 {
-		let next = [i]
-		for j in 1..len(b)+1 {
-			var cost = 1
-			if a[i-1]==b[j-1] { cost = 0 }
-			push(next, min(min(row[j]+1, next[j-1]+1), row[j-1]+cost))
-		}
-		row = next
-	}
-	return row[len(b)]
-}
-
-fn _parse(o: Options, words: [str], p: Parsed) -> str {
-	let free: [str] = []
-	var i = 0
-	var only = false
-	while i<len(words) {
-		let w = words[i]
-		i += 1
-		if only||w=="-"||!starts_with(w, "-") {
-			push(free, w)
-			continue
-		}
-		if w=="--" {
-			only = true
-			continue
-		}
-		if w=="--help"&&_find(o, "help", "")<0 {
-			p.help = true
-			continue
-		}
-		if starts_with(w, "--") {
-			var name = slice(w, 2, len(w))
-			var given = ""
-			var has = false
-			let eq = find(name, "=")
-			if eq>=0 {
-				given = slice(name, eq+1, len(name))
-				name = slice(name, 0, eq)
-				has = true
-			}
-			let k = _find(o, name, "")
-			if k<0 { return _unknown(o, "--"+name) }
-			let x = o.opts[k]
-			if x.kind==0 {
-				if has { return "--"+name+" takes no value" }
-				p.flags[name] = true
-			} else if has {
-				p.values[name] = given
-			} else {
-				if i>=len(words) { return "--"+name+" needs a value" }
-				p.values[name] = words[i]
-				i += 1
-			}
-			continue
-		}
-		// -abc: flags, and the last one may take a value: -n5 or -n 5
-		var j = 1
-		while j<len(w) {
-			let c = chr(w[j])
-			let k = _find(o, "", c)
-			if k<0 {
-				if c=="h" {
-					p.help = true
-					j += 1
-					continue
-				}
-				return _unknown(o, "-"+c)
-			}
-			let x = o.opts[k]
-			j += 1
-			if x.kind==0 {
-				p.flags[x.name] = true
-			} else {
-				if j<len(w) {
-					p.values[x.name] = slice(w, j, len(w))
-				} else {
-					if i>=len(words) { return "-"+c+" needs a value" }
-					p.values[x.name] = words[i]
-					i += 1
-				}
-				j = len(w)
-			}
-		}
-	}
-	if p.help { return "" }
-	var f = 0
-	for x in o.opts {
-		if x.kind==2 {
-			if f>=len(free) { return "missing "+upper(x.name) }
-			p.values[x.name] = free[f]
-			f += 1
-		}
-	}
-	let takes_rest = any(o.opts, x => x.kind==3)
-	while f<len(free) {
-		if !takes_rest { return "unexpected argument "+free[f] }
-		push(p.rest, free[f])
-		f += 1
-	}
-	return ""
 }
 
 // One line: how to call the program.
@@ -265,7 +116,7 @@ fn help(o: Options) -> str {
 			push(helps, h)
 		}
 	}
-	if _find(o, "help", "")<0 {
+	if core.find_option(o, "help", "")<0 {
 		push(names, "-h, --help")
 		push(helps, "show this help")
 	}

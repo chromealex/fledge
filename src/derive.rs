@@ -422,7 +422,7 @@ impl<'a> Gen<'a> {
                             format!("{}: {v}", f.0)
                         }).collect::<Vec<_>>().join(", ");
                         let row = self.tname(x);
-                        let _ = write!(batch, "        let values = array(256, 0.0)\n        while true {{\n            let count = json._numeric_rows(r, \"{schema}\", values)\n            if count==0 {{\n                if !json.next_item(r) {{ break }}\n                push(a, {rd})\n            }}\n            for j in 0..count {{\n                push(a, {row} {{ {fields} }})\n            }}\n        }}\n");
+                        let _ = write!(batch, "        let values = array(256, 0.0)\n        while true {{\n            let count = json.numeric_rows(r, \"{schema}\", values)\n            if count==0 {{\n                if !json.next_item(r) {{ break }}\n                push(a, {rd})\n            }}\n            for j in 0..count {{\n                push(a, {row} {{ {fields} }})\n            }}\n        }}\n");
                     }
                 }
                 if batch.is_empty() {

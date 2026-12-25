@@ -1,12 +1,6 @@
 // csv: tables as text (RFC 4180). See spec/modules/csv.md.
 
-fn _line(s: str, i: int) -> int {
-	var line = 1
-	for k in 0..min(i, len(s)) {
-		if s[k]=='\n' { line += 1 }
-	}
-	return line
-}
+use csv/internal/core
 
 // The state of reading a text: also used by the code that `csv.read(Row, text)` makes.
 struct Reader {
@@ -15,84 +9,74 @@ struct Reader {
 	n: int
 	// what went wrong, for err: 0 nothing, 1 and 2 a bad quote, 3 a zero byte, 4 a read error, 5 no memory; and the
 	// line or the errno of it. next must store only numbers (spec/streams.md), so err makes the text.
-	_bad: int
-	_at: long
+	bad: int
+	at: long
 	// for a file: more text can come; when a row reaches the end of s it is read again after more
-	_f: ptr
-	_more: bool
-	_short: bool
+	f: ptr
+	more: bool
+	short: bool
 }
 
-extern fn _file(path: str) -> ptr = "fdg_csv_file"
-extern fn _none() -> ptr = "fdg_csv_none"
-extern fn _close(f: ptr) = "fdg_csv_close"
-extern fn _oserror() -> str = "fdg_csv_error"
-extern fn _row(f: ptr) -> long = "fdg_csv_row"
-extern fn _field(f: ptr, i: long) -> str = "fdg_csv_field"
-extern fn _where(f: ptr) -> long = "fdg_csv_where"
-extern fn _system(e: int) -> str = "fdg_csv_system"
-extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
-
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), _bad: 0, _at: 0, _f: _none(), _more: false, _short: false }
+	return Reader { s: text, i: 0, n: len(text), bad: 0, at: 0, f: core.none(), more: false, short: false }
 }
 
 // A file is read in pieces of 64 KB and split into rows by std/csv.c, so only the current row is in memory.
 fn open(path: str) -> Reader! {
-	let f = _file(path)
-	if _is_null(f) { fail("csv: cannot open "+path+": "+_oserror()) }
-	return Reader { s: "", i: 0, n: 0, _bad: 0, _at: 0, _f: f, _more: true, _short: false }
+	let f = core.file(path)
+	if core.is_null(f) { fail("csv: cannot open "+path+": "+core.oserror()) }
+	return Reader { s: "", i: 0, n: 0, bad: 0, at: 0, f: f, more: true, short: false }
 }
 
 fn next(r: Reader) -> [str]? {
-	if r._more&&_is_null(r._f) { r._more = false }
-	if r._more {
-		let k = _row(r._f)
+	if r.more&&core.is_null(r.f) { r.more = false }
+	if r.more {
+		let k = core.row(r.f)
 		if k>0 {
 			var fields: [str] = array(int(k), "")
 			for i in 0..int(k) {
-				fields[i] = _field(r._f, i)
+				fields[i] = core.field(r.f, i)
 			}
 			return fields
 		}
 		if k<0 {
-			r._bad = int(-k)
-			r._at = _where(r._f)
+			r.bad = int(-k)
+			r.at = core.where(r.f)
 		}
-		_close(r._f)
-		r._f = _none()
-		r._more = false
+		core.close(r.f)
+		r.f = core.none()
+		r.more = false
 		return none
 	}
 	let f = row(r)
-	if r._bad!=0||len(f)==0 { return none }
+	if r.bad!=0||len(f)==0 { return none }
 	return f
 }
 
 // Why the rows ended too early, or "" when nothing went wrong so far; also after stop.
 fn err(r: Reader) -> str {
-	let line = str(r._at)
-	return match r._bad {
+	let line = str(r.at)
+	return match r.bad {
 		0 => ""
 		1 => "csv: quote opened in line "+line+" is not closed"
 		2 => "csv: text after a closing quote in line "+line
 		3 => "csv: zero byte in the file"
-		4 => "csv: cannot read the file: "+_system(int(r._at))
+		4 => "csv: cannot read the file: "+core.system(int(r.at))
 		_ => "csv: out of memory"
 	}
 }
 
 // A `for` over the rows calls this at their end: a bad row is the error of the loop (spec/streams.md).
 fn ended(r: Reader) -> ! {
-	if r._bad!=0 { fail(err(r)) }
+	if r.bad!=0 { fail(err(r)) }
 }
 
 // Ends the reading before the last row and closes the file; the end of the rows does this too.
 fn stop(r: Reader) {
-	if r._more {
-		_close(r._f)
-		r._f = _none()
-		r._more = false
+	if r.more {
+		core.close(r.f)
+		r.f = core.none()
+		r.more = false
 	}
 	r.i = r.n
 }
@@ -108,7 +92,7 @@ fn row(r: Reader) -> [str] {
 	}
 	if i>=n {
 		r.i = n
-		r._short = true
+		r.short = true
 		return fields
 	}
 	while true {
@@ -121,13 +105,13 @@ fn row(r: Reader) -> [str] {
 				while i<n&&s[i]!='"' {
 					i += 1
 				}
-				if i>=n&&r._more {
-					r._short = true
+				if i>=n&&r.more {
+					r.short = true
 					return []
 				}
 				if i>=n {
-					r._bad = 1
-					r._at = long(_line(s, from))
+					r.bad = 1
+					r.at = long(core.line(s, from))
 					r.i = n
 					return []
 				}
@@ -145,8 +129,8 @@ fn row(r: Reader) -> [str] {
 				}
 			}
 			if i<n&&s[i]!=','&&s[i]!='\n'&&!(s[i]=='\r'&&i+1<n&&s[i+1]=='\n')&&!(s[i]=='\r'&&i+1==n) {
-				r._bad = 2
-				r._at = long(_line(s, i))
+				r.bad = 2
+				r.at = long(core.line(s, i))
 				r.i = n
 				return []
 			}
@@ -160,20 +144,20 @@ fn row(r: Reader) -> [str] {
 			if from==end { push(fields, "") } else { push(fields, slice(s, from, end)) }
 		}
 		if i>=n {
-			r._short = true
+			r.short = true
 			break
 		}
 		let c = s[i]
 		i += 1
 		if c=='\r' {
-			if i>=n { r._short = true }
+			if i>=n { r.short = true }
 			if i<n&&s[i]=='\n' { i += 1 }
 			break
 		}
 		if c=='\n' { break }
 		// a comma: one more field, which may be empty at the end of the text
 		if i>=n {
-			r._short = true
+			r.short = true
 			push(fields, "")
 			break
 		}
@@ -190,17 +174,8 @@ fn parse(text: str) -> [[str]]! {
 		if len(f)==0 { break }
 		push(rows, f)
 	}
-	if r._bad!=0 { fail(err(r)) }
+	if r.bad!=0 { fail(err(r)) }
 	return rows
-}
-
-fn _quote(f: str) -> str {
-	for c in f {
-		if c==','||c=='"'||c=='\n'||c=='\r' {
-			return "\""+replace(f, "\"", "\"\"")+"\""
-		}
-	}
-	return f
 }
 
 // One line of text for a row, with its line break.
@@ -208,7 +183,7 @@ fn line(fields: [str]) -> str {
 	if len(fields)==1&&fields[0]=="" { return "\"\"\n" }
 	var parts: [str] = []
 	for f in fields {
-		push(parts, _quote(f))
+		push(parts, core.quote(f))
 	}
 	return join(parts, ",")+"\n"
 }
