@@ -30,6 +30,9 @@ WORD = re.compile(r"[A-Za-z_]\w*")
 PRIV = re.compile(r"(?<![A-Za-z0-9_])_[A-Za-z]\w*")
 
 
+GLUED = set()  # texts of items that follow the one before without an empty line
+
+
 def items(text):
     """[(kind, name, text)]: every top-level item with the comment lines above it; `use` and `link` lines and the
     comment at the start of the file are the head."""
@@ -61,6 +64,8 @@ def items(text):
         if not m:
             raise SystemExit(f"no item: {buf}")
         out.append((m[1], m[2], "\n".join(buf).strip("\n")))
+        if out[1:] and buf[0].strip():
+            GLUED.add(out[-1][2])
         buf = []
     if any(x.strip() for x in buf):
         raise SystemExit(f"text after the last item: {buf}")
@@ -189,11 +194,12 @@ def main():
             for _, n, t in its:
                 if (n in own) != inside:
                     continue
+                glued = t in GLUED
                 if not inside:  # its own private functions are in core now
                     for p in own:
                         t = re.sub(rf"(?<![A-Za-z0-9_])(?<!(?<!\.)\.){p}(?![A-Za-z0-9_]|: )", f"core.{p}", t)  # not a field of that name
-                body.append((n, t))
-            text = "\n\n".join(t for _, t in body)
+                body.append(("\n" if glued else "\n\n") + t)
+            text = "".join(body).strip("\n")
             for other in parts:  # `_img._fits` of another module
                 for u in uses:
                     m = re.fullmatch(rf"use {other}(?: as (\w+))?", u)

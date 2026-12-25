@@ -309,6 +309,7 @@ pub fn embed_denies(b: B, have: u8) -> Option<i64> {
     }
 }
 pub fn embed_denies_c(module: &str, sym: &str, have: u8) -> bool {
+    let module = module_of(module);
     have & PROCESS == 0 && (matches!(module, "jobs" | "terminal") || matches!(sym, "fdg_time_sleep" | "fdg_audio_sleep"))
 }
 
@@ -689,7 +690,7 @@ mod tests {
         let calls = std_needs(&files, &p, false);
         let (mut seen, mut wrong) = (0, vec![]);
         for (f, bits) in p.funcs.iter().zip(calls) {
-            let m = files.all[files.at(f.sp.s)].path.as_str();
+            let m = module_of(&files.all[files.at(f.sp.s)].path);
             let Some(says) = listed(m, plain(&f.name), false) else { continue };
             seen += 1;
             // `llm` covers all that the module does; only a window on the screen needs a device
