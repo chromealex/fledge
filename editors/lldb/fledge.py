@@ -60,14 +60,23 @@ def _parse(code, i):
     return c, i + 1
 
 
+def _basic(target, c):
+    """The SBType of a number, bool or pointer. In lldb of Xcode 27.3 the types of the target are sometimes 0 bytes long
+    for the whole session; those of a module are right."""
+    for home in [target, *target.module_iter()]:
+        t = home.GetBasicType(BASIC[c])
+        if c in "Fp":
+            t = t.GetPointerType()
+        if t.GetByteSize():
+            return t
+    return None
+
+
 def _type(target, code):
     """The SBType of an item, key or value with this code, and whether a map keeps it behind a pointer."""
     c = code[0]
     if c in BASIC:
-        t = target.GetBasicType(BASIC[c])
-        if c in "Fp":
-            t = t.GetPointerType()
-        return t, c in "no"
+        return _basic(target, c), c in "no"
     if c == "z":
         return _find(target, "tn_str").GetPointerType(), False
     if c in "AM":
