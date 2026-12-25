@@ -35,7 +35,7 @@ TOKENS = ["{", "}", "(", ")", "[", "]", "$\"", "@\"", "$@\"", "\"", "'", "\\", "
 
 def corpus():
     files = []
-    for pat in ["tests/**/*.fdg", "examples/**/*.fdg", "std/*.fdg", "bench/**/*.fdg"]:
+    for pat in ["tests/**/*.fdg", "examples/**/*.fdg", "std/**/*.fdg", "bench/**/*.fdg"]:
         files += glob.glob(os.path.join(ROOT, pat), recursive=True)
     out = []
     for f in files:
