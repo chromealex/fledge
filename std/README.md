@@ -8,10 +8,11 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
 | File | What |
 |---|---|
 | `std/NAME.fdg` | the Fledge code; its items are `NAME.item` for the program, except undocumented C functions and functions and fields with a `ptr` (FDG0029) |
+| `std/NAME/internal/core.fdg` | what the module keeps for itself: helpers and its C functions; other standard modules can use it (`use NAME/internal/core as NAME_core`), programs cannot (FDG0029). Not for `fixed`, `html`, `url` and `vector`, which are also packages of one file |
 | `std/NAME.c` | optional C code; part of the runtime library (build.rs takes every `std/*.c`) |
 | `std/lib/*.c` | C code that includes vendored libraries from `vendor/`; only in the runtime library, never pasted |
 | `spec/modules/NAME.md` | the page that `fledge spec NAME` prints: what it is for, all functions, one example; at most 600 tokens |
-| `src/stdlib.rs` | the registry: one line `module!("NAME"),` per module |
+| `src/stdlib.rs` | the registry: one line `module!("NAME"),` per module, and `internal!("NAME"),` when it has a core.fdg |
 | `tests/ok/NAME.fdg` or `tests/NAME.sh` | tests; `tests/run.sh` runs them in all modes |
 | `bench/modules/NAME/` | benchmarks, see bench/modules/README.md |
 
@@ -19,17 +20,21 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
 
 1. Write `std/NAME.fdg`. Plain Fledge where that is fast enough. Tests in it are not run for programs that use
    the module, so put them in `tests/ok/NAME.fdg` (single file, runs through run, build and build --release).
-2. For C code, write `std/NAME.c` and declare its functions in `std/NAME.fdg`:
+2. For C code, write `std/NAME.c` and declare its functions in `std/NAME/internal/core.fdg`:
 
    ```
    // std/NAME.c
    #include <stdint.h>
    int64_t fdg_NAME_count(const char *s, int64_t n) { ... }
 
+   // std/NAME/internal/core.fdg
+   extern fn count(s: str, n: long) -> long = "fdg_NAME_count"
+
    // std/NAME.fdg
-   extern fn _count(s: str, n: long) -> long = "fdg_NAME_count"
+   use NAME/internal/core
+
    fn count(s: str) -> long {
-       return _count(s, long(len(s)))
+       return core.count(s, long(len(s)))
    }
    ```
 

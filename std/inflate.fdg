@@ -1,32 +1,10 @@
 // Standard module `inflate`: decompresses gzip, zlib and raw deflate data, all at once or in pieces with little
 // memory. EXPERIMENTAL. The decoder is std/inflate.c. Page: fledge spec inflate
 
-extern fn _new(format: int, limit: long) -> ptr = "fdg_inflate_new"
-extern fn _free(d: ptr) = "fdg_inflate_free"
-extern fn _null() -> ptr = "fdg_inflate_null"
-extern fn _is_null(d: ptr) -> bool = "fdg_inflate_is_null"
-extern fn _guess(data: str, n: long) -> long = "fdg_inflate_guess"
-extern fn _all(d: ptr, data: str, n: long, out: [u8], room: long) -> int = "fdg_inflate_all"
-extern fn _step(d: ptr, data: str, n: long, at: long, out: [u8], room: long, last: bool) -> long = "fdg_inflate_step"
-extern fn _copy(to: [u8], from: [u8], n: long) = "fdg_inflate_copy"
-extern fn _used(d: ptr) -> long = "fdg_inflate_used"
-extern fn _made(d: ptr) -> long = "fdg_inflate_made"
-extern fn _status(d: ptr) -> int = "fdg_inflate_status"
-extern fn _text(status: int) -> str = "fdg_inflate_what"
-extern fn _exact(data: str, n: long) -> long = "fdg_inflate_exact"
-extern fn _into_text(d: ptr, data: str, n: long, size: long) -> str = "fdg_inflate_text"
+use inflate/internal/core
 
 // What the data is. Auto: gzip or zlib, whichever it begins with.
 enum Format { Deflate, Zlib, Gzip, Auto }
-
-fn _format(f: Format) -> int {
-	return match f {
-		Deflate => 0
-		Zlib => 1
-		Gzip => 2
-		Auto => 3
-	}
-}
 
 // All of data decompressed. gzip and zlib members after each other are joined; anything else after the end is an
 // error. limit: an error if there would be more bytes than that; 0 for no limit.
@@ -34,39 +12,39 @@ fn all(data: str, format: Format, limit: long) -> str! {
 	let most = long(2147483647)
 	let n = long(len(data))
 	// gzip data that ends with its size: decoded straight into the text, with no copy at the end
-	let exact = _exact(data, n)
+	let exact = core.exact(data, n)
 	if exact>=0&&exact<most&&(limit==0||exact<=limit) {
-		let d = _new(_format(format), limit)
-		if _is_null(d) { fail("inflate: out of memory") }
-		let text = _into_text(d, data, n, exact)
-		let status = _status(d)
-		let used = _used(d)
-		_free(d)
+		let d = core.new(core.format(format), limit)
+		if core.is_null(d) { fail("inflate: out of memory") }
+		let text = core.into_text(d, data, n, exact)
+		let status = core.status(d)
+		let used = core.used(d)
+		core.free(d)
 		if status==2 {
 			if used<n { fail("inflate: data after the end") }
 			return text
 		}
-		if status!=1 { fail("inflate: "+_text(status)) }
+		if status!=1 { fail("inflate: "+core.text(status)) }
 		// 1: more than the size said, as with members after each other: the general way below
 	}
-	var size = min(_guess(data, n), most)
+	var size = min(core.guess(data, n), most)
 	if limit>0 { size = min(size, limit) }
-	let d = _new(_format(format), limit)
-	if _is_null(d) { fail("inflate: out of memory") }
+	let d = core.new(core.format(format), limit)
+	if core.is_null(d) { fail("inflate: out of memory") }
 	var out: [u8] = array(int(size), 0)
-	var status = _all(d, data, n, out, size)
+	var status = core.all(d, data, n, out, size)
 	while status==1&&size<most {
 		size = min(size*2+1024, most)
 		let more: [u8] = array(int(size), 0)
-		_copy(more, out, _made(d))
+		core.copy(more, out, core.made(d))
 		out = more
-		status = _all(d, data, n, out, size)
+		status = core.all(d, data, n, out, size)
 	}
-	let made = int(_made(d))
-	let used = _used(d)
-	_free(d)
+	let made = int(core.made(d))
+	let used = core.used(d)
+	core.free(d)
 	if status==1 { fail("inflate: the output is over 2147483647 bytes") }
-	if status!=2 { fail("inflate: "+_text(status)) }
+	if status!=2 { fail("inflate: "+core.text(status)) }
 	if used<n { fail("inflate: data after the end") }
 	if made==len(out) { return str(out) }
 	return str(out[..made])
@@ -74,46 +52,46 @@ fn all(data: str, format: Format, limit: long) -> str! {
 
 // A stream that is decompressed piece by piece.
 struct Stream {
-	_d: ptr // null once it is closed
-	_data: str // the input that was fed last
-	_at: long // how much of it is used
-	_last: bool
-	_out: [u8]
+	d: ptr // null once it is closed
+	data: str // the input that was fed last
+	at: long // how much of it is used
+	last: bool
+	out: [u8]
 }
 
 // A new stream. limit: the most bytes it may give, 0 for no limit. It keeps about 180 KB until close.
 fn open(format: Format, limit: long) -> Stream! {
-	let d = _new(_format(format), limit)
-	if _is_null(d) { fail("inflate: out of memory") }
-	return Stream { _d: d, _data: "", _at: 0, _last: false, _out: array(65536, 0) }
+	let d = core.new(core.format(format), limit)
+	if core.is_null(d) { fail("inflate: out of memory") }
+	return Stream { d: d, data: "", at: 0, last: false, out: array(65536, 0) }
 }
 
 // Gives the stream the next part of its input; last: there is no more after it. Take everything out with `next`
 // before the next `feed`.
 fn feed(s: Stream, data: str, last: bool) {
-	s._data = data
-	s._at = 0
-	s._last = last
+	s.data = data
+	s.at = 0
+	s.last = last
 }
 
 // The next bytes of the output, at most 64 KB; "" when the stream needs another `feed`, or at its end.
 fn next(s: Stream) -> str! {
-	if _is_null(s._d) { fail("inflate: the stream is closed") }
+	if core.is_null(s.d) { fail("inflate: the stream is closed") }
 	// programs can change these fields, and C relies on them
-	assert len(s._out)>0&&s._at>=0&&s._at<=long(len(s._data))
-	let before = _used(s._d)
-	let n = int(_step(s._d, s._data, long(len(s._data)), s._at, s._out, long(len(s._out)), s._last))
-	s._at += _used(s._d)-before
+	assert len(s.out)>0&&s.at>=0&&s.at<=long(len(s.data))
+	let before = core.used(s.d)
+	let n = int(core.step(s.d, s.data, long(len(s.data)), s.at, s.out, long(len(s.out)), s.last))
+	s.at += core.used(s.d)-before
 	if n==0 {
-		let status = _status(s._d)
-		if status>2 { fail("inflate: "+_text(status)) }
-		if s._at<long(len(s._data)) { fail("inflate: data after the end") }
+		let status = core.status(s.d)
+		if status>2 { fail("inflate: "+core.text(status)) }
+		if s.at<long(len(s.data)) { fail("inflate: data after the end") }
 	}
-	return str(s._out[..n])
+	return str(s.out[..n])
 }
 
 // Frees the memory of the stream. Closing it twice does nothing.
 fn close(s: Stream) {
-	_free(s._d)
-	s._d = _null()
+	core.free(s.d)
+	s.d = core.null()
 }

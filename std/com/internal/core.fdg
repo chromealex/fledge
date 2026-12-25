@@ -1,0 +1,17 @@
+// What std/com.fdg keeps for itself.
+
+extern fn copy_in(to: [u8], from: ptr, n: long) = "fdg_com_copy"
+extern fn copy_out(to: ptr, from: [u8], n: long) = "fdg_com_copy"
+
+extern fn cstr(s: str, n: long) -> ptr = "fdg_com_cstr"
+extern fn wide(s: str, n: long) -> ptr = "fdg_com_wide"
+extern fn put_text16(p: ptr, cap: long, s: str, n: long) = "fdg_com_put_text16"
+extern fn utf8(p: ptr, cap: long, out: [u8], room: long) -> long = "fdg_com_utf8"
+extern fn text(p: ptr) -> str = "fdg_com_text"
+
+extern fn guid_ok(s: str, n: long) -> bool = "fdg_com_guid_ok"
+extern fn guid_half(s: str, n: long, half: int) -> u64 = "fdg_com_guid_half"
+extern fn guid_text(lo: u64, hi: u64, out: ptr) = "fdg_com_guid_text"
+extern fn query(p: ptr, lo: u64, hi: u64, out: ptr) -> int = "fdg_com_query"
+
+extern fn has(dll: ptr, name: ptr) -> bool = "fdg_com_has"

@@ -1,0 +1,135 @@
+// What std/json.fdg keeps for itself.
+
+use json
+
+extern fn out() -> ptr = "fdg_json_out"
+extern fn raw(out: ptr, s: str, n: long) = "fdg_json_raw"
+extern fn text(out: ptr, s: str, n: long) = "fdg_json_text"
+extern fn write_int(out: ptr, x: long) = "fdg_json_int"
+extern fn item(out: ptr, indent: int, i: int) = "fdg_json_item"
+extern fn field(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_field"
+extern fn key(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_key"
+extern fn end(out: ptr, indent: int, end: int) = "fdg_json_close"
+extern fn take(out: ptr) -> str = "fdg_json_take"
+extern fn plain(s: str, n: long, i: long) -> long = "fdg_json_plain"
+extern fn same(s: str, n: long, at: long, size: long, k: str, k_n: long) -> bool = "fdg_json_same"
+extern fn slot(s: str, n: long, at: long, size: long) -> long = "fdg_json_slot"
+extern fn closing(s: str, n: long, i: long) -> long = "fdg_json_closing"
+extern fn unescape(s: str, n: long, i: long, end: long, ok: [long], room: long) -> str = "fdg_json_unescape"
+extern fn rows(s: str, n: long, i: long, keys: str, keys_n: long, values: [f64], room: long, depth: long) -> long = "fdg_json_rows"
+extern fn number(s: str, n: long, i: long, out: [f64], room: long) -> long = "fdg_json_number"
+extern fn whole(s: str, n: long, i: long, out: [long], room: long) -> long = "fdg_json_whole"
+
+// Stops reading: keeps the first error with its line and column.
+fn fail(r: json.Reader, what: str) {
+	if r.err!="" { return }
+	if r.from!="" {
+		r.err = r.from+": "+what
+		r.i = r.n
+		return
+	}
+	var line = 1
+	var col = 1
+	for k in 0..min(r.i, r.n) {
+		if r.s[k]=='\n' {
+			line += 1
+			col = 1
+		} else {
+			col += 1
+		}
+	}
+	r.err = "json: "+what+" at line "+str(line)+", column "+str(col)
+	r.i = r.n
+}
+
+fn expected(r: json.Reader, what: str) {
+	if r.i>=r.n {
+		fail(r, "expected "+what+", found the end")
+	} else {
+		fail(r, "expected "+what+", found `"+chr(r.s[r.i])+"`")
+	}
+}
+
+fn close(r: json.Reader) -> bool {
+	r.i += 1
+	r.depth -= 1
+	r.first = false
+	return false
+}
+
+// The key in s[a..b], without escapes: an earlier key of that text, or a new one, kept for next time if its place
+// is free.
+fn known(r: json.Reader, a: int, b: int) -> str {
+	let ks = r.keys
+	let s = r.s
+	let n = long(len(s))
+	let at = int(slot(s, n, long(a), long(b-a)))
+	let old = ks[at]
+	if len(old)==b-a&&same(s, n, long(a), long(b-a), old, long(len(old))) { return old }
+	let k = slice(s, a, b)
+	if len(old)==0 { ks[at] = k }
+	return k
+}
+
+fn hex4(s: str, i: int, n: int) -> int {
+	if i+4>n { return -1 }
+	var v = 0
+	for k in i..i+4 {
+		let c = s[k]
+		var d = -1
+		if c>='0'&&c<='9' {
+			d = c-'0'
+		} else if c>='a'&&c<='f' {
+			d = c-'a'+10
+		} else if c>='A'&&c<='F' {
+			d = c-'A'+10
+		}
+		if d<0 { return -1 }
+		v = v*16+d
+	}
+	return v
+}
+
+// The text of a number; for config also one in a string.
+fn num(r: json.Reader) -> str {
+	if r.from!="" {
+		json.space(r)
+		if r.i<r.n&&r.s[r.i]=='"' { return trim(json.string(r)) }
+	}
+	return json.number_text(r)
+}
+
+fn escape(s: str) -> str {
+	return escape_from(s, 0)
+}
+
+fn escape_from(s: str, first: int) -> str {
+	let parts: [str] = ["\""]
+	var from = 0
+	let n = len(s)
+	for i in first..n {
+		let c = s[i]
+		if c<32||c=='"'||c=='\\' {
+			if from<i { push(parts, slice(s, from, i)) }
+			from = i+1
+			if c=='"' {
+				push(parts, "\\\"")
+			} else if c=='\\' {
+				push(parts, "\\\\")
+			} else if c=='\n' {
+				push(parts, "\\n")
+			} else if c=='\t' {
+				push(parts, "\\t")
+			} else if c=='\r' {
+				push(parts, "\\r")
+			} else {
+				push(parts, "\\u00"+chr(HEX[c>>4])+chr(HEX[c&15]))
+			}
+		}
+	}
+	if from<n { push(parts, slice(s, from, n)) }
+	push(parts, "\"")
+	return join(parts, "")
+}
+
+const HEX = "0123456789abcdef"

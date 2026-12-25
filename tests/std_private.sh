@@ -14,13 +14,13 @@ fail() { echo "FAIL $*"; bad=1; }
 # C of a module gets a text in place, without a zero byte at its end, when the next parameter is its length: a long
 # or u64 named n, m, len, pn or something_n (src/check.rs; only in std, never in programs). Any other number after a text has to be listed here: the
 # C function then gets a copy with the zero byte.
-python3 - "$here"/../std/*.fdg <<'EOF' || bad=1
+python3 - "$here"/../std/*.fdg "$here"/../std/*/internal/core.fdg <<'EOF' || bad=1
 import re, sys
-zero = {"llm._piece block", "objc._new_class extra", "webgpu.vertex_attribute offset",
+zero = {"llm.piece block", "objc.new_class extra", "webgpu.vertex_attribute offset",
         "webgpu.render_bundle_encoder_set_index_buffer_all offset", "webgpu.render_pass_encoder_set_index_buffer_all offset"}
 seen, bad = set(), 0
 for f in sys.argv[1:]:
-    m = f.split("/")[-1][:-4]
+    m = f.split("/std/")[-1][:-4].split("/")[0]
     for name, params in re.findall(r"^extern fn (\w+)\((.*?)\)", open(f, encoding="utf-8").read(), re.M):
         ps = [tuple(x.strip() for x in p.split(":", 1)) for p in params.split(",") if ":" in p]
         for (_, t), (n, u) in zip(ps, ps[1:]):

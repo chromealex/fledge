@@ -1,47 +1,31 @@
 // Standard module `terminal`: colours, cursor, screen size and single key presses. Page: fledge spec terminal
 // Colours are ANSI escape codes. They are left out when stdout is no terminal or NO_COLOR is set.
 
-extern fn _isatty(fd: int) -> bool = "fdg_terminal_isatty"
-extern fn _color_on() -> bool = "fdg_terminal_color_on"
-extern fn _size(which: int) -> int = "fdg_terminal_size"
-extern fn _raw(on: bool) -> bool = "fdg_terminal_raw"
+use terminal/internal/core
+
 // writes s without a line break, right away
 extern fn write(s: str) = "fdg_terminal_write"
 // turns colours on or off, whatever the environment says
 extern fn set_color(on: bool) = "fdg_terminal_set_color"
 // the next key: "a", "A", "enter", "up", "ctrl+c", ...; "" when none came within ms (ms < 0: wait); "eof" at the end
 extern fn key(ms: int) -> str = "fdg_terminal_key"
-extern fn _strip(s: str, n: long) -> str = "fdg_terminal_strip"
-extern fn _codes(s: str, n: long) -> int = "fdg_terminal_codes"
-extern fn _progress(done: long, total: long, width: int) -> str = "fdg_terminal_progress"
 
 // whether stdout is a terminal, not a file or a pipe
 fn is_terminal() -> bool {
-	return _isatty(1)
+	return core.isatty(1)
 }
 
 fn width() -> int {
-	return _size(0)
+	return core.size(0)
 }
 
 fn height() -> int {
-	return _size(1)
+	return core.size(1)
 }
 
 // raw mode: key() gets every key at once, without echo; Ctrl+C is a key then. Undone at exit. False without a terminal.
 fn raw(on: bool) -> bool {
-	return _raw(on)
-}
-
-// the escape character (byte 27), here as it is in the text, and what starts and ends a style
-const _CSI = "["
-const _END = "[0m"
-
-fn _wrap(s: str, code: str) -> str {
-	if !_color_on() {
-		return s
-	}
-	return _CSI+code+"m"+s+_END
+	return core.raw(on)
 }
 
 // s in a colour: black, red, green, yellow, blue, magenta, cyan, white, gray, "bright red" ... "bright white"
@@ -68,7 +52,7 @@ fn color(s: str, name: str) -> str {
 	if code=="" {
 		return s
 	}
-	return _wrap(s, code)
+	return core.wrap(s, code)
 }
 
 // s on a background colour, names as for color
@@ -95,34 +79,34 @@ fn background(s: str, name: str) -> str {
 	if code=="" {
 		return s
 	}
-	return _wrap(s, code)
+	return core.wrap(s, code)
 }
 
 // s in any colour, 0 to 255 each
 fn rgb(s: str, r: int, g: int, b: int) -> str {
-	return _wrap(s, "38;2;"+str(r)+";"+str(g)+";"+str(b))
+	return core.wrap(s, "38;2;"+str(r)+";"+str(g)+";"+str(b))
 }
 
 fn bold(s: str) -> str {
-	return _wrap(s, "1")
+	return core.wrap(s, "1")
 }
 
 fn dim(s: str) -> str {
-	return _wrap(s, "2")
+	return core.wrap(s, "2")
 }
 
 fn underline(s: str) -> str {
-	return _wrap(s, "4")
+	return core.wrap(s, "4")
 }
 
 // s without escape codes, for measuring
 fn strip(s: str) -> str {
-	let codes = _codes(s, len(s))
+	let codes = core.codes(s, len(s))
 	if codes==0 {
 		return s
 	}
 	if codes==1 {
-		return _strip(s, len(s))
+		return core.strip(s, len(s))
 	}
 	var out: [str] = []
 	var i = 0
@@ -169,5 +153,5 @@ fn cursor(visible: bool) {
 
 // a bar such as "[=====     ]  50%"; width counts the cells between the brackets
 fn progress(done: long, total: long, width: int) -> str {
-	return _progress(done, total, width)
+	return core.progress(done, total, width)
 }

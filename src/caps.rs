@@ -82,93 +82,93 @@ const TABLE: &[(&str, &str, u8)] = &[
 /// The C functions of every standard module and the capabilities they need: module, functions, capabilities.
 /// Each one is named here, also those that need none: a test below fails when one is missing.
 const C_TABLE: &[(&str, &str, u8)] = &[
-    ("audio", "_load", READ),
-    ("audio", "_write_wav", WRITE),
-    ("audio", "_play _record", DEVICE),
-    ("audio", "_error _null _frames _channels _rate _take _tone _noise _mix _gain playing stop _sleep", 0),
+    ("audio", "load", READ),
+    ("audio", "write_wav", WRITE),
+    ("audio", "play record", DEVICE),
+    ("audio", "error null frames channels rate take tone noise mix gain playing stop sleep", 0),
     ("c", "*", FFI),
-    ("cli", "_eprint", 0),
+    ("cli", "eprint", 0),
     ("com", "*", FFI),
     ("crypto", "sodium_init sodium_bin2hex sodium_bin2base64 sodium_memcmp randombytes_buf crypto_hash_sha512 \
-        _sha256 _blake2b _at _room _in _finished crypto_auth_hmacsha256_statebytes \
+        sha256 blake2b at room buffer_at finished crypto_auth_hmacsha256_statebytes \
         crypto_auth_hmacsha256_init crypto_auth_hmacsha256_update crypto_auth_hmacsha256_final \
         crypto_auth_hmacsha512_statebytes crypto_auth_hmacsha512_init crypto_auth_hmacsha512_update \
         crypto_auth_hmacsha512_final crypto_pwhash_argon2id_str crypto_pwhash_argon2id_str_verify \
         crypto_pwhash_argon2id_opslimit_interactive crypto_pwhash_argon2id_memlimit_interactive \
         crypto_sign_ed25519_keypair crypto_sign_ed25519_detached crypto_sign_ed25519_verify_detached \
         crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
-    ("csv", "_file", READ),
-    ("csv", "_oserror _row _field _where _system _close _none _is_null", 0),
-    ("encoding", "_base64 _hex _from_base64 _from_hex _bad _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
-        _f64_from _bget", 0),
-    ("fs", "_list _files _stat _kind _is_link _lines", READ),
-    ("fs", "_mkdir _unlink _rmdir _remove_tree _rename _write _temp", WRITE),
-    ("fs", "_copy _clone", READ | WRITE),
-    ("fs", "_read", READ),
-    ("fs", "_text _error _last_errno _system _line _next_line _lines_close _null _read_failed _files_close _files_next _file", 0),
-    ("http", "_send _open _serve _start", NET),
-    ("http", "_read _stream_error _close _keep _start_error _port _stop", 0),
-    ("image", "_load", READ),
-    ("image", "_write", WRITE),
-    ("image", "_decode _encode _encode_small _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
-        _error", 0),
-    ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text _exact _into_text", 0),
+    ("csv", "file", READ),
+    ("csv", "oserror row field where system close none is_null", 0),
+    ("encoding", "base64 hex from_base64 from_hex bad put cget is_utf8 f32_bits f64_bits f32_from \
+        f64_from bget", 0),
+    ("fs", "list files stat kind is_link lines", READ),
+    ("fs", "mkdir unlink rmdir remove_tree rename write temp", WRITE),
+    ("fs", "copy clone", READ | WRITE),
+    ("fs", "read", READ),
+    ("fs", "text error last_errno system line next_line lines_close null read_failed files_close files_next file", 0),
+    ("http", "send open serve start", NET),
+    ("http", "read stream_error close keep start_error port stop", 0),
+    ("image", "load", READ),
+    ("image", "write", WRITE),
+    ("image", "decode encode encode_small buf_w buf_h buf_len buf_take resize gray paste crop fill is_null \
+        error", 0),
+    ("inflate", "new free null is_null guess all step copy used made status text exact into_text", 0),
     ("js", "*", FFI),
-    ("json", "_out _raw _text _int _item _field _key _end _take \
-        _plain _closing _unescape _rows _number _whole _same _slot", 0),
-    ("jobs", "_add _cancel wait count", 0),
-    ("llm", "_getenv", ENV),
-    ("llm", "_net", LLM),
-    ("llm", "_get _text _count_l _valid _quote _piece _buf _add _whole _drop _size _add_range _add_quoted", 0),
-    ("log", "_to", WRITE),
-    ("log", "_enabled _set_level _set_json _is_json _why _time _line", 0),
-    ("mail", "_send", NET),
+    ("json", "out raw text write_int item field key end take \
+        plain closing unescape rows number whole same slot", 0),
+    ("jobs", "add cancel wait count", 0),
+    ("llm", "getenv", ENV),
+    ("llm", "net", LLM),
+    ("llm", "get_text text count_l valid quote piece buf add whole drop size add_range add_quoted", 0),
+    ("log", "to", WRITE),
+    ("log", "enabled set_level set_json is_json why time line", 0),
+    ("mail", "send", NET),
     ("math", "sin cos tan asin acos atan atan2 pow exp log log2 log10 ceil trunc round hypot sinf cosf tanf \
-        asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf _sin2 _cos2 _sin2f _cos2f", 0),
+        asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf sin2 cos2 sin2f cos2f", 0),
     ("objc", "*", FFI),
-    ("postgres", "PQconnectdb PQreset _nb_connect _nb_reset", NET),
+    ("postgres", "PQconnectdb PQreset nb_connect nb_reset", NET),
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
-        PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow _batch _result _was_reset _results_free \
-        _slots _take _give _find _number _mark _forget _all_closed _hold _resume _tx _tx_reading _tx_begin _tx_end _keep _conn_is _keep_pool _can_wait _nb_exec _nb_exec_prepared _nb_prepare _nb_result _late _unnamed \
-        PQsendQuery PQsendQueryPrepared PQsetSingleRowMode _chunks PQgetResult", 0),
-    ("process", "_cd", READ),
-    ("process", "_run", PROCESS),
-    ("process", "_has_env _env _set_env _unset_env", ENV),
-    ("process", "_out _err _why pid cwd", 0),
-    ("prop", "_draw _note _cases _reject _int _long _f64 gen_int gen_long gen_u64 gen_f64 gen_f32 gen_index \
-        gen_in _more", 0),
-    ("random", "seed bits f64 _int _shuffle _index", 0),
-    ("reflect", "_f64_bits _f64_from _f32_bits _f32_from", 0),
-    ("regex", "_error _groups _group _run _take _count _step _replace _same", 0),
+        PQcmdTuples PQlibVersion null is_null params param params_free one allow batch result was_reset results_free \
+        slots take give find number mark forget all_closed hold resume tx tx_reading tx_begin tx_end keep conn_is keep_pool can_wait nb_exec nb_exec_prepared nb_prepare nb_result late unnamed \
+        PQsendQuery PQsendQueryPrepared PQsetSingleRowMode chunks PQgetResult", 0),
+    ("process", "cd", READ),
+    ("process", "run", PROCESS),
+    ("process", "has_env env set_env unset_env", ENV),
+    ("process", "out err why pid cwd", 0),
+    ("prop", "draw note cases reject int long f64 gen_int gen_long gen_u64 gen_f64 gen_f32 gen_index \
+        gen_in more", 0),
+    ("random", "seed bits f64 int shuffle index", 0),
+    ("reflect", "f64_bits f64_from f32_bits f32_from", 0),
+    ("regex", "error groups group run take count step replace same", 0),
     ("sqlite", "sqlite3_open_v2", READ | WRITE),
     ("sqlite", "sqlite3_close_v2 sqlite3_errmsg sqlite3_busy_timeout sqlite3_exec sqlite3_prepare_v2 \
         sqlite3_finalize sqlite3_reset sqlite3_clear_bindings sqlite3_step sqlite3_bind_parameter_count \
         sqlite3_bind_null sqlite3_bind_int64 sqlite3_bind_double sqlite3_bind_text sqlite3_bind_blob \
         sqlite3_column_count sqlite3_column_type sqlite3_column_int64 sqlite3_column_double \
         sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
-        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient _keep \
-        _dup _blank _copy _allow _limited sqlite3_limit _cache_get _cache_put _cache_take _cache_pop \
+        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free null is_null transient keep \
+        dup blank copy allow limited sqlite3_limit cache_get cache_put cache_take cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
         db_cache db_row db_last rows_new rows_gen rows_st late db_keep", 0),
-    ("terminal", "_isatty _color_on _size _raw _strip _codes _progress write set_color key", 0),
-    ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
-    ("unicode", "_len _width _change _starts _codes is_letter is_digit is_space", 0),
+    ("terminal", "isatty color_on size raw strip codes progress write set_color key", 0),
+    ("time", "now monotonic sleep make duration offset split format parse", 0),
+    ("unicode", "count_clusters width change starts codes is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),
-    ("websocket", "_connect _serve _start", NET),
-    ("websocket", "_receive _send _close _is_open _start_error _port _stop", 0),
-    ("window", "_open _open_gpu", DEVICE),
-    ("window", "_null _bytes _frame _close _key _mouse _button _feed_key _feed_mouse _clear _pixel _rect _line _circle \
-        _text _error _native_kind _native_ptr _pixel_size _resized time", 0),
-    ("zip", "zip_open _is_link", READ),
-    ("zip", "_mkdir", WRITE),
-    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd _zsize _stream _gzip_room _gzip \
-        _feed _out_room _out_text _room _room_text _fread _msg _stream_free _copy _drop _in_place _is_null zip_close zip_discard \
+    ("websocket", "connect serve start", NET),
+    ("websocket", "receive send close is_open start_error port stop", 0),
+    ("window", "open open_gpu", DEVICE),
+    ("window", "null bytes frame close key mouse button feed_key feed_mouse clear pixel rect line circle \
+        text error native_kind native_ptr pixel_size resized time", 0),
+    ("zip", "zip_open is_link", READ),
+    ("zip", "mkdir", WRITE),
+    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd zsize stream gzip_room gzip \
+        feed out_room out_text room room_text fread msg stream_free copy drop in_place is_null zip_close zip_discard \
         zip_strerror zip_error_init_with_code zip_error_strerror zip_error_fini zip_get_num_entries \
         zip_get_name zip_name_locate zip_stat_index zip_fopen_index zip_fread zip_fclose \
-        zip_source_buffer zip_source_free zip_file_add _allow _odd", 0),
+        zip_source_buffer zip_source_free zip_file_add allow odd", 0),
 ];
 
 /// The C functions that a program may call itself, because they are documented. All others are for the code of

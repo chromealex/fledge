@@ -1,17 +1,15 @@
 // Standard module `random`: xoshiro256** in std/random.c, one sequence for each thread. Page: fledge spec random
+
+use random/internal/core
 use math
 
 extern fn seed(n: long) = "fdg_random_seed"
 extern fn bits() -> u64 = "fdg_random_bits"
 extern fn f64() -> f64 = "fdg_random_float"
-extern fn _int(a: int, b: int) -> int = "fdg_random_int"
-// random.shuffle(a) and random.pick(a) of any array come here through check.rs, with the array itself as ptr
-extern fn _shuffle(items: ptr, size: long) = "fdg_random_shuffle"
-extern fn _index(items: ptr) -> int = "fdg_random_index"
 
 fn int(a: int, b: int) -> int {
 	assert a<=b
-	return _int(a, b)
+	return core.int(a, b)
 }
 
 // Only the headers count: calls of these two take an array of any type.
@@ -83,14 +81,8 @@ fn advance(g: Pcg, n: u64) {
 	g.state = all_by*g.state+all_add
 }
 
-fn _mix(x: u64) -> u64 {
-	let a = (x^(x>>30))*0xbf58476d1ce4e5b9
-	let b = (a^(a>>27))*0x94d049bb133111eb
-	return b^(b>>31)
-}
-
 fn derive_seed(root, domain, key: u64) -> u64 {
-	return _mix(_mix(root+0x9e3779b97f4a7c15)^_mix(domain)^_mix(key+0xd1b54a32d192ed03))
+	return core.mix(core.mix(root+0x9e3779b97f4a7c15)^core.mix(domain)^core.mix(key+0xd1b54a32d192ed03))
 }
 
 fn shuffle_with[T](g: Pcg, items: [T]) {
@@ -104,21 +96,9 @@ fn shuffle_with[T](g: Pcg, items: [T]) {
 	}
 }
 
-// The total of the weights, which must not be negative and have a sum from 1 to the largest long.
-fn _total(weights: [long]) -> long {
-	var total: long = 0
-	for w in weights {
-		assert w>=0
-		total += w
-		assert total>=0
-	}
-	assert total>0
-	return total
-}
-
 // An index, as likely as its weight
 fn weighted(g: Pcg, weights: [long]) -> int {
-	var r = below(g, _total(weights))
+	var r = below(g, core.total(weights))
 	for i in 0..len(weights) {
 		if r<weights[i] { return i }
 		r -= weights[i]
@@ -134,7 +114,7 @@ struct Alias {
 
 // Prepares weights for many draws with pick_alias, each in constant time.
 fn alias(weights: [long]) -> Alias {
-	let total = _total(weights)
+	let total = core.total(weights)
 	let n = len(weights)
 	assert u64(total)<=u64(18446744073709551615)/u64(n)
 	let limits = array(n, u64(total))
@@ -174,20 +154,16 @@ fn sample(g: Pcg, n, k: int) -> [int] {
 	return out
 }
 
-fn _open(g: Pcg) -> f64 {
-	return (double(draw(g))+0.5)/4294967296.0
-}
-
 // Mean 0, standard deviation 1
 fn normal(g: Pcg) -> f64 {
-	let r = sqrt(-2.0*math.log(_open(g)))
-	return r*math.cos(6.2831853071795864769*_open(g))
+	let r = sqrt(-2.0*math.log(core.open(g)))
+	return r*math.cos(6.2831853071795864769*core.open(g))
 }
 
 // Mean 1/rate
 fn exponential(g: Pcg, rate: f64) -> f64 {
 	assert rate>0.0
-	return -math.log(_open(g))/rate
+	return -math.log(core.open(g))/rate
 }
 
 // How many events happen when `mean` are expected, 0.0 to 64.0
@@ -197,7 +173,7 @@ fn poisson(g: Pcg, mean: f64) -> int {
 	var sum = 0.0
 	var k = 0
 	while true {
-		sum -= math.log(_open(g))
+		sum -= math.log(core.open(g))
 		if sum>mean { return k }
 		k++
 	}

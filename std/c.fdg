@@ -1,5 +1,7 @@
 // Standard module `c`: C pointers as `ptr`, for programs that call C with `extern fn`. Page: fledge spec c
 
+use c/internal/core
+
 extern fn null() -> ptr = "fdg_c_null"
 extern fn is_null(p: ptr) -> bool = "fdg_c_is_null"
 // copy of the zero-terminated text at p; "" for a null pointer
@@ -14,17 +16,14 @@ extern fn ptr_at(p: ptr, i: long) -> ptr = "fdg_c_ptr_at"
 // errno of this thread, after a C function failed
 extern fn errno() -> int = "fdg_c_errno"
 
-extern fn _copy_in(to: [u8], from: ptr, n: long) = "fdg_c_copy"
-extern fn _copy_out(to: ptr, from: [u8], n: long) = "fdg_c_copy"
-
 // copy of n bytes at p
 fn bytes(p: ptr, n: int) -> [u8] {
 	let b: [u8] = array(n, 0)
-	_copy_in(b, p, long(n))
+	core.copy_in(b, p, long(n))
 	return b
 }
 
 // copies the bytes of b to p, which must have room for them
 fn write(p: ptr, b: [u8]) {
-	_copy_out(p, b, long(len(b)))
+	core.copy_out(p, b, long(len(b)))
 }

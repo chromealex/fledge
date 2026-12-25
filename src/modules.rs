@@ -917,7 +917,7 @@ impl Files {
         }
         Ok(prog)
     }
-    /// `objc.sel("name")` with a literal calls `objc._sel_lit`, whose C side keeps the selector by the address of
+    /// `objc.sel("name")` with a literal calls `sel_lit` of std/objc/internal/core.fdg, whose C side keeps the selector by the address of
     /// the literal, as clang's selector references do: literals are made once and never freed in every backend.
     fn selector_refs(&self, p: &mut Prog) {
         let find = |p: &Prog, n: &str| {

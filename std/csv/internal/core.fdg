@@ -1,0 +1,28 @@
+// What std/csv.fdg keeps for itself.
+
+fn line(s: str, i: int) -> int {
+	var line = 1
+	for k in 0..min(i, len(s)) {
+		if s[k]=='\n' { line += 1 }
+	}
+	return line
+}
+
+extern fn file(path: str) -> ptr = "fdg_csv_file"
+extern fn none() -> ptr = "fdg_csv_none"
+extern fn close(f: ptr) = "fdg_csv_close"
+extern fn oserror() -> str = "fdg_csv_error"
+extern fn row(f: ptr) -> long = "fdg_csv_row"
+extern fn field(f: ptr, i: long) -> str = "fdg_csv_field"
+extern fn where(f: ptr) -> long = "fdg_csv_where"
+extern fn system(e: int) -> str = "fdg_csv_system"
+extern fn is_null(p: ptr) -> bool = "fdg_csv_is_null"
+
+fn quote(f: str) -> str {
+	for c in f {
+		if c==','||c=='"'||c=='\n'||c=='\r' {
+			return "\""+replace(f, "\"", "\"\"")+"\""
+		}
+	}
+	return f
+}

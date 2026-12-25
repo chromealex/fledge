@@ -436,7 +436,7 @@ class Site:
             for kind, nm, text, doc, line in sigs:
                 rows += f'<li id="{kind}-{esc(nm)}"><pre><code>{highlight(text)}</code></pre>' + (f"<p>{esc(doc)}</p>" if doc else "") + f'<a class="line" href="{SRC}std/{m}.fdg#L{line}">std/{m}.fdg:{line}</a></li>'
             files = f'<a href="{SRC}std/{m}.fdg">std/{m}.fdg</a>' + (f', <a href="{SRC}std/{m}.c">std/{m}.c</a>' if os.path.exists(os.path.join(ROOT, f"std/{m}.c")) else "")
-            extra = f'<h2 id="declarations">Declarations <a class="anchor" href="#declarations" aria-label="Link to this section">#</a></h2><p>Generated from {files}: every public function, struct and enum (names that start with <code>_</code> are internal; the page above lists what is meant to be used).</p><ul class="sigs">{rows}</ul>' if rows else ""
+            extra = f'<h2 id="declarations">Declarations <a class="anchor" href="#declarations" aria-label="Link to this section">#</a></h2><p>Generated from {files}: every function, struct and enum of the public file (the page above lists what is meant to be used; the rest of the module is in its <code>internal/</code> folder).</p><ul class="sigs">{rows}</ul>' if rows else ""
             if many:
                 extra = f'<h2 id="declarations">Declarations</h2><p>{many} generated declarations, in {files}.</p>'
             note = f'<p class="note">Not in the <a href="../../play/index.html">playground</a> or in wasm32 builds.</p>' if m in NO_WASM else ""

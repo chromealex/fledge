@@ -1,0 +1,5 @@
+// What std/mail.fdg keeps for itself.
+
+use http
+
+extern fn send(server: str, user: str, password: str, from: str, to: str, subject: str, body: str, timeout_ms: int) -> str = "fdg_http_mail_send"

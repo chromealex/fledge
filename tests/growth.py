@@ -144,6 +144,7 @@ SKIP = {
     "simd": "values of numbers: nothing to keep", "webgl": "browser only", "webgpu": "browser only", "websocket": "needs a server", "window": "opens a window",
     **{f"sqlite.{f}": "only for the module, without the lock it crashes" for f in ["enter", "leave", "leave_after", "stop_now"]},
     "cli.parse": "reads the arguments of the program",
+    "json.numeric_rows": "called by generated readers only",
     "http": "needs a server", "jobs": "runs in the background", "prop": "only in tests",
 }
 # fields of Data, which each case gets, and their values

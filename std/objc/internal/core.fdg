@@ -1,0 +1,39 @@
+// What std/objc.fdg keeps for itself.
+
+use objc
+
+link "objc"
+link "Foundation.framework"
+
+extern fn sel(name: str, n: long) -> ptr = "fdg_objc_sel"
+
+extern fn sel_at(name: str, n: long) -> ptr = "fdg_objc_sel_lit"
+// sel of a literal: the compiler calls this for `objc.sel("name")` (modules.rs, selector_refs)
+fn sel_lit(name: str) -> ptr {
+	return sel_at(name, long(len(name)))
+}
+
+extern fn send(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn send_p(o: objc.id, s: ptr, a: objc.id) -> ptr = "objc_msgSend"
+extern fn send_s(o: objc.id, s: ptr, t: str) -> ptr = "objc_msgSend"
+extern fn send_text(o: objc.id, s: ptr) -> str = "objc_msgSend"
+extern fn send_bool(o: objc.id, s: ptr, a: objc.id) -> bool = "objc_msgSend"
+extern fn family(name: str, n: long) -> int = "fdg_objc_family"
+
+extern fn gives(o: objc.id, s: ptr) -> bool = "fdg_objc_gives"
+
+// The objc.id of a message result by the rules of ARC: methods of the alloc, new, copy and mutableCopy families
+// give +1, init consumes its receiver and gives +1, the others +0. nil for a method that gives no object.
+fn result(name: str, gives: bool, r: ptr) -> objc.id {
+	if !gives {
+		return objc.nil()
+	}
+	return match family(name, long(len(name)))==0 { true => objc.take(r), false => objc.own(r) }
+}
+
+extern fn new_class(base: objc.id, name: str, extra: long) -> objc.id = "objc_allocateClassPair"
+extern fn register(c: objc.id) = "objc_registerClassPair"
+extern fn add_method(c: objc.id, s: ptr, imp: ptr, types: str) -> bool = "class_addMethod"
+extern fn add_protocol(c: objc.id, p: ptr) -> bool = "class_addProtocol"
+extern fn imp(block: objc.id) -> ptr = "imp_implementationWithBlock"
+extern fn null(p: ptr) -> bool = "fdg_objc_is_null"
