@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (21 Dec 2026)
+# Fledge 1.0: handoff (25 Dec 2026)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is open and when it lands, the known limits,
 the owner's decisions, what waits on the owner, the rules, and how to resume. Older states of this file are in git.
@@ -13,6 +13,39 @@ the owner's decisions, what waits on the owner, the rules, and how to resume. Ol
   frozen commit, 24 hours of random tests and 4 hours of http and websocket, the evidence and the readiness report, the
   owner's yes.
   The release is a git tag only: nothing is signed, notarized or published.
+
+## State on 25 Dec
+
+- Main is ded7db5a (24 Dec 21:12 MSK); CI on main green four times on 25 Dec. No landings from 24 Dec 21:12 to the
+  afternoon of 25 Dec: the sessions stopped at the usage limit. Nothing was lost; no branch has commits newer than 24 Dec.
+- The dates of 22 Dec hold: risky changes in main by the end of 28 Dec, everything else by the end of 30 Dec, tag on 3 to
+  5 January.
+- The full benchmark run (`bench/final.sh`) on ded7db5a started on 25 Dec on the quiet machine, with Ruby for arm64. Its
+  tables are preliminary until the run on the frozen commit.
+
+### In main from 22 to 24 Dec
+
+- Memory: `delete x` by hand for structs, arrays and maps (FDG0035, FDG0036, FDG1035; 23 Dec). The compiler frees nodes of
+  linked structures that have one owner (27a84be8 and before, 24 Dec; tests/movefuzz.sh). Db and Stream objects that a
+  handler, task or part of parallel opens are closed when that work ends. Release memory of a 1M-line build 4.9 to 2.1 GB.
+- HTTP: every request runs in a coroutine; waits in a handler (http.get, postgres, time.sleep) do not hold the thread;
+  idle connections hold no buffers. TechEmpower server memory 36.5 MB against axum's 42.9.
+- postgres in http handlers waits without the thread, also for server names (fd7b5eb0, owner: into 1.0); works on Windows.
+- Parallel code: value structs stored by parts keep no memory; graph jobs that capture structs keep memory only when they
+  store into them; spare chunks reused (binarytrees 5,875 to 472 MB).
+- Maps keep key and value in the slot; short forms (spec/short.md); `fledge run --interpret` starts the light
+  interpreter `fledge-interp`; `fledge profile -o x.trace.json`; `fledge add URL --path DIR`.
+- std/fixed.fdg and packages/linear; libdeflate 1.27 for PNG and zip (owner's yes); image.encode_small on 3 threads.
+- Extern functions return structs of numbers by value; Objective-C loops drain their pool every 64 rounds.
+- Texture tables on D3D12 WARP and on Intel Macs (NAME_direct entries); rust-toolchain.toml pins Rust 1.99.1.
+- Benchmark tables measured again in the quiet windows of 23 and 24 Dec (modules, objects, TechEmpower, scale).
+
+### Who works on what
+
+The work of 21 to 24 Dec was done by threads of the claude.ai project "Fledge", one per worktree in
+`~/Projects/fledge-wt` and `/Volumes/KINGSTON/fledge-wt`: core, io, co-http, owner-track, par, object-layout, media, cabi,
+arm64, ci, reliability, mem3-fn, delete, std, agentapi, packages, fixed-math, interp-lite, size, navigation. Each one's last
+line in QUEUE.md is its next step. The coordinator wakes them or starts new threads from those lines.
 
 ## Scope change on 20 Dec
 
@@ -106,20 +139,21 @@ than main, and main keeps building.
 
 ## Open for 1.0
 
-| What | When |
-|---|---|
-| Review the remaining task error paths and output write errors | 20 Dec |
-| All systems in CI, playground limits, smaller and faster builds, Objective-C callbacks | 20 Dec |
-| Speed measurements, README with the compile time chart | 20 Dec |
-| Own deflate: in or out, after its measurement | 20 Dec, evening |
-| PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
-| Repeat the archive trial on the frozen commit | after manual CI |
-| Verify sharing checks across platforms and measure memory growth after the `parallel for` repair | 21 Dec |
-| Handles in servers that run for long | 22 Dec |
-| Objects kept by Objective-C callbacks | before the freeze |
-| Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
-| Win or tie as many lost rows as possible; a reason for each gap (`bench/losses.py`) | 28 Dec (risky changes), 30 Dec |
-| `std` moves to internal/, then the freeze, bench/final.sh, CI, 24 h of random tests, evidence, readiness report | 29 Dec to 2 Jan |
+| What | Owner | When |
+|---|---|---|
+| Full benchmark run on a quiet machine; README charts and the bench page (preliminary) | this handoff | 25 to 26 Dec |
+| Windows ARM64 CI: one failure of tests/data/postgres_transactions, cause unknown | co-http | 28 Dec |
+| TechEmpower db and fortunes rows still lose | io | 30 Dec |
+| Win or tie lost rows; a reason for each gap (`bench/losses.py`) | each thread for its tables | 28 Dec (risky), 30 Dec |
+| Intel Mac: the objc tests freeze in about a third of CI runs (each part is its own step, a workaround) | ci | before the freeze |
+| Branches with commits not in main by content: rel-d3d12-tables (6, logged as landed: check), media-tables2 (2), night-bench, object-layout2, simd-box, co-http, rel-agentapi (1 each) | their threads | 28 Dec |
+| Soak (tests/soak.py) and tests/threads.sh at 128 threads on fresh main | reliability | 29 Dec |
+| Full manual CI on main (`gh workflow run ci.yml --ref main -f systems=all`) | ci | 29 Dec, and on the release commit |
+| `std` into internal/, the freeze, bench/final.sh on the frozen commit, 24 h + 4 h random tests, evidence, readiness report | coordinator | 30 Dec to 2 Jan |
+| The owner's written yes, then the tag v1.0.0 | owner | 3 to 5 Jan |
+
+On branches for 1.1, not for main before the tag: task-cancel, opt-pointer, map-cache, geometry-solids, verify, ai-bench,
+demo-aiverse, io-pgdns (its 1.0 part landed as io-pgdns-r2), selfhost-probe.
 
 ## Current preview limits
 
