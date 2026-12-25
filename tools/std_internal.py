@@ -9,12 +9,15 @@ import json, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 # C functions that the code the compiler makes calls (src/derive.rs)
-KEEP = {"prop": "gen_"}
+KEEP = {"prop": "gen_", "json": "_numeric_rows"}
+# modules that are also packages of one file (tools/std_packages.py): they stay whole, with their `_`
+WHOLE = {"fixed", "html", "url", "vector"}
 # names that need another one than the one without `_`: MODULE: {OLD: NEW}
 RENAME = {
     "cli": {"_find": "_find_option"},
     "llm": {"_get": "_get_text", "_int": "_small_int"},
-    "json": {"_len": "_out_len"},
+    "crypto": {"_in": "_buffer_at"},
+    "json": {"_len": "_out_len", "_int": "_write_int"},
     "log": {"_log": "_put_line"},
     "regex": {"_match": "_make_match"},
     "unicode": {"_len": "_count_clusters"},
@@ -22,7 +25,7 @@ RENAME = {
     "window": {"_img": "_pictures"},
     "zip": {"_long": "_to_long"},
 }
-ITEM = re.compile(r"^(?:@\w+.*\n)*(?:extern )?(fn|value struct|struct|enum|const|let|var) (\w+)", re.M)
+ITEM = re.compile(r"^(?:@\w+.*\n)*(?:extern )?(fn|value struct|struct|enum|interface|const|let|var) (\w+|[^\w\s(]+)", re.M)
 WORD = re.compile(r"[A-Za-z_]\w*")
 PRIV = re.compile(r"(?<![A-Za-z0-9_])_[A-Za-z]\w*")
 
@@ -163,7 +166,7 @@ def main():
     if do:
         sys.argv.remove("--apply")
     fledge, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
-    names = sys.argv[3:] or sorted(f[:-4] for f in os.listdir(f"{ROOT}/std") if f.endswith(".fdg"))
+    names = sys.argv[3:] or sorted(f[:-4] for f in os.listdir(f"{ROOT}/std") if f.endswith(".fdg") and f[:-4] not in WHOLE)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     for f in os.listdir(f"{ROOT}/std"):
@@ -198,6 +201,10 @@ def main():
                         alias = m[1] or other
                         for p in parts[other][2]:
                             text = re.sub(rf"(?<![A-Za-z0-9_.]){alias}\.{p}(?![A-Za-z0-9_])", f"{other}_core.{p}", text)
+            if inside:  # `key()` of the public file, which the function `_key` of core would hide once it has no `_`
+                public = {n for _, n, _ in its} - own
+                for n in {p[1:] for p in own if p.startswith("_")} & public:
+                    text = re.sub(rf"(?<![A-Za-z0-9_.])(?<!fn ){n}\(", f"{name}.{n}(", text)
             text = bare(text)
             mine = [u for u in uses if re.search(rf"\b{u.split()[-1].split('/')[-1].lstrip('_')}\.", text)]
             mine += [f"use {o}/internal/core as {o}_core" for o in parts if f"{o}_core." in text]

@@ -644,7 +644,7 @@ fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stdlib::{MODULES};
+    use crate::stdlib::MODULES;
 
     fn names(t: &[(&'static str, &'static str, u8)], module: &str) -> Vec<&'static str> {
         t.iter().filter(|t| t.0 == module).flat_map(|t| t.1.split_whitespace()).collect()

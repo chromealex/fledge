@@ -545,7 +545,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }).map(|(i, _)| i).collect(),
         libm: p.funcs.iter().enumerate().filter(|(_, f)| {
             let file = &files.all[files.at(f.sp.s)];
-            file.std && file.path == "math" && f.ext.is_some()
+            file.std && crate::stdlib::module_of(&file.path) == "math" && f.ext.is_some()
         }).map(|(i, _)| i).collect(),
         fence: 0,
         takes: p.funcs.iter().enumerate().filter(|(_, f)| takes_line(f)).map(|(i, _)| i).collect(),

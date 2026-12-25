@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Functions that the compiler calls although no text names them: the ends of streams (src/check/stream.rs,
 /// src/lift.rs), and the helpers of random (`any_items` in src/check.rs), math (src/inline.rs) and objc (modules.rs).
-const MADE: &[&str] = &["next", "stop", "ended", "err", "_index", "_shuffle", "_sel_lit", "_sin2", "_cos2", "_sin2f", "_cos2f"];
+const MADE: &[&str] = &["next", "stop", "ended", "err", "index", "shuffle", "sel_lit", "sin2", "cos2", "sin2f", "cos2f"];
 
 /// Words of every program: types and keywords. They need a function of this name, but not `put_int` or `long_in`; the
 /// code that the compiler writes for json and others has the whole names.
