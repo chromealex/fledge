@@ -802,12 +802,24 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
     Ok(e.out)
 }
 
+/// Names of metal_stdlib and its macros that MSL_WORDS does not have (Metal 4.1): before the line `---` those that no name
+/// at all can be, since they are macros or the text for MSL uses them where a local would hide them, as in
+/// `sample(s, uv, level(l))`; after it those that only a function or a struct cannot be (`using namespace metal` makes
+/// the name ambiguous). Found with tests/shaders/words.py on every name in the headers.
+const MSL_NAMES: &str = include_str!("msl_names.txt");
+
+/// Does metal_stdlib have `n`, so that no function or struct of the shader can?
+fn msl_global(n: &str) -> bool {
+    static NAMES: std::sync::OnceLock<HashSet<&str>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| MSL_NAMES.split("---").nth(1).unwrap_or("").split_whitespace().collect()).contains(n)
+}
+
 /// Is `n` a word that a name of the target cannot be? For WGSL also all that its specification reserves, such as `unorm`;
 /// C++ keeps the names that start with `_` and a capital letter, or `__`.
 fn reserved(n: &str, msl: bool) -> bool {
     // as sets: every name of the shader is looked up
     static WORDS: [std::sync::OnceLock<HashSet<&str>>; 2] = [const { std::sync::OnceLock::new() }; 2];
-    let word = WORDS[msl as usize].get_or_init(|| if msl { MSL_WORDS.iter().copied().collect() } else { WGSL_WORDS.iter().chain(naga::keywords::wgsl::RESERVED).copied().collect() }).contains(n);
+    let word = WORDS[msl as usize].get_or_init(|| if msl { MSL_WORDS.iter().copied().chain(MSL_NAMES.split("---").next().unwrap_or("").split_whitespace()).collect() } else { WGSL_WORDS.iter().chain(naga::keywords::wgsl::RESERVED).copied().collect() }).contains(n);
     if msl {
         word || n.starts_with("__") || n.starts_with('_') && n[1..].starts_with(|c: char| c.is_ascii_uppercase())
     } else {
@@ -829,7 +841,7 @@ fn other(n: &str, msl: bool) -> String {
 /// The name of the function `f` in the target: a word of the target gets a `_`.
 fn fname(p: &Prog, f: usize, t: Target) -> String {
     let n = &p.funcs[f].name;
-    let x = if reserved(n, t == Target::Msl) || lower::FUNCS.iter().any(|x| x.0 == n) { other(n, t == Target::Msl) } else { n.clone() };
+    let x = if reserved(n, t == Target::Msl) || t == Target::Msl && msl_global(n) || lower::FUNCS.iter().any(|x| x.0 == n) { other(n, t == Target::Msl) } else { n.clone() };
     if p.structs.iter().any(|s| s.name == *n) {
         // a struct and a function may have one name in Fledge
         return format!("{x}_fn");
@@ -935,6 +947,8 @@ impl E<'_> {
         let n = &self.p.structs[i].name;
         if n.as_bytes()[0].is_ascii_digit() {
             format!("S{n}")
+        } else if self.msl() && msl_global(n) {
+            other(n, true)
         } else {
             self.fid(n)
         }

@@ -21,7 +21,7 @@ for t in "bool int uint dword half float double min10float min16float min12int m
     words |= {f"{t}{a}" for a in range(1, 5)} | {f"{t}{a}x{b}" for a in range(1, 5) for b in range(1, 5)}
 words = sorted(words)
 # types of Fledge: no struct can have these names
-own = set("bool int float long u64 f16 f32 f64 i32 i64 double ptr short uint ushort u32 str sampler texture2d texture3d".split()) | {f"{t}{n}" for t in ("vec", "ivec", "uvec", "bvec", "mat", "half") for n in (2, 3, 4)}
+own = set("bool int float long u64 f16 f32 f64 i32 i64 double ptr short uint ushort u32 str sampler texture2d texture3d ulong acceleration_structure depth2d depth2d_array texture2d_array texturecube".split()) | {f"{t}{n}" for t in ("vec", "ivec", "uvec", "bvec", "mat", "half") for n in (2, 3, 4)}
 
 
 def names(ws):

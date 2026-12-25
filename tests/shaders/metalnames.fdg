@@ -1,0 +1,21 @@
+// Names that metal_stdlib has too: a struct `get`, a function `component`, and locals `level` and `bias`, which the MSL for
+// sample_level uses in the same line.
+
+struct get {
+	reduction: float
+}
+
+fn component(plus: get) -> float {
+	return plus.reduction*2.0
+}
+
+@fragment
+fn metal_names(@location(0) uv: vec2, t: texture2d, s: sampler) -> vec4 {
+	let level = component(get { reduction: uv.x })
+	let bias = sample_level(t, s, uv, level)
+	return bias*level
+}
+
+fn main() {
+	print(component(get { reduction: 1.5 }))
+}
