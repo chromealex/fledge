@@ -1,6 +1,7 @@
 // What std/zip.fdg keeps for itself.
 
 use zip
+use fs
 use inflate
 
 link "z"
@@ -217,7 +218,11 @@ fn extract(path: str, dir: str, max: long) -> int! {
 			if let data = read_with_stat(z, i, st, left) {
 				if max>=0 { left -= long(len(data)) }
 				make_dirs(dir, name)
-				write_file(dir+"/"+name, data)
+				// an archive may have the file `a` and also `a/b`, or a name too long for the disk
+				if let _ = fs.write(dir+"/"+name, data) {} else m {
+					zip_discard(z)
+					fail("zip: "+replace(m, "fs: ", "")+"; files written before it: "+str(files))
+				}
 			} else m {
 				zip_discard(z)
 				fail(m+"; files written before it: "+str(files))

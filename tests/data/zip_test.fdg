@@ -104,6 +104,18 @@ test "limits" {
 	if let _ = zip.extract_max(path, out, 10) { assert false } else e { assert ends_with(e, "over the limit; files written before it: 1") }
 }
 
+test "a file that cannot be written is an error, not the end of the program" {
+	let path = "/tmp/fledge-zip-clash.zip"
+	let out = "/tmp/fledge-zip-clash-out"
+	for names in [["a", "a/b"], ["b/c", "b"]] {
+		zip.write(path, map(names, n => zip.File { name: n, data: n }))?
+		if let _ = zip.extract(path, out) { assert false } else e {
+			assert starts_with(e, "zip: cannot write ")&&contains(e, out+"/"+names[1])&&ends_with(e, "; files written before it: 1")
+		}
+		assert read_file(out+"/"+names[0])==names[0]
+	}
+}
+
 test "a damaged file in an archive is an error" {
 	let path = "/tmp/fledge-zip-damaged.zip"
 	var text = ""
