@@ -2076,6 +2076,8 @@ impl Lower<'_> {
         }
         match name.as_str() {
             "int" | "len" => I1,
+            // on the CPU too, array(4, 3) without a written type has int items
+            "array" if ts.len() == 2 && ts[1] == I1 => G::Buf(Box::new(I1)),
             "float" | "f32" | "sqrt" | "floor" => F1,
             "abs" | "min" | "max" => ts.first().cloned().unwrap_or(G::Other),
             _ => G::Other,

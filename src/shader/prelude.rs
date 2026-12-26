@@ -1158,7 +1158,7 @@ fn atomic(name: &str, op: &str, t: &G) -> String {
 /// The bits of the f32 `a` as a u32 (a long below 2^32), in arithmetic that is exact in f64.
 const FLOAT_BITS: &str = "    var x = f64(a)
     var s: long = 0
-    if x < 0.0 {
+    if x < 0.0 || x == 0.0 && 1.0 / x < 0.0 {
         s = 2147483648
         x = -x
     }

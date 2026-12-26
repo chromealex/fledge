@@ -530,6 +530,8 @@ struct E<'a> {
     inline: HashSet<usize>,
     hoist: Vec<String>,
     names: HashSet<String>,
+    /// in an expression of literals alone, whose floats are f32 (`literals`)
+    single: bool,
 }
 
 /// `b`, or what is in it when it is one block alone, such as `unchecked { ... }`.
@@ -651,7 +653,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
             }
         }
     }
-    let mut e = E { p, structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new() };
+    let mut e = E { p, structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -1480,7 +1482,7 @@ impl E<'_> {
         for s in b {
             self.stmt(s, d);
             // what follows never runs, and some compilers refuse it
-            if always(s).is_some_and(|b| crate::check::stops(b, true)) {
+            if always(s).is_some_and(|b| crate::check::stops(b, true)) || leaves(s) {
                 break;
             }
         }
@@ -1809,6 +1811,12 @@ impl E<'_> {
 
     fn ex(&mut self, e: &Expr) -> String {
         let m = self.msl();
+        if !self.single && matches!(e.k, EK::Bin(..) | EK::Call(_, _, _, Callee::Builtin(_))) && literals(e) {
+            self.single = true;
+            let s = self.ex(e);
+            self.single = false;
+            return s;
+        }
         match &e.k {
             EK::Int(v) => {
                 if matches!(e.ty, Ty::Long) {
@@ -1830,7 +1838,7 @@ impl E<'_> {
             }
             EK::Float(v) => {
                 // an f64 of GPU code is an f16 (lower.rs)
-                let s = if e.ty == Ty::Float { self.lit_k(*v, S::H) } else { self.lit_f(*v) };
+                let s = if e.ty == Ty::Float && !self.single { self.lit_k(*v, S::H) } else { self.lit_f(*v) };
                 if s.starts_with('-') {
                     format!("({s})")
                 } else {
@@ -1925,7 +1933,7 @@ impl E<'_> {
                 let Ty::Struct(si) = e.ty else { return "/*?*/".into() };
                 let mut v: Vec<(usize, String)> = inits.iter().map(|x| (x.idx, self.ex(&x.val))).collect();
                 v.sort_by_key(|x| x.0);
-                let vals: Vec<String> = v.into_iter().map(|x| strip(&x.1).to_string()).collect();
+                let vals: Vec<String> = v.into_iter().map(|x| item(&x.1, m).to_string()).collect();
                 if m {
                     format!("{}{{{}}}", self.sname(si), vals.join(", "))
                 } else {
@@ -1950,11 +1958,11 @@ impl E<'_> {
                 };
                 let a: Vec<String> = args.iter().enumerate()
                     .filter(|(i, _)| m || !specialized || !matches!(callee.params[*i].2, TyEx::Arr(_)))
-                    .map(|(_, x)| strip(&self.ex(x)).to_string()).collect();
+                    .map(|(_, x)| item(&self.ex(x), m).to_string()).collect();
                 format!("{target}({})", a.join(", "))
             }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
-                let a: Vec<String> = args.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+                let a: Vec<String> = args.iter().map(|x| item(&self.ex(x), m).to_string()).collect();
                 let f = match (b, m) {
                     (B::Int, true) => "int",
                     (B::Int, false) => "i32",
@@ -2193,7 +2201,7 @@ impl E<'_> {
         let a: Vec<String> = args.iter().map(|x| self.ex(x)).collect();
         let tys: Vec<G> = args.iter().map(|x| self.gty(&x.ty)).collect();
         let res = self.gty(ty);
-        let st = |x: &String| strip(x).to_string();
+        let st = |x: &String| item(x, m).to_string();
         match parts[0] {
             "add" | "sub" | "mul" | "div" | "rem" => {
                 let o = match parts[0] {
@@ -2263,7 +2271,18 @@ impl E<'_> {
                         st(&a[i])
                     }
                 };
-                let args: Vec<String> = (0..a.len()).map(|i| spread(self, i)).collect();
+                let fixed = !m && args.iter().all(constant);
+                // naga stops at a select of constants that are made of other vectors: one lane at a time
+                if fixed && f == "select" && wide.is_vec() {
+                    let lane = |i: usize, l: char| if tys[i].is_scalar() { st(&a[i]) } else { format!("{}.{l}", a[i]) };
+                    let lanes: Vec<String> = "xyzw".chars().take(wide.lanes() as usize).map(|l| format!("select({}, {}, {})", lane(0, l), lane(1, l), lane(2, l))).collect();
+                    return format!("{}({})", self.g(&res), lanes.join(", "));
+                }
+                let mut args: Vec<String> = (0..a.len()).map(|i| spread(self, i)).collect();
+                // it does not compute these, and refuses literals without a type in them
+                if fixed && matches!(f, "mix" | "smoothstep") && wide == F1 {
+                    args[0] = format!("f32({})", args[0]);
+                }
                 let j = args.join(", ");
                 match (f, m) {
                     ("inversesqrt", true) => format!("rsqrt({j})"),
@@ -2460,14 +2479,61 @@ fn strip(x: &str) -> &str {
     x
 }
 
-/// The body of `if true { ... }`, which `unchecked { ... }` is too (src/wrap.rs). Written as a block alone, so that a
+/// `x` as one of several arguments. WGSL reads `f(a < b, c > d)` as `f(a<b, c> d)`, so there `(a < b)` keeps its
+/// parentheses.
+fn item(x: &str, msl: bool) -> &str {
+    let s = strip(x);
+    let mut depth = 0i32;
+    let less = s.as_bytes().windows(3).any(|w| {
+        depth += (w[0] == b'(') as i32 - (w[0] == b')') as i32;
+        depth == 0 && w == b" < "
+    });
+    if less && !msl {
+        x
+    } else {
+        s
+    }
+}
+
+/// Is `s` a jump, or an `if` whose both branches end in one?
+fn leaves(s: &Stmt) -> bool {
+    let ends = |b: &[Stmt]| b.iter().any(leaves);
+    match &s.k {
+        SK::Return(_) | SK::Break | SK::Continue => true,
+        _ if always(s).is_some() => always(s).is_some_and(ends),
+        SK::If(_, a, b) => ends(a) && ends(b),
+        _ => false,
+    }
+}
+
+/// Is no variable in `e`? The compilers of WGSL compute such an expression.
+fn constant(e: &Expr) -> bool {
+    let mut yes = true;
+    lower::walk_expr(e, &mut |x| yes &= !matches!(x.k, EK::Var(..)));
+    yes
+}
+
+/// Is `e` made of literals, operators and built-ins alone? Then the checker gave its floats the type f64, as nothing
+/// next to them says f32. An f16 (an f64 too, src/shader/lower.rs) always has a variable or a `shader_` function.
+fn literals(e: &Expr) -> bool {
+    match &e.k {
+        EK::Int(_) | EK::Float(_) | EK::Bool(_) => true,
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) => literals(x),
+        EK::Bin(_, a, b) => literals(a) && literals(b),
+        EK::Call(_, _, a, Callee::Builtin(_)) => a.iter().all(literals),
+        _ => false,
+    }
+}
+
+/// The body of `if true { ... }`, which `unchecked { ... }` is too (src/wrap.rs), or of the `else` of `if false`. Written as a block alone, so that a
 /// `return` in it counts for the function. Not for `discard()`, which src/shader/lower.rs makes.
 fn always(s: &Stmt) -> Option<&[Stmt]> {
     match &s.k {
-        SK::If(Expr { k: EK::Bool(true), .. }, a, b) if b.is_empty() => match a.first().map(|s| &s.k) {
+        SK::If(Expr { k: EK::Bool(true), .. }, a, _) => match a.first().map(|s| &s.k) {
             Some(SK::Expr(Expr { k: EK::Call(n, ..), .. })) if n == "shader_x_discard" => None,
             _ => Some(a),
         },
+        SK::If(Expr { k: EK::Bool(false), .. }, _, b) if !b.is_empty() => Some(b),
         _ => None,
     }
 }
