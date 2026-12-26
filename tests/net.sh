@@ -68,6 +68,12 @@ python3 "$here/net/waits.py" "$dir/waits" || { echo "FAIL handlers that wait"; b
 python3 "$here/net/client.py" "$dir/client" || { echo "FAIL client"; bad=1; }
 python3 "$here/net/client.py" "$dir/client" FLEDGE_HTTP_LIBCURL=1 || { echo "FAIL client through libcurl"; bad=1; }
 FLEDGE_HTTP_LIBCURL=1 "$fledge" test "$here/net/ok/http_test.fdg" > "$dir/log" 2>/dev/null || { echo "FAIL http_test through libcurl: $(cat "$dir/log")"; bad=1; }
+# websocket server against frames that no good client sends
+p=$(port)
+"$fledge" run "$here/net/ws_server.fdg" $p 2> "$dir/err" &
+pid=$!
+wait_port $p && python3 "$here/net/ws_frames.py" $p || { echo "FAIL websocket frames: $(cat "$dir/err")"; bad=1; }
+kill $pid; wait $pid 2>/dev/null; pid=
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)
