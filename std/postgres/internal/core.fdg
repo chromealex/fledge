@@ -8,6 +8,7 @@ extern fn PQconnectdb(info: str) -> ptr
 extern fn PQstatus(c: ptr) -> int
 extern fn PQreset(c: ptr)
 extern fn PQfinish(c: ptr)
+extern fn PQtransactionStatus(c: ptr) -> int
 extern fn PQerrorMessage(c: ptr) -> str
 extern fn PQexec(c: ptr, sql: str) -> ptr
 extern fn PQprepare(c: ptr, name: str, sql: str, n: int, types: ptr) -> ptr
@@ -22,6 +23,8 @@ extern fn PQftype(r: ptr, i: int) -> int
 extern fn PQgetvalue(r: ptr, row: int, col: int) -> str
 extern fn PQgetisnull(r: ptr, row: int, col: int) -> int
 extern fn PQcmdTuples(r: ptr) -> str
+extern fn PQcmdStatus(r: ptr) -> str
+extern fn PQresultErrorField(r: ptr, code: int) -> ptr
 extern fn PQlibVersion() -> int
 extern fn PQsendQuery(c: ptr, sql: str) -> int
 extern fn PQsendQueryPrepared(c: ptr, name: str, n: int, values: ptr, lengths: ptr, formats: ptr, binary: int) -> int
@@ -53,6 +56,9 @@ extern fn give(s: ptr, i: long) = "fdg_postgres_give"
 extern fn find(s: ptr, i: long, sql: str) -> long = "fdg_postgres_find"
 extern fn number(s: ptr) -> long = "fdg_postgres_number"
 extern fn mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
+// forgets one statement; its number, or 0
+extern fn unmark(s: ptr, i: long, sql: str) -> long = "fdg_postgres_unmark"
+extern fn replan(state: ptr, routine: ptr) -> bool = "fdg_postgres_replan"
 extern fn forget(s: ptr, i: long) = "fdg_postgres_forget"
 extern fn all_closed(s: ptr) -> bool = "fdg_postgres_closed"
 // the connection of the transaction that the running handler call, task or main has open, or -1; whether a query of
@@ -71,6 +77,9 @@ extern fn results_free(b: ptr, from: long, k: long) = "fdg_postgres_results_free
 
 const MAX = 8
 const OK = 0
+// of PQtransactionStatus: no transaction is open
+const IDLE = 0
+const LOST = "postgres: the transaction is not open any more: its connection was lost and the server undid it, or the SQL of a run ended it; call rollback, then begin again"
 
 // Connection i, connected and healthy: made on first use, reset when broken.
 fn ready(db: postgres.Db, i: int) -> ! {
@@ -129,9 +138,17 @@ fn conn(db: postgres.Db) -> int! {
 	if i>=0 {
 		if tx_reading(db.slots) { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
 		if !resume(db.slots, i) { fail("postgres: the pool of "+db.url+" is "+postgres.CLOSED) }
+		// not on a connection made anew, where each statement would be a transaction of its own
+		if lost(db) { fail(LOST) }
 		return int(i)
 	}
 	return free(db)?
+}
+
+// Is the transaction that begin opened gone on the server?
+fn lost(db: postgres.Db) -> bool {
+	let c = db.conns[int(tx(db.slots))]
+	return is_null(c)||PQstatus(c)!=OK||PQtransactionStatus(c)==IDLE
 }
 
 fn free(db: postgres.Db) -> int! {
@@ -154,17 +171,54 @@ fn exec(db: postgres.Db, sql: str, values: [postgres.Value]) -> ptr! {
 }
 
 fn exec_on(db: postgres.Db, i: int, sql: str, values: [postgres.Value]) -> ptr! {
+	whole(sql, values)?
 	ready(db, i)?
-	let c = db.conns[i]
 	if len(values)==0&&!one(sql) {
-		return check(exec_sql(c, sql), sql)?
+		return check(exec_sql(db.conns[i], sql), sql)?
 	}
+	var r = exec_prepared(db, i, sql, values)?
+	if stale(r)&&renew(db, i, sql) {
+		PQclear(r)
+		r = exec_prepared(db, i, sql, values)?
+	}
+	return check(r, sql)?
+}
+
+fn exec_prepared(db: postgres.Db, i: int, sql: str, values: [postgres.Value]) -> ptr! {
+	let c = db.conns[i]
 	let name = prepare(db, i, sql)?
 	let a = values(values)
 	var r = null()
 	if can_wait() { r = nb_exec_prepared(c, name, len(values), a) } else { r = PQexecPrepared(c, name, len(values), a, null(), null(), 0) }
 	params_free(a, long(len(values)))
-	return check(r, sql)?
+	return r
+}
+
+// Did the server refuse to run a prepared statement because its tables have other columns now?
+fn stale(r: ptr) -> bool {
+	return !is_null(r)&&PQresultStatus(r)==7&&replan(PQresultErrorField(r, 'C'), PQresultErrorField(r, 'R'))
+}
+
+// Forgets such a statement, so that the next call prepares it again. True: this call may do so at once; not in a
+// transaction, which the error has ended.
+fn renew(db: postgres.Db, i: int, sql: str) -> bool {
+	let number = unmark(db.slots, long(i), sql)
+	if PQtransactionStatus(db.conns[i])!=IDLE { return false }
+	PQclear(exec_sql(db.conns[i], "DEALLOCATE fdg"+str(number)))
+	return true
+}
+
+// libpq takes a text up to its first zero byte: the rest would be lost without a word
+fn whole(sql: str, values: [postgres.Value]) -> ! {
+	if contains(sql, "\0") { fail("postgres: a zero byte in the SQL: "+sql) }
+	for v in values {
+		match v {
+			Text(s) => {
+				if contains(s, "\0") { fail("postgres: a text of PostgreSQL has no zero byte; bytea takes it, as a Blob, in: "+sql) }
+			}
+			_ => {}
+		}
+	}
 }
 
 // PQexec and PQgetResult; in a request of http.serve they wait for the server without the thread (std/postgres.c)
@@ -223,15 +277,26 @@ fn check(r: ptr, sql: str) -> ptr! {
 	fail("postgres: "+m+" in: "+sql)
 }
 fn many_on(db: postgres.Db, i: int, sql: str, lists: [[postgres.Value]], n: int) -> [[[postgres.Value]]]! {
+	for l in lists { whole(sql, l)? }
 	ready(db, i)?
-	let name = prepare(db, i, sql)?
+	var name = prepare(db, i, sql)?
 	let k = long(len(lists))
 	let a = params(k*long(n))
 	for j in 0..len(lists) {
 		values_at(a, j*n, lists[j])
 	}
-	let b = params(k+1)
-	let piped = batch(db.conns[i], name, a, long(n), k, b)
+	var b = params(k+1)
+	var piped = batch(db.conns[i], name, a, long(n), k, b)
+	// the first was refused, so all were
+	if piped&&stale(result(b, 0))&&renew(db, i, sql) {
+		results_free(b, 0, k)
+		if let x = prepare(db, i, sql) { name = x } else e {
+			params_free(a, k*long(n))
+			fail(e)
+		}
+		b = params(k+1)
+		piped = batch(db.conns[i], name, a, long(n), k, b)
+	}
 	params_free(a, k*long(n))
 	var out: [[[postgres.Value]]] = []
 	if !piped {
@@ -279,6 +344,7 @@ fn rows_of(r: ptr) -> [[postgres.Value]] {
 const TEXT = 1024
 
 fn send(db: postgres.Db, i: int, sql: str, values: [postgres.Value]) -> ! {
+	whole(sql, values)?
 	ready(db, i)?
 	let c = db.conns[i]
 	var sent = 0

@@ -129,7 +129,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("postgres", "PQconnectdb PQreset nb_connect nb_reset", NET),
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
-        PQcmdTuples PQlibVersion null is_null params param params_free one allow batch result was_reset results_free \
+        PQcmdTuples PQcmdStatus PQtransactionStatus PQresultErrorField PQlibVersion unmark replan null is_null params param params_free one allow batch result was_reset results_free \
         slots take give find number mark forget all_closed hold resume tx tx_reading tx_begin tx_end keep conn_is keep_pool can_wait nb_exec nb_exec_prepared nb_prepare nb_result late unnamed \
         PQsendQuery PQsendQueryPrepared PQsetSingleRowMode chunks PQgetResult", 0),
     ("process", "cd", READ),

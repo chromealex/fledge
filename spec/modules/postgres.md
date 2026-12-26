@@ -34,7 +34,13 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
   is still open when its handler call or task ends, also by a runtime error, is rolled back, and a query with rows left is ended.
   Work that waits for a connection while it holds one may wait for ever if all others do the same, so do not keep a
   `query` open around a `begin`.
-- Each SQL text is prepared once per connection. A broken connection is opened again on the next call.
+- `commit` fails when the server kept nothing: also when a statement before it had failed (the server then rolls back),
+  or without a `begin`. When the connection of a transaction is lost, each call fails until `rollback`; then begin again.
+- `rows_many` runs one statement for each list: outside a transaction, when one fails, the others may be kept.
+- Each SQL text is prepared once per connection, and again when a change of its tables gives it other columns (in a
+  transaction, or for `query`, the first call after the change fails). Outside a transaction a broken connection is opened
+  again on the next call.
+- Text cannot hold a zero byte in PostgreSQL: such a `Text` is an error; give it as a `Blob` for a bytea column.
 - There is no last_id: write `INSERT ... RETURNING id` and use `rows`.
 - Errors carry the server's message and the SQL.
 

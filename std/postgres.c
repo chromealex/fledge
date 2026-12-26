@@ -380,6 +380,23 @@ void fdg_postgres_mark(void *p, int64_t i, int64_t number, const char *sql) {
     memcpy(t, sql, n);
     l->e[l->count++] = (pg_statement){PG_HASH(sql), number, t};
 }
+int64_t fdg_postgres_unmark(void *p, int64_t i, const char *sql) {
+    pg_pool *s = pg_taken(p);
+    pg_statements *l = s ? s->c[i].names : NULL;
+    for (int64_t k = 0; l && k < l->count; k++) {
+        if (strcmp(l->e[k].sql, sql)) continue;
+        int64_t number = l->e[k].number;
+        free(l->e[k].sql);
+        l->e[k] = l->e[--l->count];
+        return number;
+    }
+    return 0;
+}
+// "cached plan must not change result type": known by its SQLSTATE (0A000 is any feature that is missing) and the
+// function of the server, since the text comes in the language of the server
+_Bool fdg_postgres_replan(const char *state, const char *routine) {
+    return state && routine && !strcmp(state, "0A000") && !strcmp(routine, "RevalidateCachedQuery");
+}
 static void pg_forget(pg_slot *c) {
     for (int64_t k = 0; c->names && k < c->names->count; k++) free(c->names->e[k].sql);
     free(c->names);
@@ -1017,12 +1034,21 @@ void *fdg_postgres_prepare(void *c, const char *name, const char *sql) {
 #define PG_PART(st) ((st) == 12 || (st) == 9)
 typedef struct { char *name; unsigned tableid; int columnid, format; unsigned typid; int typlen, atttypmod; } pg_att;
 static void *pq_join(void *c, void *first) {
-    void *parts[64], *end = NULL, *r;
-    int n = 0, lost = 0;
-    parts[n++] = first;
+    // before libpq 17 each row is a part of its own
+    void **parts = malloc(64 * sizeof *parts), *end = NULL, *r;
+    int n = 0, cap = parts ? 64 : 0, lost = !parts;
+    if (parts) parts[n++] = first;
     while ((r = pq_res(c))) {
-        if (PG_PART(pq.status(r)) && n < 64) { parts[n++] = r; continue; }
-        if (PG_PART(pq.status(r))) { lost = 1; pq.clear(r); continue; }
+        if (PG_PART(pq.status(r))) {
+            if (n == cap && !lost) {
+                void **more = realloc(parts, 2 * (size_t)cap * sizeof *parts);
+                if (more) { parts = more; cap *= 2; }
+                else lost = 1;
+            }
+            if (lost) pq.clear(r);
+            else parts[n++] = r;
+            continue;
+        }
         if (end) pq.clear(end);
         end = r;
         break;
@@ -1049,6 +1075,8 @@ static void *pq_join(void *c, void *first) {
         free(a);
     }
     for (int k = 0; k < n; k++) pq.clear(parts[k]);
+    if (!parts) pq.clear(first);
+    free(parts);
     if (end) pq.clear(end);
     return out;
 }
