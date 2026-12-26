@@ -237,14 +237,16 @@ static void *j_loop(void *u) {
 #ifdef _WIN32
 static DWORD WINAPI j_loop_win(void *u) { j_loop(u); return 0; }
 #endif
+// Seconds in nanoseconds, at most 126 years: more, or infinity, would not fit, and the job would run at once.
+static int64_t j_ns(double s) { return s > 4e9 ? 4000000000000000000 : s > 0 ? (int64_t)(s * 1e9) : 0; }
 // Adds a job: first after `after` seconds, then every `every` seconds if that is above 0. Gives its number, or 0.
 int64_t fdg_jobs_add(double after, double every, void *task) {
     j_job *x = calloc(1, sizeof *x);
     if (!x) { tn_fn_drop(task); return 0; }
     x->task = task;
-    x->every = every > 0 ? (int64_t)(every * 1e9) : 0;
+    x->every = j_ns(every);
     if (every > 0 && x->every < 1000000) x->every = 1000000; // at most 1000 times a second
-    int64_t due = x->due = tn_monotonic() + (after > 0 ? (int64_t)(after * 1e9) : 0);
+    int64_t due = x->due = tn_monotonic() + j_ns(after);
     if (!__atomic_load_n(&j.started, __ATOMIC_ACQUIRE)) {
         pthread_mutex_lock(&j.lock);
         if (!j.started) {
