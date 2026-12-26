@@ -76,7 +76,7 @@ def quiet():
 def edit(text, ext, n):
     """the program with one more line, which prints"""
     line = EDIT[ext] % n
-    if ext == "swift":
+    if ext == "swift" or (ext == "fdg" and not re.search(r"^fn main\(", text, re.M)):  # top-level statements: at the end
         return text.rstrip() + "\n" + line + "\n"
     if ext == "cs":
         text = re.sub(r"(static void Run\([^)]*\)) => (.*;)", r"\1\n{\n\2\n}", text)
