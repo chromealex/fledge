@@ -118,7 +118,8 @@ Memory is given back by regions, never one value at a time:
   stores with an operator and functions that call another one that stores into older data free nothing this way.
   `let b = [..]` directly in the function's body, stored once after that, also directly (`all.cur = b`), and otherwise
   only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
-  call made. See tests/memory/callee.fdg.
+  call made. Nothing in it may come from elsewhere: `let b = Box { item: all.cur }` has a value that was there before, so
+  a loop that calls this function frees nothing. See tests/memory/callee.fdg and tests/ok/keep_callee_let.fdg.
   In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
   on a local object. This follows the same rules for sharing and freeing. Additional statements (including
   invariant checks), hot reload, tracing, profiling and coverage keep the call intact.

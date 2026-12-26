@@ -1,0 +1,100 @@
+// A function makes a literal under a name, with a value in it that was there before, and stores it into its parameter's
+// data. The value then has two places: no round may free it, and it may be younger than what it is stored into.
+struct Item {
+	n: int
+	name: str
+}
+
+struct Box {
+	item: Item
+	k: int
+}
+
+struct Shop {
+	last: Box
+	now: Item
+	log: [Box]
+	rows: [[int]]
+	row: [int]
+}
+
+fn item(n: int) -> Item = Item { n: n, name: "item "+str(n) }
+
+fn shop(log: [Box]) -> Shop = Shop { last: Box { item: item(0), k: 0 }, now: item(0), log: log, rows: [], row: [0, 1] }
+
+fn sound(x: Item) -> bool = x.name=="item "+str(x.n)
+
+fn put(s: Shop, n: int) {
+	s.now = item(n)
+}
+
+fn keep_last(s: Shop, k: int) {
+	let b = Box { item: s.now, k: k }
+	s.last = b
+}
+
+fn keep_log(s: Shop, k: int) {
+	let b = Box { item: s.now, k: k }
+	push(s.log, b)
+}
+
+fn keep_given(s: Shop, x: Item, k: int) {
+	let b = Box { item: x, k: k }
+	s.last = b
+}
+
+fn keep_row(s: Shop) {
+	let all = [s.row, [7, 8]]
+	s.rows = all
+}
+
+fn put_row(s: Shop, n: int) {
+	s.row = [n, n+1]
+}
+
+test "another function replaces the first place of the value" {
+	let s = shop([])
+	for i in 1..20000 {
+		if i%3==1 { keep_last(s, i) }
+		put(s, i)
+		assert sound(s.last.item)&&s.last.item.n==s.last.k-1&&sound(s.now)
+	}
+}
+
+test "the same with a list" {
+	let s = shop([])
+	for i in 1..20000 {
+		keep_log(s, i)
+		put(s, i)
+		if len(s.log)>6 { remove(s.log, 0) }
+		assert all(s.log, b => sound(b.item)&&b.item.n==b.k-1)
+	}
+}
+
+test "the same with an array literal" {
+	let s = shop([])
+	for i in 1..20000 {
+		if i%3==1 { keep_row(s) }
+		put_row(s, i)
+		assert s.rows[0][1]==s.rows[0][0]+1&&s.rows[0][0]==(i-1)/3*3&&s.rows[1][1]==8
+	}
+}
+
+test "a value of the round goes into a list from before the loop" {
+	let log: [Box] = []
+	for i in 0..2000 {
+		let s = Shop { last: Box { item: item(0), k: 0 }, now: Item { n: i, name: "item "+str(i) }, log: log, rows: [], row: [] }
+		let text = "text "+str(i)
+		keep_log(s, len(text))
+	}
+	for i in 0..2000 { assert sound(log[i].item)&&log[i].item.n==i }
+}
+
+test "a value of the round that the function gets" {
+	let s = shop([])
+	for i in 0..20000 {
+		if i>0 { assert sound(s.last.item)&&s.last.item.n==i-1 }
+		let text = "text "+str(i)
+		keep_given(s, item(i), len(text))
+	}
+}
