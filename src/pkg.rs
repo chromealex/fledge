@@ -909,6 +909,22 @@ fn curl(method: &str, url: &str, body: Option<&[u8]>, token: Option<&str>, max: 
     r
 }
 
+/// A GET from a host that is overloaded or restarts (429 and the 5xx of `busy`) is asked again after 1, 2 and 4 s.
+/// What still fails then is an error like that of a host that cannot be reached. No POST is ever repeated.
+fn get(url: &str, max: u64) -> R<Option<(u32, Vec<u8>)>> {
+    let busy = |c| matches!(c, 429 | 500 | 502 | 503 | 504);
+    for wait in [1, 2, 4] {
+        match curl("GET", url, None, None, max)? {
+            Some((c, _)) if busy(c) => std::thread::sleep(std::time::Duration::from_secs(wait)),
+            r => return Ok(r),
+        }
+    }
+    match curl("GET", url, None, None, max)? {
+        Some((c, _)) if busy(c) => Err(format!("{url}: HTTP {c}")),
+        r => Ok(r),
+    }
+}
+
 // ---------------------------------------------------------------- sources: git mirrors, indexes
 
 pub struct Ctx {
@@ -1080,7 +1096,7 @@ impl Ctx {
         } else if self.offline {
             std::fs::read(&keep).ok()
         } else {
-            match curl("GET", &format!("{base}{file}"), None, None, MAX_INDEX) {
+            match get(&format!("{base}{file}"), MAX_INDEX) {
                 Ok(Some((c, b))) if c == 0 || (200..300).contains(&c) => {
                     let _ = std::fs::create_dir_all(keep.parent().unwrap());
                     let _ = write_whole(&keep, &b);
@@ -1943,7 +1959,7 @@ impl Ctx {
             if self.offline {
                 return Err(format!("{} is not in the cache and fledge is offline", p.name));
             }
-            let (c, body) = curl("GET", dl, None, None, MAX_BYTES)?.ok_or_else(|| format!("{dl}: not found"))?;
+            let (c, body) = get(dl, MAX_BYTES)?.ok_or_else(|| format!("{dl}: not found"))?;
             if c != 0 && !(200..300).contains(&c) {
                 return Err(format!("{dl}: HTTP {c}"));
             }
@@ -2732,7 +2748,10 @@ fn search(ctx: &mut Ctx, args: &[String]) -> R<()> {
         Some(s) => {
             let url = if s.contains("://") { s.to_string() } else { format!("{index}{}", s.trim_start_matches('/')) };
             no_local(index_place(&index)?, check_web(&url)?, "`search` of the index")?;
-            let (_, b) = curl("GET", &url, None, None, MAX_INDEX)?.ok_or_else(|| format!("{url}: not found"))?;
+            let (c, b) = get(&url, MAX_INDEX)?.ok_or_else(|| format!("{url}: not found"))?;
+            if c != 0 && !(200..300).contains(&c) {
+                return Err(format!("{url}: HTTP {c}"));
+            }
             J::parse(&String::from_utf8_lossy(&b))?
         }
         None => ctx.index_file(&index, "search.json")?.ok_or("this index offers no search.json")?,

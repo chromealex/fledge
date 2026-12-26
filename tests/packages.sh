@@ -227,7 +227,7 @@ unset FLEDGE_INDEX
 
 # 12. publish to a git index prints the entry for a pull request; nothing is sent anywhere
 cd "$dir/src/vecs" && git remote add origin "$dir/src/vecs" && git checkout -q v1.1.0
-out=$("$fledge" publish 2>&1)
+out=$(FLEDGE_INDEX="git+$dir/index" "$fledge" publish 2>&1)
 case $out in *'"entry":{"version":"1.1.0","git":'*'"tag":"v1.1.0"'*'"hash":"sha256-'*) ;; *) fail "publish entry: $out";; esac
 git checkout -q main
 

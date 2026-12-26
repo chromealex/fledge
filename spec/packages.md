@@ -195,6 +195,9 @@ before the cache, and fetch checks its hashes, so a project with deps/ committed
 Several fledge processes may share the cache: each package lands in it whole, by renaming a finished folder. In one
 project, `add`, `remove`, `update`, `fetch` and `vendor` take turns (a lock in `locks/`), so none loses the change of another.
 
+A host that answers 429, 500, 502, 503 or 504 is asked again after 1, 2 and 4 s. If the index still cannot be reached,
+fledge takes its copy of the last time and says so in a warning. `publish` and `yank` send their request once.
+
 ### Trying a new compiler offline
 
 Keep the old compiler until the new one passes your tests. Copy the project with its manifest, lock and

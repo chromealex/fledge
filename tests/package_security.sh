@@ -331,8 +331,8 @@ ls -A "$FLEDGE_HOME/pkg" | grep -q '^\.fledge' && fail "left over: $(ls -A "$FLE
 echo 'ran: 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects'
 if command -v python3 > /dev/null; then
     mkdir -p "$dir/www/packages"; cat > "$dir/serve.py" << 'E'
-import http.server, socketserver, sys
-root, log = sys.argv[1], sys.argv[2]
+import http.server, os, re, socketserver, sys
+root, log, tries = sys.argv[1], sys.argv[2], {}
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a): super().__init__(*a, directory=root)
     def log_message(self, *a): pass
@@ -342,6 +342,13 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/to-file":
             self.send_response(302); self.send_header("Location", "file:///etc/passwd"); self.end_headers(); return
+        # "busy-N/..." answers 503 N times, then the file; "down" in the folder of the files: 503 to all
+        m = re.match(r"/busy-(\d+)(/.*)", self.path)
+        if m:
+            tries[self.path] = tries.get(self.path, 0) + 1
+            if tries[self.path] <= int(m[1]): self.send_error(503); return
+            self.path = m[2]
+        if os.path.exists(root + "/down"): self.send_error(503); return
         if self.path == "/endless":
             self.send_response(200); self.end_headers()
             try:
@@ -379,6 +386,10 @@ E
     unset FLEDGE_TOKEN
     # the index is gone: the copy of the last time, with a warning
     small p x; cp "$dir/idx/packages/p.json" "$dir/www/packages/p.json"; sed -i.b "s|$file/p.dl|p.dl|" "$dir/www/packages/p.json"; cp "$dir/p.dl" "$dir/www/p.dl"; app a15; ok "add p from the host" "$fledge" add p
+    # a host that is busy for a moment is asked again; one that stays so counts as gone
+    w '"dl":"busy-1/p.dl"'; no "a busy host is asked again" FDG0026 "" "$fledge" add w
+    touch "$dir/www/down"; app a15c; ok "add p while the index answers 503" "$fledge" add p; rm "$dir/www/down"
+    grep -q "cannot be reached.*HTTP 503" "$dir/err" || fail "503 of the index without a warning: $(cat "$dir/err")"
     kill $server; wait $server 2> /dev/null; server=
     app a15b; ok "add p from the copies" "$fledge" add p; grep -q "cannot be reached" "$dir/err" || fail "an old copy of the index without a warning: $(cat "$dir/err")"
     unset FLEDGE_INDEX
