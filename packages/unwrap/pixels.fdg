@@ -1,0 +1,223 @@
+// Images of one bit a pixel, and the pixels that a triangle touches.
+use shape
+
+struct Image {
+	width, height: int
+	stride: int // words in a row
+	words: [u64]
+}
+
+fn image(width: int, height: int) -> Image {
+	let stride = (width+63)/64
+	return Image { width: width, height: height, stride: stride, words: array(stride*height, u64(0)) }
+}
+
+fn get(a: Image, x: int, y: int) -> bool {
+	return a.words[y*a.stride+x/64]>>x%64&1!=0
+}
+
+fn set(a: Image, x: int, y: int) {
+	a.words[y*a.stride+x/64] |= u64(1)<<x%64
+}
+
+// The image in another size; what no longer fits is lost.
+fn resized(a: Image, width: int, height: int) -> Image {
+	let b = image(width, height)
+	for y in 0..min(height, a.height) {
+		for i in 0..min(a.stride, b.stride) { b.words[y*b.stride+i] = a.words[y*a.stride+i] }
+	}
+	return b
+}
+
+fn turned(a: Image) -> Image {
+	let b = image(a.height, a.width)
+	for y in 0..a.height {
+		for x in 0..a.width {
+			if get(a, x, y) { set(b, y, x) }
+		}
+	}
+	return b
+}
+
+// Whether b can lie on a at x, y without a common pixel. Around a all is free.
+fn is_free(a: Image, b: Image, x: int, y: int) -> bool {
+	let first = x/64
+	let shift = x%64
+	for row in 0..min(b.height, a.height-y) {
+		let from = row*b.stride
+		let to = (row+y)*a.stride
+		for i in 0..min(b.stride, a.stride-first) {
+			let bits = b.words[from+i]
+			if bits==0 { continue }
+			if bits<<shift&a.words[to+first+i]!=0 { return false }
+			if shift>0&&first+i+1<a.stride&&bits>>64-shift&a.words[to+first+i+1]!=0 { return false }
+		}
+	}
+	return true
+}
+
+// Lays b on a at x, y, where it must fit.
+fn lay(a: Image, b: Image, x: int, y: int) {
+	let shift = x%64
+	for row in 0..b.height {
+		let to = (row+y)*a.stride+x/64
+		for i in 0..b.stride {
+			let bits = b.words[row*b.stride+i]
+			if bits==0 { continue }
+			a.words[to+i] |= bits<<shift
+			if shift>0&&bits>>64-shift!=0 { a.words[to+i+1] |= bits>>64-shift }
+		}
+	}
+}
+
+// Makes the drawn part one pixel wider on all sides, `times` times.
+fn widen(a: Image, times: int) {
+	let n = a.stride
+	let last = a.width%64==0 ? ~u64(0) : (u64(1)<<a.width%64)-1
+	for _ in 0..times {
+		let wide = copy(a.words)
+		for y in 0..a.height {
+			for i in 0..n {
+				let bits = a.words[y*n+i]
+				var all = bits|bits<<1|bits>>1
+				if i>0 { all |= a.words[y*n+i-1]>>63 }
+				if i+1<n { all |= a.words[y*n+i+1]<<63 } else { all &= last }
+				wide[y*n+i] = all
+			}
+		}
+		for y in 0..a.height {
+			for i in 0..n {
+				var all = wide[y*n+i]
+				if y>0 { all |= wide[(y-1)*n+i] }
+				if y+1<a.height { all |= wide[(y+1)*n+i] }
+				a.words[y*n+i] = all
+			}
+		}
+	}
+}
+
+const _INSIDE: f32 = 0.70710677 // half the diagonal of a pixel
+const _BLOCK_INSIDE: f32 = 5.656854 // of a block of 8 pixels
+
+fn _up(x: f32) -> f32 {
+	return -floor(-x)
+}
+
+fn _inward(a, b: shape.Flat) -> shape.Flat {
+	let d = a-b
+	let n = shape.Flat { x: -d.y, y: d.x }
+	return n*(1.0/sqrt(n.x*n.x+n.y*n.y))
+}
+
+fn _offset(n, p: shape.Flat) -> f32 {
+	return n.x*(-p.x)+n.y*(-p.y)
+}
+
+// Draws all pixels that the triangle touches, 8 x 8 at a time.
+fn draw(image: Image, a, b, c: shape.Flat) {
+	let turned = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)<0.0
+	let p = turned ? c : a
+	let q = turned ? a : c
+	let e = b-p
+	let f = q-p
+	if e.y*f.x-f.y*e.x==0.0 { return }
+	let n1 = _inward(p, q)
+	let n2 = _inward(q, b)
+	let n3 = _inward(b, p)
+	let c1 = _offset(n1, p)
+	let c2 = _offset(n2, q)
+	let c3 = _offset(n3, b)
+	let left = floor(max(min(p.x, min(q.x, b.x)), 0.0))+0.5
+	let right = _up(min(max(p.x, max(q.x, b.x)), f32(image.width)-1.0))+0.5
+	let bottom = _up(min(max(p.y, max(q.y, b.y)), f32(image.height)-1.0))+0.5
+	var y = floor(max(min(p.y, min(q.y, b.y)), 0.0))+0.5
+	while y<=bottom {
+		// In very thin triangles rounding can reach further than the image.
+		let rows = min(8, image.height-int(y))
+		var x = left
+		while x<=right {
+			let columns = min(8, image.width-int(x))
+			let mx = x+3.5
+			let my = y+3.5
+			let d1 = c1+n1.x*mx+n1.y*my
+			let d2 = c2+n2.x*mx+n2.y*my
+			let d3 = c3+n3.x*mx+n3.y*my
+			let least = min(d1, min(d2, d3))
+			if least>=_BLOCK_INSIDE {
+				for j in 0..rows {
+					for i in 0..columns { set(image, int(x)+i, int(y)+j) }
+				}
+			} else if least>-_BLOCK_INSIDE {
+				var s1 = c1+n1.x*x+n1.y*y
+				var s2 = c2+n2.x*x+n2.y*y
+				var s3 = c3+n3.x*x+n3.y*y
+				for j in 0..rows {
+					var t1 = s1
+					var t2 = s2
+					var t3 = s3
+					for i in 0..columns {
+						let near = min(t1, min(t2, t3))
+						if near>=_INSIDE||near>=-_INSIDE&&_touches(p, q, b, shape.Flat { x: x+f32(i), y: y+f32(j) }) { set(image, int(x)+i, int(y)+j) }
+						t1 += n1.x
+						t2 += n2.x
+						t3 += n3.x
+					}
+					s1 += n1.y
+					s2 += n2.y
+					s3 += n3.y
+				}
+			}
+			x += 8.0
+		}
+		y += 8.0
+	}
+}
+
+// Whether the triangle and the pixel around `at` have a common area.
+fn _touches(a, b, c, at: shape.Flat) -> bool {
+	var part = [a-at, b-at, c-at]
+	part = _clip(part, true, -1.0)
+	part = _clip(part, false, -1.0)
+	part = _clip(part, true, 1.0)
+	part = _clip(part, false, 1.0)
+	var sum: f32 = 0.0
+	for i in 0..len(part) {
+		let p = part[i]
+		let q = part[(i+1)%len(part)]
+		sum += p.x*q.y-q.x*p.y
+	}
+	return 0.5*abs(sum)>0.0
+}
+
+// Cuts off what lies beyond half a pixel on one side.
+fn _clip(points: [shape.Flat], along_x: bool, way: f32) -> [shape.Flat] {
+	let limit = way*0.5
+	let out: [shape.Flat] = []
+	for i in 0..len(points) {
+		let p = points[i]
+		let q = points[(i+1)%len(points)]
+		let a = limit-(along_x ? p.x : p.y)
+		let b = limit-(along_x ? q.x : q.y)
+		let stays = way*a>=0.0
+		if stays { push(out, p) }
+		if stays!=(way*b>=0.0) {
+			let d = q-p
+			push(out, along_x ? shape.Flat { x: limit, y: p.y+a*(d.y/d.x) } : shape.Flat { x: p.x+a*(d.x/d.y), y: limit })
+		}
+	}
+	return out
+}
+
+test "a triangle, its edge and its place" {
+	let a = image(70, 12)
+	draw(a, shape.Flat { x: 60.0, y: 1.0 }, shape.Flat { x: 68.0, y: 1.0 }, shape.Flat { x: 60.0, y: 9.0 })
+	assert get(a, 60, 1)&&get(a, 67, 1)&&get(a, 60, 8)&&!get(a, 67, 8)&&!get(a, 59, 1)&&!get(a, 68, 1)&&!get(a, 60, 0)
+	let b = turned(a)
+	assert b.width==12&&b.height==70&&get(b, 8, 60)&&get(b, 1, 67)
+	let sheet = image(256, 64)
+	lay(sheet, a, 30, 5)
+	assert get(sheet, 90, 6)&&get(sheet, 97, 6)&&!get(sheet, 98, 6)
+	assert !is_free(sheet, a, 30, 5)&&!is_free(sheet, a, 37, 5)&&is_free(sheet, a, 38, 5)
+	widen(a, 1)
+	assert get(a, 59, 0)&&get(a, 68, 1)&&!get(a, 58, 1)
+}

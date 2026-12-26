@@ -1,0 +1,245 @@
+// Finds whether lines on the sheet cross: a grid of cells with the edges that touch them.
+use shape
+use surface
+
+struct Grid {
+	flat: [shape.Flat]
+	corners: [int]
+	edges: [int]
+	_ready: bool
+	_low: shape.Flat
+	_cell: f32
+	_width, _height: int
+	_heads: [int] // of each cell, in _items
+	_items: [_Item]
+	_way: [int] // the cells along the last line
+	_steps: int
+}
+
+value struct _Item {
+	edge, next: int
+}
+
+const NARROW: f32 = 1.1920929e-7 // how close to its ends an edge may be touched
+
+fn grid(flat: [shape.Flat], corners: [int]) -> Grid {
+	return Grid { flat: flat, corners: corners, edges: [], _ready: false, _low: shape.Flat { x: 0.0, y: 0.0 }, _cell: 0.0, _width: 0, _height: 0, _heads: [], _items: [], _way: [], _steps: 0 }
+}
+
+// Takes all edges out.
+fn reset(g: Grid) {
+	while len(g.edges)>0 { pop(g.edges) }
+	g._ready = false
+}
+
+fn _from(g: Grid, e: int) -> shape.Flat {
+	return g.flat[g.corners[e]]
+}
+
+fn _to(g: Grid, e: int) -> shape.Flat {
+	return g.flat[g.corners[surface.after(e)]]
+}
+
+fn _cross(a, b, c, d: shape.Flat, margin: f32) -> bool {
+	let v = b-a
+	let w = d-c
+	let k = -w.x*v.y+v.x*w.y
+	if shape.near(k, 0.0, margin) { return false }
+	let s = (-v.y*(a.x-c.x)+v.x*(a.y-c.y))/k
+	if s>margin&&s<1.0-margin {
+		let t = (w.x*(a.y-c.y)-w.y*(a.x-c.x))/k
+		return t>margin&&t<1.0-margin
+	}
+	return false
+}
+
+// Whether the line crosses an edge of the grid.
+fn crosses(g: Grid, a, b: shape.Flat) -> bool {
+	if !_prepare(g) {
+		for e in g.edges {
+			if _cross(a, b, _from(g, e), _to(g, e), 0.0) { return true }
+		}
+		return false
+	}
+	_walk(g, a, b)
+	for i in 0..g._steps {
+		var at = g._heads[g._way[i]]
+		while at>=0 {
+			let e = g._items[at].edge
+			if _cross(a, b, _from(g, e), _to(g, e), 0.0) { return true }
+			at = g._items[at].next
+		}
+	}
+	return false
+}
+
+// Whether two edges of the grid cross. Edges with a common point do not.
+fn tangled(g: Grid) -> bool {
+	if _prepare(g) { return blocked(g, g.edges, []) }
+	for i in 0..len(g.edges) {
+		for j in i+1..len(g.edges) {
+			if _meet(g, g.edges[i], g.edges[j]) { return true }
+		}
+	}
+	return false
+}
+
+// Whether one of `lines` crosses an edge of the grid, other than those in `but`.
+fn blocked(g: Grid, lines: [int], but: [int]) -> bool {
+	let ready = _prepare(g)
+	for a in lines {
+		if !ready {
+			for b in g.edges {
+				if a!=b&&!contains(but, b)&&_meet(g, a, b) { return true }
+			}
+			continue
+		}
+		_walk(g, _from(g, a), _to(g, a))
+		for i in 0..g._steps {
+			var at = g._heads[g._way[i]]
+			while at>=0 {
+				let b = g._items[at].edge
+				if a!=b&&!contains(but, b)&&_meet(g, a, b) { return true }
+				at = g._items[at].next
+			}
+		}
+	}
+	return false
+}
+
+fn _meet(g: Grid, e: int, f: int) -> bool {
+	let i = g.corners[e]
+	let j = g.corners[surface.after(e)]
+	let k = g.corners[f]
+	let l = g.corners[surface.after(f)]
+	if i==k||i==l||j==k||j==l { return false }
+	let a = g.flat[i]
+	let b = g.flat[j]
+	let c = g.flat[k]
+	let d = g.flat[l]
+	if min(a.x, b.x)>max(c.x, d.x)||max(a.x, b.x)<min(c.x, d.x)||min(a.y, b.y)>max(c.y, d.y)||max(a.y, b.y)<min(c.y, d.y) { return false }
+	return _cross(a, b, c, d, NARROW)
+}
+
+// Sorts the edges into cells. False if there are too few for that to help, or they have no width.
+fn _prepare(g: Grid) -> bool {
+	if len(g.edges)<=20 { return false }
+	if g._ready { return true }
+	var low = shape.Flat { x: shape.FAR, y: shape.FAR }
+	var high = shape.Flat { x: -shape.FAR, y: -shape.FAR }
+	for e in g.edges {
+		for p in [_from(g, e), _to(g, e)] {
+			low = shape.Flat { x: min(low.x, p.x), y: min(low.y, p.y) }
+			high = shape.Flat { x: max(high.x, p.x), y: max(high.y, p.y) }
+		}
+	}
+	let size = high-low
+	g._low = low
+	g._cell = max(size.x, size.y)/f32(min(max(len(g.edges), 32), 512))
+	if g._cell<=0.0 { return false }
+	g._width = _up(size.x/g._cell)
+	g._height = _up(size.y/g._cell)
+	if g._width<=1||g._height<=1 { return false }
+	let cells = g._width*g._height
+	if len(g._heads)<cells { g._heads = array(cells, -1) } else {
+		for i in 0..cells { g._heads[i] = -1 }
+	}
+	while len(g._items)>0 { pop(g._items) }
+	for e in g.edges {
+		_walk(g, _from(g, e), _to(g, e))
+		for i in 0..g._steps {
+			push(g._items, _Item { edge: e, next: g._heads[g._way[i]] })
+			g._heads[g._way[i]] = len(g._items)-1
+		}
+	}
+	g._ready = true
+	return true
+}
+
+fn _up(x: f32) -> int {
+	return -int(floor(-x))
+}
+
+fn _step(g: Grid, cell: int) {
+	if g._steps<len(g._way) { g._way[g._steps] = cell } else { push(g._way, cell) }
+	g._steps++
+}
+
+fn _index(x, low, cell: f32, count: int) -> int {
+	return min(int(max(0.0, (x-low)/cell)), count-1)
+}
+
+// Finds the cells along a line: "A Fast Voxel Traversal Algorithm for Ray Tracing" by Amanatides and Woo.
+fn _walk(g: Grid, a, b: shape.Flat) {
+	let way = b-a
+	let size = shape.flat_length(way)
+	let k: f32 = size>0.0 ? 1.0/size : 0.0
+	let right = way.x>=0.0
+	let up = way.y>=0.0
+	var x = _index(a.x, g._low.x, g._cell, g._width)
+	var y = _index(a.y, g._low.y, g._cell, g._height)
+	let end_x = _index(b.x, g._low.x, g._cell, g._width)
+	let end_y = _index(b.y, g._low.y, g._cell, g._height)
+	let dx = way.x*k
+	let dy = way.y*k
+	var next_x = shape.FAR
+	var next_y = shape.FAR
+	var each_x = shape.FAR
+	var each_y = shape.FAR
+	if abs(dx)>0.0001 {
+		let left = a.x-g._low.x
+		next_x = (right ? f32(x+1)*g._cell-left : -(left-f32(x)*g._cell))/dx
+		each_x = (right ? g._cell : -g._cell)/dx
+	}
+	if abs(dy)>0.0001 {
+		let left = a.y-g._low.y
+		next_y = (up ? f32(y+1)*g._cell-left : -(left-f32(y)*g._cell))/dy
+		each_y = (up ? g._cell : -g._cell)/dy
+	}
+	g._steps = 0
+	_step(g, x+y*g._width)
+	while x!=end_x||y!=end_y {
+		if next_x<next_y {
+			next_x += each_x
+			x += right ? 1 : -1
+			if right ? x>end_x : x<end_x { break }
+		} else {
+			next_y += each_y
+			y += up ? 1 : -1
+			if up ? y>end_y : y<end_y { break }
+		}
+		_step(g, x+y*g._width)
+	}
+}
+
+// A closed line of n corners around a strip.
+fn _ring(n: int) -> Grid {
+	let flat: [shape.Flat] = []
+	let corners: [int] = []
+	let edges: [int] = []
+	let half = n/2
+	for i in 0..n {
+		push(flat, shape.Flat { x: f32(i<half ? i : n-1-i), y: f32(i<half ? 0 : 3) })
+		// Edge 3*i runs from corner i to the next.
+		push(corners, i)
+		push(corners, (i+1)%n)
+		push(corners, i)
+		push(edges, 3*i)
+	}
+	let g = grid(flat, corners)
+	g.edges = edges
+	return g
+}
+
+test "lines that cross, with few edges and with many" {
+	for n in [8, 60] {
+		let g = _ring(n)
+		assert !tangled(g)
+		assert crosses(g, shape.Flat { x: 1.5, y: -1.0 }, shape.Flat { x: 1.6, y: 1.0 })
+		assert !crosses(g, shape.Flat { x: 1.5, y: 1.0 }, shape.Flat { x: 1.6, y: 2.0 })
+		g.flat[1] = shape.Flat { x: 1.0, y: 5.0 }
+		reset(g)
+		for i in 0..n { push(g.edges, 3*i) }
+		assert tangled(g)
+	}
+}

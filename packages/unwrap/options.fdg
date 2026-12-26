@@ -1,0 +1,34 @@
+// How to cut a mesh and lay it out.
+
+struct Options {
+	// What makes a chart stop growing. A cost is the sum of these measures times their weights.
+	max_area: f32 // of a chart, in the units of the points; 0: no limit
+	max_border: f32 // the length around a chart; 0: no limit
+	bend: f32 // weight of the angle between a triangle and its chart
+	roundness: f32 // weight of a long border around a small area
+	straightness: f32 // weight of gaps in the border, which are closed
+	seams: f32 // weight of edges where the normals differ; from 1000 on they are never crossed
+	max_cost: f32 // a lower limit makes more and flatter charts
+	rounds: int // how often the charts are grown anew from better places
+	keep_side: bool // turns charts so that no triangle is seen from behind
+
+	// How charts are laid out.
+	scale: f32 // pixels for one unit of the points; 0: as many as fit in `size`
+	size: int // the side of a sheet in pixels; 0: one sheet as large as needed
+	max_chart: int // larger charts are made smaller, in pixels; 0: no limit
+	gap: int // free pixels around each chart
+	bilinear: bool // keeps the pixels free that a bilinear filter reads next to a chart
+	blocks: bool // charts begin at multiples of 4, for compressed textures
+	thorough: bool // tries all places instead of 4096 by chance: slower and a little tighter
+	turn_to_axes: bool // lays each chart along its longest side
+	turn: bool // may turn a chart by a quarter
+}
+
+fn plain() -> Options {
+	return Options { max_area: 0.0, max_border: 0.0, bend: 2.0, roundness: 0.01, straightness: 6.0, seams: 4.0, max_cost: 2.0, rounds: 1, keep_side: false, scale: 0.0, size: 0, max_chart: 0, gap: 0, bilinear: true, blocks: false, thorough: false, turn_to_axes: true, turn: true }
+}
+
+test "without a scale or a size there is one sheet" {
+	let o = plain()
+	assert o.scale==0.0&&o.size==0&&o.gap==0&&o.rounds==1
+}

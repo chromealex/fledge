@@ -1,0 +1,528 @@
+// Lays charts flat: by projection where that stretches little, else with the least change of angles ("Least Squares
+// Conformal Maps" by Levy and others). A chart that still folds is cut into pieces, laid out triangle by triangle.
+use shape
+use surface
+use crossing
+use charts
+use math
+
+// A chart as a mesh of its own. Points at the same place are one in `mesh`; outside there may be several.
+struct Patch {
+	mesh: surface.Surface // `flat` holds the result
+	triangles: [int] // in the source
+	from: [int] // the points of the source
+	joined: [int] // the point of the mesh for each of those
+	corners: [int] // of each triangle, in `from`
+	cut: bool // a piece of a chart
+}
+
+value struct _Term {
+	at: int
+	value: f64
+}
+
+// Triangles that can be laid at a patch and share the one point that is new.
+struct _Tip {
+	point: int
+	cost: f32 // the highest of them
+	triangles: [_Flap]
+}
+
+value struct _Flap {
+	triangle: int
+	edge: int // of the patch, where it is laid
+	at: shape.Flat // where the new point would be
+	side: f32 // on which side of the edge the patch lies
+}
+
+const _SMALL: f32 = 1.1920929e-7
+
+// The chart, or its pieces if it cannot be laid flat in one.
+fn flatten(source: surface.Surface, c: charts.Chart, keep_side: bool) -> [Patch] {
+	let p = _patch(source, c.triangles)
+	let s = p.mesh
+	s.flat = map(s.points, a => shape.Flat { x: shape.dot(c.basis.right, a), y: shape.dot(c.basis.up, a) })
+	if !c.planar&&!(_is_valid(s)&&_stretches_little(s)) {
+		_solve(s)
+		if !_is_valid(s) { return _pieces(source, p) }
+	}
+	if keep_side&&surface.flat_area(s, 0)<0.0 { s.flat = map(s.flat, a => shape.Flat { x: -a.x, y: a.y }) }
+	return [p]
+}
+
+fn _patch(source: surface.Surface, triangles: [int]) -> Patch {
+	let joined: {int: int} = {}
+	let own: {int: int} = {}
+	let points: [shape.Vec] = []
+	let corners: [int] = []
+	let p = Patch { mesh: source, triangles: triangles, from: [], joined: [], corners: [], cut: false }
+	for t in triangles {
+		for e in t*3..t*3+3 {
+			let v = source.corners[e]
+			let first = source.first[v]
+			if !has(joined, first) {
+				joined[first] = len(points)
+				push(points, source.points[v])
+			}
+			if !has(own, v) {
+				own[v] = len(p.from)
+				push(p.from, v)
+				push(p.joined, joined[first])
+			}
+			push(corners, joined[first])
+			push(p.corners, own[v])
+		}
+	}
+	p.mesh = surface.make(points, [], corners, [], false)
+	surface.join_edges(p.mesh)
+	return p
+}
+
+fn _turn(a, b, c: shape.Flat) -> f32 {
+	return ((b.y-a.y)*(c.x-a.x)-(c.y-a.y)*(b.x-a.x))*0.5
+}
+
+// Whether all triangles have an area and lie the same way round, and the border does not cross itself.
+fn _is_valid(s: surface.Surface) -> bool {
+	var turned = 0
+	let n = len(s.corners)/3
+	for t in 0..n {
+		let k = _turn(s.flat[s.corners[t*3]], s.flat[s.corners[t*3+1]], s.flat[s.corners[t*3+2]])
+		if !(abs(k)>_SMALL) { return false }
+		if k<0.0 { turned++ }
+	}
+	if turned!=0&&turned!=n { return false }
+	let g = crossing.grid(s.flat, s.corners)
+	g.edges = copy(s.border)
+	return !crossing.tangled(g)
+}
+
+// The measures of "Texture Mapping Progressive Meshes" by Sander and others.
+fn _stretches_little(s: surface.Surface) -> bool {
+	var sum: f32 = 0.0
+	var most: f32 = 0.0
+	var all: f32 = 0.0
+	var flat: f32 = 0.0
+	for t in 0..len(s.corners)/3 {
+		let p = surface.start(s, t*3)
+		let q = surface.start(s, t*3+1)
+		let r = surface.start(s, t*3+2)
+		let a = s.flat[s.corners[t*3]]
+		let b = s.flat[s.corners[t*3+1]]
+		let c = s.flat[s.corners[t*3+2]]
+		let size = abs(_turn(a, b, c))
+		let real = shape.length(shape.cross(q-p, r-p))*0.5
+		let k = 1.0/(2.0*size)
+		let u = (p*(b.x-c.x)+q*(c.x-a.x)+r*(a.x-b.x))*k
+		let v = (p*(c.y-b.y)+q*(a.y-c.y)+r*(b.y-a.y))*k
+		let uu = shape.dot(u, u)
+		let uv = shape.dot(u, v)
+		let vv = shape.dot(v, v)
+		let mean = sqrt((uu+vv)*0.5)
+		sum += mean*mean*real
+		most = max(most, sqrt(0.5*max(0.0, uu+vv+sqrt((uu-vv)*(uu-vv)+4.0*(uv*uv)))))
+		all += real
+		flat += size
+	}
+	if all<=0.0 { return false }
+	let k = sqrt(flat/all)
+	return sqrt(sum/all)*k<=1.1&&most*k<=1.25
+}
+
+// Two points of the border far from each other, or none if there is no border.
+fn _far_apart(s: surface.Surface) -> [int] {
+	let border = array(len(s.points), false)
+	for e in s.border {
+		border[s.corners[e]] = true
+		border[s.corners[surface.after(e)]] = true
+	}
+	let points = filter(range(1, len(border)), v => border[v])
+	if len(points)==0 { return [] }
+	var pair: [int] = []
+	var most: f32 = 0.0
+	for way in [shape.vec(0.0, 0.0, 1.0), shape.vec(0.0, 1.0, 0.0), shape.vec(1.0, 0.0, 0.0)] {
+		var low = points[0]
+		var high = points[0]
+		for v in points {
+			let x = shape.dot(s.points[v], way)
+			if x<shape.dot(s.points[low], way) { low = v } else if x>shape.dot(s.points[high], way) { high = v }
+		}
+		let l = shape.length(s.points[low]-s.points[high])
+		if len(pair)==0||l>most {
+			most = l
+			pair = [low, high]
+		}
+	}
+	return pair
+}
+
+fn _angle(a, b, c: shape.Vec) -> f32 {
+	let p = a-b
+	let q = c-b
+	return math.acos(min(max(shape.dot(p, q)/(shape.length(p)*shape.length(q)), -1.0), 1.0))
+}
+
+// Moves the points so that the angles change least. Two points stay in place.
+fn _solve(s: surface.Surface) {
+	let pair = _far_apart(s)
+	if len(pair)==0 { return }
+	let n = len(s.points)
+	let place = array(2*n, -1) // of a coordinate among the unknown ones
+	var size = 0
+	for i in 0..2*n {
+		if i/2!=pair[0]&&i/2!=pair[1] {
+			place[i] = size
+			size++
+		}
+	}
+	let start = map(range(0, 2*n), i => f64(i%2==0 ? s.flat[i/2].x : s.flat[i/2].y))
+	let rows: [[_Term]] = []
+	for _ in 0..size { push(rows, []) }
+	let right = array(size, 0.0)
+	for t in 0..len(s.corners)/3 {
+		for row in _relations(s, t) { _add_row(rows, right, place, start, row) }
+	}
+	for row in rows { sort_by(row, c => c.at) }
+	let x: [f64] = []
+	for i in 0..2*n {
+		if place[i]>=0 { push(x, start[i]) }
+	}
+	_descend(rows, right, x, 5*n)
+	for i in 0..n {
+		if place[2*i]>=0 { s.flat[i] = shape.Flat { x: f32(x[place[2*i]]), y: f32(x[place[2*i+1]]) } }
+	}
+}
+
+fn _term(at: int, value: f32) -> _Term {
+	return _Term { at: at, value: f64(value) }
+}
+
+// Two equations that hold where the triangle keeps its angles. Coordinate 2*p is x of point p, 2*p+1 is y.
+fn _relations(s: surface.Surface, t: int) -> [[_Term]] {
+	let ids = s.corners[t*3..t*3+3]
+	let p = map(ids, v => s.points[v])
+	let first = _angle(p[2], p[0], p[1])
+	let second = _angle(p[0], p[1], p[2])
+	let angles = [first, second, f32(3.1415927)-second-first]
+	if any(angles, a => a==0.0) { return _relations_by_place(ids, p) }
+	let sines = map(angles, a => math.sin(a))
+	// The corner with the largest sine comes last.
+	let turn = sines[1]>sines[0]&&sines[1]>sines[2] ? 2 : sines[0]>sines[1]&&sines[0]>sines[2] ? 1 : 0
+	let a = ids[turn]*2
+	let b = ids[(turn+1)%3]*2
+	let c = ids[(turn+2)%3]*2
+	let last = sines[(turn+2)%3]
+	let ratio: f32 = last==0.0 ? 1.0 : sines[(turn+1)%3]/last
+	let cosine = math.cos(angles[turn])*ratio
+	let sine = sines[turn]*ratio
+	return [[_term(a, cosine-1.0), _term(a+1, -sine), _term(b, -cosine), _term(b+1, sine), _term(c, 1.0)], [_term(a, sine), _term(a+1, cosine-1.0), _term(b, -sine), _term(b+1, -cosine), _term(c+1, 1.0)]]
+}
+
+// The same from the triangle laid flat, for one so thin that an angle is 0.
+fn _relations_by_place(ids: [int], p: [shape.Vec]) -> [[_Term]] {
+	let right = shape.unit(p[1]-p[0])
+	let up = shape.cross(shape.unit(shape.cross(right, p[2]-p[0])), right)
+	let far = f64(shape.length(p[1]-p[0]))
+	let x = f64(shape.dot(p[2]-p[0], right))
+	let y = f64(shape.dot(p[2]-p[0], up))
+	let a = ids[0]*2
+	let b = ids[1]*2
+	let c = ids[2]*2
+	return [[_Term { at: a, value: x-far }, _Term { at: a+1, value: -y }, _Term { at: b, value: -x }, _Term { at: b+1, value: y }, _Term { at: c, value: far }], [_Term { at: a, value: y }, _Term { at: a+1, value: x-far }, _Term { at: b, value: -y }, _Term { at: b+1, value: -x }, _Term { at: c+1, value: far }]]
+}
+
+// Adds an equation to the system of least squares.
+fn _add_row(rows: [[_Term]], right: [f64], place: [int], start: [f64], row: [_Term]) {
+	var known = 0.0
+	for c in row {
+		if place[c.at]<0 { known += c.value*start[c.at] }
+	}
+	for a in row {
+		if place[a.at]<0 { continue }
+		for b in row {
+			if place[b.at]>=0 { _add_to(rows[place[a.at]], place[b.at], a.value*b.value) }
+		}
+	}
+	for a in row {
+		if place[a.at]>=0 { right[place[a.at]] -= a.value*known }
+	}
+}
+
+fn _add_to(row: [_Term], at: int, value: f64) {
+	for i in 0..len(row) {
+		if row[i].at==at {
+			row[i].value += value
+			return
+		}
+	}
+	push(row, _Term { at: at, value: value })
+}
+
+// Conjugate gradients, each row divided by its diagonal.
+fn _descend(rows: [[_Term]], right: [f64], x: [f64], most: int) {
+	let n = len(rows)
+	let starts = [0]
+	let places: [int] = []
+	let values: [f64] = []
+	let scale = array(n, 1.0)
+	for i in 0..n {
+		for c in rows[i] {
+			push(places, c.at)
+			push(values, c.value)
+			if c.at==i&&c.value!=0.0 { scale[i] = 1.0/c.value }
+		}
+		push(starts, len(places))
+	}
+	let rest = array(n, 0.0)
+	let way = array(n, 0.0)
+	let step = array(n, 0.0)
+	_times(starts, places, values, x, rest)
+	for i in 0..n {
+		rest[i] = -1.0*right[i]+rest[i]
+		way[i] = rest[i]*scale[i]
+	}
+	let enough = 0.000001*0.000001*_product(right, right)
+	var size = _product(rest, way)
+	var error = _product(rest, rest)
+	var round = 0
+	while error>enough&&round<most {
+		_times(starts, places, values, way, step)
+		let k = size/_product(way, step)
+		for i in 0..n {
+			x[i] = -k*way[i]+x[i]
+			rest[i] = -k*step[i]+rest[i]
+			step[i] = rest[i]*scale[i]
+		}
+		var turn = 1.0/size
+		size = _product(rest, step)
+		turn *= size
+		for i in 0..n { way[i] = step[i]+way[i]*turn }
+		round++
+		error = _product(rest, rest)
+	}
+}
+
+fn _times(starts: [int], places: [int], values: [f64], x: [f64], out: [f64]) {
+	for i in 0..len(out) {
+		var sum = 0.0
+		for j in starts[i]..starts[i+1] { sum += values[j]*x[places[j]] }
+		out[i] = sum
+	}
+}
+
+fn _product(a: [f64], b: [f64]) -> f64 {
+	var sum = 0.0
+	for i in 0..len(a) { sum += a[i]*b[i] }
+	return sum
+}
+
+struct _Work {
+	s: surface.Surface
+	flat: [shape.Flat]
+	used: [bool] // triangles in this or an earlier piece
+	inside: [bool] // triangles in this piece
+	bad: [bool] // triangles that cannot be laid at this piece
+	offered: [bool]
+	placed: [bool] // points in this piece
+	piece: [int]
+	tips: [_Tip]
+	grid: crossing.Grid // of the border of the piece
+}
+
+fn _pieces(source: surface.Surface, whole: Patch) -> [Patch] {
+	let list: [Patch] = []
+	let s = whole.mesh
+	let n = len(s.corners)/3
+	let flat = array(len(s.points), shape.Flat { x: 0.0, y: 0.0 })
+	let w = _Work { s: s, flat: flat, used: array(n, false), inside: array(n, false), bad: array(n, false), offered: array(n, false), placed: array(len(s.points), false), piece: [], tips: [], grid: crossing.grid(flat, s.corners) }
+	for seed in 0..n {
+		if w.used[seed] { continue }
+		_reset(w)
+		_grow(w, seed)
+		let p = _patch(source, map(w.piece, t => whole.triangles[t]))
+		p.cut = true
+		p.mesh.flat = array(len(p.mesh.points), shape.Flat { x: 0.0, y: 0.0 })
+		for i in 0..len(w.piece) {
+			for k in 0..3 { p.mesh.flat[p.mesh.corners[i*3+k]] = flat[s.corners[w.piece[i]*3+k]] }
+		}
+		push(list, p)
+	}
+	return list
+}
+
+fn _reset(w: _Work) {
+	for t in 0..len(w.inside) {
+		w.inside[t] = false
+		w.bad[t] = false
+	}
+	for i in 0..len(w.placed) { w.placed[i] = false }
+	while len(w.piece)>0 { pop(w.piece) }
+	crossing.reset(w.grid)
+}
+
+fn _grow(w: _Work, seed: int) {
+	let s = w.s
+	let at = _project(s, seed)
+	for k in 0..3 {
+		w.placed[s.corners[seed*3+k]] = true
+		w.flat[s.corners[seed*3+k]] = at[k]
+	}
+	_take(w, seed)
+	for k in 0..3 { push(w.grid.edges, seed*3+k) }
+	while len(w.tips)>0 {
+		var best = 0
+		for i in 1..len(w.tips) {
+			if w.tips[i].cost<w.tips[best].cost { best = i }
+		}
+		let tip = remove(w.tips, best)
+		var middle = shape.Flat { x: 0.0, y: 0.0 }
+		for f in tip.triangles { middle = middle+f.at }
+		w.flat[tip.point] = middle*(1.0/f32(len(tip.triangles)))
+		if _fits(w, tip) {
+			w.placed[tip.point] = true
+			for f in tip.triangles { _take(w, f.triangle) }
+			crossing.reset(w.grid)
+			for t in w.piece {
+				for e in t*3..t*3+3 {
+					if !_is_inner(w, e) { push(w.grid.edges, e) }
+				}
+			}
+		} else {
+			for f in tip.triangles { w.bad[f.triangle] = true }
+		}
+		for f in tip.triangles { w.offered[f.triangle] = false }
+	}
+}
+
+fn _is_inner(w: _Work, e: int) -> bool {
+	let f = w.s.opposite[e]
+	return f>=0&&w.inside[f/3]
+}
+
+// Whether the triangles at the new point lie the right way round and cross no border.
+fn _fits(w: _Work, tip: _Tip) -> bool {
+	let c = w.s.corners
+	for f in tip.triangles {
+		let side = _side(w.flat[c[f.edge]], w.flat[c[surface.after(f.edge)]], w.flat[tip.point])
+		if side<0.0&&f.side<0.0||side>0.0&&f.side>0.0 { return false }
+		let t = f.triangle*3
+		if shape.area(w.flat[c[t]], w.flat[c[t+1]], w.flat[c[t+2]])<=0.0 { return false }
+	}
+	let border: [int] = []
+	let inner: [int] = []
+	for f in tip.triangles {
+		for e in f.triangle*3..f.triangle*3+3 {
+			if _is_inner(w, e) { push(inner, w.s.opposite[e]) } else { push(border, e) }
+		}
+	}
+	return !crossing.blocked(w.grid, border, inner)
+}
+
+// Adds a triangle to the piece and offers those next to it.
+fn _take(w: _Work, t: int) {
+	let s = w.s
+	push(w.piece, t)
+	w.inside[t] = true
+	w.used[t] = true
+	for e in t*3..t*3+3 {
+		let f = s.opposite[e]
+		if f<0||w.used[f/3]||w.offered[f/3] { continue }
+		let tip = surface.after(surface.after(f))
+		// The side is taken at the corner with the same number as the tip, also if that is at the edge: then it is 0.
+		let side = _side(w.flat[s.corners[e]], w.flat[s.corners[surface.after(e)]], w.flat[s.corners[t*3+tip%3]])
+		if !w.placed[s.corners[tip]]&&!w.bad[f/3] { _offer(w, e, f, side) }
+	}
+}
+
+fn _side(a, b, p: shape.Flat) -> f32 {
+	return (a.x-p.x)*(b.y-p.y)-(a.y-p.y)*(b.x-p.x)
+}
+
+fn _project(s: surface.Surface, t: int) -> [shape.Flat] {
+	let out = surface.normal(s, t)*-1.0
+	let right = shape.unit(surface.start(s, t*3+1)-surface.start(s, t*3))
+	let up = shape.cross(out, right)
+	return map(range(t*3, t*3+3), e => shape.Flat { x: shape.dot(right, surface.start(s, e)), y: shape.dot(up, surface.start(s, e)) })
+}
+
+// Lays the triangle of edge f at edge e of the piece.
+fn _offer(w: _Work, e: int, f: int, side: f32) {
+	let s = w.s
+	let t = f/3
+	let begin = w.flat[s.corners[e]]
+	let end = w.flat[s.corners[surface.after(e)]]
+	let i = surface.after(f)%3
+	let j = f%3
+	let tip = surface.after(surface.after(f))
+	let at = _project(s, t)
+	let want = end-begin
+	let have = at[j]-at[i]
+	let long1 = shape.flat_length(want)
+	let long2 = shape.flat_length(have)
+	if long1<=0.0||long2<=0.0 { return }
+	let scale = long1/long2
+	for k in 0..3 { at[k] = at[k]*scale }
+	let move = begin-at[i]
+	for k in 0..3 { at[k] = at[k]+move }
+	let angle = math.atan2(want.y, want.x)-math.atan2(have.y, have.x)
+	let c = math.cos(angle)
+	let d = math.sin(angle)
+	for k in 0..3 {
+		if k==i { continue }
+		let p = at[k]-at[i]
+		at[k] = shape.Flat { x: p.x*c-p.y*d+at[i].x, y: p.y*c+p.x*d+at[i].y }
+	}
+	let spot = at[tip%3]
+	let other = _side(begin, end, spot)
+	let cost = abs(_shrink(s, t, e, tip, at)-1.0)
+	if spot.x!=spot.x||spot.y!=spot.y||side<0.0&&other<0.0||side>0.0&&other>0.0||cost>0.5 {
+		w.bad[t] = true
+		return
+	}
+	w.offered[t] = true
+	let flap = _Flap { triangle: t, edge: e, at: spot, side: side }
+	for old in w.tips {
+		if old.point==s.corners[tip] {
+			push(old.triangles, flap)
+			old.cost = max(old.cost, cost)
+			return
+		}
+	}
+	push(w.tips, _Tip { point: s.corners[tip], cost: cost, triangles: [flap] })
+}
+
+// The smaller of the areas in space and on the sheet divided by the larger; FAR without an area.
+fn _shrink(s: surface.Surface, t: int, e: int, tip: int, at: [shape.Flat]) -> f32 {
+	let flat = abs(_turn(at[0], at[1], at[2]))
+	if flat<=_SMALL { return shape.FAR }
+	let a = surface.start(s, e)
+	let real = shape.length(shape.cross(surface.start(s, surface.after(e))-a, surface.start(s, tip)-a))*0.5
+	return flat<=real ? flat/real : real/flat
+}
+
+// No flat sheet keeps all angles of a ball: here they change by up to 0.29, a projection changes them by 0.73.
+test "half a ball keeps its angles about" {
+	let points = [shape.vec(0.0, 0.0, 1.0)]
+	let corners: [int] = []
+	for ring in 0..4 {
+		for i in 0..12 {
+			let a = f32(i)*0.5235988
+			let b = f32(ring+1)*0.3926991
+			push(points, shape.vec(math.sin(b)*math.cos(a), math.sin(b)*math.sin(a), math.cos(b)))
+			let j = (i+1)%12
+			let at = ring*12+1
+			for k in (ring==0 ? [0, 1+i, 1+j] : [at-12+i, at+i, at+j, at-12+i, at+j, at-12+j]) { push(corners, k) }
+		}
+	}
+	let s = surface.make(points, [], corners, [], true)
+	surface.join_edges(s)
+	let c = charts.Chart { planar: false, basis: shape.basis(shape.vec(0.0, 0.0, 1.0)), triangles: range(0, len(corners)/3) }
+	let list = flatten(s, c, false)
+	assert len(list)==1&&!list[0].cut
+	let m = list[0].mesh
+	for t in 0..len(m.corners)/3 {
+		let ids = m.corners[t*3..t*3+3]
+		let p = map(ids, i => shape.vec(m.flat[i].x, m.flat[i].y, 0.0))
+		for k in 0..3 { assert abs(_angle(p[k], p[(k+1)%3], p[(k+2)%3])-_angle(m.points[ids[k]], m.points[ids[(k+1)%3]], m.points[ids[(k+2)%3]]))<0.4 }
+	}
+}

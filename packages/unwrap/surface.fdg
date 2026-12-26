@@ -1,0 +1,157 @@
+// A mesh of triangles that knows which edges meet. Edge e runs from corner e to the next corner of the same triangle.
+use shape
+use encoding
+
+struct Surface {
+	points: [shape.Vec]
+	normals: [shape.Vec] // of each point, or empty
+	corners: [int] // the point of each corner, three a triangle
+	skipped: [bool] // triangles that count for nothing; empty: none
+	first: [int] // the first point at the same place; empty if places were not compared
+	ring: [int] // the next point at the same place, in a circle
+	opposite: [int] // the edge that runs the other way, -1: the mesh ends there
+	border: [int] // edges without an opposite
+	flat: [shape.Flat] // where the points are on the sheet
+	_last: [int] // the last edge that starts at a point
+	_before: [int] // the edge before it from the same point
+}
+
+fn make(points: [shape.Vec], normals: [shape.Vec], corners: [int], skipped: [bool], places: bool) -> Surface {
+	let s = Surface { points: points, normals: normals, corners: corners, skipped: skipped, first: [], ring: [], opposite: [], border: [], flat: [], _last: array(len(points), -1), _before: array(len(corners), -1) }
+	for e in 0..len(corners) {
+		if len(skipped)>0&&skipped[e/3] { continue }
+		s._before[e] = s._last[corners[e]]
+		s._last[corners[e]] = e
+	}
+	if places { _places(s) }
+	return s
+}
+
+fn after(e: int) -> int {
+	return e%3==2 ? e-2 : e+1
+}
+
+fn start(s: Surface, e: int) -> shape.Vec {
+	return s.points[s.corners[e]]
+}
+
+fn _bits(x: f32) -> long {
+	return long(encoding.f32_bits(f64(x+0.0))) // makes -0.0 to 0.0
+}
+
+fn _places(s: Surface) {
+	let n = len(s.points)
+	var room = 1
+	while room<n+n/4 { room *= 2 }
+	let table = array(room, -1)
+	s.first = range(0, n)
+	s.ring = range(0, n)
+	let last = range(0, n)
+	for i in 0..n {
+		let p = s.points[i]
+		let x = _bits(p.x)
+		let y = _bits(p.y)
+		let z = _bits(p.z)
+		var at = int(((x^x>>17)*73856093^(y^y>>17)*19349663^(z^z>>17)*83492791)&long(room-1))
+		while table[at]>=0 {
+			let q = s.points[table[at]]
+			if q.x==p.x&&q.y==p.y&&q.z==p.z { break }
+			at = at+1&room-1
+		}
+		if table[at]<0 {
+			table[at] = i
+			continue
+		}
+		let f = table[at]
+		s.first[i] = f
+		s.ring[last[f]] = i
+		s.ring[i] = f
+		last[f] = i
+	}
+}
+
+// Finds the opposite of each edge.
+fn join_edges(s: Surface) {
+	let n = len(s.corners)
+	s.opposite = array(n, -1)
+	for e in 0..n {
+		if len(s.skipped)>0&&s.skipped[e/3] { continue }
+		let o = edge(s, s.corners[after(e)], s.corners[e])
+		s.opposite[e] = o
+		if o<0 { push(s.border, e) }
+	}
+}
+
+// The edge from one point to another, or else between points at the same places; -1 if there is none.
+fn edge(s: Surface, from: int, to: int) -> int {
+	let e = _edge(s, from, to)
+	if e>=0||len(s.ring)==0 { return e }
+	var a = from
+	while true {
+		var b = to
+		while true {
+			let e = _edge(s, a, b)
+			if e>=0 { return e }
+			b = s.ring[b]
+			if b==to { break }
+		}
+		a = s.ring[a]
+		if a==from { break }
+	}
+	return -1
+}
+
+fn _edge(s: Surface, from: int, to: int) -> int {
+	var e = s._last[from]
+	while e>=0&&s.corners[after(e)]!=to { e = s._before[e] }
+	return e
+}
+
+// Whether two triangles meet at an edge but not with the same points.
+fn is_seam(s: Surface, e: int) -> bool {
+	let o = s.opposite[e]
+	return o>=0&&(s.corners[e]!=s.corners[after(o)]||s.corners[after(e)]!=s.corners[o])
+}
+
+fn area(s: Surface, t: int) -> f32 {
+	let a = start(s, t*3)
+	return shape.length(shape.cross(start(s, t*3+1)-a, start(s, t*3+2)-a))*0.5
+}
+
+fn flat_area(s: Surface, t: int) -> f32 {
+	return shape.area(s.flat[s.corners[t*3]], s.flat[s.corners[t*3+1]], s.flat[s.corners[t*3+2]])
+}
+
+fn normal(s: Surface, t: int) -> shape.Vec {
+	let a = start(s, t*3)
+	let n = shape.cross(start(s, t*3+2)-a, start(s, t*3+1)-a)
+	return shape.length(n)>0.0 ? shape.unit(n) : shape.vec(0.0, 0.0, 1.0)
+}
+
+// A point inside the triangle: the middles of the edges, the longer ones count more.
+fn center(s: Surface, t: int) -> shape.Vec {
+	let a = start(s, t*3)
+	let b = start(s, t*3+1)
+	let c = start(s, t*3+2)
+	let ab = shape.length(b-a)
+	let bc = shape.length(c-b)
+	let ca = shape.length(a-c)
+	let k = 1.0/(ab+bc+ca)
+	return (a+b)*ab*k+(b+c)*bc*k+(c+a)*ca*k
+}
+
+fn _same(a: [int], b: [int]) -> bool {
+	return len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+}
+
+test "edges meet at places, not only at points" {
+	let p = [shape.vec(0.0, 0.0, 0.0), shape.vec(1.0, 0.0, 0.0), shape.vec(0.0, 1.0, 0.0), shape.vec(1.0, 0.0, 0.0), shape.vec(1.0, 1.0, 0.0), shape.vec(-0.0, 1.0, 0.0)]
+	let s = make(p, [], [0, 1, 2, 3, 4, 5], [], true)
+	join_edges(s)
+	assert _same(s.first, [0, 1, 2, 1, 4, 2])
+	assert _same(s.opposite, [-1, 5, -1, -1, -1, 1])&&_same(s.border, [0, 2, 3, 4])
+	assert is_seam(s, 1)&&!is_seam(s, 0)&&area(s, 0)==0.5
+	let t = make(p, [], [0, 1, 2, 3, 4, 5], [], false)
+	join_edges(t)
+	assert len(t.border)==6
+}

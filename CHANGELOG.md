@@ -111,7 +111,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
 grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
-Also bignum (numbers without a limit), glyphs (fonts), zstd, and decimate (levels of detail of a mesh).
+Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), and unwrap (lays meshes flat for light maps).
 `fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 
 ### Tools

@@ -1,0 +1,247 @@
+// Lays the surface of meshes flat on sheets without overlap: coordinates for light maps, baking and painting.
+use shape
+use surface
+use charts
+use flatten
+use pack
+use options
+
+value struct Vec {
+	x, y, z: f32
+}
+
+struct Mesh {
+	points: [Vec]
+	normals: [Vec] // of each point, or empty; charts keep to the edges where they differ
+	corners: [int] // three points a triangle
+}
+
+// A point of the result: where the surface was cut, one point of the mesh becomes several.
+value struct Point {
+	from: int // the point of the mesh
+	chart: int // -1: only of triangles without an area
+	sheet: int // -1: as well
+	x, y: f32 // in pixels
+}
+
+struct Part {
+	points: [Point]
+	corners: [int] // the same triangles in the same order
+}
+
+struct Result {
+	width, height: int // of each sheet, in pixels
+	scale: f32 // pixels for one unit of the meshes
+	charts: int
+	used: [f32] // how full each sheet is, from 0 to 1
+	parts: [Part] // one for each mesh
+}
+
+const LIMIT: f32 = 1000000.0
+
+fn plain() -> options.Options {
+	return options.plain()
+}
+
+// Triangles without an area, or with a coordinate that is NaN or beyond LIMIT, get no place.
+fn unfold(meshes: [Mesh], o: options.Options) -> Result! {
+	if o.gap<0||o.gap>1024||o.size<0||o.size>pack.MOST||o.max_chart<0||o.rounds<0||!(o.scale>=0.0) { fail("an option is out of range") }
+	let patches: [flatten.Patch] = []
+	let counts: [int] = []
+	let sources: [surface.Surface] = []
+	for m in meshes {
+		if len(m.corners)%3!=0 { fail("the number of corners is not a multiple of 3") }
+		if any(m.corners, i => i<0||i>=len(m.points)) { fail("a corner is not a point of the mesh") }
+		if len(m.normals)!=0&&len(m.normals)!=len(m.points) { fail("the number of normals is not that of the points") }
+		let s = surface.make(map(m.points, p => shape.vec(p.x, p.y, p.z)), map(m.normals, p => shape.vec(p.x, p.y, p.z)), m.corners, _skipped(m), true)
+		surface.join_edges(s)
+		push(sources, s)
+		for p in _patches(s, o) { push(patches, p) }
+		push(counts, len(patches))
+	}
+	let p = pack.pack(patches, o)?
+	let r = Result { width: p.width, height: p.height, scale: p.scale, charts: len(patches), used: p.used, parts: [] }
+	for i in 0..len(meshes) { push(r.parts, _part(sources[i], patches, p.sheet, i==0 ? 0 : counts[i-1], counts[i])) }
+	return r
+}
+
+fn _skipped(m: Mesh) -> [bool] {
+	let skipped: [bool] = []
+	for t in 0..len(m.corners)/3 {
+		let ids = m.corners[t*3..t*3+3]
+		var bad = any(ids, i => !_is_good(m.points[i], LIMIT)||len(m.normals)>0&&!_is_good(m.normals[i], shape.FAR))
+		if !bad {
+			let p = map(ids, i => shape.vec(m.points[i].x, m.points[i].y, m.points[i].z))
+			bad = shape.length(shape.cross(p[1]-p[0], p[2]-p[0]))*0.5<=1.1920929e-7
+		}
+		push(skipped, bad)
+	}
+	return skipped
+}
+
+fn _is_good(p: Vec, limit: f32) -> bool {
+	return abs(p.x)<=limit&&abs(p.y)<=limit&&abs(p.z)<=limit
+}
+
+// Cuts each connected part of a mesh on its own.
+fn _patches(s: surface.Surface, o: options.Options) -> [flatten.Patch] {
+	let list: [flatten.Patch] = []
+	let seen = copy(s.skipped)
+	for t in 0..len(seen) {
+		if seen[t] { continue }
+		let group = _group(s, t, seen)
+		let pieces: [flatten.Patch] = []
+		for c in charts.cut(_copy(s, group), o) {
+			c.triangles = map(c.triangles, i => group[i])
+			let flat = flatten.flatten(s, c, o.keep_side)
+			for p in flat { push(len(flat)==1&&!flat[0].cut ? list : pieces, p) }
+		}
+		for p in pieces { push(list, p) }
+	}
+	return list
+}
+
+fn _group(s: surface.Surface, first: int, seen: [bool]) -> [int] {
+	let group = [first]
+	let stack = [first]
+	seen[first] = true
+	while len(stack)>0 {
+		let t = pop(stack)
+		for e in t*3..t*3+3 {
+			let f = s.opposite[e]
+			if f<0||seen[f/3] { continue }
+			seen[f/3] = true
+			push(group, f/3)
+			push(stack, f/3)
+		}
+	}
+	return group
+}
+
+fn _copy(s: surface.Surface, triangles: [int]) -> surface.Surface {
+	let place: {int: int} = {}
+	let points: [shape.Vec] = []
+	let normals: [shape.Vec] = []
+	let corners: [int] = []
+	for t in triangles {
+		for e in t*3..t*3+3 {
+			let v = s.corners[e]
+			if !has(place, v) {
+				place[v] = len(points)
+				push(points, s.points[v])
+				if len(s.normals)>0 { push(normals, s.normals[v]) }
+			}
+			push(corners, place[v])
+		}
+	}
+	let c = surface.make(points, normals, corners, [], true)
+	surface.join_edges(c)
+	return c
+}
+
+fn _part(s: surface.Surface, patches: [flatten.Patch], sheets: [int], from: int, to: int) -> Part {
+	let r = Part { points: [], corners: array(len(s.corners), 0) }
+	let place: {int: int} = {}
+	for e in 0..len(s.corners) {
+		if !s.skipped[e/3] { continue }
+		let v = s.corners[e]
+		if !has(place, v) {
+			place[v] = len(r.points)
+			push(r.points, Point { from: v, chart: -1, sheet: -1, x: 0.0, y: 0.0 })
+		}
+		r.corners[e] = place[v]
+	}
+	for i in from..to {
+		let p = patches[i]
+		let first = len(r.points)
+		for j in 0..len(p.from) {
+			let at = p.mesh.flat[p.joined[j]]
+			push(r.points, Point { from: p.from[j], chart: i, sheet: sheets[i], x: max(0.0, at.x), y: max(0.0, at.y) })
+		}
+		for j in 0..len(p.corners) { r.corners[p.triangles[j/3]*3+j%3] = first+p.corners[j] }
+	}
+	return r
+}
+
+// A box with four points a side.
+fn _box(size: f32) -> Mesh {
+	let m = Mesh { points: [], normals: [], corners: [] }
+	for side in 0..6 {
+		let first = len(m.points)
+		let high = side%2==1
+		for i in 0..4 {
+			let a = i==1||i==2 ? size : 0.0
+			let b = i>1 ? size : 0.0
+			let c = high ? size : 0.0
+			push(m.points, side/2==0 ? Vec { x: c, y: a, z: b } : side/2==1 ? Vec { x: b, y: c, z: a } : Vec { x: a, y: b, z: c })
+		}
+		for i in (high ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { push(m.corners, first+i) }
+	}
+	return m
+}
+
+test "the sides of a box lie next to each other" {
+	let o = plain()
+	o.scale = 8.0
+	o.gap = 2
+	if let r = unfold([_box(2.0), _box(1.0)], o) {
+		assert r.charts==12&&len(r.parts)==2&&len(r.used)==1&&r.scale==8.0
+		assert len(r.parts[0].points)==24
+		let boxes = array(12, shape.Basis { right: shape.vec(1000.0, 1000.0, 0.0), up: shape.vec(0.0, 0.0, 0.0), out: shape.vec(0.0, 0.0, 0.0) })
+		for part in r.parts {
+			for p in part.points {
+				let b = boxes[p.chart]
+				assert p.x>=0.5&&p.y>=0.5&&p.x<=f32(r.width)-0.5&&p.y<=f32(r.height)-0.5
+				boxes[p.chart] = shape.Basis { right: shape.vec(min(b.right.x, p.x), min(b.right.y, p.y), 0.0), up: shape.vec(max(b.up.x, p.x), max(b.up.y, p.y), 0.0), out: b.out }
+			}
+		}
+		for i in 0..12 {
+			assert shape.near(boxes[i].up.x-boxes[i].right.x, i<6 ? 16.0 : 8.0, 0.001)
+			for j in 0..i {
+				let a = boxes[i]
+				let b = boxes[j]
+				assert a.right.x>=b.up.x+3.0||b.right.x>=a.up.x+3.0||a.right.y>=b.up.y+3.0||b.right.y>=a.up.y+3.0
+			}
+		}
+	} else { assert false }
+}
+
+test "triangles keep their order and their points" {
+	let m = _box(3.0)
+	m.points[3].x = 2.5
+	push(m.corners, 5)
+	push(m.corners, 5)
+	push(m.corners, 6)
+	if let r = unfold([m], plain()) {
+		let part = r.parts[0]
+		assert len(part.corners)==len(m.corners)
+		for e in 0..len(m.corners) { assert part.points[part.corners[e]].from==m.corners[e] }
+		assert part.points[part.corners[36]].sheet==-1
+	} else { assert false }
+}
+
+test "several sheets of a given size" {
+	let o = plain()
+	o.scale = 10.0
+	o.size = 32
+	if let r = unfold([_box(2.0), _box(3.0)], o) {
+		assert r.width==32&&r.height==32&&len(r.used)>1
+		for part in r.parts {
+			for p in part.points { assert p.x<32.0&&p.y<32.0&&p.sheet<len(r.used) }
+		}
+	} else { assert false }
+}
+
+test "bad numbers and bad meshes" {
+	let m = _box(1.0)
+	let zero: f32 = 0.0
+	m.points[0].x = zero/zero
+	m.points[7].y = 1.0/zero
+	if let r = unfold([m], plain()) { assert r.charts==5&&r.parts[0].points[0].chart==-1 } else { assert false }
+	if let r = unfold([], plain()) { assert r.width==0&&r.charts==0 } else { assert false }
+	if let _ = unfold([Mesh { points: m.points, normals: [], corners: [0, 1] }], plain()) { assert false }
+	if let _ = unfold([Mesh { points: m.points, normals: [], corners: [0, 1, 24] }], plain()) { assert false }
+	let o = plain()
+	o.scale = 1000000.0
+	if let _ = unfold([_box(1.0)], o) { assert false }
+}
