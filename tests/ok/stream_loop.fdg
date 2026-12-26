@@ -390,3 +390,26 @@ test "a read error is the error of the call" {
 	assert rows_sum("a,b\nc\n")?==3
 	if let n = rows_sum("a\n\"b\"c") { assert false } else e { assert e=="csv: text after a closing quote in line 2" }
 }
+
+fn sum_in_a_term(c: Count) -> long! { return 1+sum(run(c), x => odd(x)?) }
+
+fn sum_in_a_call(c: Count) -> int! { return int(sum(run(c), x => odd(x)?)) }
+
+fn all_in_a_condition(c: Count) -> int! {
+	if all(run(c), x => odd(x)?>0) { return 1 }
+	return 2
+}
+
+fn filter_in_a_literal(c: Count) -> [int]! { return [len(filter(run(c), x => odd(x)?>0))] }
+
+fn sum_in_a_sum(a, b: Count) -> long! { return 1+sum(run(a), x => sum(run(b), y => odd(y)?)) }
+
+test "an error stops the stream of a call anywhere in an expression" {
+	let c = map(range(0, 6), x => count(4))
+	if let _ = sum_in_a_term(c[0]) { assert false } else e { assert e=="even 2" }
+	if let _ = sum_in_a_call(c[1]) { assert false }
+	if let _ = all_in_a_condition(c[2]) { assert false }
+	if let _ = filter_in_a_literal(c[3]) { assert false }
+	if let _ = sum_in_a_sum(c[4], c[5]) { assert false }
+	for x in c { assert join(x.log, " ")=="stop" }
+}
