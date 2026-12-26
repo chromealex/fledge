@@ -30,6 +30,16 @@ if [ -n "$winmd" ]; then
 	# errors of the generator
 	"$fledge" bind "$dir/x.fdg" --winmd "$winmd" NoSuchThing > "$dir/out" 2>&1
 	grep -q '`NoSuchThing` is not in the metadata' "$dir/out" || fail "bind unknown name: $(cat "$dir/out")"
+	# overloads (the second CreateBitmap of ID2D1DeviceContext), a base method declared again, a text as the result,
+	# an array whose count is a size_t
+	"$fledge" bind "$dir/x.fdg" --winmd "$winmd" ID2D1DeviceContext IDWriteFontFace3 StrPBrkW StrPBrkA IModelMethod > "$dir/out" 2>&1 || fail "bind overloads: $(cat "$dir/out")"
+	"$fledge" check "$dir/x.fdg" > "$dir/out" 2>&1 || fail "check overloads: $(cat "$dir/out")"
+	for f in ID2D1DeviceContext_CreateBitmap ID2D1DeviceContext_CreateBitmap2 IDWriteFontFace3_GetMetrics IDWriteFontFace3_GetMetrics2; do
+		[ "$(grep -c "^fn $f(" "$dir/x.fdg")" = 1 ] || fail "bind overloads: $f is not there once"
+	done
+	# a type that differs per processor is the one of x64, with the types nested in it
+	"$fledge" bind "$dir/x.fdg" --winmd "$winmd" CONTEXT > "$dir/out" 2>&1 || fail "bind CONTEXT: $(cat "$dir/out")"
+	grep -B1 '^struct CONTEXT {' "$dir/x.fdg" | grep -q '^// 1232 bytes' && grep -q '^	Rip: u64' "$dir/x.fdg" || fail "CONTEXT is not the one of x64: $(grep -B1 '^struct CONTEXT {' "$dir/x.fdg")"
 else
 	echo "SKIP bindings check: no Windows.Win32.winmd (bash tools/winmd.sh downloads it)"
 fi
