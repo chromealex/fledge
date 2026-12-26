@@ -106,6 +106,8 @@ fn main() {
   with `impl shapes.Shape for Square`.
 - `impl Shape for T` gives every function without a default; an impl holds nothing else. T is a struct, an
   enum, a number, bool or str. Two interfaces may have a function of the same name.
+  If a type implements both, a value of an interface and a type parameter (`[T: Shape]`) use the function of that
+  interface. A call on the type itself does not say which one is meant: FDG0016.
 - An interface is a constraint of a type parameter, alone or with others: `[T: Shape + ord]`.
 - A value of an interface holds a value of any type that implements it: a T becomes a `Shape` where one is
   expected. A `match` on it has an arm per type, named like the type, and always needs `_ => ...`: more types
@@ -207,5 +209,5 @@ dispatch, mismatched versions, missing functions and use after close.
 ## Errors
 
 FDG0016: a type that does not implement an interface it is used as, an impl that lacks a function or has one
-of another signature, a constraint missing in a generic function. FDG0006: an operator with wrong parameters,
+of another signature, a constraint missing in a generic function, a call that fits two interfaces. FDG0006: an operator with wrong parameters,
 or no operator for the types of both sides. FDG0004: an operator or impl defined twice. FDG0008: a `match` on an interface value without `_`.

@@ -343,6 +343,50 @@ test "Self? through an interface" {
 	assert len(twice(Even { n: 1 }))==2
 }
 
+// two interfaces with a function of the same name, and a type that implements both
+interface Saved {
+	fn label(s: Self) -> str
+	fn line(s: Self) -> str {
+		return label(s)+";"
+	}
+}
+
+interface Shown {
+	fn label(s: Self) -> str
+	fn line(s: Self, end: str) -> str {
+		return label(s)+end
+	}
+}
+
+struct Item {
+	id: int
+}
+
+impl Saved for Item {
+	fn label(i: Item) -> str = $"#{i.id}"
+}
+
+impl Shown for Item {
+	fn label(i: Item) -> str = $"Item {i.id}"
+}
+
+fn saved[T: Saved](x: T) -> str = label(x)
+
+fn shown[T: Shown](xs: [T]) -> [str] = map(xs, x => label(x))
+
+fn both[T: Shown, U: Saved](x: T, y: U) -> str = label(x)+" "+label(y)
+
+test "a function name in two interfaces" {
+	let i = Item { id: 7 }
+	let a: Saved = i
+	let b: Shown = i
+	assert label(a)=="#7"&&label(b)=="Item 7"
+	assert line(a)=="#7;"&&line(i)=="#7;"
+	assert line(b, "!")=="Item 7!"&&line(i, "!")=="Item 7!" // the number of arguments tells which
+	assert saved(i)=="#7"&&join(shown([i]), ",")=="Item 7"
+	assert both(i, i)=="Item 7 #7"
+}
+
 fn main() {
 	let shapes: [Shape] = [Circle { r: 2.0 }, Rect { w: 3.0, h: 1.5 }]
 	for s in shapes {
