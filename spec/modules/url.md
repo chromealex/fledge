@@ -16,12 +16,14 @@ Addresses of the web: parts, query strings and percent-encoding, by RFC 3986: `u
 
 `url.Url` has `scheme`, `user`, `password`, `host`, `port`, `path`, `query` and `fragment`, all `str`
 but `port`, an int that is 0 when the text has none. `scheme` and `host` are in lower case; an IPv6 host keeps
-its `[ ]`. `query` and `fragment` come without `?` and `#`. `path`, `query` and `fragment` stay percent-encoded:
-decode them, or a query with `url.parse_query`, when needed. In a query `+` is a space; a key given twice keeps
+its `[ ]`. `query` and `fragment` come without `?` and `#`. `user`, `password`, `path`, `query` and `fragment` stay
+percent-encoded: decode them, or a query with `url.parse_query`, when needed, and `url.encode` what goes into them;
+`url.build` writes them as they are. In a query `+` is a space; a key given twice keeps
 the last value.
 
 `url.parse` fails on text without a scheme (`example.com/x`), a port that is not a number up to 65535,
-spaces and control characters, and `%` without two hex digits.
+spaces and control characters, `%` without two hex digits, a second `@` before the host, and `http`, `https`, `ws` or
+`wss` without a host.
 
 ```
 use url
