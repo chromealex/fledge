@@ -1,0 +1,93 @@
+// What the codes in sequences mean, and the order of symbols in an FSE table (RFC 8878, 3.1.1.3.2 and 4.1).
+
+struct Codes {
+	firsts: [long] // the first value of each code
+	extra: [int] // and how many more bits say which one it is
+	most_log: int // of a table
+	usual: [int] // the shares of the codes in the table that needs no description
+	usual_log: int
+}
+
+// How many bytes are taken from the literals.
+fn lengths() -> Codes {
+	let extra = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+	return Codes { firsts: _firsts(0, extra), extra: extra, most_log: 9, usual: [4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1], usual_log: 6 }
+}
+
+// How many bytes are copied from before.
+fn matches() -> Codes {
+	let extra = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7,
+		8, 9, 10, 11, 12, 13, 14, 15, 16]
+	return Codes { firsts: _firsts(3, extra), extra: extra, most_log: 9, usual: [1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+		1, 1, -1, -1, -1, -1, -1, -1, -1], usual_log: 6 }
+}
+
+// From how far back; 1 to 3 are the last distances, others are 3 more than the distance.
+fn offsets() -> Codes {
+	let codes = range(0, 32)
+	return Codes { firsts: map(codes, c => long(1)<<c), extra: codes, most_log: 8, usual: [1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1], usual_log: 5 }
+}
+
+// The number of the highest bit that is set, -1 for 0.
+fn high(x: int) -> int {
+	if x<=0 { return -1 }
+	var n = 0
+	var y = x
+	if y>=65536 {
+		n = 16
+		y >>= 16
+	}
+	if y>=256 {
+		n += 8
+		y >>= 8
+	}
+	if y>=16 {
+		n += 4
+		y >>= 4
+	}
+	if y>=4 {
+		n += 2
+		y >>= 2
+	}
+	return n+(y>>1)
+}
+
+fn _firsts(from: long, extra: [int]) -> [long] {
+	var x = from
+	let firsts: [long] = []
+	for n in extra {
+		push(firsts, x)
+		x += long(1)<<n
+	}
+	return firsts
+}
+
+// Which symbol each cell of a table is for; -1 in counts stands for a share of less than one cell.
+fn spread(counts: [int], log: int) -> [int] {
+	let size = 1<<log
+	let symbols = array(size, 0)
+	var high = size-1
+	for s in 0..len(counts) {
+		if counts[s]==-1 {
+			symbols[high] = s
+			high--
+		}
+	}
+	var at = 0
+	for s in 0..len(counts) {
+		for k in 0..counts[s] {
+			symbols[at] = s
+			at = at+(size>>1)+(size>>3)+3&size-1
+			while at>high { at = at+(size>>1)+(size>>3)+3&size-1 }
+		}
+	}
+	return symbols
+}
+
+test "high" {
+	assert high(0)==-1
+	for n in 0..31 {
+		assert high(1<<n)==n
+		assert n==0||high((1<<n)-1)==n-1
+	}
+}

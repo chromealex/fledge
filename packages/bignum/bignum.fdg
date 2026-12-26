@@ -1,0 +1,159 @@
+// Exact whole numbers from 0 to MAX_DIGITS digits. A Big never changes: each function returns a new one, and `none`
+// where the result would be below 0 or too large. For fractions and 1e300 there is `bignum/huge`.
+const MAX_DIGITS = 4104
+const _BASE = 1000000000
+const _MOST = 456 // limbs of 9 digits
+
+struct Big {
+	limbs: [int] // below _BASE, the lowest first; no 0 at the end
+}
+
+fn of(n: u64) -> Big {
+	let a: [int] = []
+	var rest = n
+	while rest!=0 {
+		push(a, int(rest%u64(_BASE)))
+		rest /= u64(_BASE)
+	}
+	return Big { limbs: a }
+}
+
+// Only digits.
+fn parse(s: str) -> Big? {
+	if len(s)==0||len(s)>MAX_DIGITS { return none }
+	for c in s {
+		if c<'0'||c>'9' { return none }
+	}
+	let a: [int] = []
+	var end = len(s)
+	while end>0 {
+		var part = 0
+		for i in max(end-9, 0)..end { part = part*10+(s[i]-'0') }
+		push(a, part)
+		end -= 9
+	}
+	return _trimmed(a)
+}
+
+fn text(n: Big) -> str {
+	if zero(n) { return "0" }
+	let parts: [str] = []
+	for k in 0..len(n.limbs) {
+		let s = str(n.limbs[len(n.limbs)-1-k])
+		push(parts, k==0 ? s : "000000000"[len(s)..]+s)
+	}
+	return join(parts, "")
+}
+
+fn _trimmed(a: [int]) -> Big {
+	while len(a)>0&&a[len(a)-1]==0 { pop(a) }
+	return Big { limbs: a }
+}
+
+fn zero(n: Big) -> bool {
+	return len(n.limbs)==0
+}
+
+// Below 0 if a<b, 0 if they are equal, else above 0.
+fn compare(a, b: Big) -> int {
+	if len(a.limbs)!=len(b.limbs) { return len(a.limbs)<len(b.limbs) ? -1 : 1 }
+	for k in 1..len(a.limbs)+1 {
+		let x = a.limbs[len(a.limbs)-k]
+		let y = b.limbs[len(a.limbs)-k]
+		if x!=y { return x<y ? -1 : 1 }
+	}
+	return 0
+}
+
+fn plus(a, b: Big) -> Big? {
+	let out: [int] = []
+	var carry = 0
+	for i in 0..max(len(a.limbs), len(b.limbs)) {
+		let sum = carry+(i<len(a.limbs) ? a.limbs[i] : 0)+(i<len(b.limbs) ? b.limbs[i] : 0)
+		push(out, sum%_BASE)
+		carry = sum/_BASE
+	}
+	if carry>0 { push(out, carry) }
+	return len(out)>_MOST ? none : Big { limbs: out }
+}
+
+fn minus(a, b: Big) -> Big? {
+	if compare(a, b)<0 { return none }
+	let out: [int] = []
+	var borrow = 0
+	for i in 0..len(a.limbs) {
+		let v = a.limbs[i]-(i<len(b.limbs) ? b.limbs[i] : 0)-borrow
+		borrow = v<0 ? 1 : 0
+		push(out, v<0 ? v+_BASE : v)
+	}
+	return _trimmed(out)
+}
+
+fn times(a, b: Big) -> Big? {
+	if zero(a)||zero(b) { return Big { limbs: [] } }
+	let n = len(b.limbs)
+	if len(a.limbs)+n>_MOST+1 { return none }
+	let out = array(len(a.limbs)+n, 0)
+	for i in 0..len(a.limbs) {
+		let x: long = a.limbs[i]
+		var carry: long = 0
+		for j in 0..n {
+			let v = x*b.limbs[j]+out[i+j]+carry
+			out[i+j] = int(v%_BASE)
+			carry = v/_BASE
+		}
+		out[i+n] = int(carry)
+	}
+	let product = _trimmed(out)
+	return len(product.limbs)>_MOST ? none : product
+}
+
+struct Division {
+	quotient: Big
+	rest: int
+}
+
+// `none` if the divisor is not above 0.
+fn divided(a: Big, by: int) -> Division? {
+	if by<=0 { return none }
+	let out = array(len(a.limbs), 0)
+	var rest: long = 0
+	for k in 1..len(out)+1 {
+		let v = rest*_BASE+a.limbs[len(out)-k]
+		out[len(out)-k] = int(v/by)
+		rest = v%by
+	}
+	return Division { quotient: _trimmed(out), rest: int(rest) }
+}
+
+fn _sure(n: Big?) -> str {
+	return text(n??of(0))
+}
+
+test "arithmetic" {
+	let a = parse("123456789012345678901234567890")??of(0)
+	assert _sure(plus(a, of(1)))=="123456789012345678901234567891"
+	assert _sure(minus(a, of(7890)))=="123456789012345678901234560000"
+	assert _sure(times(a, a))=="15241578753238836750495351562536198787501905199875019052100"
+	if let d = divided(a, 1000) {
+		assert text(d.quotient)=="123456789012345678901234567"
+		assert d.rest==890
+	} else { assert false }
+}
+
+test "text" {
+	assert text(of(0))=="0"
+	assert text(of(18446744073709551615))=="18446744073709551615"
+	assert _sure(parse("0001000000000"))=="1000000000"
+	for bad in ["", "-1", "1.5"] {
+		if let _ = parse(bad) { assert false }
+	}
+}
+
+test "limits" {
+	let most = parse(join(array(MAX_DIGITS+1, ""), "9"))??of(0)
+	assert len(text(most))==MAX_DIGITS
+	if let _ = plus(most, of(1)) { assert false }
+	if let _ = times(most, of(2)) { assert false }
+	if let _ = divided(most, 0) { assert false }
+}

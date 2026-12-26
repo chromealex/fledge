@@ -1,0 +1,68 @@
+// XXH64, a fast checksum, not for secrets: `use zstd/xxhash`.
+
+const _P1: u64 = 0x9E3779B185EBCA87
+const _P2: u64 = 0xC2B2AE3D27D4EB4F
+const _P3: u64 = 0x165667B19E3779F9
+const _P4: u64 = 0x85EBCA77C2B2AE63
+const _P5: u64 = 0x27D4EB2F165667C5
+
+fn _load(b: [u8], at: int) -> u64 {
+	let i = long(at)
+	if i<0||i>len(b)-8 { return 0 } // never; so the compiler reads the bytes at once
+	return u64(b[i])|u64(b[i+1])<<8|u64(b[i+2])<<16|u64(b[i+3])<<24|u64(b[i+4])<<32|u64(b[i+5])<<40|u64(b[i+6])<<48|u64(b[i+7])<<56
+}
+
+fn _turn(x: u64, n: int) -> u64 {
+	return x<<n|x>>(64-n)
+}
+
+fn _round(acc, x: u64) -> u64 {
+	return _turn(acc+x*_P2, 31)*_P1
+}
+
+fn _merge(h, v: u64) -> u64 {
+	return (h^_round(0, v))*_P1+_P4
+}
+
+// The hash of the bytes from to to-1.
+fn xxh64(b: [u8], from, to: int, seed: u64) -> u64 {
+	var i = from
+	var h = seed+_P5
+	if to-from>=32 {
+		var a = seed+_P1+_P2
+		var c = seed+_P2
+		var d = seed
+		var e = seed-_P1
+		while i+32<=to {
+			a = _round(a, _load(b, i))
+			c = _round(c, _load(b, i+8))
+			d = _round(d, _load(b, i+16))
+			e = _round(e, _load(b, i+24))
+			i += 32
+		}
+		h = _turn(a, 1)+_turn(c, 7)+_turn(d, 12)+_turn(e, 18)
+		h = _merge(_merge(_merge(_merge(h, a), c), d), e)
+	}
+	h += u64(to-from)
+	while i+8<=to {
+		h = _turn(h^_round(0, _load(b, i)), 27)*_P1+_P4
+		i += 8
+	}
+	if i+4<=to {
+		let x = u64(b[i])|u64(b[i+1])<<8|u64(b[i+2])<<16|u64(b[i+3])<<24
+		h = _turn(h^x*_P1, 23)*_P2+_P3
+		i += 4
+	}
+	while i<to {
+		h = _turn(h^u64(b[i])*_P5, 11)*_P1
+		i++
+	}
+	h = (h^h>>33)*_P2
+	h = (h^h>>29)*_P3
+	return h^h>>32
+}
+
+test "xxh64" {
+	assert xxh64([], 0, 0, 0)==0xEF46DB3751D8E999
+	assert xxh64([97, 98, 99], 0, 3, 0)==0x44BC2CF5AD770999
+}

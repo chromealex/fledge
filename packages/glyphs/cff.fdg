@@ -1,0 +1,361 @@
+// The outlines in fonts of the kind OTTO (.otf): small programs for the pen, with subroutines.
+
+use outline
+
+value struct _Index { // a list of byte strings
+	first: int // where the table of offsets starts
+	count: int
+	size: int // bytes of an offset
+}
+
+value struct _Part {
+	from, to: int
+}
+
+struct Cff {
+	data: str
+	start: int
+	glyphs: _Index
+	global: _Index
+	local: _Index
+	fonts: _Index // more than one set of subroutines, with
+	choice: int // the place of the table that says which glyph uses which; 0: none
+}
+
+fn byte(s: str, at: int) -> int {
+	return at>=0&&at<len(s) ? s[at] : 0
+}
+
+fn word(s: str, at: int) -> int {
+	return byte(s, at)<<8|byte(s, at+1)
+}
+
+fn short(s: str, at: int) -> int {
+	let x = word(s, at)
+	return x>=0x8000 ? x-0x10000 : x
+}
+
+// Four bytes; -1 for more than 256 MB, so that sums of places stay small.
+fn place(s: str, at: int) -> int {
+	return byte(s, at)>=16 ? -1 : word(s, at)<<16|word(s, at+2)
+}
+
+fn _none() -> _Index {
+	return _Index { first: 0, count: 0, size: 1 }
+}
+
+fn _index(s: str, at: int) -> _Index {
+	let size = byte(s, at+2)
+	return size<1||size>4 ? _none() : _Index { first: at+3, count: word(s, at), size: size }
+}
+
+fn _offset(s: str, x: _Index, i: int) -> int {
+	var v = long(0)
+	for k in 0..x.size { v = v<<8|long(byte(s, x.first+i*x.size+k)) }
+	return int(min(v, long(0x0fffffff)))
+}
+
+fn _item(s: str, x: _Index, i: int) -> _Part {
+	if i<0||i>=x.count { return _Part { from: 0, to: 0 } }
+	let base = x.first+(x.count+1)*x.size-1
+	return _Part { from: base+_offset(s, x, i), to: min(base+_offset(s, x, i+1), len(s)) }
+}
+
+fn _after(s: str, at: int) -> int {
+	let x = _index(s, at)
+	return word(s, at)==0 ? at+2 : x.first+(x.count+1)*x.size-1+_offset(s, x, x.count)
+}
+
+// The numbers before an operator of a dictionary; empty if it is not there. Two-byte operators are 256 + the second.
+fn _entry(s: str, p: _Part, key: int) -> [int] {
+	var list: [int] = []
+	var at = p.from
+	while at<p.to {
+		let b = byte(s, at)
+		at++
+		if b==28 {
+			push(list, short(s, at))
+			at += 2
+		} else if b==29 {
+			push(list, place(s, at))
+			at += 4
+		} else if b==30 { // a fraction; none of ours is one
+			while at<p.to&&byte(s, at)&15!=15 { at++ }
+			at++
+			push(list, 0)
+		} else if b>=251 {
+			push(list, -(b-251)*256-byte(s, at)-108)
+			at++
+		} else if b>=247 {
+			push(list, (b-247)*256+byte(s, at)+108)
+			at++
+		} else if b>=32 { push(list, b-139) } else {
+			var op = b
+			if b==12 {
+				op = 256+byte(s, at)
+				at++
+			}
+			if op==key { return list }
+			list = []
+		}
+	}
+	return []
+}
+
+fn _value(s: str, p: _Part, key: int, usual: int) -> int {
+	let list = _entry(s, p, key)
+	return len(list)>0 ? list[0] : usual
+}
+
+fn _local(s: str, start: int, font: _Part) -> _Index {
+	let private = _entry(s, font, 18)
+	if len(private)<2||private[0]<=0||private[1]<=0 { return _none() }
+	let from = start+private[1]
+	let at = _value(s, _Part { from: from, to: min(from+private[0], len(s)) }, 19, 0)
+	return at>0 ? _index(s, from+at) : _none()
+}
+
+// Reads the table "CFF " at a place of the file.
+fn open(data: str, start: int) -> Cff! {
+	let names = start+byte(data, start+2)
+	let tops = _after(data, names)
+	let strings = _after(data, tops)
+	let global = _after(data, strings)
+	let top = _item(data, _index(data, tops), 0)
+	let glyphs = _value(data, top, 17, 0)
+	let fonts = _value(data, top, 256+36, 0)
+	let choice = _value(data, top, 256+37, 0)
+	if glyphs<=0||_value(data, top, 256+6, 2)!=2||fonts>0&&choice<=0 { fail("no outlines that can be read") }
+	return Cff { data: data, start: start, glyphs: _index(data, start+glyphs), global: _index(data, global), local: _local(data, start, top), fonts: fonts>0 ? _index(data, start+fonts) : _none(), choice: fonts>0 ? start+choice : 0 }
+}
+
+fn _subroutines(c: Cff, glyph: int) -> _Index {
+	if c.choice==0 { return c.local }
+	let s = c.data
+	var font = -1
+	if byte(s, c.choice)==0 { font = byte(s, c.choice+1+glyph) } else if byte(s, c.choice)==3 {
+		for i in 0..word(s, c.choice+1) {
+			let at = c.choice+3+i*3
+			if glyph>=word(s, at)&&glyph<word(s, at+3) {
+				font = byte(s, at+2)
+				break
+			}
+		}
+	}
+	return _local(s, c.start, _item(s, c.fonts, font))
+}
+
+struct _Pen {
+	steps: [outline.Step]
+	x, y, first_x, first_y: f32
+}
+
+// Without the fraction; a font has only 16 bits for a coordinate.
+fn whole(x: f32) -> int {
+	return max(-32768, min(int(x), 32767))
+}
+
+fn _close(p: _Pen) {
+	if p.x!=p.first_x||p.y!=p.first_y { push(p.steps, outline.line(whole(p.first_x), whole(p.first_y))) }
+}
+
+fn _move(p: _Pen, x: f32, y: f32) {
+	_close(p)
+	p.x += x
+	p.y += y
+	p.first_x = p.x
+	p.first_y = p.y
+	push(p.steps, outline.move(whole(p.x), whole(p.y)))
+}
+
+fn _line(p: _Pen, x: f32, y: f32) {
+	p.x += x
+	p.y += y
+	push(p.steps, outline.line(whole(p.x), whole(p.y)))
+}
+
+fn _curve(p: _Pen, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32) {
+	let ax = p.x+x0
+	let ay = p.y+y0
+	let bx = ax+x1
+	let by = ay+y1
+	p.x = bx+x2
+	p.y = by+y2
+	push(p.steps, outline.Step { pen: Cubic, x: whole(p.x), y: whole(p.y), ax: whole(ax), ay: whole(ay), bx: whole(bx), by: whole(by) })
+}
+
+fn _curves(p: _Pen, v: [f32], from: int, to: int) -> int {
+	var i = from
+	while i+5<to {
+		_curve(p, v[i], v[i+1], v[i+2], v[i+3], v[i+4], v[i+5])
+		i += 6
+	}
+	return i
+}
+
+fn _lines(p: _Pen, v: [f32], from: int, to: int) -> int {
+	var i = from
+	while i+1<to {
+		_line(p, v[i], v[i+1])
+		i += 2
+	}
+	return i
+}
+
+// The outline of a glyph; empty if there is none or its program is broken.
+fn outline_of(c: Cff, glyph: int) -> [outline.Step] {
+	let s = c.data
+	let p = _Pen { steps: [], x: 0.0, y: 0.0, first_x: 0.0, first_y: 0.0 }
+	let v: [f32] = []
+	let calls: [_Part] = []
+	var local = c.local
+	var known = c.choice==0
+	var part = _item(s, c.glyphs, glyph)
+	var at = part.from
+	var hints = 0
+	var header = true
+	var left = 1000000 // steps, so that a program that calls itself again and again comes to an end
+	while at<part.to&&left>0 {
+		left--
+		let b = byte(s, at)
+		at++
+		let n = len(v)
+		if b>=32||b==28 {
+			if n>=48 { return [] }
+			if b==28 {
+				push(v, f32(short(s, at)))
+				at += 2
+			} else if b==255 {
+				push(v, f32(short(s, at)*65536+word(s, at+2))/65536.0)
+				at += 4
+			} else if b>=251 {
+				push(v, f32(-(b-251)*256-byte(s, at)-108))
+				at++
+			} else if b>=247 {
+				push(v, f32((b-247)*256+byte(s, at)+108))
+				at++
+			} else { push(v, f32(b-139)) }
+			continue
+		}
+		if b==10||b==29 { // call, with the numbers left as they are
+			if n<1||len(calls)>=10 { return [] }
+			if b==10&&!known {
+				local = _subroutines(c, glyph)
+				known = true
+			}
+			let table = b==10 ? local : c.global
+			let bias = table.count>=33900 ? 32768 : table.count>=1240 ? 1131 : 107
+			push(calls, _Part { from: at, to: part.to })
+			part = _item(s, table, int(v[n-1])+bias)
+			at = part.from
+			pop(v)
+			if part.to<=part.from { return [] }
+			continue
+		}
+		if b==11 {
+			if len(calls)==0 { return [] }
+			part = calls[len(calls)-1]
+			at = part.from
+			pop(calls)
+			continue
+		}
+		match b {
+			1|3|18|23 => hints += n/2
+			19|20 => {
+				if header { hints += n/2 }
+				header = false
+				at += (hints+7)/8
+			}
+			14 => {
+				_close(p)
+				return p.steps
+			}
+			21|22|4 => {
+				header = false
+				if n<(b==21 ? 2 : 1) { return [] }
+				_move(p, b==21 ? v[n-2] : b==22 ? v[n-1] : 0.0, b==22 ? 0.0 : v[n-1])
+			}
+			5 => {
+				if _lines(p, v, 0, n)==0 { return [] }
+			}
+			6|7 => {
+				if n<1 { return [] }
+				for i in 0..n {
+					if (i%2==0)==(b==6) { _line(p, v[i], 0.0) } else { _line(p, 0.0, v[i]) }
+				}
+			}
+			30|31 => {
+				if n<4 { return [] }
+				for i in 0..n/4 {
+					let k = i*4
+					let last: f32 = n-k==5 ? v[k+4] : 0.0
+					if (i%2==0)==(b==31) { _curve(p, v[k], 0.0, v[k+1], v[k+2], last, v[k+3]) } else { _curve(p, 0.0, v[k], v[k+1], v[k+2], v[k+3], last) }
+				}
+			}
+			8 => {
+				if _curves(p, v, 0, n)==0 { return [] }
+			}
+			24 => {
+				if n<8 { return [] }
+				let i = _curves(p, v, 0, n-2)
+				_line(p, v[i], v[i+1])
+			}
+			25 => {
+				if n<8 { return [] }
+				let i = _lines(p, v, 0, n-6)
+				if i+5>=n { return [] }
+				_curves(p, v, i, n)
+			}
+			26|27 => {
+				if n<4 { return [] }
+				var i = n%2
+				var side: f32 = i==1 ? v[0] : 0.0
+				while i+3<n {
+					if b==27 { _curve(p, v[i], side, v[i+1], v[i+2], v[i+3], 0.0) } else { _curve(p, side, v[i], v[i+1], v[i+2], 0.0, v[i+3]) }
+					side = 0.0
+					i += 4
+				}
+			}
+			12 => {
+				let op = byte(s, at)
+				at++
+				if !_flex(p, v, op) { return [] }
+			}
+			_ => return []
+		}
+		while len(v)>0 { pop(v) }
+	}
+	return []
+}
+
+// Two curves that are nearly a line.
+fn _flex(p: _Pen, v: [f32], op: int) -> bool {
+	let n = len(v)
+	if op==34&&n>=7 {
+		_curve(p, v[0], 0.0, v[1], v[2], v[3], 0.0)
+		_curve(p, v[4], 0.0, v[5], -v[2], v[6], 0.0)
+	} else if op==35&&n>=13 {
+		_curves(p, v, 0, 12)
+	} else if op==36&&n>=9 {
+		_curve(p, v[0], v[1], v[2], v[3], v[4], 0.0)
+		_curve(p, v[5], 0.0, v[6], v[7], v[8], -(v[1]+v[3]+v[7]))
+	} else if op==37&&n>=11 {
+		let x = v[0]+v[2]+v[4]+v[6]+v[8]
+		let y = v[1]+v[3]+v[5]+v[7]+v[9]
+		let flat = abs(x)>abs(y)
+		_curves(p, v, 0, 6)
+		_curve(p, v[6], v[7], v[8], v[9], flat ? v[10] : -x, flat ? -y : v[10])
+	} else { return false }
+	return true
+}
+
+test "a program with a call" {
+	// two glyphs; the second goes to (10, 20), calls the subroutine -107: a line by (5, 0), and ends
+	let glyphs: [u8] = [0, 2, 1, 1, 2, 9, 14, 149, 159, 21, 32, 29, 14, 14]
+	let global: [u8] = [0, 1, 1, 1, 5, 144, 139, 5, 11]
+	let all = str(glyphs)+str(global)
+	let c = Cff { data: all, start: 0, glyphs: _index(all, 0), global: _index(all, len(glyphs)), local: _none(), fonts: _none(), choice: 0 }
+	assert len(outline_of(c, 0))==0
+	let steps = outline_of(c, 1)
+	assert len(steps)==3&&steps[0].y==20&&steps[1].x==15&&steps[2].x==10
+}

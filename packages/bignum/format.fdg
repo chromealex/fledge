@@ -1,0 +1,188 @@
+// Text of large numbers for people: `use bignum/format`. 1234567 is "1.23M", "1.23e6" or, in German, "1,23 Mio.".
+use bignum
+use huge
+
+const _SPACE = " " // U+00A0
+
+enum Notation {
+	Full // every digit
+	Suffix // 1.23M
+	Scientific // 1.23e7
+	Engineering // 12.3e6
+	Letters // like Suffix, with aa, ab ... after the last suffix
+}
+
+struct Format {
+	notation: Notation
+	overflow: Notation // after the last suffix: Scientific, Engineering or Letters
+	digits: int // 1 to 18; a short number shows this many, or all of its whole part
+	fraction: int // Full: digits after the point
+	short_from: int // numbers with this many digits are shortened
+	most: int // Full: longer numbers become Scientific
+	point: str
+	group: str // between groups of 3 digits; "" for none
+	group_size: int
+	group_from: int // whole parts of this many digits are grouped
+	step: int // digits per suffix: 3, or 4 for man and oku
+	suffixes: [str] // the first is for numbers without one
+	exponent: str
+	minus: str
+	trim: bool // no zeros at the end of a fraction
+}
+
+// The format of a language such as "ru", "pt-BR" or "ja"; English for others.
+fn of(tag: str, notation: Notation) -> Format {
+	let f = Format { notation: notation, overflow: Notation.Scientific, digits: 3, fraction: 2, short_from: 4, most: 36,
+		point: ".", group: ",", group_size: 3, group_from: 4, step: 3, suffixes: split("|K|M|B|T|Qa|Qi|Sx|Sp|Oc|No|Dc", "|"),
+		exponent: "e", minus: "-", trim: true }
+	match lower(split(replace(tag, "_", "-"), "-")[0]) {
+		"ru" => _local(f, " ", 5, "| тыс.| млн| млрд| трлн")
+		"uk" => _local(f, " ", 5, "| тис.| млн| млрд| трлн")
+		"de" => _local(f, ".", 4, "| Tsd.| Mio.| Mrd.| Bio.| Brd.")
+		"fr" => _local(f, " ", 4, "| k| M| Md| Bn")
+		"es" => _local(f, ".", 5, "| mil| M| mil M| B")
+		"pt" => _local(f, ".", 4, "| mil| mi| bi| tri")
+		"it" => {
+			_local(f, ".", 4, "|| Mln| Mrd| Bln")
+			f.short_from = 7 // there is no short word for a thousand
+		}
+		"pl" => _local(f, " ", 5, "| tys.| mln| mld| bln")
+		"tr" => _local(f, ".", 4, "| B| Mn| Mr| Tn")
+		"ja" => _tens_of_thousands(f, "|万|億|兆|京|垓")
+		"zh" => _tens_of_thousands(f, "|万|亿|万亿")
+		"ko" => _tens_of_thousands(f, "|만|억|조|경")
+		_ => {}
+	}
+	return f
+}
+
+// Spaces become spaces that do not break the line.
+fn _local(f: Format, group: str, from: int, suffixes: str) {
+	f.point = ","
+	f.group = replace(group, " ", _SPACE)
+	f.group_from = from
+	f.suffixes = split(replace(suffixes, " ", _SPACE), "|")
+}
+
+fn _tens_of_thousands(f: Format, suffixes: str) {
+	f.step = 4
+	f.suffixes = split(suffixes, "|")
+}
+
+fn _grouped(s: str, f: Format) -> str {
+	if len(f.group)==0||f.group_size<=0||len(s)<f.group_from { return s }
+	let first = len(s)%f.group_size==0 ? f.group_size : len(s)%f.group_size
+	let parts = [s[..first]]
+	var i = first
+	while i<len(s) {
+		push(parts, s[i..i+f.group_size])
+		i += f.group_size
+	}
+	return join(parts, f.group)
+}
+
+// The digits of x with `whole` of them before the point (0 and less: 0.00ddd) and `fraction` after it.
+fn _fixed(x: huge.Huge, whole: long, fraction: int, f: Format) -> str {
+	let digits = str(x.digits)
+	let before = int(whole)
+	var s = ""
+	for i in 0..before { s += i<len(digits) ? digits[i..i+1] : "0" }
+	var after = ""
+	for i in before..before+fraction { after += i>=0&&i<len(digits) ? digits[i..i+1] : "0" }
+	while f.trim&&ends_with(after, "0") { after = after[..len(after)-1] }
+	return _grouped(len(s)==0 ? "0" : s, f)+(len(after)>0 ? f.point+after : "")
+}
+
+fn _scientific(x: huge.Huge, digits: int, engineering: bool, f: Format) -> str {
+	let r = huge.rounded(x, digits)
+	let shift = engineering ? int((r.exponent%3+3)%3) : 0
+	return _fixed(r, shift+1, max(0, digits-shift-1), f)+f.exponent+str(r.exponent-shift)
+}
+
+// 0 is "aa", 25 "az", 26 "ba", 675 "zz", 676 "aaa".
+fn _letters(index: long) -> str {
+	var rest = index
+	var width = 2
+	var span: long = 676
+	while rest>=span&&width<14 {
+		rest -= span
+		span *= 26
+		width++
+	}
+	var s = ""
+	for _ in 0..width {
+		s = chr('a'+int(rest%26))+s
+		rest /= 26
+	}
+	return s
+}
+
+fn text(x: huge.Huge, f: Format) -> str {
+	if x.digits==0 { return "0" }
+	let s = _text(huge.size(x), f)
+	return x.negative&&s!="0" ? f.minus+s : s
+}
+
+fn _text(x: huge.Huge, f: Format) -> str {
+	let digits = min(max(f.digits, 1), 18)
+	if f.notation==Notation.Full { return _full(x, digits, f) }
+	let engineering = f.notation==Notation.Engineering
+	let whole = int(min(max(x.exponent+1, 1), 18))
+	let r = huge.rounded(x, max(digits, whole))
+	if r.exponent+1<f.short_from {
+		if r.exponent<-6 { return _scientific(x, digits, engineering, f) }
+		return _fixed(r, r.exponent+1, int(max(0, digits-1-r.exponent)), f)
+	}
+	if engineering||f.notation==Notation.Scientific { return _scientific(x, digits, engineering, f) }
+	let step = min(max(f.step, 1), 9)
+	// Rounded once: 999.7K becomes 1000K, or 1M with 3 digits.
+	let s = huge.rounded(x, max(digits, int(x.exponent%step)+1))
+	let tier = s.exponent/step
+	let before = int(s.exponent%step)+1
+	let body = _fixed(s, before, max(0, digits-before), f)
+	if tier<len(f.suffixes) { return body+f.suffixes[int(tier)] }
+	if f.notation==Notation.Letters||f.overflow==Notation.Letters { return body+_letters(tier-len(f.suffixes)) }
+	return _scientific(x, digits, f.overflow==Notation.Engineering, f)
+}
+
+fn _full(x: huge.Huge, digits: int, f: Format) -> str {
+	let fraction = min(max(f.fraction, 0), 18)
+	if x.exponent+1>f.most { return _scientific(x, digits, false, f) }
+	let keep = int(min(max(x.exponent+1+fraction, 0), 18))
+	var r = huge.rounded(x, keep)
+	if keep==0 { // less than one unit of the last place
+		if let half = huge.scaled(5, -fraction-1) {
+			if huge.compare(x, half)<0 { return "0" }
+		}
+		r = huge.scaled(1, -fraction)??x
+	}
+	return _fixed(r, r.exponent+1, fraction, f)
+}
+
+// Full shows all digits of an exact number, up to f.most of them.
+fn big(n: bignum.Big, f: Format) -> str {
+	let s = bignum.text(n)
+	return f.notation==Notation.Full&&len(s)<=f.most ? _grouped(s, f) : text(huge.from_big(n), f)
+}
+
+fn _of(s: str, tag: str, notation: Notation) -> str {
+	return replace(text(huge.parse(s)??huge.of(0), of(tag, notation)), _SPACE, " ")
+}
+
+test "short" {
+	let cases = ["0", "12.345", "999", "1234567", "999999", "-1.5e36", "1e-9"]
+	assert join(map(cases, s => _of(s, "en", Suffix)), " ")=="0 12.3 999 1.23M 1M -1.5e36 1e-9"
+	assert _of("12345678", "en", Engineering)=="12.3e6"
+	assert _of("1e36", "en", Letters)=="1aa"
+	assert _of("1234567", "de", Suffix)=="1,23 Mio."
+	assert _of("12345", "ja", Suffix)=="1.23万"
+	assert _of("123456", "it", Suffix)=="123.456"
+}
+
+test "all digits" {
+	assert _of("1234567.891", "en", Full)=="1,234,567.89"
+	assert _of("1234", "ru", Full)=="1234"
+	assert _of("12345", "ru", Full)=="12 345"
+	assert _of("0.006", "en", Full)=="0.01"
+	assert big(bignum.of(1234567), of("en", Full))=="1,234,567"
+}
