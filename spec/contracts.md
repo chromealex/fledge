@@ -30,7 +30,7 @@ struct Range {
 ```
 
 `print(isqrt(int(args()[0])))` on line 9, run with the argument -4, stops with
-`{"code":"FDG1028","message":"requires n >= 0 of isqrt failed: n = -4","line":9,"clause_line":1}`.
+`{"code":"FDG1028","message":"requires n >= 0 of isqrt failed: n = -4","at":"9","clause_line":1}`.
 
 - `requires COND` and `ensures COND` come after the signature, before `{`, on the same line or on lines of
   their own, any number of each. COND is a bool expression of the parameters.

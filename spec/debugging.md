@@ -9,7 +9,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 ```
 fledge run --trace prog.fdg        // also run --interpret, test, build and build --release
-{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 3","file":"deep.fdg","line":3,
+{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 3","file":"deep.fdg","at":"3",
  "trace":[{"function":"pick","file":"deep.fdg","line":3},{"function":"middle","line":5},{"function":"main","line":10}]}}
 ```
 
