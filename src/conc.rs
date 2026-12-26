@@ -127,11 +127,16 @@ pub fn lower(p: &mut Prog, run: bool) -> bool {
         if !f.may(has::CONC) {
             return (false, false);
         }
+        let lowered = |s: &Stmt| matches!(s.k, SK::Conc(_)) || s.k.stream().is_some() || matches!(&s.k, SK::Each(_, _, c, ..) if matches!(c.ty, Ty::Handle(CHAN, _)));
         each_expr(&f.body, &mut |e| {
             spawns |= is_op(e, op::SPAWN);
             any |= matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Conc)));
+            // the loop of `sum(q, f)` over a stream stands in a match (src/check/stream.rs), which may be anywhere
+            if let EK::Match(m) = &e.k {
+                m.arms.iter().for_each(|a| each_stmt(&a.body, &mut |s| any |= lowered(s)));
+            }
         });
-        each_stmt(&f.body, &mut |s| any |= matches!(s.k, SK::Conc(_)) || s.k.stream().is_some() || matches!(&s.k, SK::Each(_, _, c, ..) if matches!(c.ty, Ty::Handle(CHAN, _))));
+        each_stmt(&f.body, &mut |s| any |= lowered(s));
         (spawns, any)
     });
     let spawns = found.iter().any(|x| x.0);
