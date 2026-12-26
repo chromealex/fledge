@@ -220,6 +220,100 @@ test "transactions roll back" {
 	}
 }
 
+fn count(db: postgres.Db, sql: str) -> long! {
+	return postgres.as_int(postgres.rows(db, sql, [])?[0][0])
+}
+
+test "commit says when nothing was kept" {
+	if let db = connect() {
+		postgres.run(db, "drop table if exists kept; create table kept(n int)", [])?
+		postgres.begin(db)?
+		postgres.run(db, "insert into kept values(1)", [])?
+		if let _ = postgres.run(db, "select 1/0", []) { assert false } else e { assert contains(e, "division by zero") }
+		if let _ = postgres.commit(db) { assert false } else e { assert contains(e, "rolled it back") }
+		assert count(db, "select count(*) from kept")?==0
+		// the transaction is over: a new one works
+		if let _ = postgres.commit(db) { assert false } else e { assert contains(e, "commit without begin") }
+		postgres.begin(db)?
+		postgres.run(db, "insert into kept values(2)", [])?
+		postgres.commit(db)?
+		assert count(db, "select sum(n) from kept")?==2
+		postgres.close(db)
+	}
+}
+
+test "a transaction whose connection is lost" {
+	if let db = connect() {
+		let bye = "select pg_terminate_backend(pg_backend_pid())"
+		postgres.run(db, "drop table if exists lost; create table lost(n int)", [])?
+		postgres.begin(db)?
+		postgres.run(db, "insert into lost values(1)", [])?
+		if let _ = postgres.run(db, bye, []) { assert false }
+		// nothing may run on a new connection now: it would be kept, whatever rollback says
+		for i in 0..3 {
+			if let _ = postgres.run(db, "insert into lost values(2)", []) { assert false } else e { assert contains(e, "call rollback") }
+			if let _ = postgres.rows(db, "insert into lost values($1) returning n", [postgres.Int(3)]) { assert false }
+			if let _ = postgres.rows_many(db, "insert into lost values($1)", [[postgres.Int(4)]]) { assert false }
+			if let _ = postgres.query(db, "insert into lost values(5) returning n", []) { assert false }
+		}
+		postgres.rollback(db)?
+		assert count(db, "select count(*) from lost")?==0
+		postgres.begin(db)?
+		postgres.run(db, "insert into lost values(6)", [])?
+		if let _ = postgres.run(db, bye, []) { assert false }
+		if let _ = postgres.commit(db) { assert false } else e { assert contains(e, "connection was lost") }
+		assert count(db, "select count(*) from lost")?==0
+		postgres.begin(db)?
+		postgres.run(db, "insert into lost values(7)", [])?
+		postgres.commit(db)?
+		assert count(db, "select sum(n) from lost")?==7
+		postgres.close(db)
+	}
+}
+
+test "a table that changes under a prepared statement" {
+	if let db = connect() {
+		let sql = "select * from grows"
+		let by_n = "select * from grows where n = $1"
+		postgres.run(db, "drop table if exists grows; create table grows(n int); insert into grows values(1)", [])?
+		assert len(postgres.rows(db, sql, [])?[0])==1
+		assert len(postgres.rows_many(db, by_n, [[postgres.Int(1)], [postgres.Int(9)]])?[0][0])==1
+		postgres.run(db, "alter table grows add column b text default 'x'", [])?
+		assert postgres.as_text(postgres.rows(db, sql, [])?[0][1])=="x"
+		assert len(postgres.rows_many(db, by_n, [[postgres.Int(1)], [postgres.Int(9)]])?[0][0])==2
+		// in a transaction the error has ended it; after that the statement works again
+		postgres.run(db, "alter table grows add column c int default 3", [])?
+		postgres.begin(db)?
+		if let _ = postgres.rows(db, sql, []) { assert false }
+		postgres.rollback(db)?
+		assert postgres.as_int(postgres.rows(db, sql, [])?[0][2])==3
+		// query sees the error at its first row
+		postgres.run(db, "alter table grows drop column c", [])?
+		let q = postgres.query(db, sql, [])?
+		if let _ = postgres.next(q) { assert false }
+		assert postgres.err(q)!=""
+		let again = postgres.query(db, sql, [])?
+		for r in again { assert len(r)==2 }
+		assert postgres.err(again)==""
+		postgres.close(db)
+	}
+}
+
+test "a zero byte in a text" {
+	if let db = connect() {
+		postgres.run(db, "drop table if exists zero; create table zero(t text, b bytea)", [])?
+		let bad = "a"+chr(0)+"b"
+		if let _ = postgres.run(db, "insert into zero(t) values($1)", [postgres.Text(bad)]) { assert false } else e { assert contains(e, "zero byte") }
+		if let _ = postgres.rows_many(db, "insert into zero(t) values($1)", [[postgres.Text("a")], [postgres.Text(bad)]]) { assert false } else e { assert contains(e, "zero byte") }
+		if let _ = postgres.query(db, "select $1::text", [postgres.Text(bad)]) { assert false } else e { assert contains(e, "zero byte") }
+		if let _ = postgres.run(db, "delete from zero"+chr(0)+" where t = 'a'", []) { assert false } else e { assert contains(e, "zero byte") }
+		assert count(db, "select count(*) from zero")?==0
+		postgres.run(db, "insert into zero(b) values($1)", [postgres.Blob(bad)])?
+		assert postgres.as_text(postgres.rows(db, "select b from zero", [])?[0][0])==bad
+		postgres.close(db)
+	}
+}
+
 test "many statements on one connection" {
 	if let db = connect() {
 		t_many(db)?
@@ -265,6 +359,9 @@ fn t_rows_many(db: postgres.Db) -> ! {
 		assert len(parts[0])==600&&len(parts[1])==2
 		assert postgres.as_int(parts[0][599][0])==600&&postgres.as_text(parts[0][599][1])=="n600"
 	}
+	// more than 64 parts, also of 256 rows each
+	for r in postgres.query(one, "select 1", [])? { assert len(r)==1 }
+	assert len(postgres.rows_many(one, "select generate_series(1, $1::int)", [[postgres.Int(20000)]])?[0])==20000
 	postgres.close(one)
 	// many lists at once
 	let ids = map(array(500, 0), x => [postgres.Int(0)])

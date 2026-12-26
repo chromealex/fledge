@@ -146,6 +146,8 @@ fn next(q: Rows) -> [Value]? {
 	if st!=1&&st!=2 {
 		q.bad = 1
 		q.len = core.keep(q.text, long(core.TEXT), core.PQresultErrorMessage(r))
+		// the next query prepares it again
+		if core.stale(r) { core.unmark(q.db.slots, long(q.i), q.sql) }
 	}
 	core.PQclear(r)
 	core.drain(q)
@@ -207,15 +209,28 @@ fn begin(db: Db) -> ! {
 	}
 }
 
+// Fails when nothing was kept: also when a statement of the transaction had failed, after which the server answers
+// COMMIT with a rollback.
 fn commit(db: Db) -> ! {
+	if core.tx(db.slots)<0 {
+		core.release(db, core.free(db)?)
+		fail("postgres: commit without begin")
+	}
 	core.idle(db)?
-	let r = run(db, "COMMIT", [])
+	let r = core.exec(db, "COMMIT", [])
 	core.end(db)
-	r?
+	let done = r?
+	let kept = core.PQcmdStatus(done)=="COMMIT"
+	core.PQclear(done)
+	if !kept { fail("postgres: commit: a statement of the transaction had failed, so the server rolled it back") }
 }
 
 fn rollback(db: Db) -> ! {
 	core.idle(db)?
+	if core.tx(db.slots)>=0&&core.lost(db) {
+		core.end(db)
+		return
+	}
 	let r = run(db, "ROLLBACK", [])
 	core.end(db)
 	r?
