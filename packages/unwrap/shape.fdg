@@ -1,0 +1,235 @@
+// Points in space and on the flat sheet, and the plane that fits a cloud of points best.
+
+value struct Vec {
+	x, y, z: f32
+}
+
+value struct Flat {
+	x, y: f32
+}
+
+// Three directions of length 1, square to each other: the first two span a plane.
+value struct Basis {
+	right, up, out: Vec
+}
+
+const FAR: f32 = 3.4028235e38 // the largest f32
+
+fn +(a, b: Vec) -> Vec {
+	return Vec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+
+fn -(a, b: Vec) -> Vec {
+	return Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+}
+
+fn *(a: Vec, k: f32) -> Vec {
+	return Vec { x: a.x*k, y: a.y*k, z: a.z*k }
+}
+
+fn +(a, b: Flat) -> Flat {
+	return Flat { x: a.x+b.x, y: a.y+b.y }
+}
+
+fn -(a, b: Flat) -> Flat {
+	return Flat { x: a.x-b.x, y: a.y-b.y }
+}
+
+fn *(a: Flat, k: f32) -> Flat {
+	return Flat { x: a.x*k, y: a.y*k }
+}
+
+fn vec(x, y, z: f32) -> Vec {
+	return Vec { x: x, y: y, z: z }
+}
+
+fn dot(a, b: Vec) -> f32 {
+	return a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+fn cross(a, b: Vec) -> Vec {
+	return Vec { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+}
+
+fn length(a: Vec) -> f32 {
+	return sqrt(dot(a, a))
+}
+
+fn unit(a: Vec) -> Vec {
+	return a*(1.0/length(a))
+}
+
+fn flat_length(a: Flat) -> f32 {
+	return sqrt(a.x*a.x+a.y*a.y)
+}
+
+// The area of the triangle, below 0 if it runs the other way round.
+fn area(a, b, c: Flat) -> f32 {
+	let p = a-c
+	let q = b-c
+	return (p.x*q.y-p.y*q.x)*0.5
+}
+
+fn near(a, b, tolerance: f32) -> bool {
+	return abs(a-b)<=tolerance*max(1.0, max(abs(a), abs(b)))
+}
+
+fn near_vec(a, b: Vec, tolerance: f32) -> bool {
+	return abs(a.x-b.x)<=tolerance&&abs(a.y-b.y)<=tolerance&&abs(a.z-b.z)<=tolerance
+}
+
+// The basis of a plane with this normal of length 1.
+fn basis(out: Vec) -> Basis {
+	let x = abs(out.x)
+	let y = abs(out.y)
+	let z = abs(out.z)
+	let axis = x<y&&x<z ? vec(1.0, 0.0, 0.0) : y<z ? vec(0.0, 1.0, 0.0) : vec(0.0, 0.0, 1.0)
+	let right = unit(axis-out*dot(out, axis))
+	return Basis { right: right, up: cross(out, right), out: out }
+}
+
+// The plane nearest to all points, or none if they have no shape. The side it faces is not known.
+fn fit(points: [Vec]) -> Basis? {
+	if len(points)==3 { return basis(unit(cross(points[2]-points[0], points[1]-points[0]))) }
+	var middle = vec(0.0, 0.0, 0.0)
+	for p in points { middle = middle+p }
+	middle = middle*(1.0/f32(len(points)))
+	var xx: f32 = 0.0
+	var xy: f32 = 0.0
+	var xz: f32 = 0.0
+	var yy: f32 = 0.0
+	var yz: f32 = 0.0
+	var zz: f32 = 0.0
+	for p in points {
+		let r = p-middle
+		xx += r.x*r.x
+		xy += r.x*r.y
+		xz += r.x*r.z
+		yy += r.y*r.y
+		yz += r.y*r.z
+		zz += r.z*r.z
+	}
+	let dx = yy*zz-yz*yz
+	let dy = xx*zz-xz*xz
+	let dz = xx*yy-xy*xy
+	let most = max(dx, max(dy, dz))
+	if most>0.0 {
+		let a = xz*yz-xy*zz
+		let b = xy*yz-xz*yy
+		let c = xy*xz-yz*xx
+		let way = most==dx ? vec(dx, a, b) : most==dy ? vec(a, dy, c) : vec(b, c, dz)
+		let size = length(way)
+		if size>0.0001 {
+			let out = way*(1.0/size)
+			if near(length(out), 1.0, 0.001) { return basis(out) }
+		}
+	}
+	if xx==0.0&&yy==0.0&&zz==0.0 { return none }
+	return _axes([xx, xy, xz, xy, yy, yz, xz, yz, zz])
+}
+
+// The axes of the cloud from the largest spread to the smallest: the eigenvectors of a symmetric matrix of 3 x 3, by
+// a Householder step and QL iterations.
+fn _axes(m: [f32]) -> Basis? {
+	let diag = [m[0], m[4], m[8]]
+	let side = [m[1], m[5], f32(0.0)]
+	var b = m[1]
+	var c = m[2]
+	let d = m[4]
+	let e = m[5]
+	let f = m[8]
+	let q: [f32] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+	if abs(c)>=0.00000001 {
+		let size = sqrt(b*b+c*c)
+		b /= size
+		c /= size
+		let k = 2.0*b*e+c*(f-d)
+		diag[1] = d+c*k
+		diag[2] = f-c*k
+		side[0] = size
+		side[1] = e-b*k
+		q[4] = b
+		q[5] = c
+		q[7] = c
+		q[8] = -b
+	}
+	for i in 0..3 {
+		if !_settle(q, diag, side, i) { return none }
+	}
+	let axes = map(range(0, 3), i => vec(q[i], q[3+i], q[6+i]))
+	if diag[2]>diag[0]&&diag[2]>diag[1] { _exchange(diag, axes, 0, 2) }
+	if diag[1]>diag[0] { _exchange(diag, axes, 0, 1) }
+	if diag[2]>diag[1] { _exchange(diag, axes, 1, 2) }
+	return Basis { right: unit(axes[0]), up: unit(axes[1]), out: unit(axes[2]) }
+}
+
+fn _exchange(sizes: [f32], axes: [Vec], i: int, j: int) {
+	let size = sizes[i]
+	sizes[i] = sizes[j]
+	sizes[j] = size
+	let axis = axes[i]
+	axes[i] = axes[j]
+	axes[j] = axis
+}
+
+fn _settle(q: [f32], diag: [f32], side: [f32], at: int) -> bool {
+	for _ in 0..32 {
+		var m = at
+		while m<=1 {
+			let both = abs(diag[m])+abs(diag[m+1])
+			if abs(side[m])+both==both { break }
+			m++
+		}
+		if m==at { return true }
+		var g = (diag[at+1]-diag[at])/(2.0*side[at])
+		var r = sqrt(g*g+1.0)
+		g = diag[m]-diag[at]+side[at]/(g<0.0 ? g-r : g+r)
+		var s: f32 = 1.0
+		var c: f32 = 1.0
+		var p: f32 = 0.0
+		var i = m-1
+		while i>=at {
+			let f = s*side[i]
+			let b = c*side[i]
+			if abs(f)>=abs(g) {
+				c = g/f
+				r = sqrt(c*c+1.0)
+				side[i+1] = f*r
+				s = 1.0/r
+				c *= s
+			} else {
+				s = f/g
+				r = sqrt(s*s+1.0)
+				side[i+1] = g*r
+				c = 1.0/r
+				s *= c
+			}
+			g = diag[i+1]-p
+			r = (diag[i]-g)*s+2.0*b*c
+			p = s*r
+			diag[i+1] = g+p
+			g = c*r-b
+			for k in 0..3 {
+				let old = q[k*3+i+1]
+				q[k*3+i+1] = s*q[k*3+i]+c*old
+				q[k*3+i] = c*q[k*3+i]-s*old
+			}
+			i -= 1
+		}
+		diag[at] -= p
+		side[at] = g
+		side[m] = 0.0
+	}
+	return false
+}
+
+test "the plane of points" {
+	let points = map(range(0, 25), i => vec(f32(i%5), f32(i/5), f32(i%5)*0.5))
+	if let b = fit(points) {
+		for p in points { assert abs(dot(p, b.out)-dot(points[0], b.out))<0.0001 }
+		assert near(dot(b.right, b.up), 0.0, 0.0001)&&near(dot(b.right, b.out), 0.0, 0.0001)&&near(length(b.up), 1.0, 0.0001)
+	} else { assert false }
+	assert fit(map(range(0, 5), i => vec(1.0, 2.0, 3.0)))==none
+	// On a line there is no plane, but there are axes.
+	if let b = fit(map(range(0, 5), i => vec(0.0, f32(i), 0.0))) { assert near(abs(b.right.y), 1.0, 0.0001) } else { assert false }
+}

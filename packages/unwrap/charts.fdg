@@ -1,0 +1,549 @@
+// Cuts a mesh into charts: parts that a projection onto a plane flattens without folds. Flat regions with sharp edges
+// all around are charts at once; the rest grows from seeds, cheapest triangle first.
+use shape
+use surface
+use crossing
+use options
+
+struct Chart {
+	planar: bool
+	basis: shape.Basis
+	triangles: [int]
+}
+
+struct _Growth {
+	id: int
+	basis: shape.Basis
+	area, border: f32
+	sum, middle: shape.Vec // of the centers of the triangles
+	triangles: [int]
+	refused: [int] // regions that did not fit
+	next: [_Offer] // the cheapest last
+	seed: int
+	gone: bool
+}
+
+value struct _Offer {
+	cost: f32
+	triangle: int
+}
+
+struct _Work {
+	s: surface.Surface
+	o: options.Options
+	angle: [f32] // of each edge: the cosine between its triangles, FAR at the border
+	length: [f32] // of each edge
+	area: [f32] // of each triangle
+	normal: [shape.Vec] // of each triangle
+	taken: [bool] // triangles in a chart
+	region: [int] // of each triangle, -1: none
+	mate: [int] // the next triangle in the same region, in a circle
+	region_area: [f32]
+	owner: [int] // the growing chart of each triangle, -1: none
+	left: int // triangles without a chart
+	growing: [_Growth]
+	grid: crossing.Grid // of the corners
+	near: [int] // the region that _cost looks at
+	points: [shape.Vec] // that _fit looks at
+}
+
+fn cut(s: surface.Surface, o: options.Options) -> [Chart] {
+	let n = len(s.corners)/3
+	let flat = array(n*3, shape.Flat { x: 0.0, y: 0.0 })
+	let w = _Work { s: s, o: o, angle: array(n*3, shape.FAR), length: map(range(0, n*3), e => shape.length(surface.start(s, surface.after(e))-surface.start(s, e))), area: map(range(0, n), t => surface.area(s, t)), normal: map(range(0, n), t => surface.normal(s, t)), taken: array(n, false), region: array(n, -1), mate: range(0, n), region_area: [], owner: array(n, -1), left: 0, growing: [], grid: crossing.grid(flat, range(0, n*3)), near: [], points: [] }
+	for e in 0..n*3 {
+		let f = s.opposite[e]
+		if f>=0 {
+			w.angle[e] = shape.dot(w.normal[e/3], w.normal[f/3])
+			w.angle[f] = w.angle[e]
+		} else { w.angle[e] = shape.FAR }
+	}
+	let list = _planar(w, _regions(w))
+	_grow_all(w)
+	for g in w.growing { push(list, Chart { planar: false, basis: g.basis, triangles: g.triangles }) }
+	return list
+}
+
+// Joins triangles in the same plane; the first triangle of each region.
+fn _regions(w: _Work) -> [int] {
+	let firsts: [int] = []
+	for t in 0..len(w.area) {
+		if w.region[t]>=0 { continue }
+		let id = len(firsts)
+		push(firsts, t)
+		w.region[t] = id
+		let stack = [t]
+		while len(stack)>0 {
+			let a = pop(stack)
+			for e in a*3..a*3+3 {
+				let f = w.s.opposite[e]
+				if f<0||w.region[f/3]>=0 { continue }
+				let b = f/3
+				if !shape.near(shape.dot(w.normal[a], w.normal[b]), 1.0, 0.0001) { continue }
+				w.mate[b] = w.mate[a]
+				w.mate[a] = b
+				w.region[b] = id
+				push(stack, b)
+			}
+		}
+	}
+	w.region_area = array(len(firsts), f32(0.0))
+	for t in 0..len(w.area) { w.region_area[w.region[t]] += w.area[t] }
+	return firsts
+}
+
+fn _planar(w: _Work, firsts: [int]) -> [Chart] {
+	let list: [Chart] = []
+	for r in 0..len(firsts) {
+		let all = _region(w, firsts[r])
+		if any(all, t => _is_soft(w, t, r)) { continue }
+		for t in all { w.taken[t] = true }
+		push(list, Chart { planar: true, basis: shape.basis(w.normal[firsts[r]]), triangles: all })
+	}
+	return list
+}
+
+fn _region(w: _Work, first: int) -> [int] {
+	let all: [int] = []
+	_read_region(w, first, all)
+	return all
+}
+
+fn _read_region(w: _Work, first: int, all: [int]) {
+	while len(all)>0 { pop(all) }
+	push(all, first)
+	var t = w.mate[first]
+	while t!=first {
+		push(all, t)
+		t = w.mate[t]
+	}
+}
+
+// Whether the surface goes on past a triangle of region r at less than a right angle.
+fn _is_soft(w: _Work, t: int, r: int) -> bool {
+	for e in t*3..t*3+3 {
+		let f = w.s.opposite[e]
+		if f>=0&&w.region[f/3]!=r&&w.angle[e]>0.0&&w.angle[e]<shape.FAR { return true }
+	}
+	return false
+}
+
+fn _grow_all(w: _Work) {
+	w.left = count(w.taken, t => !t)
+	if w.left==0 { return }
+	while w.left>0 { _start(w, w.o.max_cost*0.5) }
+	if w.o.rounds==0 { return }
+	_move_seeds(w)
+	_restart(w)
+	var round = 0
+	while true {
+		_grow(w, w.o.max_cost)
+		while w.left>0 { _start(w, w.o.max_cost*0.5) }
+		_merge_all(w)
+		round++
+		if round==w.o.rounds||!_move_seeds(w) { return }
+		_restart(w)
+	}
+}
+
+fn _zero() -> shape.Basis {
+	let z = shape.vec(0.0, 0.0, 0.0)
+	return shape.Basis { right: z, up: z, out: z }
+}
+
+// A new chart in the largest region that is left, grown as far as it goes.
+fn _start(w: _Work, limit: f32) {
+	var seed = 0
+	var most: f32 = 0.0
+	for t in 0..len(w.taken) {
+		if !w.taken[t]&&w.region_area[w.region[t]]>most {
+			most = w.region_area[w.region[t]]
+			seed = t
+		}
+	}
+	let zero = shape.vec(0.0, 0.0, 0.0)
+	let g = _Growth { id: len(w.growing), basis: _zero(), area: 0.0, border: 0.0, sum: zero, middle: zero, triangles: [], refused: [], next: [], seed: seed, gone: false }
+	push(w.growing, g)
+	_add(w, g, seed)
+	while len(g.next)>0&&g.next[len(g.next)-1].cost<=limit {
+		let t = pop(g.next).triangle
+		if !w.taken[t]&&!_add(w, g, t) { push(g.refused, w.region[t]) }
+	}
+}
+
+fn _grow(w: _Work, limit: f32) {
+	while w.left>0 {
+		var best = -1
+		var lowest = shape.FAR
+		for i in 0..len(w.growing) {
+			let next = w.growing[i].next
+			while len(next)>0&&w.taken[next[len(next)-1].triangle] { pop(next) }
+			if len(next)>0&&next[len(next)-1].cost<lowest {
+				lowest = next[len(next)-1].cost
+				best = i
+			}
+		}
+		if best<0||lowest>limit { return }
+		let g = w.growing[best]
+		let t = pop(g.next).triangle
+		if !_add(w, g, t) { push(g.refused, w.region[t]) }
+	}
+}
+
+// Empties all charts but for their seeds.
+fn _restart(w: _Work) {
+	for t in 0..len(w.owner) {
+		if w.owner[t]>=0 {
+			w.taken[t] = false
+			w.left++
+		}
+		w.owner[t] = -1
+	}
+	let zero = shape.vec(0.0, 0.0, 0.0)
+	for g in w.growing {
+		g.area = 0.0
+		g.border = 0.0
+		g.basis = _zero()
+		g.sum = zero
+		g.middle = zero
+		g.triangles = []
+		g.next = []
+		g.refused = []
+		_add(w, g, g.seed)
+	}
+}
+
+// Moves each seed to the most central of the triangles that fit the plane of the chart best: ten, or more if each
+// was better than all before it.
+fn _move_seeds(w: _Work) -> bool {
+	var moved = false
+	for g in w.growing {
+		let best: [_Offer] = []
+		for t in g.triangles {
+			let cost = _bend(w, g, t)
+			let least = len(best)==0||cost<best[len(best)-1].cost
+			_offer(best, cost, t)
+			if !least&&len(best)>10 { remove(best, 0) }
+		}
+		var seed = 0
+		var least = shape.FAR
+		while len(best)>0 {
+			let t = pop(best).triangle
+			let d = shape.length(g.middle-surface.center(w.s, t))
+			if d<least {
+				least = d
+				seed = t
+			}
+		}
+		if seed!=g.seed { moved = true }
+		g.seed = seed
+	}
+	return moved
+}
+
+// Keeps the list sorted, the cheapest and of those the newest last.
+fn _offer(list: [_Offer], cost: f32, t: int) {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let mid = (low+high)/2
+		if list[mid].cost<cost { high = mid } else { low = mid+1 }
+	}
+	insert(list, low, _Offer { cost: cost, triangle: t })
+}
+
+// Adds the region of a triangle, if the chart stays flat without folds.
+fn _add(w: _Work, g: _Growth, t: int) -> bool {
+	let old = len(g.triangles)
+	let more = _region(w, t)
+	for m in more { push(g.triangles, m) }
+	var basis = _zero()
+	if old==0 {
+		let n = w.normal[t]
+		let right = shape.unit(surface.start(w.s, t*3)-surface.start(w.s, t*3+1))
+		basis = shape.Basis { right: right, up: shape.cross(n, right), out: n }
+	} else {
+		if let b = _fit(w, g, w.normal[t]) { basis = b } else {
+			_cut_to(g, old)
+			return false
+		}
+		_project(w, g)
+		for m in more { w.owner[m] = g.id }
+		if !_is_flat(w, g) {
+			for m in more { w.owner[m] = -1 }
+			_cut_to(g, old)
+			return false
+		}
+	}
+	g.basis = basis
+	g.area = _area_with(w, g, more)
+	g.border = _border_with(w, g, more)
+	for m in more {
+		w.owner[m] = g.id
+		w.taken[m] = true
+		w.left -= 1
+		g.sum = g.sum+surface.center(w.s, m)
+	}
+	g.middle = g.sum*(1.0/f32(len(g.triangles)))
+	while len(g.next)>0 { pop(g.next) }
+	for a in g.triangles {
+		for e in a*3..a*3+3 {
+			let f = w.s.opposite[e]
+			if f<0||w.taken[f/3]||contains(g.refused, w.region[f/3]) { continue }
+			let cost = _cost(w, g, f/3)
+			if cost<shape.FAR { _offer(g.next, cost, f/3) }
+		}
+	}
+	return true
+}
+
+fn _cut_to(g: _Growth, count: int) {
+	while len(g.triangles)>count { pop(g.triangles) }
+}
+
+// The plane of the chart, turned to the side of `towards`.
+fn _fit(w: _Work, g: _Growth, towards: shape.Vec) -> shape.Basis? {
+	let points = w.points
+	while len(points)>0 { pop(points) }
+	for t in g.triangles {
+		for e in t*3..t*3+3 { push(points, surface.start(w.s, e)) }
+	}
+	if let b = shape.fit(points) {
+		return shape.dot(b.out, towards)<0.0 ? shape.Basis { right: b.right, up: b.up, out: b.out*-1.0 } : b
+	}
+	return none
+}
+
+// Lays the chart onto its plane, as it was before the triangles were added.
+fn _project(w: _Work, g: _Growth) {
+	let b = g.basis
+	for t in g.triangles {
+		for e in t*3..t*3+3 {
+			let p = surface.start(w.s, e)
+			w.grid.flat[e] = shape.Flat { x: shape.dot(b.right, p), y: shape.dot(b.up, p) }
+		}
+	}
+}
+
+// Whether all triangles lie the same way round and the border does not cross itself.
+fn _is_flat(w: _Work, g: _Growth) -> bool {
+	let p = w.grid.flat
+	var turned = 0
+	for t in g.triangles {
+		let a = p[t*3]
+		let b = p[t*3+1]
+		let c = p[t*3+2]
+		if ((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))*0.5<0.0 { turned++ }
+	}
+	if turned!=0&&turned!=len(g.triangles) { return false }
+	crossing.reset(w.grid)
+	for t in g.triangles {
+		for e in t*3..t*3+3 {
+			let f = w.s.opposite[e]
+			if f<0||w.owner[f/3]!=g.id { push(w.grid.edges, e) }
+		}
+	}
+	return !crossing.tangled(w.grid)
+}
+
+fn _area_with(w: _Work, g: _Growth, more: [int]) -> f32 {
+	var sum = g.area
+	for t in more { sum += w.area[t] }
+	return sum
+}
+
+fn _border_with(w: _Work, g: _Growth, more: [int]) -> f32 {
+	let region = w.region[more[0]]
+	var sum = g.border
+	for t in more {
+		for e in t*3..t*3+3 {
+			let f = w.s.opposite[e]
+			if f>=0&&w.region[f/3]==region { continue }
+			if f>=0&&w.owner[f/3]==g.id { sum -= w.length[e] } else { sum += w.length[e] }
+		}
+	}
+	return max(0.0, sum)
+}
+
+fn _bend(w: _Work, g: _Growth, t: int) -> f32 {
+	return min(1.0-shape.dot(w.normal[t], g.basis.out), 1.0)
+}
+
+// What it costs to add the region of a triangle, FAR if that is not allowed.
+fn _cost(w: _Work, g: _Growth, t: int) -> f32 {
+	let more = w.near
+	_read_region(w, t, more)
+	let area = _area_with(w, g, more)
+	let border = _border_with(w, g, more)
+	if w.o.max_area>0.0&&area>w.o.max_area||w.o.max_border>0.0&&border>w.o.max_border { return shape.FAR }
+	let bend = _bend(w, g, t)
+	if bend>=0.707 { return shape.FAR } // about 75 degrees
+	var cost = w.o.bend*bend
+	let seam = _seam_part(w, g, more)
+	if w.o.seams>=1000.0&&seam>0.0 { return shape.FAR }
+	cost += w.o.seams*seam
+	cost += w.o.roundness*(1.0-g.border*g.border/g.area/(border*border/area))
+	return cost+w.o.straightness*_gap(w, g, more)
+}
+
+// Below 0 if more of the border of a region touches the chart than not.
+fn _gap(w: _Work, g: _Growth, more: [int]) -> f32 {
+	let region = w.region[more[0]]
+	var out: f32 = 0.0
+	var touching: f32 = 0.0
+	for t in more {
+		for e in t*3..t*3+3 {
+			let f = w.s.opposite[e]
+			if f>=0&&w.region[f/3]==region { continue }
+			if f>=0&&w.owner[f/3]==g.id { touching += w.length[e] } else { out += w.length[e] }
+		}
+	}
+	return min((out-touching)/(out+touching), 0.0)
+}
+
+fn _is_hard(w: _Work, e: int) -> bool {
+	let s = w.s
+	let f = s.opposite[e]
+	if f<0 { return false }
+	if len(s.normals)>0 {
+		let a = s.corners[e]
+		let b = s.corners[surface.after(e)]
+		let c = s.corners[f]
+		let d = s.corners[surface.after(f)]
+		if a==d&&b==c { return false }
+		return !shape.near_vec(s.normals[a], s.normals[d], 0.001)||!shape.near_vec(s.normals[b], s.normals[c], 0.001)
+	}
+	return w.region[e/3]!=w.region[f/3]&&!shape.near_vec(w.normal[e/3], w.normal[f/3], 0.001)
+}
+
+fn _limited(x: f32) -> f32 {
+	return min(max(x, 0.0), 1.0)
+}
+
+// How much of the common border has different normals on both sides.
+fn _seam_part(w: _Work, g: _Growth, more: [int]) -> f32 {
+	let s = w.s
+	var hard: f32 = 0.0
+	var all: f32 = 0.0
+	for t in more {
+		for e in t*3..t*3+3 {
+			let f = s.opposite[e]
+			if f<0||w.owner[f/3]!=g.id { continue }
+			let l = w.length[e]
+			all += l
+			if !surface.is_seam(s, e)||!_is_hard(w, e) { continue }
+			var same: f32 = 0.0
+			if len(s.normals)>0 {
+				let a = shape.dot(s.normals[s.corners[e]], s.normals[s.corners[surface.after(f)]])
+				let b = shape.dot(s.normals[s.corners[surface.after(e)]], s.normals[s.corners[f]])
+				same = (_limited(a)+_limited(b))*0.5
+			} else { same = _limited(shape.dot(w.normal[t], w.normal[f/3])) }
+			hard += l*(1.0-same)
+		}
+	}
+	return hard<=0.0 ? 0.0 : hard/all
+}
+
+fn _merge_all(w: _Work) {
+	while _merge_any(w) {}
+	let place = array(len(w.growing), -1)
+	let rest: [_Growth] = []
+	for g in w.growing {
+		if g.gone { continue }
+		place[g.id] = len(rest)
+		push(rest, g)
+	}
+	for t in 0..len(w.owner) {
+		if w.owner[t]>=0 { w.owner[t] = place[w.owner[t]] }
+	}
+	for g in rest { g.id = place[g.id] }
+	w.growing = rest
+}
+
+fn _merge_any(w: _Work) -> bool {
+	let n = len(w.growing)
+	let shared = array(n, f32(0.0)) // the common border with each other chart, without hard edges
+	let all = array(n, f32(0.0))
+	let edges = array(n, 0)
+	let near: [int] = []
+	for i in 0..n {
+		let g = w.growing[n-1-i]
+		if g.gone { continue }
+		for c in near {
+			shared[c] = 0.0
+			all[c] = 0.0
+			edges[c] = 0
+		}
+		while len(near)>0 { pop(near) }
+		var out: f32 = 0.0
+		for t in g.triangles {
+			for e in t*3..t*3+3 {
+				let l = w.length[e]
+				let f = w.s.opposite[e]
+				let c = f<0 ? -1 : w.owner[f/3]
+				if c<0 {
+					out += l
+				} else if c!=g.id {
+					if edges[c]==0 { push(near, c) }
+					if surface.is_seam(w.s, e)&&_is_hard(w, e) { out += l } else { shared[c] += l }
+					all[c] += l
+					edges[c]++
+				}
+			}
+		}
+		sort_by(near, c => -c)
+		for c in near {
+			if _should_merge(w, g, w.growing[c], shared[c], all[c], edges[c], out)&&_merge(w, g, w.growing[c], all[c]) { return true }
+		}
+	}
+	return false
+}
+
+fn _should_merge(w: _Work, g: _Growth, h: _Growth, shared: f32, all: f32, edges: int, out: f32) -> bool {
+	if shared<=0.0||shape.dot(h.basis.out, g.basis.out)<0.5 { return false }
+	if w.o.max_area>0.0&&g.area+h.area>w.o.max_area { return false }
+	if w.o.max_border>0.0&&g.border+h.border-all>w.o.max_border { return false }
+	if len(g.triangles)>1&&len(h.triangles)==1&&h.area<=g.area*0.1 { return true } // a crumb
+	if len(h.triangles)==2&&edges>=2 { return true } // a square in a corner
+	if shape.near(all, h.border, 0.0001) { return true } // an island
+	return shared>0.2*max(0.0, g.border-out)||shared>0.75*h.border
+}
+
+// Puts h into g, if that stays flat without folds.
+fn _merge(w: _Work, g: _Growth, h: _Growth, shared: f32) -> bool {
+	let old = len(g.triangles)
+	for t in h.triangles { push(g.triangles, t) }
+	for t in h.triangles { w.owner[t] = g.id }
+	if let basis = _fit(w, g, w.normal[g.triangles[0]]) {
+		_project(w, g)
+		if _is_flat(w, g) {
+			g.basis = basis
+			g.area += h.area
+			g.border += h.border-shared
+			h.gone = true
+			return true
+		}
+	}
+	_cut_to(g, old)
+	for t in h.triangles { w.owner[t] = h.id }
+	return false
+}
+
+test "a box has six charts, a gentle hill one" {
+	let corners: [int] = []
+	for q in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+		for i in [0, 1, 2, 0, 2, 3] { push(corners, q[i]) }
+	}
+	let box = surface.make(map(range(0, 8), i => shape.vec(f32(i%2), f32(i/2%2), f32(i/4))), [], corners, [], true)
+	surface.join_edges(box)
+	let sides = cut(box, options.plain())
+	assert len(sides)==6&&all(sides, c => c.planar&&len(c.triangles)==2)
+	let list: [int] = []
+	for i in 0..56 {
+		if i%8<7 { for k in [i, i+1, i+8, i+1, i+9, i+8] { push(list, k) } }
+	}
+	let hill = surface.make(map(range(0, 64), i => shape.vec(f32(i%8), f32(i/8), f32((i%8)*(7-i%8))*0.02)), [], list, [], true)
+	surface.join_edges(hill)
+	let charts = cut(hill, options.plain())
+	assert len(charts)==1&&len(charts[0].triangles)==98
+}

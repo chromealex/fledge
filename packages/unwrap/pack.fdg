@@ -1,0 +1,406 @@
+// Turns charts to their longest side, brings them to scale and lays them on sheets without overlap, the largest first.
+use shape
+use surface
+use crossing
+use flatten
+use pixels
+use options
+
+const MOST = 32768 // pixels along a side
+
+struct Packed {
+	width, height: int
+	scale: f32
+	sheet: [int] // of each patch
+	used: [f32] // of each sheet, from 0 to 1
+}
+
+struct _Sheet {
+	image: pixels.Image
+	width, height: int // of the part in use
+	x, y: int // where a thorough search goes on
+}
+
+struct _Work {
+	o: options.Options
+	limit: int // the side of a sheet with gaps around, 0: none
+	sheets: [_Sheet]
+	random: _Random
+}
+
+struct _Place {
+	x, y: int
+	width, height: int
+	turned: bool
+}
+
+// KISS by George Marsaglia: the same places in each run.
+struct _Random {
+	x, y, z, carry: long
+}
+
+const _LOW: long = 0xffffffff
+
+// A number from 0 to `most`.
+fn _next(r: _Random, most: int) -> int {
+	if most==0 { return 0 }
+	r.x = 69069*r.x+12345&_LOW
+	r.y = (r.y^r.y<<13)&_LOW
+	r.y = r.y^r.y>>17
+	r.y = (r.y^r.y<<5)&_LOW
+	let t = 698769069*r.z+r.carry
+	r.carry = t>>32
+	r.z = t&_LOW
+	return int((r.x+r.y+r.z&_LOW)%long(most+1))
+}
+
+// Changes `flat` of each patch to pixels on its sheet.
+fn pack(patches: [flatten.Patch], o: options.Options) -> Packed! {
+	let r = Packed { width: 0, height: 0, scale: o.scale, sheet: array(len(patches), 0), used: [] }
+	if len(patches)==0 { return r }
+	let areas = map(patches, p => _area(p.mesh))
+	var side = o.size>0 ? o.size+o.gap*2 : 0
+	let w = _Work { o: o, limit: o.scale>0.0 ? side : 0, sheets: [], random: _Random { x: 123456789, y: 362436000, z: 521288629, carry: 7654321 } }
+	// A sheet is about three quarters full.
+	var all: f32 = 0.0
+	for a in areas { all += a }
+	if o.scale<=0.0 {
+		if side==0 { side = 1024 }
+		r.scale = sqrt(f32(side*side)/max(1.0, all/0.75))
+	} else if side==0 { side = _power(int(sqrt(max(1.0, all*(o.scale*o.scale)/0.75)))) }
+	let sizes: [shape.Flat] = []
+	for i in 0..len(patches) { push(sizes, _place(patches[i].mesh, areas[i], r.scale, o)) }
+	if side>MOST||any(sizes, s => !(s.x<=f32(MOST)&&s.y<=f32(MOST))) { fail("a chart or sheet would be larger than 32768 pixels") }
+	let ends = map(sizes, s => s.x+s.y)
+	let order = range(0, len(patches))
+	sort_by(order, i => ends[i])
+	let least = ends[order[0]]
+	let most = ends[order[len(order)-1]]
+	var step = 1
+	for k in 0..len(order) {
+		let i = order[len(order)-1-k]
+		let s = patches[i].mesh
+		let image = _draw(s, sizes[i], o)
+		if ends[i]>least&&ends[i]<=most-(most-least)/16.0*f32(step) {
+			_search_anew(w)
+			step++
+		}
+		r.sheet[i] = _lay(w, s, image, side)
+	}
+	if w.limit>0 {
+		r.width = o.size
+		r.height = o.size
+	} else {
+		r.width = max(0, w.sheets[0].width-o.gap*2)
+		r.height = max(0, w.sheets[0].height-o.gap*2)
+	}
+	r.used = map(w.sheets, a => _used(a.image, r.width, r.height))
+	return r
+}
+
+fn _power(x: int) -> int {
+	var p = 1
+	while p<x { p *= 2 }
+	return p
+}
+
+fn _up(x: f32) -> int {
+	return -int(floor(-x))
+}
+
+fn _used(a: pixels.Image, width: int, height: int) -> f32 {
+	if width==0||height==0 { return 0.0 }
+	var count = 0
+	for y in 0..height {
+		for x in 0..width {
+			if pixels.get(a, x, y) { count++ }
+		}
+	}
+	return f32(count)/f32(long(width)*long(height))
+}
+
+fn _area(s: surface.Surface) -> f32 {
+	var sum: f32 = 0.0
+	for t in 0..len(s.corners)/3 { sum += surface.area(s, t) }
+	return sum
+}
+
+fn _lower(a, b: shape.Flat) -> shape.Flat {
+	return shape.Flat { x: min(a.x, b.x), y: min(a.y, b.y) }
+}
+
+fn _higher(a, b: shape.Flat) -> shape.Flat {
+	return shape.Flat { x: max(a.x, b.x), y: max(a.y, b.y) }
+}
+
+// Brings a chart to scale with its corner near 0, 0. Gives the far corner.
+fn _place(s: surface.Surface, area: f32, scale: f32, o: options.Options) -> shape.Flat {
+	let zero = shape.Flat { x: 0.0, y: 0.0 }
+	let far = shape.Flat { x: shape.FAR, y: shape.FAR }
+	var flat: f32 = 0.0
+	for t in 0..len(s.corners)/3 { flat += abs(surface.flat_area(s, t)) }
+	if flat<1.1920929e-7 {
+		var low = far
+		var high = far*-1.0
+		for p in s.flat {
+			low = _lower(low, p)
+			high = _higher(high, p)
+		}
+		let half = (high-low)*0.5
+		flat = half.x*half.y
+	}
+	let k = flat!=0.0 ? sqrt(area/flat)*scale : 1.0
+	var low = far
+	if o.turn_to_axes { low = _turn(s) } else {
+		for p in s.flat { low = _lower(low, p) }
+	}
+	var size = zero
+	for i in 0..len(s.flat) {
+		s.flat[i] = (s.flat[i]-low)*k
+		size = _higher(size, s.flat[i])
+	}
+	if size.x>0.0&&size.y>0.0 {
+		let width = _whole(size.x, o)
+		let height = _whole(size.y, o)
+		for i in 0..len(s.flat) { s.flat[i] = shape.Flat { x: s.flat[i].x/size.x*width, y: s.flat[i].y/size.y*height } }
+		size = shape.Flat { x: width, y: height }
+	}
+	var limit = o.max_chart
+	if o.size>0&&o.scale>0.0&&(limit==0||o.size<limit) { limit = o.size }
+	if limit>0&&max(size.x, size.y)>f32(limit)-1.0 {
+		let most = f32(limit)-1.0
+		let k = most/max(size.x, size.y)
+		for i in 0..len(s.flat) { s.flat[i] = _lower(s.flat[i]*k, shape.Flat { x: most, y: most }) }
+	}
+	// Points lie in the middle of pixels.
+	let move = 0.5+f32(o.gap)
+	size = zero
+	for i in 0..len(s.flat) {
+		s.flat[i] = s.flat[i]+shape.Flat { x: move, y: move }
+		size = _higher(size, s.flat[i])
+	}
+	return size
+}
+
+fn _whole(x: f32, o: options.Options) -> f32 {
+	let n = _up(x)
+	let more = o.gap*2+1
+	return f32(o.blocks ? (n+more+3)/4*4-more : n)
+}
+
+// Turns a chart so that the box around it is the smallest. Gives the low corner.
+fn _turn(s: surface.Surface) -> shape.Flat {
+	let border = array(len(s.points), false)
+	for e in s.border {
+		border[s.corners[e]] = true
+		border[s.corners[surface.after(e)]] = true
+	}
+	let hull = _hull(map(filter(range(0, len(border)), i => border[i]), i => s.flat[i]))
+	var least = shape.FAR
+	var axis = shape.Flat { x: 0.0, y: 0.0 }
+	var corner = axis
+	for i in 0..len(hull) {
+		let a = hull[(i+len(hull)-1)%len(hull)]
+		let b = hull[i]
+		if shape.near(b.x, a.x, 0.0001)&&shape.near(b.y, a.y, 0.0001) { continue }
+		let way = (b-a)*(1.0/shape.flat_length(b-a))
+		var low = shape.Flat { x: shape.FAR, y: shape.FAR }
+		var high = low*-1.0
+		for p in s.flat {
+			let q = _along(way, p)
+			low = _lower(low, q)
+			high = _higher(high, q)
+		}
+		let area = (high.x-low.x)*(high.y-low.y)
+		if area<least {
+			least = area
+			axis = way
+			corner = low
+		}
+	}
+	for i in 0..len(s.flat) { s.flat[i] = _along(axis, s.flat[i]) }
+	return corner
+}
+
+fn _along(way, p: shape.Flat) -> shape.Flat {
+	return shape.Flat { x: way.x*p.x+way.y*p.y, y: p.x*-way.y+p.y*way.x }
+}
+
+// The convex hull, by Graham's scan along x.
+fn _hull(points: [shape.Flat]) -> [shape.Flat] {
+	if len(points)<2 { return [] }
+	sort_by(points, p => p.x)
+	let a = points[0]
+	let b = points[len(points)-1]
+	let above = filter(points, p => p.y>=min(a.y, b.y))
+	let below = filter(points, p => p.y<=max(a.y, b.y))
+	reverse(below)
+	let hull = [above[0]]
+	_scan(hull, above, 1)
+	_scan(hull, below, len(hull))
+	pop(hull)
+	return hull
+}
+
+// Adds points and takes out those that would make a dent; the first `keep` stay.
+fn _scan(hull: [shape.Flat], points: [shape.Flat], keep: int) {
+	push(hull, points[1])
+	var i = 2
+	while i<len(points) {
+		let area = shape.area(hull[len(hull)-2], hull[len(hull)-1], points[i])
+		if !(area<-0.00001) { pop(hull) }
+		if area<-0.00001||len(hull)==keep {
+			push(hull, points[i])
+			i++
+		}
+	}
+}
+
+// The pixels that belong to a chart, with those that must stay free around it.
+fn _draw(s: surface.Surface, size: shape.Flat, o: options.Options) -> pixels.Image {
+	let drawn = pixels.image(_up(size.x)+o.gap, _up(size.y)+o.gap)
+	for t in 0..len(s.corners)/3 { pixels.draw(drawn, s.flat[s.corners[t*3]], s.flat[s.corners[t*3+1]], s.flat[s.corners[t*3+2]]) }
+	let image = o.bilinear ? _with_filter(s, drawn) : drawn
+	pixels.widen(image, o.gap)
+	return image
+}
+
+// Adds the pixels that a bilinear filter reads: a square of 2 x 2 around them touches the border of the chart.
+fn _with_filter(s: surface.Surface, drawn: pixels.Image) -> pixels.Image {
+	let all = pixels.image(drawn.width, drawn.height)
+	let near = pixels.image(drawn.width, drawn.height)
+	for i in 0..len(drawn.words) {
+		all.words[i] = drawn.words[i]
+		near.words[i] = drawn.words[i]
+	}
+	pixels.widen(near, 1)
+	let g = crossing.grid(s.flat, s.corners)
+	g.edges = copy(s.border)
+	for y in 0..near.height {
+		for x in 0..near.width {
+			if !pixels.get(near, x, y)||pixels.get(drawn, x, y) { continue }
+			let low = shape.Flat { x: f32(x)+0.5-1.0, y: f32(y)+0.5-1.0 }
+			let high = shape.Flat { x: f32(x)+0.5+1.0, y: f32(y)+0.5+1.0 }
+			let b = shape.Flat { x: high.x, y: low.y }
+			let d = shape.Flat { x: low.x, y: high.y }
+			if crossing.crosses(g, low, b)||crossing.crosses(g, b, high)||crossing.crosses(g, high, d)||crossing.crosses(g, d, low) { pixels.set(all, x, y) }
+		}
+	}
+	return all
+}
+
+fn _search_anew(w: _Work) {
+	for a in w.sheets {
+		a.x = 0
+		a.y = 0
+	}
+}
+
+// Finds a place on the first sheet that has one. Gives the number of the sheet.
+fn _lay(w: _Work, s: surface.Surface, image: pixels.Image, side: int) -> int {
+	let turned = w.o.turn ? pixels.turned(image) : image
+	let p = _Place { x: 0, y: 0, width: 0, height: 0, turned: false }
+	var i = 0
+	while true {
+		if i==len(w.sheets) { push(w.sheets, _Sheet { image: pixels.image(side, side), width: 0, height: 0, x: 0, y: 0 }) }
+		if _find(w, w.sheets[i], image, turned, p) { break }
+		i++
+	}
+	let a = w.sheets[i]
+	if p.x+p.width>a.width||p.y+p.height>a.height { _search_anew(w) } else if w.o.thorough {
+		a.x = p.x
+		a.y = p.y
+	}
+	a.width = max(a.width, p.x+p.width)
+	a.height = max(a.height, p.y+p.height)
+	if a.width>a.image.width||a.height>a.image.height { a.image = pixels.resized(a.image, _power(a.width), _power(a.height)) }
+	pixels.lay(a.image, p.turned ? turned : image, p.x, p.y)
+	let gap = f32(w.o.gap)
+	for i in 0..len(s.flat) {
+		let q = s.flat[i]
+		s.flat[i] = p.turned ? shape.Flat { x: f32(p.x)+q.y-gap, y: f32(p.y)+q.x-gap } : shape.Flat { x: f32(p.x)+q.x-gap, y: f32(p.y)+q.y-gap }
+	}
+	return i
+}
+
+fn _find(w: _Work, a: _Sheet, image: pixels.Image, turned: pixels.Image, p: _Place) -> bool {
+	if w.o.thorough||long(a.width)*long(a.height)<=4096 { return _find_best(w, a, image, turned, p) }
+	return _find_any(w, a, image, turned, p)
+}
+
+// How much the sheet would grow: smaller is better.
+fn _cost(width: int, height: int) -> long {
+	let side = long(max(width, height))
+	return side*side+long(width)*long(height)
+}
+
+const _NONE: long = 9223372036854775807
+
+fn _find_best(w: _Work, a: _Sheet, image: pixels.Image, turned: pixels.Image, p: _Place) -> bool {
+	let step = w.o.blocks ? 4 : 1
+	var best = _NONE
+	for r in 0..(w.o.turn ? 2 : 1) {
+		let b = r==1 ? turned : image
+		var last_x = a.width+step
+		var last_y = a.height+step
+		if w.limit>0 {
+			last_x = min(last_x, w.limit-b.width)
+			last_y = min(last_y, w.limit-b.height)
+		}
+		var y = a.y
+		while y<=last_y {
+			var x = y==a.y ? a.x : 0
+			while x<=last_x {
+				let width = max(a.width, x+b.width)
+				let height = max(a.height, y+b.height)
+				let cost = _cost(width, height)
+				if (cost<best||cost==best&&max(x, y)<max(p.x, p.y))&&pixels.is_free(a.image, b, x, y) {
+					best = cost
+					_set(p, b, x, y, r==1)
+					if width==a.width&&height==a.height { return true }
+				}
+				x += step
+			}
+			y += step
+		}
+	}
+	return best!=_NONE
+}
+
+fn _set(p: _Place, b: pixels.Image, x: int, y: int, turned: bool) {
+	p.x = x
+	p.y = y
+	p.width = b.width
+	p.height = b.height
+	p.turned = turned
+}
+
+fn _find_any(w: _Work, a: _Sheet, image: pixels.Image, turned: pixels.Image, p: _Place) -> bool {
+	var best = _NONE
+	for _ in 0..4096 {
+		let r = w.o.turn&&_next(w.random, 1)==1
+		let b = r ? turned : image
+		var last_x = a.width+1
+		var last_y = a.height+1
+		if w.limit>0 {
+			last_x = min(last_x, w.limit-b.width)
+			last_y = min(last_y, w.limit-b.height)
+		}
+		var x = _next(w.random, last_x)
+		var y = _next(w.random, last_y)
+		if w.o.blocks {
+			x = (x+3)/4*4
+			y = (y+3)/4*4
+			if w.limit>0&&(x>w.limit-b.width||y>w.limit-b.height) { continue }
+		}
+		let width = max(a.width, x+b.width)
+		let height = max(a.height, y+b.height)
+		let cost = _cost(width, height)
+		if (cost<best||cost==best&&min(x, y)<=min(p.x, p.y))&&pixels.is_free(a.image, b, x, y) {
+			best = cost
+			_set(p, b, x, y, r)
+			if width==a.width&&height==a.height { return true }
+		}
+	}
+	return best!=_NONE
+}
