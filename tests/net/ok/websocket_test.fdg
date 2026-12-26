@@ -51,6 +51,18 @@ test "echo, long and binary messages" {
 	websocket.stop(s)
 }
 
+test "text is UTF-8, bytes are anything" {
+	let s = websocket.start(0, echo)?
+	let c = websocket.connect(url(s))?
+	websocket.send(c, "grüße €")?
+	assert websocket.receive(c)?=="echo: grüße €"
+	if let _ = websocket.send(c, "a"+chr(255)) { assert false } else e { assert starts_with(e, "the text is not UTF-8") }
+	websocket.send_bytes(c, "bin"+chr(255))?
+	assert websocket.receive(c)?=="bin"+chr(255)
+	websocket.close(c)
+	websocket.stop(s)
+}
+
 test "the server ends a connection by returning" {
 	let s = websocket.start(0, echo)?
 	let c = websocket.connect(url(s))?

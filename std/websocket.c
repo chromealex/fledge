@@ -535,12 +535,38 @@ static void *w_msg(const void *data, size_t n, const char *error) {
     memcpy((char *)m + 8, &e, 8);
     return m;
 }
+// Is p[..n] valid UTF-8 (RFC 3629: no surrogates, no longer forms, nothing above U+10FFFF)?
+static int w_utf8(const unsigned char *p, size_t n) {
+    for (size_t i = 0; i < n;) {
+        uint64_t x;
+        if (i + 8 <= n && (memcpy(&x, p + i, 8), !(x & 0x8080808080808080u))) { i += 8; continue; } // ASCII
+        unsigned c = p[i];
+        if (c < 0x80) { i++; continue; }
+        size_t k = c >= 0xC2 && c <= 0xDF ? 1 : c >= 0xE0 && c <= 0xEF ? 2 : c >= 0xF0 && c <= 0xF4 ? 3 : 0;
+        if (!k || n - i <= k) return 0;
+        unsigned d = p[i + 1];
+        if ((c == 0xE0 && d < 0xA0) || (c == 0xED && d > 0x9F) || (c == 0xF0 && d < 0x90) || (c == 0xF4 && d > 0x8F)) return 0;
+        for (size_t j = 1; j <= k; j++) if ((p[i + j] & 0xC0) != 0x80) return 0;
+        i += k + 1;
+    }
+    return 1;
+}
+// May a close frame carry this code (RFC 6455 7.4)? 1005, 1006 and 1015 are only for the program itself.
+static int w_code_ok(int c) { return (c >= 1000 && c <= 1014 && c != 1004 && c != 1005 && c != 1006) || (c >= 3000 && c <= 4999); }
+// Closes the connection with a code because of what came; `msg` is the message so far.
+static void *w_refuse(w_sock *s, int code, unsigned char *msg, const char *error) {
+    unsigned char c[2] = { (unsigned char)(code >> 8), (unsigned char)code };
+    w_frame(s, 8, c, 2);
+    w_set_closed(s);
+    free(msg);
+    return w_msg(0, 0, error);
+}
 // The next message, text or binary; error "closed" when the other side closed it.
 static void *w_receive(w_sock *s) {
     if (w_closed(s)) return w_msg(0, 0, "closed");
     unsigned char *msg = 0;
     size_t len = 0;
-    int started = 0;
+    int started = 0, text = 0; // text: of a message in parts
     for (;;) {
         if (!w_fill(s, 2)) { w_set_closed(s); free(msg); return w_msg(0, 0, "closed"); }
         int fin = s->buf[0] & 0x80, op = s->buf[0] & 15, masked = s->buf[1] & 0x80;
@@ -548,13 +574,8 @@ static void *w_receive(w_sock *s) {
         size_t head = 2;
         if (n == 126) { if (!w_fill(s, 4)) break; n = (uint64_t)s->buf[2] << 8 | s->buf[3]; head = 4; }
         else if (n == 127) { if (!w_fill(s, 10)) break; n = 0; for (int i = 0; i < 8; i++) n = n << 8 | s->buf[2 + i]; head = 10; }
-        if (s->buf[0] & 0x70 || masked != (s->client ? 0 : 0x80) || n > W_MAX_MESSAGE || len + n > W_MAX_MESSAGE ||
-            (op >= 8 && (n > 125 || !fin))) {
-            w_frame(s, 8, (const unsigned char *)"\x03\xea", 2); // 1002: protocol error
-            w_set_closed(s);
-            free(msg);
-            return w_msg(0, 0, "protocol error");
-        }
+        if (s->buf[0] & 0x70 || masked != (s->client ? 0 : 0x80) || (op >= 8 && (n > 125 || !fin))) return w_refuse(s, 1002, msg, "protocol error");
+        if (n > W_MAX_MESSAGE || len + n > W_MAX_MESSAGE) return w_refuse(s, 1009, msg, "the message is larger than 16 MB");
         size_t mk = masked ? 4 : 0;
         if (!w_fill(s, head + mk + (size_t)n)) break;
         unsigned char *p = s->buf + head + mk;
@@ -562,18 +583,16 @@ static void *w_receive(w_sock *s) {
         if (op == 9) { w_frame(s, 10, p, (size_t)n); w_used(s, head + mk + (size_t)n); continue; } // ping: pong
         if (op == 10) { w_used(s, head + mk + (size_t)n); continue; }
         if (op == 8) {
+            if (n == 1 || (n >= 2 && !w_code_ok(p[0] << 8 | p[1]))) return w_refuse(s, 1002, msg, "protocol error");
             w_frame(s, 8, p, n >= 2 ? 2 : 0); // answer the close with its code
             w_set_closed(s);
             free(msg);
             return w_msg(0, 0, "closed");
         }
-        if ((op == 0) != started || (op != 0 && op != 1 && op != 2)) {
-            w_frame(s, 8, (const unsigned char *)"\x03\xea", 2);
-            w_set_closed(s);
-            free(msg);
-            return w_msg(0, 0, "protocol error");
-        }
+        if ((op == 0) != started || (op != 0 && op != 1 && op != 2)) return w_refuse(s, 1002, msg, "protocol error");
+        if (op) text = op == 1;
         if (fin && !started) { // a message of one frame, the usual case: its text straight from the buffer
+            if (text && !w_utf8(p, (size_t)n)) return w_refuse(s, 1007, msg, "the text is not UTF-8");
             void *r = w_msg(p, (size_t)n, "");
             w_used(s, head + mk + (size_t)n);
             return r;
@@ -586,6 +605,7 @@ static void *w_receive(w_sock *s) {
         started = 1;
         w_used(s, head + mk + (size_t)n);
         if (fin) {
+            if (text && !w_utf8(msg, len)) return w_refuse(s, 1007, msg, "the text is not UTF-8");
             void *r = w_msg(msg, len, "");
             free(msg);
             return r;
@@ -606,6 +626,7 @@ void *fdg_websocket_receive(int64_t id) {
 }
 // Sends a text (binary 0) or binary message. "" or why not.
 const char *fdg_websocket_send(int64_t id, const unsigned char *p, int32_t n, _Bool binary) {
+    if (!binary && !w_utf8(p, (size_t)n)) return "the text is not UTF-8; send_bytes sends any bytes"; // the other side would close
     w_sock *s = w_get(id);
     if (!s) return "closed";
     int ok = !w_closed(s) && w_frame(s, binary ? 2 : 1, p, (size_t)n);
