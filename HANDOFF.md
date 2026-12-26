@@ -225,7 +225,10 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 The compiler written in Fledge stays in 1.1. Start after 1.0. First build a subset that compiles itself,
 then the front end and C backend. The estimates of 2 to 4 and 6 to 12 days are guesses.
 The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
-One task for memory (22 Dec): free a replaced structure that only its own parts reach. It covers two cases that grow in 1.0:
+Memory, first (26 Dec): free texts of more than 64 KB before the program ends. In 1.0 they stay until exit, so a loop
+that re-reads a large file each round and stores structs into a map made before it grew to 150 GB in a test. 1.0 documents it
+with the workaround (SPEC.md, Limits of version 1.0).
+Next for memory (22 Dec): free a replaced structure that only its own parts reach. It covers two cases that grow in 1.0:
 a function that stores into a map of a struct field and `remove`s from it (a cache with eviction: non-text values in every
 mode, texts under `--interpret`), and a loop that rebuilds a linked structure in older data and moves its nodes between
 parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a collector for the rounds of a loop.

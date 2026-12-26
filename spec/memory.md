@@ -299,7 +299,9 @@ A node that is in an array or map when the whole array or map is replaced stays 
   callbacks, concurrency, exports or active struct invariants keep each store in the loop.
   Other field appends and appends to individual array or map items can copy every prefix and use quadratic
   space. For those, build the text in a local variable or collect an array and `join` it at the end.
-- Texts of more than 64 KB come from `malloc` and are freed only at exit.
+- Texts of more than 64 KB come from `malloc` and are freed only at exit. A loop that reads a large file in each round and stores the whole
+  text into older data (a map or array made before the loop, also inside a struct) keeps every copy, also the replaced ones.
+  Read the file once before the loop, or store only what you need from it (numbers, short pieces), not the whole text.
 - In both interpreter modes, a counted loop containing only a plain assignment to a local can reclaim
   the previous round before the next one begins. The right side must be independent of that local and
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
