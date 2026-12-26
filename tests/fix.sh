@@ -458,6 +458,9 @@ file 'struct P<A, B> {\n    a: A\n    b: B\n}\nfn f(p: P<int, List<str>>, m: Has
 file 'fn f(a: list[int], b: dict[str, list[f64]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [f64]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
 file 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n' 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f(1))\n}\n'
 bad_file 'fn f[T]() -> [T] {\n    let x: [T] = []\n    return x\n}\nfn main() {\n    let x = f()\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int](...)'
+# a wrong field in a literal that has to tell the type parameter
+bad_file 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { a: "x", b: 1 }\n}' FDG0005 'Pair has no field `a`'
+file 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { firstt: "x", b: 1 }\n}\n' 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { first: "x", b: 1 }\n}\n'
 bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return a\n}\nfn main() {\n    let p = m(P { x: 1 }, P { x: 2 })\n}' FDG0016 '`T` of `m` must be ord (numbers and str); P is not'
 bad_file 'fn first[T](a: [T]) -> T? {\n    return none\n}\nfn main() {\n    let a: [int?] = []\n    let x = first(a)\n}' FDG0006 'int? cannot be wrapped again; use an enum of your own, in the types of first[int?]'
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
