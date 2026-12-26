@@ -272,6 +272,108 @@ def interfaces(d):
     same("a name with _ in api", run(d, "api", "under.fdg")["api"], ["fn _helper() -> int"])
 
 
+FORMS = {
+    "forms.fdg": """\
+extern fn labs(n: long) -> long
+
+const deep = 7
+const start = Color.Red
+
+struct Size { w: int, h: int }
+
+struct Pair[A] { a: A, b: int }
+
+struct Range {
+	lo: int
+	hi: int
+	invariant lo<=hi
+}
+
+enum Color { Red, Green(int) }
+
+interface Shape {
+	fn area(s: Self) -> int
+}
+
+impl Shape for Size {
+	fn area(s: Size) -> int = s.w*s.h
+}
+
+fn size(w: int, h: int, height: int) -> Size {
+	return Size { w, h }
+}
+
+fn first[A](p: Pair[A]) -> A {
+	return p.a
+}
+
+fn code(c: Color) -> int {
+	return match c {
+		Red => 1
+		Green(n) => n
+	}
+}
+
+fn wide(s: Shape) -> int {
+	return match s {
+		Size(x) => x.w
+		_ => 0
+	}
+}
+
+fn main() {
+	let s = size(1, 2, 3)
+	let p = Pair { a: s.h, b: deep }
+	let r = Range { lo: 1, hi: 5 }
+	r.lo += 1
+	print(s.h, first(p), p.b, r.lo, code(start)+code(Red)+code(Green(4)), wide(s), labs(-3))
+}
+""",
+    "short.fdg": """\
+const deep = 7
+
+struct Hole { w: int, deep: int }
+
+fn main() {
+	let w = 1
+	let h = Hole { w, deep }
+	print($"{Hole { w, deep }.deep}", h.deep)
+}
+""",
+}
+
+
+def forms(d):
+    """A rename in every form that a name can have: the program prints the same as before."""
+    write(d, FORMS)
+
+    def out(f):
+        p = subprocess.run([fledge, "run", f], cwd=d, capture_output=True, text=True)
+        return (p.returncode, p.stdout, p.stderr)
+
+    for f, renames in [("forms.fdg", [
+            # `Size { w, h }` with a variable `height` near it: the field gets the new name, not the value
+            ("Size.h", "height", 5), ("Pair.a", "one", 3), ("Pair.b", "two", 3), ("Range.lo", "low", 5), ("Range.hi", "high", 3),
+            ("Color.Red", "Blue", 4), ("Color.Green", "Other", 3), ("deep", "depth", 2), ("labs", "distance", 2),
+            ("Size", "Extent", 6), ("Pair", "Two", 3), ("Range", "Span", 2), ("Color", "Paint", 3)]),
+            ("short.fdg", [("Hole.deep", "down", 5), ("Hole.w", "wide", 3)]), ("short.fdg", [("deep", "down", 3)])]:
+        write(d, {f: FORMS[f]})
+        want = out(f)
+        same("the program of the renames runs", (f, want[0]), (f, 0))
+        for name, new, places in renames:
+            r = run(d, "rename", name, new, f, "--write")
+            same(f"rename of {name}", (r.get("renamed"), r.get("written"), out(f)), (places, True, want))
+    text = open(f"{d}/forms.fdg").read()
+    for x in ["return Extent { w, height: h }", "extern fn distance(n: long) -> long = \"labs\"", "invariant low<=high", "Extent(x) => x.w"]:
+        if x not in text:
+            fail(f"after the renames no `{x}` in {text}")
+    if "Hole { w, deep: down }" not in open(f"{d}/short.fdg").read():
+        fail("a renamed constant in a short literal")
+    write(d, FORMS)
+    same("uses of a field of a generic struct", [(x["at"], x["in"]) for x in run(d, "query", "uses", "Pair.a", "forms.fdg")["uses"]], [("31", "first"), ("50", "main")])
+    same("uses of a field with an invariant", [x["at"] for x in run(d, "query", "uses", "Range.lo", "forms.fdg")["uses"]], ["13", "51", "52", "53"])
+
+
 def renames(d):
     """`fledge rename`: the edits of a checked rename over all files, written only with --write and only when nothing breaks."""
     write(d, FILES)
@@ -565,6 +667,7 @@ with tempfile.TemporaryDirectory() as t:
         interfaces(f"{t}/i")
         mcp(f"{t}/p", f"{t}/out")
         renames(f"{t}/r")
+        forms(f"{t}/forms")
         types(f"{t}/ty")
         parity(f"{t}/par", f"{t}/out")
     except Exception:

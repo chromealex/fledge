@@ -216,6 +216,8 @@ struct Graph {
     uses: Vec<Use>,
     /// a function of an interface and a function of an `impl` of it with the same name
     family: Vec<(usize, usize)>,
+    /// the fields of short struct literals, `Point { x, y }`: file and place
+    short: HashSet<(usize, usize)>,
 }
 
 fn p(t: &[Tok], k: usize, x: &str) -> bool {
@@ -384,6 +386,10 @@ impl Graph {
                     }
                 }
             }
+        }
+        for s in crate::lsp::short_fields(&prog) {
+            let k = files.at(s);
+            self.short.insert((map[k].0, s - files.all[k].base));
         }
         let members = crate::lsp::member_uses(files, &prog);
         let last = |n: &str| n.rsplit('.').next().unwrap().to_string();
@@ -856,8 +862,9 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
         }
         all.extend(more);
     }
-    // every place: the definitions and the uses, by file
-    let mut at: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    // every place, the definitions and the uses, by file: how long the old text is, and the new one
+    let mut at: BTreeMap<usize, BTreeMap<usize, (usize, String)>> = BTreeMap::new();
+    let plain = || (old.len(), new.to_string());
     for &t in &all {
         let y = &g.defs[t];
         let f = &g.files[y.file];
@@ -865,8 +872,13 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
             return refuse(format!("`{name}` goes with {} in {}, which is not changed here", g.full(t), f.name));
         }
         match word_in(f, y.at, y.at + old.len(), &old)[..] {
-            [o] => drop(at.entry(y.file).or_default().insert(o)),
+            [o] => drop(at.entry(y.file).or_default().insert(o, plain())),
             _ => return refuse(format!("cannot find the name of `{}` in its file", g.full(t))),
+        }
+        // `extern fn` without `= "name"` calls the C function of its own name
+        let toks = &f.toks[f.toks.partition_point(|t| t.sp.s < y.from)..f.toks.partition_point(|t| t.sp.e <= y.to)];
+        if let (true, Some(e)) = (y.kind == "fn" && toks.iter().any(|t| t.sp.s < y.at && matches!(&t.t, T::Id(w) if w == "extern")) && !toks.iter().any(|t| t.t == T::P("=")), toks.last()) {
+            at.entry(y.file).or_default().insert(e.sp.e, (0, format!(" = \"{old}\"")));
         }
     }
     let uses: BTreeSet<(usize, usize, usize)> = g.uses.iter().filter(|u| all.contains(&u.to)).map(|u| (u.file, u.s, u.e)).collect();
@@ -874,9 +886,19 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
         let found = word_in(&g.files[file], us, ue, &old);
         // the name itself, or the last of `a.b.name`; a call of another function of the same name comes after it
         let Some(&o) = found.iter().find(|o| **o == us).or(found.first()) else {
+            // `Red` is a use of `Color`, too, but only the call of a function changes with the name
+            if x.kind != "fn" {
+                continue;
+            }
             return refuse(format!("`{name}` is used in {} line {} where its name is not written (an operator or an interface); rename it by hand", g.files[file].name, g.line(file, us)));
         };
-        at.entry(file).or_default().insert(o);
+        // `Point { x, y }`: the field and the value have one name, and only one of them gets a new one
+        let text = match (g.short.contains(&(file, o)), x.kind) {
+            (true, "field") => format!("{new}: {old}"),
+            (true, _) => format!("{old}: {new}"),
+            _ => new.to_string(),
+        };
+        at.entry(file).or_default().insert(o, (old.len(), text));
     }
     let mut over: HashMap<String, String> = HashMap::new();
     let mut edits = vec![];
@@ -888,11 +910,11 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
         }
         let mut text = String::with_capacity(f.text.len());
         let mut end = 0;
-        for &o in offs {
+        for (&o, (len, x)) in offs {
             text.push_str(&f.text[end..o]);
-            text.push_str(new);
-            end = o + old.len();
-            places += 1;
+            text.push_str(x);
+            end = o + len;
+            places += (*len > 0) as usize;
         }
         text.push_str(&f.text[end..]);
         for (l, a, b) in hunks(&f.text, &text) {
@@ -929,8 +951,8 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
         let lost = h.uses.len() != g.uses.len()
             || all.iter().any(|&t| {
                 let y = &g.defs[t];
-                let shift = at[&y.file].iter().filter(|o| **o < y.at).count();
-                let now = y.at + shift * new.len() - shift * old.len();
+                let (less, more) = at[&y.file].range(..y.at).fold((0, 0), |(a, b), (_, (len, x))| (a + len, b + x.len()));
+                let now = y.at + more - less;
                 let file = h.by_name.get(&g.files[y.file].name).copied();
                 let e = file.and_then(|f| h.files[f].defs.iter().copied().find(|e| h.defs[*e].at == now));
                 e.is_none_or(|e| count(&h, e) != count(&g, t))
