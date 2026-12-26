@@ -130,8 +130,8 @@ fn main() {
   items may hold the same array, and the loop does not look for that. Make a new one and store it: `e.path = ...`.
 - The loop changes **and reads** these fields only through the item itself: `e.x`, `es[i].x`, or a parameter that gets
   exactly `e`. `e.target.x` or `es[i + 1].x` may be the item of another part, so its value would depend on which part is
-  first. Other fields of any struct may be read: `e.team.speed`, `e.target.name`. `print(t)`, `copy(t)` and `==` read
-  all fields.
+  first. Other fields of any struct may be read: `e.team.speed`, `e.target.name`. `send(c, t)` and `copy(es)` read
+  all fields, and an `==` of your own those that its function reads.
 - No struct stands twice among the items. The loop looks at that before it starts, with any number of threads, and
   stops with FDG1034, which names both positions. It looks at all items of its range, also at those that the body
   skips. Nothing to write for it; a million items made in order take about 0.3 ms, in any other order 1 to 2 ms.
@@ -166,6 +166,9 @@ fn main() {
   `array`, `[]`, a literal, `map` or `copy`) that was not given to anything before the loop: no `let b = out`,
   no call `f(out)`, not stored in a field. Reading it is fine: `for x in out`, `len(out)`, `sum(out)`. In the
   body only `out[i]` may touch it. After the loop it is a normal array.
+- An `out` of numbers, bools or value structs of these may also be a parameter or have another name. The body may then read
+  no struct, map, array of arrays or function value that could hold it. When another array of the loop is the same
+  one, the loop runs on one thread.
 - `total += e`: `total` is a `var` from outside of type `long` or `u64`. Parts are added at the end. For an
   `int` or `f64` total, write slots and `sum` them after the loop.
 - Calls can change values made in the body. For values from outside, see the rules above for
@@ -494,7 +497,7 @@ fn main() {
 
 | Code | Meaning |
 |---|---|
-| FDG0011 | `parallel` code changes data another thread may read: an outside variable, an item or field of outside data, a call that changes an outside argument, `out[k]` with k not the loop variable, a slot array that is not fresh, or `+=` on an int or f64 total. Fix: write a slot, use a `long` total, or `copy` the data first |
+| FDG0011 | `parallel` code changes data another thread may read: an outside variable, an item or field of outside data, a call that changes an outside argument, `out[k]` with k not the loop variable, a slot array that other data may hold, or `+=` on an int or f64 total. Fix: write a slot, use a `long` total, or `copy` the data first |
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks: `spawn` without a call, `break`/`return` in `parallel for`, a line of `parallel { }` that is not `let` or a call or uses another line's name, a `ptr` sent to another thread, `==` or `print` of a task, channel, mutex or atomic, `job`/`run` in parallel code, a job graph or a function value given to another thread, a `ring` of values that are not plain |
 | FDG1019 | `send` on a closed channel, or `close` of a closed one |
 | FDG1020 | deadlock: every task waits (for a channel, a task or a lock) and none can go on. Lists what each waits for |
