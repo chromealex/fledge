@@ -3,7 +3,8 @@
 //! - the functions of an `impl` become ordinary functions, with `Self` replaced by the type;
 //! - a value of an interface is an enum with one variant per implementing type (the program is compiled as a
 //!   whole, so the list is closed), and each function of the interface gets a function on that enum that
-//!   `match`es and calls the function of the type: dynamic dispatch as a switch, not a table of pointers;
+//!   `match`es and calls the function of the type (as `Shape::area`, for another interface may have an `area` too):
+//!   dynamic dispatch as a switch, not a table of pointers;
 //! - a default body becomes a generic function `fn Shape::name[Self: Shape](s: Self)`;
 //! - `fn <(a: T, b: T) -> bool` gives `>`, `<=` and `>=`, and `==` gives `!=`.
 //! The checker then picks the function for a call or an operator from the types of the arguments.
@@ -179,7 +180,8 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             let x = "__self";
             let args = |first: Expr| -> Vec<Expr> { std::iter::once(first).chain(f.params[1..].iter().map(|q| var(&q.0, fsp))).collect() };
             let arms = variants.iter().map(|v| {
-                let call = ex(EK::Call(f.name.clone(), fsp, args(var(x, fsp)), Callee::Unresolved), fsp);
+                // `Shape::area`: of this interface, also when another one has a function of the same name
+                let call = ex(EK::Call(format!("{name}::{}", f.name), fsp, args(var(x, fsp)), Callee::Unresolved), fsp);
                 let body = if opt_self {
                     // if let r = f(x, ...) { return r } else { return none }: the T inside becomes the interface
                     let arm = |name: &str, names, body| Arm { pats: vec![Pat { k: PK::Name(None, name.into(), fsp, names), sp: fsp }], body, value: None, sp: fsp, keys: vec![], rest: false, binds: vec![] };

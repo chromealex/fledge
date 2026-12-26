@@ -268,8 +268,34 @@ impl<'a> Checker<'a> {
             self.expr(a, None);
         }
         let t = args.first().map_or(Ty::Err, |a| a.ty.val());
-        // the interface that the type of the first argument implements, of those with a function of this name
-        let i = is.iter().copied().find(|i| !has_err(&t) && self.implements(&t, *i)).unwrap_or(is[0]);
+        // the interface that the type of the first argument implements, of those with a function of this name; in an
+        // instance of a generic, the one that the constraint of the type parameter gave. `ipicked` has a position, as
+        // each call of a generic is checked with one type parameter
+        let mut fit: Vec<usize> = is.iter().copied().filter(|i| !has_err(&t) && self.implements(&t, *i)).collect();
+        let member = |i: usize| ifs.list[i].members.iter().find(|m| m.f.name == base);
+        if fit.iter().any(|&i| member(i).is_some_and(|m| m.f.params.len() == args.len())) {
+            fit.retain(|&i| member(i).is_some_and(|m| m.f.params.len() == args.len()));
+        }
+        let i = match self.ipicked.get(&nsp.s) {
+            Some(&i) if fit.contains(&i) => i,
+            _ if fit.len() > 1 => {
+                let names: Vec<String> = fit.iter().map(|&i| self.iface_name(i)).collect();
+                let (list, one, tn) = (names.join(" and "), &names[0], self.name(&t));
+                let how = match &t {
+                    Ty::Param(..) => format!("call it in a function with one of them: fn f[T: {one}](x: T)"),
+                    // a value of the interface does not have every function of it
+                    _ if member(fit[0]).is_some_and(|m| m.dispatch.is_none()) => format!("call it in a function with one of them: fn f[T: {one}](x: T)"),
+                    _ => format!("say which with a value of the interface: let x: {one} = ..."),
+                };
+                self.err("FDG0016", nsp, format!("{tn} has a function `{n}` of {list}; {how}"));
+                args[1..].iter_mut().for_each(|a| self.expr(a, None));
+                return Ty::Err;
+            }
+            _ => fit.first().copied().unwrap_or(is[0]),
+        };
+        if matches!(t, Ty::Param(..)) && fit.contains(&i) {
+            self.ipicked.insert(nsp.s, i);
+        }
         let m = ifs.list[i].members.iter().position(|m| m.f.name == base).unwrap();
         let mem = &ifs.list[i].members[m].f;
         let iname = self.iface_name(i);

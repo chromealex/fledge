@@ -137,6 +137,8 @@ pub struct Checker<'a> {
     ifs: Arc<Ifaces>,
     /// per file: the names of the functions of its interfaces, with the interface
     imethods: Names<Vec<usize>>,
+    /// where a generic calls a function of an interface on its type parameter: the interface, for the instances
+    ipicked: HashMap<usize, usize>,
     /// an operator call that `infer` makes of the expression just checked: name and function
     op_call: Option<(String, usize)>,
 }
@@ -569,6 +571,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         initing: false,
         ifs: Arc::new(Ifaces { list: p.ifaces.clone(), ..Ifaces::default() }),
         imethods: Names::new(&links),
+        ipicked: HashMap::new(),
         op_call: None,
     };
     for sp in &p.threadsafe_links {
@@ -3467,6 +3470,14 @@ impl<'a> Checker<'a> {
                             return Ty::Err;
                         }
                         None => {}
+                    }
+                }
+                if let Some((i, m)) = n.split_once("::") {
+                    // a function that dispatches names its interface (src/iface.rs)
+                    if let Some(i) = iface::find(self.files, &self.ifs.list, self.at, i) {
+                        *n = m.to_string();
+                        let (n, nsp) = (n.clone(), *nsp);
+                        return self.iface_call(&[i], &n, nsp, args, callee, sp, hint);
                     }
                 }
                 if matches!(callee, Callee::Unresolved) {
