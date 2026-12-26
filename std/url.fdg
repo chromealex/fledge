@@ -92,6 +92,11 @@ fn _parse(s: str, relative: bool) -> _Ref {
 		if at>=0 {
 			let info = slice(auth, 0, at)
 			auth = slice(auth, at+1, len(auth))
+			// programs differ in which @ ends the user
+			if contains(auth, "@") {
+				r.err = "a second @ before the host; write it as %40"
+				return r
+			}
 			let colon = find(info, ":")
 			if colon>=0 {
 				r.u.user = slice(info, 0, colon)
@@ -150,9 +155,15 @@ fn _parse(s: str, relative: bool) -> _Ref {
 	return r
 }
 
+// Without a host http:///x would become http:/x, which a browser reads as http://x.
+fn _no_host(u: Url, auth: bool) -> bool {
+	return auth&&u.host==""&&(u.scheme=="http"||u.scheme=="https"||u.scheme=="ws"||u.scheme=="wss")
+}
+
 fn parse(s: str) -> Url! {
 	let r = _parse(s, false)
 	if r.err!="" { fail("url: "+r.err) }
+	if _no_host(r.u, r.auth) { fail("url: no host after "+r.u.scheme+"://") }
 	return r.u
 }
 
@@ -177,6 +188,10 @@ fn _build(u: Url, auth: bool, has_query: bool, has_fragment: bool) -> str {
 			push(parts, ":")
 			push(parts, str(u.port))
 		}
+		// else the path would go on with the host
+		if u.path!=""&&!starts_with(u.path, "/") { push(parts, "/") }
+	} else if starts_with(u.path, "//") {
+		push(parts, "/.") // else its start would be read as a host
 	}
 	push(parts, u.path)
 	if has_query {
@@ -263,6 +278,7 @@ fn resolve(base: str, ref: str) -> str! {
 			}
 		}
 	}
+	if _no_host(t, auth) { fail("url: no host after "+t.scheme+"://") }
 	return _build(t, auth, has_query, r.has_fragment)
 }
 
