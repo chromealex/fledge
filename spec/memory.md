@@ -37,7 +37,8 @@ Memory is given back by regions, never one value at a time:
   value into the arena of the data it goes into:
   - a str is copied there if it is younger (texts never change, so nobody can tell the copy apart);
   - a struct, array or enum literal is made there directly, and its parts are kept the same way;
-  - a value read from older data is old enough already;
+  - a value read from older data is old enough already, also under a name of the round: `let x = w.b`, the item of a
+    `for x in`, or a name of a pattern as in `if let n = w.top { w.top = n.next }`. See tests/memory/named_store.fdg;
   - a push, a map store or a text that grows with `+=` takes its new memory from that arena;
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.
