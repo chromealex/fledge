@@ -306,16 +306,22 @@ fn long_of(r: Reader) -> long {
 	return long(t)
 }
 
-// A whole number in range, for the small types.
+// A whole number in range, for the small types: also after an error, for the reader stores it in one.
 fn int_in(r: Reader, lo: int, hi: int) -> int {
 	let x = int_of(r)
-	if x<lo||x>hi { core.fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
+	if x<lo||x>hi {
+		core.fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi))
+		return lo
+	}
 	return x
 }
 
 fn long_in(r: Reader, lo: long, hi: long) -> long {
 	let x = long_of(r)
-	if x<lo||x>hi { core.fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
+	if x<lo||x>hi {
+		core.fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi))
+		return lo
+	}
 	return x
 }
 
