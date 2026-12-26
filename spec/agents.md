@@ -67,7 +67,9 @@ of all programs of `PATH`. Then it checks them again. Nothing is written without
 - `NEW` is no name or a keyword, `NAME` is a test, `main`, or in a standard module or a package: FDG0000.
 
 A function of an interface is renamed with the functions of that name in its `impl`s, and the other way round;
-`with` lists their places. Comments and strings are not changed, except names inside `$"{...}"`.
+`with` lists their places. Comments and strings are not changed, except names inside `$"{...}"`. Look at them yourself when the
+program uses the name as text: a key of `json.read` and `json.write`, or a variant that is printed.
+`Point { x, y }` becomes `Point { x, height: y }`, and an `extern fn` keeps its C name: `extern fn puts2(s: str) = "puts"`.
 
 ## MCP
 

@@ -4,7 +4,7 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::modules::Files;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 
 // ---------------------------------------------------------------- JSON
@@ -738,25 +738,58 @@ impl Analysis {
     }
 }
 
-/// Where fields and variants are used: place, file of the type and `Type.member` (src/query.rs).
+/// Where fields and variants are used: place, file of the type and `Type.member` (src/query.rs); also the types that a
+/// `match` on an interface names.
 pub fn member_uses(files: &Files, p: &Prog) -> Vec<(Span, usize, String)> {
     let mut pts = vec![];
     for (k, f) in p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)).enumerate() {
         Walk { k, f, pts: &mut pts, prog: p }.stmts(&f.body);
     }
-    let base = |n: &str| n.split('[').next().unwrap_or(n).to_string();
+    // the values of constants: no function has them, and they use no variables
+    if let Some(f) = p.funcs.first() {
+        p.consts.iter().for_each(|c| Walk { k: 0, f, pts: &mut pts, prog: p }.expr(&c.val));
+    }
+    let text = |sp: Span| files.src.get(sp.s..sp.e).unwrap_or("");
+    // the name in the source: the instances of a generic struct have others
+    let name = |sp: Span, n: &str| if text(sp).is_empty() { n.to_string() } else { text(sp).to_string() };
+    let faces: HashSet<usize> = p.ifaces.iter().filter_map(|i| i.en).collect();
     let of = |pt: Pt| match pt.what {
         What::Field(st, i) => {
             let s = p.structs.get(st)?;
-            Some((pt.sp, files.at(s.sp.s), format!("{}.{}", base(&s.name), s.fields.get(i)?.0)))
+            let f = &s.fields.get(i)?.0;
+            // not where the checks of an invariant (src/contracts.rs) read the fields to show them
+            (text(pt.sp) == f).then(|| (pt.sp, files.at(s.sp.s), format!("{}.{f}", name(s.sp, &s.name))))
         }
         What::Variant(en, v) => {
             let e = p.enums.get(en)?;
-            Some((pt.sp, files.at(e.sp.s), format!("{}.{}", base(&e.name), e.variants.get(v)?.name)))
+            if faces.contains(&en) {
+                let (sp, n) = match e.variants.get(v)?.tys.first()? {
+                    Ty::Struct(i) => (p.structs.get(*i)?.sp, &p.structs[*i].name),
+                    Ty::Enum(i, _) => (p.enums.get(*i)?.sp, &p.enums[*i].name),
+                    _ => return None,
+                };
+                let n = name(sp, n);
+                // a value that becomes one of the interface has the place of its expression
+                return (text(pt.sp).rsplit('.').next() == Some(&n)).then(|| (pt.sp, files.at(sp.s), n));
+            }
+            Some((pt.sp, files.at(e.sp.s), format!("{}.{}", name(e.sp, &e.name), e.variants.get(v)?.name)))
         }
         _ => None,
     };
     pts.into_iter().filter(|pt| pt.sp.e > pt.sp.s && pt.sp.e <= files.src.len()).filter_map(of).collect()
+}
+
+/// Where a struct literal is short: `P { x, y }` is `P { x: x, y: y }` (src/query.rs).
+pub fn short_fields(p: &Prog) -> HashSet<usize> {
+    let mut at = HashSet::new();
+    for f in p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)) {
+        crate::lint::walk(&f.body, &mut |n| {
+            if let crate::lint::Node::Expr(Expr { k: EK::Struct(_, inits), .. }) = n {
+                at.extend(inits.iter().filter(|x| x.sp.s == x.val.sp.s && x.sp.e > x.sp.s).map(|x| x.sp.s));
+            }
+        });
+    }
+    at
 }
 
 /// The function that each call and each operator of a user type runs: its place and the function's name (src/query.rs).
