@@ -153,6 +153,23 @@ test "whole numbers at the ends of their range" {
 	}
 }
 
+struct Small {
+	a: u8
+	b: [i16]
+	c: {str: u32}
+	d: i8
+	e: u16
+}
+
+test "a small type out of its range is an error, not the end of the program" {
+	let ok = json.read(Small, @"{""a"":255,""b"":[-32768,32767],""c"":{""x"":4294967295},""d"":-128,""e"":65535}")?
+	assert ok.a==255&&ok.b[0]==-32768&&ok.c["x"]==4294967295&&ok.d==-128&&ok.e==65535
+	for t in [@"{""a"":256,""b"":[],""c"":{},""d"":0,""e"":0}", @"{""a"":-1,""b"":[],""c"":{},""d"":0,""e"":0}", @"{""a"":0,""b"":[1,40000],""c"":{},""d"":0,""e"":0}", @"{""a"":0,""b"":[],""c"":{""x"":4294967296},""d"":0,""e"":0}", @"{""a"":0,""b"":[],""c"":{""x"":-1},""d"":0,""e"":0}", @"{""a"":0,""b"":[],""c"":{},""d"":-129,""e"":0}", @"{""a"":0,""b"":[],""c"":{},""d"":0,""e"":65536}"] {
+		if let x = json.read(Small, t) { assert false } else e { assert contains(e, "is out of range") }
+	}
+	if let x = json.read([u8], "[256]") { assert false } else e { assert e=="json: 256 is out of range 0..255 at line 1, column 5" }
+}
+
 test "strings read back, with escapes at every place" {
 	var plain = ""
 	for n in 0..40 {
