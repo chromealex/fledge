@@ -103,7 +103,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         f64_from bget", 0),
     ("fs", "list files stat kind is_link lines", READ),
     ("fs", "mkdir unlink rmdir remove_tree rename write temp", WRITE),
-    ("fs", "copy clone", READ | WRITE),
+    ("fs", "copy clone inside", READ | WRITE),
     ("fs", "read", READ),
     ("fs", "text error last_errno system line next_line lines_close null read_failed files_close files_next file", 0),
     ("http", "send open serve start", NET),

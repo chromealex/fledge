@@ -1,6 +1,7 @@
 #!/bin/bash
 # The module fs and links to folders: remove takes the link away, also with separators at its end, and walk does not go
-# in; the files behind a link stay. On Windows the links are junctions, and symbolic links where the user may make them
+# in; the files behind a link stay. fs.copy sees through links that a copy would go onto or into itself.
+# On Windows the links are junctions, and symbolic links where the user may make them
 # (a mounted volume is the same kind of reparse point as a junction). Also: make_dir with whole paths, and zip.extract
 # with links in the target folder and in the archive. Works only in a new temporary folder.
 # With FLEDGE_TEST_ZIP set, a missing libzip is a failure and not a SKIP.
@@ -31,6 +32,8 @@ fn main() {
 		var paths: [str] = []
 		for f in fs.files(at)? { push(paths, f.path) }
 		print(join(paths, ",")==join(fs.walk(at)?, ","))
+	} else if what=="copy" {
+		if let _ = fs.copy(at, args()[2]) { print("copied") } else { print("refused") }
 	} else {
 		if let _ = fs.remove(at) { print("removed") } else { print("refused") }
 	}
@@ -43,6 +46,7 @@ fn main() {
 	if let n = zip.extract(args()[0], args()[1]) { print(n) } else m { print(m) }
 }
 END
+copy() { out=$("$fledge" run "$d/t.fdg" copy "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 run() { out=$("$fledge" run "$d/t.fdg" "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 # a link of kind $1 at $3 to the folder $2; kind file: to the file $2
 link() {
@@ -112,7 +116,12 @@ true" "$k walk"
             run remove "$d/top" removed "$k the rest after $name$e"; stays "$k the rest after $name$e"
         done
     done
+    # a copy of a folder into itself through a link would never end, and one of a file onto itself would empty it
     fresh; link $k "$dir/keep" "$dir/top/link"
+    for to in "$d/top/link" "$d/top/link/new" "$d/top/link/sub/new"; do copy "$d/keep" "$to" refused "$k copy of a folder into itself: $to"; done
+    copy "$d/top/link/other" "$d/keep/other" refused "$k copy of a file onto itself"
+    copy "$d/top" "$d/keep/new" refused "$k copy of a folder with a link to where the copy goes"; rm -rf "$dir/keep/new"
+    stays "$k copy"
     if [ -n "$zip" ]; then
         unzip_ plain.zip "$d/top"; case $out in *"goes through the link"*) ;; *) fail "$k zip.extract into a folder with a link: $out" ;; esac
     fi
@@ -140,7 +149,9 @@ if link file "$dir/keep/other" "$dir/top/link" && [ "$(cat "$dir/top/link")" = y
         stays "zip.extract onto a link to a file"
     fi
     run remove "$d/top/link" removed "a link to a file"; stays "a link to a file"; gone "a link to a file" "$dir/top/link"
-    link file "$dir/keep/other" "$dir/top/link"; run remove "$d/top" removed "a folder with a link to a file"; stays "a folder with a link to a file"
+    link file "$dir/keep/other" "$dir/top/link"
+    copy "$d/keep/other" "$d/top/link" refused "copy onto a link to the file"; copy "$d/top/link" "$d/keep/other" refused "copy of a link onto its file"
+    stays "copy of a file and a link to it"; run remove "$d/top" removed "a folder with a link to a file"; stays "a folder with a link to a file"
 else
     echo "SKIP fs_links: links to files, which this user may not make"
 fi
