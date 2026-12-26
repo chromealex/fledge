@@ -1738,8 +1738,10 @@ fn born_top<'a>(p: &Prog, values: &Vals, f: &'a Func, i: usize) -> Option<(usize
     }
     let SK::Let(.., e, v) = &f.body.get(i)?.k else { return None };
     let heap = matches!(e.ty, Ty::Arr(_) | Ty::Struct(_)) && !plain(&e.ty, values);
-    let literal = matches!(e.k, EK::Struct(..) | EK::Array(_));
-    if !heap || !(literal || new_value(p, values, e, 0) && movable(p, &e.ty)) || f.locals.get(*v) != Some(&e.ty) {
+    // Nothing in it may come from elsewhere: `Box { item: p.cur }` would give the caller's arena a value that may be younger
+    // than it, or that another function frees when it replaces p.cur.
+    let new = strict(e, values) || new_value(p, values, e, 0) && movable(p, &e.ty);
+    if !heap || !new || f.locals.get(*v) != Some(&e.ty) {
         return None;
     }
     let mut n = 0;
