@@ -1,0 +1,179 @@
+// Draws an outline as a picture with one byte a pixel: how much of the pixel is inside. The exact area counts, so
+// edges are smooth without drawing larger first.
+
+use outline
+
+value struct _Edge {
+	x0, y0, x1, y1: f32 // y goes down, y0 is above
+	up: bool
+}
+
+struct _Active {
+	x: f32 // where it crosses the top of the row
+	slope, steep: f32 // x per y, y per x
+	way: f32 // 1.0 or -1.0
+	top, bottom: f32
+}
+
+// The pixels of a w x h picture whose left upper corner is at (left, top), with y down; scale is pixels per unit.
+fn fill(steps: [outline.Step], scale: f32, left: int, top: int, w: int, h: int) -> [u8] {
+	let out: [u8] = array(max(w*h, 0), 0)
+	let edges = _edges(outline.flatten(steps, 0.35/scale), scale)
+	let active: [_Active] = []
+	var next = 0
+	for row in 0..h {
+		let y = f32(top+row)
+		var keep = 0
+		for i in 0..len(active) {
+			if active[i].bottom>y {
+				active[keep] = active[i]
+				keep++
+			}
+		}
+		while len(active)>keep { pop(active) }
+		while next<len(edges)&&edges[next].y0<=y+1.0 {
+			push(active, _start(edges[next], left, y, row==0))
+			next++
+		}
+		let line = array(w, f32(0.0)) // what each pixel has inside
+		let rest = array(w+1, f32(0.0)) // what is added from each pixel to the end
+		for i in 0..len(active) { _edge(line, rest, active[len(active)-1-i], y) }
+		var sum: f32 = 0.0
+		for x in 0..w {
+			sum += rest[x]
+			out[row*w+x] = min(int(f32(f64(abs(line[x]+sum))*255.0+0.5)), 255)
+		}
+		for a in active { a.x += a.slope }
+	}
+	return out
+}
+
+fn _edges(lines: [[outline.Point]], scale: f32) -> [_Edge] {
+	let edges: [_Edge] = []
+	for l in lines {
+		for k in 0..len(l) {
+			let a = l[k]
+			let b = l[k>0 ? k-1 : len(l)-1]
+			if a.y==b.y { continue }
+			let up = b.y>a.y
+			let p = up ? b : a
+			let q = up ? a : b
+			push(edges, _Edge { x0: p.x*scale, y0: p.y*-scale, x1: q.x*scale, y1: q.y*-scale, up: up })
+		}
+	}
+	sort_by(edges, e => e.y0)
+	return filter(edges, e => e.y0!=e.y1)
+}
+
+fn _start(e: _Edge, left: int, y: f32, first: bool) -> _Active {
+	let slope = (e.x1-e.x0)/(e.y1-e.y0)
+	return _Active { x: e.x0+slope*(y-e.y0)-f32(left), slope: slope, steep: slope!=0.0 ? 1.0/slope : 0.0, way: e.up ? 1.0 : -1.0, top: e.y0, bottom: first ? max(e.y1, y) : e.y1 }
+}
+
+// Adds a piece of an edge to the pixel x; it does not cross the sides of the pixel.
+fn _piece(line: [f32], x: int, e: _Active, ax: f32, ay: f32, bx: f32, by: f32) {
+	if ay==by||ay>e.bottom||by<e.top { return }
+	var x0 = ax
+	var y0 = ay
+	var x1 = bx
+	var y1 = by
+	if y0<e.top {
+		x0 += (x1-x0)*(e.top-y0)/(y1-y0)
+		y0 = e.top
+	}
+	if y1>e.bottom {
+		x1 += (x1-x0)*(e.bottom-y1)/(y1-y0)
+		y1 = e.bottom
+	}
+	let l = f32(x)
+	let r = f32(x+1)
+	if x0<=l&&x1<=l { line[x] += e.way*(y1-y0) } else if x0<r||x1<r { line[x] += e.way*(y1-y0)*(1.0-((x0-l)+(x1-l))/2.0) }
+}
+
+fn _edge(line: [f32], rest: [f32], e: _Active, top: f32) {
+	let w = f32(len(line))
+	let bottom: f32 = top+1.0
+	if e.slope==0.0 {
+		if e.x>=0.0&&e.x<w {
+			_piece(line, int(e.x), e, e.x, top, e.x, bottom)
+			_piece(rest, int(e.x)+1, e, e.x, top, e.x, bottom)
+		} else if e.x<0.0 { _piece(rest, 0, e, e.x, top, e.x, bottom) }
+		return
+	}
+	let end = e.x+e.slope
+	let from = e.top>top ? e.x+e.slope*(e.top-top) : e.x
+	let to = e.bottom<bottom ? e.x+e.slope*(e.bottom-top) : end
+	if from<0.0||to<0.0||from>=w||to>=w {
+		_wide(line, e, top, end)
+		return
+	}
+	let y0 = max(e.top, top)
+	let y1 = min(e.bottom, bottom)
+	if int(from)==int(to) {
+		let x = int(from)
+		let r: f32 = f32(x)+1.0
+		let high = (y1-y0)*e.way
+		line[x] += (r-from+(r-to))/2.0*high
+		rest[x+1] += high
+	} else if from>to { // upside down it is the same area
+		_slant(line, rest, e.way, end, to, from, -e.steep, top, bottom-(y1-top), bottom-(y0-top))
+	} else { _slant(line, rest, e.way, e.x, from, to, e.steep, top, y0, y1) }
+}
+
+// An edge from x `from` at y0 to a pixel further right, `to` at y1; at the height `top` it would be at x.
+fn _slant(line: [f32], rest: [f32], way: f32, x: f32, from: f32, to: f32, steep: f32, top: f32, y0: f32, y1: f32) {
+	let first = int(from)
+	let last = int(to)
+	let next = f32(first+1)
+	let bottom: f32 = top+1.0
+	let cross = min(top+steep*(next-x), bottom)
+	var final = top+steep*(f32(last)-x)
+	var each = steep
+	var area = way*(cross-y0)
+	line[first] += area*(next-from)/2.0
+	if final>bottom {
+		final = bottom
+		each = (final-cross)/f32(last-first-1)
+	}
+	let step = way*each
+	for i in first+1..last {
+		line[i] += area+step/2.0
+		area += step
+	}
+	let r: f32 = f32(last)+1.0
+	line[last] += area+way*((r-f32(last)+(r-to))/2.0*(y1-final))
+	rest[last+1] += way*(y1-y0)
+}
+
+// The slow way for an edge that leaves the picture: every pixel on its own.
+fn _wide(line: [f32], e: _Active, top: f32, end: f32) {
+	let bottom: f32 = top+1.0
+	let x = e.x
+	for i in 0..len(line) {
+		let l = f32(i)
+		let r = f32(i+1)
+		let yl = (l-x)/e.slope+top
+		let yr = (r-x)/e.slope+top
+		if x<l&&end>r {
+			_piece(line, i, e, x, top, l, yl)
+			_piece(line, i, e, l, yl, r, yr)
+			_piece(line, i, e, r, yr, end, bottom)
+		} else if end<l&&x>r {
+			_piece(line, i, e, x, top, r, yr)
+			_piece(line, i, e, r, yr, l, yl)
+			_piece(line, i, e, l, yl, end, bottom)
+		} else if x<l&&end>l||end<l&&x>l {
+			_piece(line, i, e, x, top, l, yl)
+			_piece(line, i, e, l, yl, end, bottom)
+		} else if x<r&&end>r||end<r&&x>r {
+			_piece(line, i, e, x, top, r, yr)
+			_piece(line, i, e, r, yr, end, bottom)
+		} else { _piece(line, i, e, x, top, end, bottom) }
+	}
+}
+
+test "a square covers what is inside" {
+	let steps = [outline.move(1, 1), outline.line(1, 3), outline.line(3, 3), outline.line(3, 1)]
+	assert join(map(fill(steps, 1.0, 0, -4, 4, 4), x => str(int(x))), " ")=="0 0 0 0 0 255 255 0 0 255 255 0 0 0 0 0"
+	assert join(map(fill(steps, 0.5, 0, -2, 2, 2), x => str(int(x))), " ")=="64 64 64 64"
+}

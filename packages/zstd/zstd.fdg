@@ -1,0 +1,185 @@
+// Reads and writes data in the format of zstd (RFC 8878), in Fledge alone.
+use block
+use compress
+use xxhash
+
+const _FRAME = 0xFD2FB528
+
+struct _Frame {
+	at: int // of the first block
+	size: long // of the content; -1: not told
+	most: int // bytes that one block makes
+	checked: bool // a checksum follows the last block
+	room: long // the output is not larger
+}
+
+fn _number(data: str, at, bytes: int) -> long! {
+	if at+bytes>len(data) { fail("zstd: the data ends too early") }
+	var x = long(0)
+	for i in 0..bytes { x |= long(data[at+i])<<8*i }
+	return x
+}
+
+fn _header(data: str, start: int) -> _Frame! {
+	let flags = int(_number(data, start+4, 1)?)
+	let single = flags&32!=0
+	if flags&8!=0 { fail("zstd: a kind of frame that is not known") }
+	var at = start+5
+	var window = long(0)
+	if !single {
+		let w = int(_number(data, at, 1)?)
+		if w>>3>21 { fail("zstd: the window is too large") }
+		window = long(1)<<10+(w>>3)
+		window += window/8*(w&7)
+		at++
+	}
+	let id = [0, 1, 2, 4][flags&3]
+	if _number(data, at, id)?!=0 { fail("zstd: the data needs a dictionary") }
+	at += id
+	let bytes = [single ? 1 : 0, 2, 4, 8][flags>>6]
+	let size = bytes==0 ? long(-1) : _number(data, at, bytes)?+(bytes==2 ? 256 : 0)
+	if single { window = size<0 ? long(block.MOST) : size }
+	return _Frame { at: at+bytes, size: size, most: int(min(window, long(block.MOST))), checked: flags&4!=0, room: 0 }
+}
+
+value struct _Block {
+	last: bool
+	kind: int // 0 as it is, 1 one byte many times, 2 compressed
+	size: int
+	at, end: int
+}
+
+fn _block(data: str, at: int) -> _Block! {
+	let head = int(_number(data, at, 3)?)
+	let kind = head>>1&3
+	let size = head>>3
+	if kind==3 { fail("zstd: a kind of block that is not known") }
+	let end = at+3+(kind==1 ? 1 : size)
+	if end>len(data) { fail("zstd: the data ends too early") }
+	return _Block { last: head&1==1, kind: kind, size: size, at: at+3, end: end }
+}
+
+// All frames with data in them. Every block is there, but not decoded yet.
+fn _frames(data: str) -> [_Frame]! {
+	let frames: [_Frame] = []
+	var at = 0
+	while at<len(data) {
+		let magic = _number(data, at, 4)?
+		if magic&0xFFFFFFF0==0x184D2A50 { // to be skipped
+			let size = _number(data, at+4, 4)?
+			if size>len(data)-at-8 { fail("zstd: the data ends too early") }
+			at += 8+int(size)
+			continue
+		}
+		if magic!=_FRAME { fail("zstd: this is not zstd data") }
+		let f = _header(data, at)?
+		at = f.at
+		var room = long(0)
+		while true {
+			let b = _block(data, at)?
+			at = b.end
+			room += b.kind==2 ? f.most : b.size
+			if b.size>f.most { fail("zstd: a block is too large") }
+			if b.last { break }
+		}
+		if f.size>room||f.size<-1 { fail("zstd: the size of the data is wrong") }
+		f.room = f.size<0 ? room : f.size
+		if f.checked { at += 4 }
+		push(frames, f)
+	}
+	return frames
+}
+
+fn _all(data: str, limit: long) -> block.Decoder! {
+	let frames = _frames(data)?
+	let most = limit>0 ? min(limit, long(2147483000)) : long(2147483000)
+	let d = block.decoder(int(min(sum(map(frames, f => f.room)), most)))
+	for f in frames {
+		block.begin(d)
+		var at = f.at
+		while true {
+			let b = _block(data, at)?
+			at = b.end
+			if b.kind==2 { block.decode(d, data, b.at, b.end, f.most)? } else {
+				if b.size>d.room-d.at { fail("zstd: the output is too large") }
+				for i in 0..b.size { d.out[d.at+i] = data[b.kind==0 ? b.at+i : b.at] }
+				d.at += b.size
+			}
+			if b.last { break }
+		}
+		if f.size>=0&&d.at-d.start!=f.size { fail("zstd: the size of the data is wrong") }
+		if f.checked&&_number(data, at, 4)?!=long(xxhash.xxh64(d.out, d.start, d.at, 0)&0xFFFFFFFF) { fail("zstd: the checksum is wrong") }
+	}
+	return d
+}
+
+// Everything that data holds; frames after each other are joined. More than `limit` bytes are an error, 0 is no limit:
+// set one for data from strangers, as 20 KB can make 100 MB.
+fn decode(data: str, limit: long) -> str! {
+	return str(bytes(data, limit)?)
+}
+
+// The same as bytes.
+fn bytes(data: str, limit: long) -> [u8]! {
+	let d = _all(data, limit)?
+	return d.out[..d.at]
+}
+
+// Compresses data into one frame that tells its size and has a checksum. effort: from 1, quick, to 9, small.
+fn encode(data: str, effort: int) -> str {
+	assert effort>=1&&effort<=9
+	let n = len(data)
+	let raw: [u8] = array(n+n/block.MOST*3+20, 0)
+	for i in 0..4 { raw[i] = _FRAME>>8*i&255 }
+	// the size, and with it the window, up to 4 MB; a larger one is told apart
+	let small = n<=4194304
+	let form = small&&n<256 ? 0 : n>=256&&n<65792 ? 1 : 2
+	raw[4] = form<<6|(small ? 32 : 0)|4
+	var at = 5
+	if !small {
+		raw[at] = 22-10<<3
+		at++
+	}
+	let bytes = [1, 2, 4][form]
+	let told = form==1 ? n-256 : n
+	for i in 0..bytes { raw[at+i] = told>>8*i&255 }
+	at += bytes
+	let e = compress.encoder(data, effort)
+	var from = 0
+	while from<n||from==0 {
+		let to = min(from+block.MOST, n)
+		let size = to-from>3 ? compress.block(e, from, to) : -1
+		let kind = size<0 ? 0 : size==0 ? 1 : 2
+		let head = (to==n ? 1 : 0)|kind<<1|(kind==2 ? size : to-from)<<3
+		for i in 0..3 { raw[at+i] = head>>8*i&255 }
+		at += 3
+		if kind==0 { for i in from..to { raw[at+i-from] = data[i] } }
+		if kind==1 { raw[at] = data[from] }
+		if kind==2 { for i in 0..size { raw[at+i] = e.bits.out[i] } }
+		at += [to-from, 1, size][kind]
+		from = max(to, 1)
+	}
+	let plain: [u8] = array(n, 0)
+	for i in 0..n { plain[i] = data[i] }
+	let sum = xxhash.xxh64(plain, 0, n, 0)
+	for i in 0..4 { raw[at+i] = int(sum>>8*i&255) }
+	return str(raw[..at+4])
+}
+
+test "a block as it is" {
+	let data = join(map([40, 181, 47, 253, 32, 3, 25, 0, 0], x => chr(x)), "")+"abc"
+	assert decode(data, 0)??""=="abc"
+	assert decode(data+data, 0)??""=="abcabc"
+	assert decode(data+data, 5)??"no"=="no"
+	assert decode(data[..11], 0)??"no"=="no"
+}
+
+test "there and back" {
+	for effort in 1..10 {
+		for s in ["", "a", "abcabcabcabcabcabcabcabcabcabcabcabc", join(map(range(0, 9000), i => str(i*i)), " "), join(map(range(0, 70000), i => "ab"), "")] {
+			let packed = encode(s, effort)
+			assert len(packed)<len(s)+20
+			assert decode(packed, 0)??"wrong"==s
+		}
+	}
+}

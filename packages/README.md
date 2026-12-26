@@ -13,6 +13,10 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [planning](planning/README.md): plans of actions (GOAP), tasks that split into smaller ones (HTN), behavior trees
 - [linear](linear/README.md): vectors, quaternions and matrices of `fixed.Q32`, equations, curves, numeric methods
 - [navigation](navigation/README.md): ways for agents on grids, floors of any shape, in three dimensions and over planets, crowds and formations
+- [bignum](bignum/README.md): numbers without a limit for games where money grows without end
+- [glyphs](glyphs/README.md): reads TrueType and OpenType fonts and draws their glyphs
+- [zstd](zstd/README.md): reads and writes the format of zstd
+- [decimate](decimate/README.md): meshes with fewer triangles, for levels of detail
 
 Install one from its folder of the repository of Fledge, which pins the commit in fledge.lock:
 

@@ -1,0 +1,111 @@
+// The outline of a letter as steps of a pen, and the straight lines that it is made of when it is drawn.
+
+enum Pen { Move, Line, Curve, Cubic }
+
+// To (x, y); a Curve bends towards (ax, ay), a Cubic first towards (ax, ay), then (bx, by).
+value struct Step {
+	pen: Pen
+	x, y, ax, ay, bx, by: int
+}
+
+value struct Point {
+	x, y: f32
+}
+
+value struct Box {
+	left, bottom, right, top: int // y goes up
+}
+
+fn move(x: int, y: int) -> Step {
+	return Step { pen: Move, x: x, y: y, ax: 0, ay: 0, bx: 0, by: 0 }
+}
+
+fn line(x: int, y: int) -> Step {
+	return Step { pen: Line, x: x, y: y, ax: 0, ay: 0, bx: 0, by: 0 }
+}
+
+fn curve(ax: int, ay: int, x: int, y: int) -> Step {
+	return Step { pen: Curve, x: x, y: y, ax: ax, ay: ay, bx: 0, by: 0 }
+}
+
+// The box around all points, also those that curves only bend to; none for an empty outline.
+fn box(steps: [Step]) -> Box? {
+	if len(steps)==0 { return none }
+	var b = Box { left: steps[0].x, bottom: steps[0].y, right: steps[0].x, top: steps[0].y }
+	for s in steps {
+		b = _with(b, s.x, s.y)
+		if s.pen==Curve||s.pen==Cubic { b = _with(b, s.ax, s.ay) }
+		if s.pen==Cubic { b = _with(b, s.bx, s.by) }
+	}
+	return b
+}
+
+fn _with(b: Box, x: int, y: int) -> Box {
+	return Box { left: min(b.left, x), bottom: min(b.bottom, y), right: max(b.right, x), top: max(b.top, y) }
+}
+
+// The closed lines of an outline; curves become lines that are at most about `flatness` off.
+fn flatten(steps: [Step], flatness: f32) -> [[Point]] {
+	let all: [[Point]] = []
+	let limit = flatness*flatness
+	var p = Point { x: 0.0, y: 0.0 }
+	for s in steps {
+		let to = _point(s.x, s.y)
+		if s.pen==Move||len(all)==0 { push(all, []) }
+		let now = all[len(all)-1]
+		match s.pen {
+			Move|Line => push(now, to)
+			Curve => _curve(now, p, _point(s.ax, s.ay), to, limit, 0)
+			Cubic => _cubic(now, p, _point(s.ax, s.ay), _point(s.bx, s.by), to, limit, 0)
+		}
+		p = to
+	}
+	return all
+}
+
+fn _point(x: int, y: int) -> Point {
+	return Point { x: f32(x), y: f32(y) }
+}
+
+fn _half(a: Point, b: Point) -> Point {
+	return Point { x: (a.x+b.x)/2.0, y: (a.y+b.y)/2.0 }
+}
+
+fn _curve(to: [Point], a: Point, b: Point, c: Point, limit: f32, depth: int) {
+	let m = Point { x: (a.x+2.0*b.x+c.x)/4.0, y: (a.y+2.0*b.y+c.y)/4.0 }
+	let h = _half(a, c)
+	let x = h.x-m.x
+	let y = h.y-m.y
+	if depth>16 { return }
+	if x*x+y*y>limit {
+		_curve(to, a, _half(a, b), m, limit, depth+1)
+		_curve(to, m, _half(b, c), c, limit, depth+1)
+	} else { push(to, c) }
+}
+
+fn _length(a: Point, b: Point) -> f32 {
+	return sqrt((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y))
+}
+
+fn _cubic(to: [Point], a: Point, b: Point, c: Point, d: Point, limit: f32, depth: int) {
+	if depth>16 { return }
+	let around = _length(a, b)+_length(b, c)+_length(c, d)
+	let straight = _length(a, d)
+	if around*around-straight*straight>limit {
+		let ab = _half(a, b)
+		let bc = _half(b, c)
+		let cd = _half(c, d)
+		let x = _half(ab, bc)
+		let y = _half(bc, cd)
+		let m = _half(x, y)
+		_cubic(to, a, ab, x, m, limit, depth+1)
+		_cubic(to, m, y, cd, d, limit, depth+1)
+	} else { push(to, d) }
+}
+
+test "flatten" {
+	let steps = [move(0, 0), line(10, 0), curve(10, 10, 0, 10)]
+	let lines = flatten(steps, 0.1)
+	assert len(lines)==1&&len(lines[0])>4
+	if let b = box(steps) { assert b.right==10&&b.top==10 }
+}

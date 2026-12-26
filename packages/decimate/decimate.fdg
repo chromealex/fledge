@@ -1,0 +1,576 @@
+// Makes a triangle mesh coarser: it moves edges together, those first that change the shape least, until few enough
+// triangles are left or the error would get too large. No points are made or moved, so all levels of detail can share
+// one list of points. Points at the same place are taken as one, also if they differ in colour or texture: such seams
+// stay closed. After the simplifier of meshoptimizer by Arseny Kapoulkine, see NOTICE.
+
+use encoding
+
+value struct Point {
+	x, y, z: f32
+}
+
+struct Options {
+	keep_border: bool // the open border stays as it is, so that parts of a larger mesh still fit
+	locked: [bool] // points that must stay; empty: none
+	// More values of the points, such as normals and colours, all for the first point, then for the second, and how much
+	// a change of each counts: with 1.0 a change by 1 is as bad as a move by the size of the mesh. Empty: none.
+	values: [f32]
+	weights: [f32]
+}
+
+struct Result {
+	triangles: [int] // three points each
+	error: f32 // how far the shape is off, as a part of the size of the mesh
+}
+
+enum _Kind { Free, Border, Seam, Locked }
+
+// The sum of squared distances to planes, weighted, as a function of the place.
+value struct _Quadric {
+	a00, a11, a22, a10, a20, a21, b0, b1, b2, c, w: f32
+}
+
+// How a value changes over a triangle.
+value struct _Slope {
+	x, y, z, w: f32
+}
+
+value struct _Move {
+	from, to: int
+	both: bool // the other way is allowed too
+	error: f32
+}
+
+struct _Mesh {
+	points: [Point] // scaled to a size of 1
+	same: [int] // the first point at the same place
+	ring: [int] // the next point at the same place, in a circle
+	kind: [_Kind]
+	after, before: [int] // the neighbours on the border or seam, -1: none
+	start: [int] // of each point in ends
+	ends: [_Ends] // the other two points of each triangle around a point
+	shape: [_Quadric]
+	look: [_Quadric]
+	slopes: [_Slope]
+	values: [f32]
+	count: int // values of a point
+}
+
+value struct _Ends {
+	next, prev: int
+}
+
+fn plain() -> Options {
+	return Options { keep_border: false, locked: [], values: [], weights: [] }
+}
+
+// The largest side of the box around the mesh: an error times this is a distance.
+fn size(points: [Point]) -> f32 {
+	if len(points)==0 { return 0.0 }
+	let low = _low(points)
+	var top: f32 = 0.0
+	for p in points { top = max(top, max(p.x-low.x, max(p.y-low.y, p.z-low.z))) }
+	return top
+}
+
+fn _low(points: [Point]) -> Point {
+	var low = points[0]
+	for p in points { low = Point { x: min(low.x, p.x), y: min(low.y, p.y), z: min(low.z, p.z) } }
+	return low
+}
+
+// At most so many triangles, or more if the error would be over the limit or nothing else can go.
+fn reduce(points: [Point], triangles: [int], wanted: int, limit: f32, options: Options) -> Result {
+	let list = copy(triangles)
+	if len(points)==0||len(list)==0 { return Result { triangles: list, error: 0.0 } }
+	let m = _mesh(points, list, options)
+	var error: f32 = 0.0
+	while len(list)>wanted*3 {
+		_connect(m, list, true)
+		let moves = _moves(m, list)
+		if len(moves)==0 { break }
+		_rank(m, moves)
+		let to = range(0, len(points))
+		let worst = _collapse(m, moves, _order(moves), to, len(list)/3-wanted, limit*limit, error)
+		if worst<0.0 { break }
+		error = worst
+		_merge(m, to)
+		_follow(m.after, to)
+		_follow(m.before, to)
+		_drop(list, to, m.same)
+	}
+	return Result { triangles: list, error: sqrt(error) }
+}
+
+fn _mesh(points: [Point], list: [int], o: Options) -> _Mesh {
+	let n = len(points)
+	let k = len(o.weights)
+	let low = _low(points)
+	let all = size(points)
+	let scale: f32 = all==0.0 ? 0.0 : 1.0/all
+	let scaled = map(points, p => Point { x: (p.x-low.x)*scale, y: (p.y-low.y)*scale, z: (p.z-low.z)*scale })
+	let zero = _Quadric { a00: 0.0, a11: 0.0, a22: 0.0, a10: 0.0, a20: 0.0, a21: 0.0, b0: 0.0, b1: 0.0, b2: 0.0, c: 0.0, w: 0.0 }
+	let m = _Mesh { points: scaled, same: _same(points), ring: range(0, n), kind: array(n, Free), after: array(n, -1), before: array(n, -1), start: [], ends: [], shape: array(n, zero), look: array(k>0 ? n : 0, zero), slopes: array(n*k, _Slope { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }), values: array(n*k, f32(0.0)), count: k }
+	for i in 0..n {
+		let r = m.same[i]
+		if r!=i {
+			m.ring[i] = m.ring[r]
+			m.ring[r] = i
+		}
+	}
+	for i in 0..n*k { m.values[i] = o.values[i]*o.weights[i%k] }
+	_connect(m, list, false)
+	_classify(m, o)
+	_shapes(m, list)
+	if k>0 { _looks(m, list) }
+	return m
+}
+
+fn _bits(x: f32) -> long {
+	return long(encoding.f32_bits(f64(x+0.0))) // makes -0.0 to 0.0
+}
+
+// For each point the first one at the same place.
+fn _same(points: [Point]) -> [int] {
+	var room = 1
+	while room<len(points)+len(points)/4 { room *= 2 }
+	let table = array(room, -1)
+	let same = range(0, len(points))
+	for i in 0..len(points) {
+		let p = points[i]
+		let x = _bits(p.x)
+		let y = _bits(p.y)
+		let z = _bits(p.z)
+		var at = int(((x^x>>17)*73856093^(y^y>>17)*19349663^(z^z>>17)*83492791)&long(room-1))
+		var step = 1
+		while table[at]>=0 {
+			let q = points[table[at]]
+			if q.x==p.x&&q.y==p.y&&q.z==p.z { break }
+			at = (at+step)&(room-1)
+			step++
+		}
+		if table[at]<0 { table[at] = i }
+		same[i] = table[at]
+	}
+	return same
+}
+
+// Finds the triangles around each point, or around each place.
+fn _connect(m: _Mesh, list: [int], places: bool) {
+	let n = len(m.points)
+	let v = places ? map(list, i => m.same[i]) : list
+	let start = array(n+2, 0)
+	for i in v { start[i+2]++ }
+	for i in 2..n+2 { start[i] += start[i-1] }
+	let ends = array(len(v), _Ends { next: 0, prev: 0 })
+	for t in 0..len(v)/3 {
+		let a = v[t*3]
+		let b = v[t*3+1]
+		let c = v[t*3+2]
+		ends[start[a+1]] = _Ends { next: b, prev: c }
+		start[a+1]++
+		ends[start[b+1]] = _Ends { next: c, prev: a }
+		start[b+1]++
+		ends[start[c+1]] = _Ends { next: a, prev: b }
+		start[c+1]++
+	}
+	m.start = start
+	m.ends = ends
+}
+
+fn _has_edge(m: _Mesh, a: int, b: int) -> bool {
+	for i in m.start[a]..m.start[a+1] {
+		if m.ends[i].next==b { return true }
+	}
+	return false
+}
+
+// Finds the open edges, and with them which points are on a border or a seam and which cannot move at all.
+fn _classify(m: _Mesh, o: Options) {
+	let n = len(m.points)
+	let after = m.after
+	let before = m.before
+	for v in 0..n {
+		for i in m.start[v]..m.start[v+1] {
+			let to = m.ends[i].next
+			if to==v { // an empty triangle: as if there were several open edges
+				after[v] = v
+				before[v] = v
+			} else if !_has_edge(m, to, v) {
+				before[to] = before[to]<0 ? v : to // a point that names itself has several
+				after[v] = after[v]<0 ? to : v
+			}
+		}
+	}
+	for v in 0..n { m.kind[v] = m.same[v]==v ? _kind(m, v) : m.kind[m.same[v]] }
+	if len(o.locked)>0 {
+		for v in 0..n {
+			if o.locked[v] { m.kind[m.same[v]] = Locked }
+		}
+		for v in 0..n { m.kind[v] = m.kind[m.same[v]] }
+	}
+	if o.keep_border {
+		for v in 0..n {
+			if m.kind[v]==Border { m.kind[v] = Locked }
+		}
+	}
+}
+
+fn _kind(m: _Mesh, v: int) -> _Kind {
+	let w = m.ring[v]
+	let a = m.after[v]
+	let b = m.before[v]
+	if w==v {
+		if a<0&&b<0 { return Free }
+		if a>=0&&b>=0&&b!=v&&m.same[a]==m.same[b] { return Seam } // where a seam ends
+		return a!=v&&b!=v ? Border : Locked
+	}
+	let c = m.after[w]
+	let d = m.before[w]
+	if m.ring[w]!=v||a<0||a==v||b<0||b==v||c<0||c==w||d<0||d==w { return Locked }
+	return m.same[b]==m.same[c]&&m.same[a]==m.same[d]&&m.same[a]!=m.same[b] ? Seam : Locked
+}
+
+fn _add(q: _Quadric, r: _Quadric) -> _Quadric {
+	return _Quadric { a00: q.a00+r.a00, a11: q.a11+r.a11, a22: q.a22+r.a22, a10: q.a10+r.a10, a20: q.a20+r.a20, a21: q.a21+r.a21, b0: q.b0+r.b0, b1: q.b1+r.b1, b2: q.b2+r.b2, c: q.c+r.c, w: q.w+r.w }
+}
+
+fn _minus(a: Point, b: Point) -> Point {
+	return Point { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+}
+
+fn _cross(a: Point, b: Point) -> Point {
+	return Point { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+}
+
+fn _dot(a: Point, b: Point) -> f32 {
+	return a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+// The plane through p across n, which need not have the length 1.
+fn _plane(n: Point, length: f32, p: Point, w: f32) -> _Quadric {
+	let a = length>0.0 ? n.x/length : n.x
+	let b = length>0.0 ? n.y/length : n.y
+	let c = length>0.0 ? n.z/length : n.z
+	let d = -(a*p.x+b*p.y+c*p.z)
+	let bw = b*w
+	let cw = c*w
+	let dw = d*w
+	return _Quadric { a00: a*(a*w), a11: b*bw, a22: c*cw, a10: a*bw, a20: a*cw, a21: b*cw, b0: a*dw, b1: b*dw, b2: c*dw, c: d*dw, w: w }
+}
+
+fn _face(a: Point, b: Point, c: Point, weight: f32) -> _Quadric {
+	let n = _cross(_minus(b, a), _minus(c, a))
+	let area = sqrt(_dot(n, n))
+	return _plane(n, area, a, sqrt(area)*weight)
+}
+
+// The plane through the edge a b that stands on the triangle.
+fn _side(a: Point, b: Point, c: Point, weight: f32) -> _Quadric {
+	let e = _minus(b, a)
+	let f = _minus(c, a)
+	let long2 = _dot(e, e)
+	let along = _dot(f, e)
+	let n = Point { x: f.x*long2-e.x*along, y: f.y*long2-e.y*along, z: f.z*long2-e.z*along }
+	return _plane(n, sqrt(_dot(n, n)), a, sqrt(long2)*weight)
+}
+
+fn _shapes(m: _Mesh, list: [int]) {
+	let q = m.shape
+	let same = m.same
+	for t in 0..len(list)/3 {
+		let face = _face(m.points[list[t*3]], m.points[list[t*3+1]], m.points[list[t*3+2]], 1.0)
+		for e in 0..3 {
+			let r = same[list[t*3+e]]
+			q[r] = _add(q[r], face)
+		}
+	}
+	for v in 0..len(m.points) {
+		if same[v]!=v { continue }
+		let p = m.points[v]
+		let w: f32 = q[v].w*0.0000001 // a little pull to the old place: better triangles, hardly any error
+		q[v] = _add(q[v], _Quadric { a00: w, a11: w, a22: w, a10: 0.0, a20: 0.0, a21: 0.0, b0: -p.x*w, b1: -p.y*w, b2: -p.z*w, c: _dot(p, p)*w, w: w })
+	}
+	for t in 0..len(list)/3 {
+		for e in 0..3 {
+			let i = list[t*3+e]
+			let j = list[t*3+(e+1)%3]
+			let a = m.kind[i]
+			let b = m.kind[j]
+			if a==Free||b==Free||a==Locked&&b==Locked||a!=Locked&&m.after[i]!=j||b!=Locked&&m.before[j]!=i { continue }
+			let k = list[t*3+(e+2)%3]
+			let weight: f32 = a==Seam||b==Seam ? 0.5 : 10.0 // a seam gets it from both sides
+			let side = _side(m.points[i], m.points[j], m.points[k], weight)
+			var both = _add(side, _face(m.points[i], m.points[j], m.points[k], weight))
+			both.w = side.w
+			q[same[i]] = _add(q[same[i]], both)
+			q[same[j]] = _add(q[same[j]], both)
+		}
+	}
+}
+
+// The same for the other values: how far they are from those that the triangles around a point give at a place.
+fn _looks(m: _Mesh, list: [int]) {
+	let k = m.count
+	let s = array(k, _Slope { x: 0.0, y: 0.0, z: 0.0, w: 0.0 })
+	for t in 0..len(list)/3 {
+		let i = list[t*3]
+		let j = list[t*3+1]
+		let l = list[t*3+2]
+		let p = m.points[i]
+		let e = _minus(m.points[j], p)
+		let f = _minus(m.points[l], p)
+		let n = _cross(e, f)
+		let w: f32 = sqrt(_dot(n, n))*0.5
+		let ee = _dot(e, e)
+		let ef = _dot(e, f)
+		let ff = _dot(f, f)
+		let d = ee*ff-ef*ef
+		let r: f32 = d==0.0 ? 0.0 : 1.0/d
+		let g = Point { x: (ff*e.x-ef*f.x)*r, y: (ff*e.y-ef*f.y)*r, z: (ff*e.z-ef*f.z)*r }
+		let h = Point { x: (ee*f.x-ef*e.x)*r, y: (ee*f.y-ef*e.y)*r, z: (ee*f.z-ef*e.z)*r }
+		var q = _Quadric { a00: 0.0, a11: 0.0, a22: 0.0, a10: 0.0, a20: 0.0, a21: 0.0, b0: 0.0, b1: 0.0, b2: 0.0, c: 0.0, w: w }
+		for c in 0..k {
+			let a = m.values[i*k+c]
+			let u = m.values[j*k+c]-a
+			let v = m.values[l*k+c]-a
+			let x = g.x*u+h.x*v
+			let y = g.y*u+h.y*v
+			let z = g.z*u+h.z*v
+			let o = a-p.x*x-p.y*y-p.z*z
+			q = _add(q, _Quadric { a00: w*(x*x), a11: w*(y*y), a22: w*(z*z), a10: w*(y*x), a20: w*(z*x), a21: w*(z*y), b0: w*(x*o), b1: w*(y*o), b2: w*(z*o), c: w*(o*o), w: 0.0 })
+			s[c] = _Slope { x: w*x, y: w*y, z: w*z, w: w*o }
+		}
+		for e in 0..3 {
+			let v = list[t*3+e]
+			m.look[v] = _add(m.look[v], q)
+			_add_slopes(m.slopes, v*k, s, 0, k)
+		}
+	}
+}
+
+fn _add_slopes(to: [_Slope], at: int, from: [_Slope], start: int, count: int) {
+	for i in 0..count {
+		let a = to[at+i]
+		let b = from[start+i]
+		to[at+i] = _Slope { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z, w: a.w+b.w }
+	}
+}
+
+fn _at(q: _Quadric, p: Point) -> f32 {
+	let x = (q.b0+q.a10*p.y)*2.0+q.a00*p.x
+	let y = (q.b1+q.a21*p.z)*2.0+q.a11*p.y
+	let z = (q.b2+q.a20*p.x)*2.0+q.a22*p.z
+	return q.c+x*p.x+y*p.y+z*p.z
+}
+
+// The error if all that has come together in the point v moves to another.
+fn _shape_error(m: _Mesh, v: int, to: int) -> f32 {
+	let q = m.shape[m.same[v]]
+	let scale: f32 = q.w==0.0 ? 0.0 : 1.0/q.w
+	return abs(_at(q, m.points[to]))*scale
+}
+
+fn _look_error(m: _Mesh, v: int, to: int) -> f32 {
+	let q = m.look[v]
+	let p = m.points[to]
+	var sum = _at(q, p)
+	for c in 0..m.count {
+		let a = m.values[to*m.count+c]
+		let s = m.slopes[v*m.count+c]
+		sum += a*(a*q.w-2.0*(p.x*s.x+p.y*s.y+p.z*s.z+s.w))
+	}
+	return abs(sum)
+}
+
+fn _can(a: _Kind, b: _Kind) -> bool {
+	return a==Free||a!=Locked&&(b==a||b==Locked)
+}
+
+fn _moves(m: _Mesh, list: [int]) -> [_Move] {
+	let moves: [_Move] = []
+	let same = m.same
+	for t in 0..len(list)/3 {
+		for e in 0..3 {
+			let i = list[t*3+e]
+			let j = list[t*3+(e+1)%3]
+			if same[i]==same[j] { continue }
+			let a = m.kind[i]
+			let b = m.kind[j]
+			let there = _can(a, b)
+			let back = _can(b, a)
+			if !there&&!back { continue }
+			// such an edge comes twice, once from each side
+			if (a==Free||a==Seam||b==Free||b==Seam)&&same[j]>same[i] { continue }
+			// two points of different borders or seams
+			if (a==Border||a==Seam)&&b!=Free&&m.after[i]!=j||(b==Border||b==Seam)&&a!=Free&&m.before[j]!=i { continue }
+			push(moves, _Move { from: there ? i : j, to: there ? j : i, both: there&&back, error: 0.0 })
+		}
+	}
+	return moves
+}
+
+// The other point of a seam, and where it goes when v goes to another.
+fn _pair(m: _Mesh, v: int, to: int) -> int {
+	let w = m.ring[v]
+	let other = m.after[v]==to ? m.before[w] : m.after[w]
+	return other<0 ? m.ring[to] : other
+}
+
+fn _rank(m: _Mesh, moves: [_Move]) {
+	for i in 0..len(moves) {
+		let c = moves[i]
+		var there = _shape_error(m, c.from, c.to)
+		var back: f32 = c.both ? _shape_error(m, c.to, c.from) : 0.0
+		if m.count>0 {
+			there += _look_error(m, c.from, c.to)
+			if c.both { back += _look_error(m, c.to, c.from) }
+			if m.kind[c.from]==Seam {
+				let v = m.ring[c.from]
+				let to = _pair(m, c.from, c.to)
+				there += _look_error(m, v, to)
+				if c.both { back += _look_error(m, to, v) }
+			}
+		}
+		let turn = c.both&&back<there
+		moves[i] = _Move { from: turn ? c.to : c.from, to: turn ? c.from : c.to, both: c.both, error: turn ? back : there }
+	}
+}
+
+// Sorts by the exponent and the first four bits of the error: that is good enough, and quick.
+fn _order(moves: [_Move]) -> [int] {
+	let keys = map(moves, c => int(min(long(encoding.f32_bits(f64(c.error)))>>19, long(2559))))
+	let start = array(2561, 0)
+	for k in keys { start[k+1]++ }
+	for k in 1..2561 { start[k] += start[k-1] }
+	let order = array(len(moves), 0)
+	for i in 0..len(moves) {
+		order[start[keys[i]]] = i
+		start[keys[i]]++
+	}
+	return order
+}
+
+// Does one pass of moves that do not touch each other. The largest error so far, or -1.0 if nothing moved.
+fn _collapse(m: _Mesh, moves: [_Move], order: [int], to: [int], wanted: int, limit: f32, error: f32) -> f32 {
+	let done = array(len(m.points), false)
+	var worst = error
+	var gone = 0
+	var goal = wanted/2 // most moves take two triangles, so about here is the last one
+	var moved = false
+	for k in order {
+		let c = moves[k]
+		if c.error>limit||gone>=wanted { break }
+		if goal<len(moves)&&c.error>moves[order[goal]].error*1.5&&c.error>worst&&gone>wanted/6 { break }
+		let a = m.same[c.from]
+		let b = m.same[c.to]
+		if done[a]||done[b] { continue }
+		if _flips(m, to, a, b) {
+			goal++
+			continue
+		}
+		to[c.from] = c.to
+		if m.kind[c.from]==Seam { to[m.ring[c.from]] = _pair(m, c.from, c.to) }
+		done[a] = true
+		done[b] = true
+		gone += m.kind[c.from]==Border ? 1 : 2
+		worst = max(worst, c.error)
+		moved = true
+	}
+	return moved ? worst : -1.0
+}
+
+// Whether a triangle around a turns over, or by more than about 75 degrees, when a goes to b.
+fn _flips(m: _Mesh, to: [int], a: int, b: int) -> bool {
+	let p = m.points[a]
+	let q = m.points[b]
+	for i in m.start[a]..m.start[a+1] {
+		let c = to[m.ends[i].next]
+		let d = to[m.ends[i].prev]
+		if c==b||d==b||c==d { continue }
+		let o = m.points[c]
+		let e = _minus(m.points[d], o)
+		let old = _cross(e, _minus(p, o))
+		let new = _cross(e, _minus(q, o))
+		if _dot(old, new)<=0.25*sqrt(_dot(old, old)*_dot(new, new)) { return true }
+	}
+	return false
+}
+
+fn _merge(m: _Mesh, to: [int]) {
+	for v in 0..len(to) {
+		let w = to[v]
+		if w==v { continue }
+		if m.same[v]==v {
+			let r = m.same[w]
+			m.shape[r] = _add(m.shape[r], m.shape[v])
+		}
+		if m.count>0 {
+			m.look[w] = _add(m.look[w], m.look[v])
+			_add_slopes(m.slopes, w*m.count, m.slopes, v*m.count, m.count)
+		}
+	}
+}
+
+// Leads the neighbours on borders and seams to where they have gone.
+fn _follow(next: [int], to: [int]) {
+	for v in 0..len(next) {
+		let n = next[v]
+		if n<0 { continue }
+		// a neighbour that has come to v itself leaves its own neighbour
+		next[v] = to[n]!=v ? to[n] : next[n]>=0 ? to[next[n]] : -1
+	}
+}
+
+// Moves the points of the triangles and drops the triangles that are empty then.
+fn _drop(list: [int], to: [int], same: [int]) {
+	var n = 0
+	for t in 0..len(list)/3 {
+		let a = to[list[t*3]]
+		let b = to[list[t*3+1]]
+		let c = to[list[t*3+2]]
+		if same[a]==same[b]||same[a]==same[c]||same[b]==same[c] { continue }
+		list[n] = a
+		list[n+1] = b
+		list[n+2] = c
+		n += 3
+	}
+	while len(list)>n { pop(list) }
+}
+
+// A flat square of n by n small ones.
+fn _square(n: int) -> [int] {
+	let list: [int] = []
+	for y in 0..n {
+		for x in 0..n {
+			let a = y*(n+1)+x
+			for i in [a, a+1, a+n+1, a+1, a+n+2, a+n+1] { push(list, i) }
+		}
+	}
+	return list
+}
+
+test "a flat square needs two triangles" {
+	let points = map(range(0, 81), i => Point { x: f32(i%9), y: f32(i/9), z: 0.0 })
+	let r = reduce(points, _square(8), 2, 0.01, plain())
+	assert len(r.triangles)==6
+	assert r.error<0.001
+	assert len(reduce(points, _square(8), 0, 0.0, plain()).triangles)>0
+	let o = plain()
+	o.keep_border = true
+	let kept = reduce(points, _square(8), 2, 0.01, o).triangles
+	assert all(range(0, 81), i => i%9!=0&&i%9!=8&&i/9!=0&&i/9!=8||contains(kept, i))
+}
+
+test "a colour can keep a point" {
+	let points = map(range(0, 81), i => Point { x: f32(i%9), y: f32(i/9), z: 0.0 })
+	let o = plain()
+	o.values = map(range(0, 81), i => f32(i==40 ? 1.0 : 0.0))
+	o.weights = [1.0]
+	assert contains(reduce(points, _square(8), 2, 0.01, o).triangles, 40)
+}
+
+test "0.0 and -0.0 are one place" {
+	let zero: f32 = 0.0
+	assert _same([Point { x: zero, y: 1.0, z: 2.0 }, Point { x: -zero, y: 1.0, z: 2.0 }])[1]==0
+}

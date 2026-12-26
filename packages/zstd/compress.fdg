@@ -1,0 +1,590 @@
+// Makes the compressed blocks of zstd: finds what was there before, then packs literals and sequences (RFC 8878).
+use codes
+
+const _MOST = 131072 // bytes in a block
+const _WINDOW = 4194304 // a match is at most so far back
+
+// Bits that are written from the lowest of the first byte on.
+struct Bits {
+	out: [u8]
+	at: int
+	held: u64
+	count: int // of bits in held, below 32 between calls
+}
+
+fn _put(b: Bits, x: long, n: int) {
+	b.held |= u64(x)<<b.count
+	b.count += n
+	if b.count>=32 {
+		let out = b.out
+		let at = b.at
+		out[at] = int(b.held&255)
+		out[at+1] = int(b.held>>8&255)
+		out[at+2] = int(b.held>>16&255)
+		out[at+3] = int(b.held>>24&255)
+		b.at = at+4
+		b.held >>= 32
+		b.count -= 32
+	}
+}
+
+fn _flush(b: Bits) {
+	while b.count>0 {
+		b.out[b.at] = int(b.held&255)
+		b.at++
+		b.held >>= 8
+		b.count -= 8
+	}
+	b.held = 0
+	b.count = 0
+}
+
+fn _byte(b: Bits, x: int) {
+	b.out[b.at] = x
+	b.at++
+}
+
+// A number of a few bytes, the lowest first.
+fn _number(b: Bits, x: long, bytes: int) {
+	for i in 0..bytes { _byte(b, int(x>>8*i&255)) }
+}
+
+// The shares of the symbols in a table of 1<<log cells that need the fewest bits.
+fn _shares(counts: [int], total, log: int) -> [int] {
+	let size = 1<<log
+	let shares = map(counts, c => c==0 ? 0 : long(c)*size<=total ? -1 : int(long(c)*size/total))
+	var left = size
+	for n in shares { left -= abs(n) }
+	while left!=0 {
+		var best = -1
+		var gain = long(0)
+		for s in 0..len(shares) {
+			let n = shares[s]
+			if n==0||left<0&&n<2 { continue }
+			// about what a cell more saves, or a cell less costs
+			let g = left>0 ? long(counts[s])*1024/abs(n) : -long(counts[s])*1024/(n-1)
+			if best<0||g>gain {
+				best = s
+				gain = g
+			}
+		}
+		if left>0 { shares[best] = abs(shares[best])+1 } else { shares[best]-- }
+		left += left>0 ? -1 : 1
+	}
+	return shares
+}
+
+struct Coder {
+	log: int
+	shares: [int]
+	first: [int] // where the cells of each symbol begin in `cells`
+	cells: [int]
+}
+
+fn _coder(shares: [int], log: int) -> Coder {
+	let first = array(len(shares)+1, 0)
+	for s in 0..len(shares) { first[s+1] = first[s]+abs(shares[s]) }
+	let cells = array(1<<log, 0)
+	let next = copy(first)
+	let symbols = codes.spread(shares, log)
+	for i in 0..1<<log {
+		cells[next[symbols[i]]] = i
+		next[symbols[i]]++
+	}
+	return Coder { log: log, shares: shares, first: first, cells: cells }
+}
+
+// The state from which the decoder gets symbol s and then comes to `state`; writes the bits that lead there.
+fn _step(b: Bits, c: Coder, state, s: int) -> int {
+	let n = abs(c.shares[s])
+	let x = state+(1<<c.log)
+	var bits = c.log-codes.high(n)
+	if x>>bits<n { bits-- }
+	_put(b, long(x&(1<<bits)-1), bits)
+	return c.cells[c.first[s]+(x>>bits)-n]
+}
+
+// Describes a table, as block._counts reads it.
+fn _describe(b: Bits, shares: [int], log: int) {
+	_put(b, long(log-5), 4)
+	var left = 1<<log
+	var s = 0
+	while left>0 {
+		let bits = codes.high(left+1)+1
+		let few = (1<<bits)-2-left
+		let x = shares[s]+1
+		if x<few { _put(b, long(x), bits-1) } else { _put(b, long(x>=1<<bits-1 ? x+few : x), bits) }
+		left -= abs(shares[s])
+		s++
+		if x==1 {
+			var zeros = 0
+			while shares[s+zeros]==0 { zeros++ }
+			s += zeros
+			while zeros>=3 {
+				_put(b, 3, 2)
+				zeros -= 3
+			}
+			_put(b, long(zeros), 2)
+		}
+	}
+	_flush(b)
+}
+
+// The logarithm of x in 1/256.
+fn _log2(x: int) -> int {
+	let high = codes.high(x)
+	var y = long(x)<<30-high
+	var part = 0
+	for i in 0..8 {
+		y = y*y>>30
+		part *= 2
+		if y>=1<<31 {
+			part++
+			y >>= 1
+		}
+	}
+	return high*256+part
+}
+
+// Bits that the symbols take with these shares; -1 if one has none.
+fn _cost(counts, shares: [int], log: int) -> long {
+	var sum = long(0)
+	for s in 0..len(counts) {
+		if counts[s]==0 { continue }
+		if s>=len(shares)||shares[s]==0 { return -1 }
+		sum += long(counts[s])*(log*256-_log2(abs(shares[s])))
+	}
+	return sum/256
+}
+
+fn _table_log(symbols, total, most: int) -> int {
+	return max(max(5, codes.high(max(symbols-1, 1))+1), min(most, codes.high(total)-2))
+}
+
+// Up to the last symbol that is there.
+fn _trim(counts: [int]) -> [int] {
+	var n = len(counts)
+	while counts[n-1]==0 { n-- }
+	return counts[..n]
+}
+
+// Lengths of Huffman codes, at most 11 bits.
+fn _huffman(counts: [int]) -> [int] {
+	let symbols = filter(range(0, len(counts)), s => counts[s]>0)
+	sort_by(symbols, s => counts[s])
+	let n = len(symbols)
+	let weight = map(symbols, s => long(counts[s])) // of the leaves, then of the nodes above them
+	let above = array(2*n, 0)
+	var leaf = 0
+	var node = n
+	for k in n..2*n-1 {
+		var sum = long(0)
+		for side in 0..2 {
+			var i = node
+			if node>=len(weight)||leaf<n&&weight[leaf]<=weight[node] {
+				i = leaf
+				leaf++
+			} else { node++ }
+			sum += weight[i]
+			above[i] = k
+		}
+		push(weight, sum)
+	}
+	let deep = array(2*n, 0)
+	for k in 2..2*n { deep[2*n-1-k] = deep[above[2*n-1-k]]+1 }
+	// codes that are too long become shorter, and others longer, until every code is used
+	var room = 1<<11
+	for i in 0..n {
+		deep[i] = min(deep[i], 11)
+		room -= 1<<11-deep[i]
+	}
+	while room<0 {
+		var i = 0
+		while deep[i]==11 { i++ }
+		room += 1<<10-deep[i]
+		deep[i]++
+	}
+	var i = n-1
+	while room>0 {
+		if 1<<11-deep[i]<=room {
+			room -= 1<<11-deep[i]
+			deep[i]--
+		} else { i = i==0 ? n-1 : i-1 }
+	}
+	let lengths = array(len(counts), 0)
+	for k in 0..n { lengths[symbols[k]] = deep[k] }
+	return lengths
+}
+
+// Writes the weights of the codes, but for the last symbol; false if there is no way.
+fn _weights(b: Bits, weights: [int]) -> bool {
+	let begin = b.at
+	let n = len(weights)
+	let counts = array(12, 0)
+	for w in weights { counts[w]++ }
+	if n>2&&max(counts)<n {
+		let used = _trim(counts)
+		let log = min(6, _table_log(len(used), n, 6))
+		let shares = _shares(used, n, log)
+		let c = _coder(shares, log)
+		_byte(b, 0)
+		_describe(b, shares, log)
+		// two states take turns
+		let state = [-1, -1]
+		for k in 0..n {
+			let i = n-1-k
+			state[i%2] = state[i%2]<0 ? c.cells[c.first[weights[i]]] : _step(b, c, state[i%2], weights[i])
+		}
+		_put(b, long(state[1]), log)
+		_put(b, long(state[0]), log)
+		_put(b, 1, 1)
+		_flush(b)
+		let size = b.at-begin-1
+		if size<128&&(n>128||size<(n+1)/2) {
+			b.out[begin] = size
+			return true
+		}
+		b.at = begin
+	}
+	if n>128 { return false }
+	_byte(b, 127+n)
+	for i in 0..(n+1)/2 { _byte(b, weights[2*i]<<4|(2*i+1<n ? weights[2*i+1] : 0)) }
+	return true
+}
+
+fn _head(b: Bits, kind, count: int) {
+	if count<32 { _byte(b, kind|count<<3) } else if count<4096 { _number(b, long(kind|1<<2|count<<4), 2) } else { _number(b, long(kind|3<<2|count<<4), 3) }
+}
+
+// One stream of Huffman codes of the literals from..to-1; the decoder begins at its end.
+fn _stream(b: Bits, literals: [u8], from, to: int, bits, lengths: [int]) {
+	var i = to
+	while i>from {
+		i--
+		let s = literals[i]
+		_put(b, long(bits[s]), lengths[s])
+	}
+	_put(b, 1, 1)
+	_flush(b)
+}
+
+fn _literals(b: Bits, literals: [u8], count: int) {
+	let begin = b.at
+	let counts = array(256, 0)
+	for i in 0..count { counts[literals[i]]++ }
+	if count>0&&max(counts)==count&&count>3 {
+		_head(b, 1, count)
+		_byte(b, literals[0])
+		return
+	}
+	if count>=32&&max(counts)<count {
+		let used = _trim(counts)
+		let lengths = _huffman(used)
+		let log = max(lengths)
+		let weights = map(lengths, n => n==0 ? 0 : log+1-n)
+		let bits = array(256, 0)
+		var at = 0
+		for w in 1..log+1 {
+			for s in 0..len(weights) {
+				if weights[s]==w {
+					bits[s] = at>>w-1
+					at += 1<<w-1
+				}
+			}
+		}
+		let form = count<256 ? 0 : count<1024 ? 1 : count<16384 ? 2 : 3
+		let head = max(form, 1)+2
+		b.at += head
+		if _weights(b, weights[..len(weights)-1]) {
+			if form==0 { _stream(b, literals, 0, count, bits, lengths) } else {
+				let part = (count+3)/4
+				let sizes = b.at
+				b.at += 6
+				for k in 0..4 {
+					let from = b.at
+					_stream(b, literals, k*part, min((k+1)*part, count), bits, lengths)
+					if k<3 {
+						b.out[sizes+2*k] = b.at-from&255
+						b.out[sizes+2*k+1] = b.at-from>>8
+					}
+				}
+			}
+			let size = b.at-begin-head
+			if size+head<count+(count<32 ? 1 : count<4096 ? 2 : 3) {
+				let width = [10, 10, 14, 18][form]
+				let end = b.at
+				b.at = begin
+				_number(b, long(2|form<<2)|long(count)<<4|long(size)<<4+width, head)
+				b.at = end
+				return
+			}
+		}
+		b.at = begin
+	}
+	_head(b, 0, count)
+	for i in 0..count { b.out[b.at+i] = literals[i] }
+	b.at += count
+}
+
+struct Encoder {
+	data: str
+	hash_log: int
+	heads: [int] // the last place of each hash, -1 for none
+	before: [int] // the place before a place with the same hash
+	mask: int
+	depth: int // how many places are tried
+	lazy: bool
+	rep0, rep1, rep2: int
+	bits: Bits // the block
+	literals: [u8]
+	count: int // of literals
+	plain, copied, from: [int] // the sequences; from: the distance as it is coded
+	sequences: int
+	lengths, matches, offsets: codes.Codes
+	length_code, match_code: [int] // the codes of the small numbers
+	inserted: int // the places before this one are in the tables
+}
+
+fn encoder(data: str, effort: int) -> Encoder {
+	let n = len(data)
+	let places = 1<<min(22, max(6, codes.high(max(n, 1))+1))
+	let lengths = codes.lengths()
+	let matches = codes.matches()
+	let by_length = array(64, 0)
+	let by_match = array(131, 0)
+	for c in 0..len(lengths.firsts) { for k in lengths.firsts[c]..64 { by_length[k] = c } }
+	for c in 0..len(matches.firsts) { for k in matches.firsts[c]..131 { by_match[k] = c } }
+	let hash_log = min(17, max(8, codes.high(max(n, 1))+1))
+	return Encoder { data: data, hash_log: hash_log, heads: array(1<<hash_log, -1), before: array(effort>1 ? places : 1, -1),
+		mask: effort>1 ? places-1 : 0, depth: 1<<effort-1, lazy: effort>2, rep0: 1, rep1: 4, rep2: 8,
+		bits: Bits { out: array(600000, 0), at: 0, held: 0, count: 0 }, literals: array(_MOST, 0), count: 0, plain: array(_MOST/4+1, 0),
+		copied: array(_MOST/4+1, 0), from: array(_MOST/4+1, 0), sequences: 0, lengths: lengths, matches: matches, offsets: codes.offsets(),
+		length_code: by_length, match_code: by_match, inserted: 0 }
+}
+
+fn _four(data: str, at: int) -> int {
+	let i = long(at)
+	if i<0||i>len(data)-4 { return 0 }
+	return data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24
+}
+
+fn _eight(data: str, at: int) -> u64 {
+	let i = long(at)
+	if i<0||i>len(data)-8 { return 0 }
+	return u64(data[i])|u64(data[i+1])<<8|u64(data[i+2])<<16|u64(data[i+3])<<24|u64(data[i+4])<<32|u64(data[i+5])<<40|u64(data[i+6])<<48|u64(data[i+7])<<56
+}
+
+// How many bytes are the same from a and from b on, up to `end`; a<b.
+fn _same(data: str, a, b, end: int) -> int {
+	var n = 0
+	while b+n+8<=end {
+		var x = _eight(data, a+n)^_eight(data, b+n)
+		if x!=0 {
+			while x&255==0 {
+				x >>= 8
+				n++
+			}
+			return n
+		}
+		n += 8
+	}
+	while b+n<end&&data[a+n]==data[b+n] { n++ }
+	return n
+}
+
+fn _hash(e: Encoder, i: int) -> int {
+	return int((u64(_four(e.data, i))&0xFFFFFFFF)*2654435761>>(32-e.hash_log)&u64((1<<e.hash_log)-1))
+}
+
+// Puts the places up to i into the tables; the last one that had the hash of i.
+fn _insert(e: Encoder, i: int) -> int {
+	if e.mask==0 { // quick: only the places that were looked at
+		let h = _hash(e, i)
+		let last = e.heads[h]
+		e.heads[h] = i
+		return last
+	}
+	while e.inserted<i {
+		let h = _hash(e, e.inserted)
+		e.before[e.inserted&e.mask] = e.heads[h]
+		e.heads[h] = e.inserted
+		e.inserted++
+	}
+	return e.heads[_hash(e, i)]
+}
+
+value struct _Match {
+	size, back: int
+	gain: int // about the bits that it saves
+}
+
+// The best match at i, of at least 4 bytes; size 0 if there is none.
+fn _find(e: Encoder, i, end: int) -> _Match {
+	var best = _Match { size: 0, back: 0, gain: 0 }
+	let word = _four(e.data, i)
+	if e.rep0<=i&&_four(e.data, i-e.rep0)==word {
+		let n = _same(e.data, i-e.rep0, i, end)
+		best = _Match { size: n, back: e.rep0, gain: 6*n-4 }
+	}
+	var at = _insert(e, i)
+	for k in 0..e.depth {
+		if at<0||i-at>_WINDOW { break }
+		if (i+best.size>=end||e.data[at+best.size]==e.data[i+best.size])&&_four(e.data, at)==word {
+			let n = _same(e.data, at, i, end)
+			let gain = 6*n-codes.high(i-at)-6
+			if gain>best.gain&&n>best.size { best = _Match { size: n, back: i-at, gain: gain } }
+		}
+		if e.mask==0 { break }
+		let next = e.before[at&e.mask]
+		if next>=at { break } // that cell was used again
+		at = next
+	}
+	return best
+}
+
+// How a distance is coded, as the decoder has the last three too.
+fn _distance(e: Encoder, back, plain: int) -> int {
+	let which = back==e.rep0 ? 0 : back==e.rep1 ? 1 : back==e.rep2 ? 2 : -1
+	let last = back==e.rep0-1 // the fourth way, only without literals
+	let code = plain>0 ? which+1 : which>0 ? which : last ? 3 : 0
+	if code==0||which==2||which<0 {
+		e.rep2 = e.rep1
+		e.rep1 = e.rep0
+	} else if which==1 { e.rep1 = e.rep0 }
+	e.rep0 = back
+	return code==0 ? back+3 : code
+}
+
+fn _sequence(e: Encoder, anchor, i: int, m: _Match) {
+	let data = e.data
+	let plain = i-anchor
+	for k in 0..plain { e.literals[e.count+k] = data[anchor+k] }
+	e.count += plain
+	e.plain[e.sequences] = plain
+	e.copied[e.sequences] = m.size
+	e.from[e.sequences] = _distance(e, m.back, plain)
+	e.sequences++
+}
+
+fn _parse(e: Encoder, start, end: int) {
+	e.count = 0
+	e.sequences = 0
+	var anchor = start
+	var i = start
+	while i+8<=end {
+		var m = _find(e, i, end)
+		if m.size<4||m.gain<=0 {
+			i += 1+(i-anchor>>8)
+			continue
+		}
+		if e.lazy {
+			while i+9<=end {
+				let next = _find(e, i+1, end)
+				if next.gain<=m.gain+4 { break }
+				m = next
+				i++
+			}
+		}
+		while i>anchor&&i>m.back&&e.data[i-1]==e.data[i-1-m.back] {
+			i--
+			m = _Match { size: m.size+1, back: m.back, gain: 0 }
+		}
+		_sequence(e, anchor, i, m)
+		i += m.size
+		anchor = i
+		if e.mask==0 { e.heads[_hash(e, i-2)] = i-2 }
+	}
+	for k in anchor..end { e.literals[e.count+k-anchor] = e.data[k] }
+	e.count += end-anchor
+}
+
+struct _Choice {
+	kind: int
+	coder: Coder?
+	shares: [int]
+	symbol: int
+}
+
+fn _choose(counts: [int], total: int, c: codes.Codes) -> _Choice {
+	let used = _trim(counts)
+	if max(used)==total { return _Choice { kind: 1, coder: none, shares: [], symbol: len(used)-1 } }
+	let log = _table_log(len(used), total, c.most_log)
+	let shares = _shares(used, total, log)
+	let plain = _cost(used, c.usual, c.usual_log)
+	let own = _cost(used, shares, log)+8+5*len(used)
+	if plain>=0&&plain<=own { return _Choice { kind: 0, coder: _coder(c.usual, c.usual_log), shares: [], symbol: 0 } }
+	return _Choice { kind: 2, coder: _coder(shares, log), shares: shares, symbol: 0 }
+}
+
+fn _sequences(e: Encoder) {
+	let b = e.bits
+	let n = e.sequences
+	if n<128 { _byte(b, n) } else if n<0x7f00 {
+		_byte(b, 128+(n>>8))
+		_byte(b, n&255)
+	} else {
+		_byte(b, 255)
+		_number(b, long(n-0x7f00), 2)
+	}
+	if n==0 { return }
+	let l = map(e.plain[..n], x => x<64 ? e.length_code[x] : codes.high(x)+19)
+	let m = map(e.copied[..n], x => x<131 ? e.match_code[x] : codes.high(x-3)+36)
+	let o = map(e.from[..n], x => codes.high(x))
+	let count = [array(36, 0), array(32, 0), array(53, 0)]
+	for i in 0..n {
+		count[0][l[i]]++
+		count[1][o[i]]++
+		count[2][m[i]]++
+	}
+	let ways = [_choose(count[0], n, e.lengths), _choose(count[1], n, e.offsets), _choose(count[2], n, e.matches)]
+	_byte(b, ways[0].kind<<6|ways[1].kind<<4|ways[2].kind<<2)
+	for w in ways {
+		if w.kind==1 { _byte(b, w.symbol) }
+		if w.kind==2 { _describe(b, w.shares, _log_of(w)) }
+	}
+	var ls = _first(ways[0], l[n-1])
+	var os = _first(ways[1], o[n-1])
+	var ms = _first(ways[2], m[n-1])
+	for k in 0..n {
+		let i = n-1-k
+		if k>0 {
+			if let c = ways[1].coder { os = _step(b, c, os, o[i]) }
+			if let c = ways[2].coder { ms = _step(b, c, ms, m[i]) }
+			if let c = ways[0].coder { ls = _step(b, c, ls, l[i]) }
+		}
+		_put(b, e.plain[i]-e.lengths.firsts[l[i]], e.lengths.extra[l[i]])
+		_put(b, e.copied[i]-e.matches.firsts[m[i]], e.matches.extra[m[i]])
+		_put(b, e.from[i]-(long(1)<<o[i]), o[i])
+	}
+	_put(b, long(ms), _log_of(ways[2]))
+	_put(b, long(os), _log_of(ways[1]))
+	_put(b, long(ls), _log_of(ways[0]))
+	_put(b, 1, 1)
+	_flush(b)
+}
+
+fn _log_of(w: _Choice) -> int {
+	if let c = w.coder { return c.log }
+	return 0
+}
+
+fn _first(w: _Choice, s: int) -> int {
+	if let c = w.coder { return c.cells[c.first[s]] }
+	return 0
+}
+
+// Compresses data[start..end], at most 128 KB, into e.bits; the size, 0 if it is one byte many times, or -1 if it does
+// not get smaller.
+fn block(e: Encoder, start, end: int) -> int {
+	if _same(e.data, start, start+1, end)==end-start-1 { return 0 }
+	let last = [e.rep0, e.rep1, e.rep2]
+	e.bits.at = 0
+	_parse(e, start, end)
+	_literals(e.bits, e.literals, e.count)
+	_sequences(e)
+	if e.bits.at<end-start { return e.bits.at }
+	e.rep0 = last[0]
+	e.rep1 = last[1]
+	e.rep2 = last[2]
+	return -1
+}

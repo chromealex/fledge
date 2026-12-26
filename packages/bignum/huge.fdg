@@ -1,0 +1,290 @@
+// Numbers of nearly any size: `use bignum/huge`. Signed, with 18 digits and an
+// exponent of up to MAX_EXPONENT. Only integers inside, so every platform gives the same result to the last digit.
+// Results are rounded half away from zero. `none` where a result is too large or has no value; too small gives 0.
+use bignum
+
+const MAX_EXPONENT = 1000000000000000
+const _LOW: u64 = 100000000000000000
+const _HIGH: u64 = 1000000000000000000
+
+value struct Huge {
+	negative: bool
+	digits: u64 // 18 digits, the first is not 0; 0 for zero
+	exponent: long // of the first digit: 3 for 1234, -2 for 0.05
+}
+
+fn _zero() -> Huge {
+	return Huge { negative: false, digits: 0, exponent: 0 }
+}
+
+fn _power(n: long) -> u64 {
+	var v: u64 = 1
+	for _ in 0..n { v *= 10 }
+	return v
+}
+
+fn _rounded(n, d: u64) -> u64 {
+	let r = n%d
+	return n/d+(r>=d-r ? u64(1) : 0)
+}
+
+// m*10^power, for any m.
+fn _compose(negative: bool, m: u64, power: long) -> Huge? {
+	if m==0 { return _zero() }
+	var n = 1
+	var t = m
+	while t>=10 {
+		t /= 10
+		n++
+	}
+	let digits = n>18 ? _rounded(m, _power(n-18)) : m*_power(18-n)
+	let e = power+n-1
+	if e>MAX_EXPONENT { return none }
+	return e<-MAX_EXPONENT ? _zero() : Huge { negative: negative, digits: digits, exponent: e }
+}
+
+fn _size(n: long) -> u64 {
+	return n<0 ? 0-u64(n) : u64(n)
+}
+
+fn of(n: long) -> Huge {
+	return _compose(n<0, _size(n), 0)??_zero()
+}
+
+// n*10^power: scaled(15, -1) is 1.5.
+fn scaled(n, power: long) -> Huge? {
+	return abs(power)>4*MAX_EXPONENT||power==-9223372036854775807-1 ? none : _compose(n<0, _size(n), power)
+}
+
+fn from_big(n: bignum.Big) -> Huge {
+	return parse(bignum.text(n))??_zero()
+}
+
+// "-12.5", "1e300", "3.2E-7", "+0.001" and whole numbers, up to 8192 bytes.
+fn parse(s: str) -> Huge? {
+	if len(s)==0||len(s)>8192 { return none }
+	var i = s[0]=='+'||s[0]=='-' ? 1 : 0
+	var digits: u64 = 0
+	var kept = 0
+	var power: long = 0
+	var any = false
+	var dot = false
+	while i<len(s) {
+		let c = s[i]
+		if c=='.' {
+			if dot { return none }
+			dot = true
+			i++
+			continue
+		}
+		if c<'0'||c>'9' { break }
+		any = true
+		i++
+		if kept==0&&c=='0' {
+			if dot { power-- }
+		} else if kept<18 {
+			digits = digits*10+u64(c-'0')
+			kept++
+			if dot { power-- }
+		} else {
+			if kept==18&&c>='5' { digits++ }
+			kept = 19
+			if !dot { power++ }
+		}
+	}
+	if !any { return none }
+	if i<len(s) {
+		if s[i]!='e'&&s[i]!='E' { return none }
+		i++
+		let below = i<len(s)&&s[i]=='-'
+		if i<len(s)&&(s[i]=='+'||s[i]=='-') { i++ }
+		if i==len(s)||len(s)-i>16 { return none }
+		var e: long = 0
+		for c in s[i..] {
+			if c<'0'||c>'9' { return none }
+			e = e*10+(c-'0')
+		}
+		power += below ? -e : e
+	}
+	return _compose(s[0]=='-', digits, power)
+}
+
+// "0" or "-1.25e7"; parse gives the same number again. For players there is `bignum/format`.
+fn text(x: Huge) -> str {
+	if x.digits==0 { return "0" }
+	var s = str(x.digits)
+	while len(s)>1&&s[len(s)-1]=='0' { s = s[..len(s)-1] }
+	return (x.negative ? "-" : "")+s[..1]+(len(s)>1 ? "."+s[1..] : "")+"e"+str(x.exponent)
+}
+
+// For bars and curves; infinite above 1.8e308.
+fn approx(x: Huge) -> f64 {
+	let sign = x.negative ? -1.0 : 1.0
+	if x.exponent>308 { return sign*(1.0/0.0) }
+	return x.exponent<-330 ? 0.0 : f64(text(x))
+}
+
+// Below 0 if a<b, 0 if they are equal, else above 0.
+fn compare(a, b: Huge) -> int {
+	if a.negative!=b.negative { return a.negative ? -1 : 1 }
+	return a.negative ? _compare(b, a) : _compare(a, b)
+}
+
+fn _compare(a, b: Huge) -> int {
+	if a.digits==0||b.digits==0 { return a.digits==b.digits ? 0 : (a.digits==0 ? -1 : 1) }
+	if a.exponent!=b.exponent { return a.exponent<b.exponent ? -1 : 1 }
+	return a.digits==b.digits ? 0 : (a.digits<b.digits ? -1 : 1)
+}
+
+fn negated(x: Huge) -> Huge {
+	return Huge { negative: x.digits!=0&&!x.negative, digits: x.digits, exponent: x.exponent }
+}
+
+fn size(x: Huge) -> Huge {
+	return Huge { negative: false, digits: x.digits, exponent: x.exponent }
+}
+
+fn plus(a, b: Huge) -> Huge? {
+	if b.digits==0 { return a }
+	if a.digits==0 { return b }
+	let swapped = _compare(a, b)<0
+	let x = swapped ? b : a
+	let y = swapped ? a : b
+	let d = x.exponent-y.exponent
+	if d>19 { return x }
+	if x.negative==y.negative { return _compose(x.negative, x.digits+_rounded(y.digits, _power(d)), x.exponent-17) }
+	// One more digit keeps the difference of near numbers exact.
+	return _compose(x.negative, x.digits*10-_rounded(y.digits*10, _power(d)), x.exponent-18)
+}
+
+fn minus(a, b: Huge) -> Huge? {
+	return plus(a, negated(b))
+}
+
+fn times(a, b: Huge) -> Huge? {
+	if a.digits==0||b.digits==0 { return _zero() }
+	let product = u128(a.digits)*u128(b.digits)
+	let long_one = product>=u128(_LOW)*u128(_HIGH)
+	let unit = long_one ? u128(_HIGH) : u128(_LOW)
+	let m = u64(product/unit)+(product%unit>=unit/2 ? u64(1) : 0)
+	return _compose(a.negative!=b.negative, m, a.exponent+b.exponent-(long_one ? 16 : 17))
+}
+
+// `none` for a division by 0.
+fn divided(a, b: Huge) -> Huge? {
+	if b.digits==0 { return none }
+	if a.digits==0 { return _zero() }
+	let shift = a.digits>=b.digits ? 17 : 18
+	let n = u128(a.digits)*u128(_power(shift))
+	let d = u128(b.digits)
+	let r = u64(n%d)
+	return _compose(a.negative!=b.negative, u64(n/d)+(r>=b.digits-r ? u64(1) : 0), a.exponent-b.exponent-shift)
+}
+
+// Each doubling of n rounds once more.
+fn power(x: Huge, n: u64) -> Huge? {
+	var result = of(1)
+	var base = x
+	var rest = n
+	while rest!=0 {
+		if rest&1==1 { result = times(result, base)? }
+		rest >>= 1
+		if rest!=0 { base = times(base, base)? }
+	}
+	return result
+}
+
+// The nth root of a number that is not below 0, n in 1..64; root(x, 2) is the square root.
+fn root(x: Huge, n: int) -> Huge? {
+	if n<1||n>64||x.negative { return none }
+	if x.digits==0||n==1 { return x }
+	// Newton's method from above.
+	var y = scaled(1, x.exponent>=0 ? x.exponent/n+1 : -((-x.exponent-1)/n))?
+	for _ in 0..400 {
+		let next = divided(plus(times(y, of(n-1))?, divided(x, power(y, u64(n-1))?)?)?, of(n))?
+		if compare(next, y)>=0 { break }
+		y = next
+	}
+	return y
+}
+
+// To the base 10, with an error of 6e-8; for x above 0.
+fn log10(x: Huge) -> Huge? {
+	if x.digits==0||x.negative { return none }
+	var y = Huge { negative: false, digits: x.digits, exponent: 0 }
+	var bits: long = 0
+	for _ in 0..24 {
+		y = times(y, y)?
+		bits <<= 1
+		if y.exponent>=1 {
+			y.exponent -= 1
+			bits |= 1
+		}
+	}
+	return plus(of(x.exponent), divided(of(bits), of(1<<24))?)
+}
+
+// The next whole number that is not above x.
+fn floor(x: Huge) -> Huge {
+	if x.digits==0||x.exponent>=17 { return x }
+	if x.exponent<0 { return x.negative ? of(-1) : _zero() }
+	let unit = _power(17-x.exponent)
+	let kept = x.digits/unit*unit
+	return _compose(x.negative, x.negative&&kept!=x.digits ? kept+unit : kept, x.exponent-17)??_zero()
+}
+
+// To `digits` digits in all, 1 to 18.
+fn rounded(x: Huge, digits: int) -> Huge {
+	if x.digits==0||digits>=18 { return x }
+	let unit = _power(18-max(digits, 1))
+	return _compose(x.negative, _rounded(x.digits, unit)*unit, x.exponent-17)??x
+}
+
+// The whole part; `none` below 0 and beyond bignum.MAX_DIGITS digits.
+fn to_big(x: Huge) -> bignum.Big? {
+	if x.negative { return none }
+	let f = floor(x)
+	if f.digits==0 { return bignum.of(0) }
+	if f.exponent>=bignum.MAX_DIGITS { return none }
+	let s = str(f.digits)
+	let n = int(f.exponent)+1
+	return bignum.parse(n>=18 ? s+join(array(n-17, ""), "0") : s[..n])
+}
+
+fn _t(x: Huge?) -> str {
+	if let v = x { return text(v) }
+	return "none"
+}
+
+fn _p(s: str) -> Huge {
+	return parse(s)??_zero()
+}
+
+test "text" {
+	assert _t(parse("-12.50"))=="-1.25e1"
+	assert _t(parse("0.0001"))=="1e-4"
+	assert _t(parse("1e300"))=="1e300"
+	assert _t(parse("999999999999999999999"))=="1e21"
+	for bad in ["", "-", "1e", "1.2.3", "1x", "1e99999999999999999"] { assert _t(parse(bad))=="none" }
+}
+
+test "arithmetic" {
+	assert _t(plus(_p("0.1"), _p("0.2")))=="3e-1"
+	assert _t(minus(_p("1e30"), _p("1e30")))=="0"
+	assert _t(times(_p("1.5e200"), _p("-2e300")))=="-3e500"
+	assert _t(divided(of(1), of(3)))=="3.33333333333333333e-1"
+	assert _t(divided(of(1), of(0)))=="none"
+	assert _t(power(_p("1.15"), 1000))=="4.98701131527631559e60"
+	assert _t(root(_p("1e400"), 2))=="1e200"
+	assert _t(log10(_p("1e12")))=="1.2e1"
+	assert _t(times(_p("1e1000000000000000"), of(10)))=="none"
+	assert compare(of(-5), of(3))<0
+}
+
+test "whole numbers" {
+	assert text(floor(_p("-2.5")))=="-3e0"
+	assert text(rounded(_p("123456"), 3))=="1.23e5"
+	assert bignum.text(to_big(_p("1.5e20"))??bignum.of(0))=="150000000000000000000"
+	assert text(from_big(bignum.of(1234)))=="1.234e3"
+	assert approx(_p("-2.5e3"))==-2500.0
+}

@@ -1,0 +1,415 @@
+// The compressed blocks of zstd: entropy tables, literals and sequences (RFC 8878, 3.1.1.3 and 4).
+use codes
+use simd
+
+const MOST = 131072 // bytes that a block makes at most
+const SLACK = 32 // bytes that the output needs past its end, because copies go in steps of 16
+
+// One FSE table. An entry: the first value of its code<<32, extra bits of it<<24, bits of the next state<<16, next state.
+struct Table {
+	log: int
+	cells: [u64]
+}
+
+struct Decoder {
+	out: [u8]
+	at: int // the end of the output
+	start: int // of the frame in it
+	room: int // the output stops here
+	literals: [u8]
+	count: int // of literals
+	letters: [u16] // Huffman: the byte<<8, the length of its code
+	code_log: int // 0: no table yet
+	lengths, offsets, matches: Table
+	tables: bool // whether they were used, so that they can be repeated
+	rep0, rep1, rep2: int // the last offsets
+	length_codes, offset_codes, match_codes: _Kind
+}
+
+struct _Kind {
+	codes: codes.Codes
+	usual: Table
+}
+
+fn _kind(c: codes.Codes) -> _Kind {
+	return _Kind { codes: c, usual: _table(c.usual, c.usual_log, c.firsts, c.extra) }
+}
+
+fn decoder(size: int) -> Decoder {
+	let none_yet = Table { log: 0, cells: [] }
+	return Decoder { out: array(size+SLACK, 0), at: 0, start: 0, room: size, literals: array(MOST+SLACK, 0), count: 0, letters: array(4096, 0),
+		code_log: 0, lengths: none_yet, offsets: none_yet, matches: none_yet, tables: false, rep0: 1, rep1: 4, rep2: 8,
+		length_codes: _kind(codes.lengths()), offset_codes: _kind(codes.offsets()), match_codes: _kind(codes.matches()) }
+}
+
+// A frame knows nothing of those before it.
+fn begin(d: Decoder) {
+	d.start = d.at
+	d.code_log = 0
+	d.tables = false
+	d.rep0 = 1
+	d.rep1 = 4
+	d.rep2 = 8
+}
+
+// Bits that are read from the end of a piece to its start: `p` of them are left in the piece that starts at `base`.
+// The result has them from the top bit down, at least 57.
+fn _bits(data: str, base, p: long) -> u64 {
+	let e = p+7>>3
+	let i = base+e-8
+	if i<0||i>len(data)-8 { return 0 } // never; so the compiler reads the bytes at once
+	return (u64(data[i])|u64(data[i+1])<<8|u64(data[i+2])<<16|u64(data[i+3])<<24|u64(data[i+4])<<32|u64(data[i+5])<<40|u64(data[i+6])<<48|u64(data[i+7])<<56)<<int(e*8-p&7)
+}
+
+// How many bits a piece has: its last byte ends with a 1 that does not count.
+fn _length(data: str, from, to: int) -> long! {
+	if to<=from||data[to-1]==0 { fail("zstd: a stream of bits has no end") }
+	return long(to-from-1)*8+codes.high(data[to-1])
+}
+
+// n bits from bit p on; behind the end there are zeros.
+fn _peek(data: str, from, to, p, n: int) -> int {
+	var x = 0
+	let at = from+p/8
+	for k in 0..3 { if at+k<to { x |= int(data[at+k])<<8*k } }
+	return x>>p%8&(1<<n)-1
+}
+
+struct Counts {
+	log: int
+	counts: [int] // the share of each symbol of 1<<log; -1 is less than one
+	end: int // where the data goes on; past the end if there was too little
+}
+
+// How often each symbol comes, at most `most`+1 of them (RFC 8878, 4.1.1).
+fn _counts(data: str, from, to, most, most_log: int) -> Counts! {
+	var p = 0
+	let log = _peek(data, from, to, 0, 4)+5
+	p = 4
+	if log>most_log { fail("zstd: an entropy table is too large") }
+	var left = 1<<log
+	let counts: [int] = []
+	while left>0&&len(counts)<=most {
+		let bits = codes.high(left+1)+1
+		let few = (1<<bits)-2-left // so many values need one bit less
+		var x = _peek(data, from, to, p, bits-1)
+		if x<few { p += bits-1 } else {
+			x = _peek(data, from, to, p, bits)
+			if x>=1<<bits-1 { x -= few }
+			p += bits
+		}
+		push(counts, x-1)
+		left -= abs(x-1)
+		if x==1 {
+			var more = 3
+			while more==3&&len(counts)<=most {
+				more = _peek(data, from, to, p, 2)
+				p += 2
+				for k in 0..more { push(counts, 0) }
+			}
+		}
+	}
+	if left!=0||len(counts)>most+1 { fail("zstd: an entropy table is wrong") }
+	return Counts { log: log, counts: counts, end: from+(p+7)/8 }
+}
+
+// The table of the counts; symbol s means `first` of it and `extra` more bits (RFC 8878, 4.1.1).
+fn _table(counts: [int], log: int, first: [long], extra: [int]) -> Table {
+	let size = 1<<log
+	let symbols = codes.spread(counts, log)
+	let next = map(counts, n => abs(n))
+	let cells: [u64] = array(size, 0)
+	for i in 0..size {
+		let s = symbols[i]
+		let bits = log-codes.high(next[s])
+		cells[i] = u64(first[s])<<32|u64(extra[s])<<24|u64(bits)<<16|u64((next[s]<<bits)-size)
+		next[s]++
+	}
+	return Table { log: log, cells: cells }
+}
+
+// The weights of the Huffman codes and the table made of them; where the data goes on (RFC 8878, 4.2.1).
+fn _codes(d: Decoder, data: str, from, to: int) -> int! {
+	if from>=to { fail("zstd: no Huffman table") }
+	let head = int(data[from])
+	let weights: [int] = []
+	let end = from+1+(head>=128 ? (head-126)/2 : head)
+	if end>to { fail("zstd: a Huffman table ends too early") }
+	if head>=128 {
+		for i in 0..head-127 { push(weights, i%2==0 ? data[from+1+i/2]>>4 : data[from+1+i/2]&15) }
+	} else {
+		let c = _counts(data, from+1, end, 255, 6)?
+		let zeros = array(len(c.counts), 0)
+		let t = _table(c.counts, c.log, map(range(0, len(c.counts)), i => long(i)), zeros)
+		var p = _length(data, c.end, end)?-2*t.log
+		if p<0 { fail("zstd: a Huffman table ends too early") }
+		let both = int(_bits(data, c.end, p+2*t.log)>>(64-2*t.log))
+		var a = both>>t.log
+		var b = both&(1<<t.log)-1
+		// two states take turns; when the bits are used up, the other one still has a symbol
+		while p>=0 {
+			if len(weights)>253 { fail("zstd: too many Huffman codes") }
+			let cell = t.cells[a]
+			push(weights, int(cell>>32))
+			let n = int(cell>>16&255)
+			a = b
+			b = int(cell&0xffff)+(n==0 ? 0 : int(_bits(data, c.end, p)>>(64-n)))
+			p -= n
+		}
+		push(weights, int(t.cells[a]>>32))
+	}
+	var total = 0
+	for w in weights {
+		if w>12 { fail("zstd: a Huffman code is too long") }
+		total += 1<<w>>1
+	}
+	let log = codes.high(total)+1
+	if total==0||log>12 { fail("zstd: the Huffman table is wrong") }
+	let rest = (1<<log)-total // for the last symbol, which is not told
+	if rest!=1<<codes.high(rest) { fail("zstd: the Huffman table is wrong") }
+	push(weights, codes.high(rest)+1)
+	let ones = len(filter(weights, w => w==1))
+	if ones<2||ones%2==1 { fail("zstd: the Huffman table is wrong") }
+	var at = 0
+	for w in 1..log+1 {
+		for s in 0..len(weights) {
+			if weights[s]!=w { continue }
+			for k in 0..1<<w-1 { d.letters[at+k] = s<<8|log+1-w }
+			at += 1<<w-1
+		}
+	}
+	d.code_log = log
+	return end
+}
+
+// Decodes the literals i to i+3 from the bits at p; the bits that are left.
+fn _four(d: Decoder, data: str, base, p: long, i: int) -> long {
+	let shift = 64-d.code_log
+	let table = d.letters
+	let out = d.literals
+	var w = _bits(data, base, p)
+	let a = int(table[int(w>>shift)])
+	w <<= a&255
+	let b = int(table[int(w>>shift)])
+	w <<= b&255
+	let c = int(table[int(w>>shift)])
+	w <<= c&255
+	let e = int(table[int(w>>shift)])
+	out[i] = a>>8
+	out[i+1] = b>>8
+	out[i+2] = c>>8
+	out[i+3] = e>>8
+	return p-((a&255)+(b&255)+(c&255)+(e&255))
+}
+
+// Decodes literals i to to-1, the last ones of a stream.
+fn _rest(d: Decoder, data: str, base, bits: long, from, to: int) -> ! {
+	var p = bits
+	var i = from
+	while i+4<=to&&p>0 {
+		p = _four(d, data, base, p, i)
+		i += 4
+	}
+	while i<to&&p>0 {
+		let a = int(d.letters[int(_bits(data, base, p)>>(64-d.code_log))])
+		d.literals[i] = a>>8
+		p -= a&255
+		i++
+	}
+	if p!=0||i<to { fail("zstd: the literals are wrong") }
+}
+
+fn _number(data: str, at, bytes: int) -> long {
+	var x = long(0)
+	for i in 0..bytes { x |= long(data[at+i])<<8*i }
+	return x
+}
+
+// The literals of a block that ends at `to`; where its sequences begin (RFC 8878, 3.1.1.3.1).
+fn _literals(d: Decoder, data: str, from, to, most: int) -> int! {
+	if to-from<2 { fail("zstd: a block ends too early") }
+	let kind = data[from]&3
+	let form = data[from]>>2&3
+	if kind<2 {
+		let head = form%2==0 ? 1 : form==1 ? 2 : 3
+		if from+head>to { fail("zstd: a block ends too early") }
+		d.count = int(_number(data, from, head)>>(head==1 ? 3 : 4))
+		if d.count>most { fail("zstd: a block is too large") }
+		let end = from+head+(kind==0 ? d.count : 1)
+		if end>to { fail("zstd: a block ends too early") }
+		if kind==0 {
+			for i in 0..d.count { d.literals[i] = data[from+head+i] }
+		} else {
+			for i in 0..d.count { d.literals[i] = data[from+head] }
+		}
+		return end
+	}
+	if to-from<5 { fail("zstd: a block ends too early") }
+	let head = max(form, 1)+2
+	let bits = [10, 10, 14, 18][form]
+	let x = _number(data, from, head)>>4
+	d.count = int(x&(1<<bits)-1)
+	let end = from+head+int(x>>bits)
+	if d.count>most { fail("zstd: a block is too large") }
+	if end>to { fail("zstd: a block ends too early") }
+	var at = from+head
+	if kind==2 { at = _codes(d, data, at, end)? } else if d.code_log==0 { fail("zstd: there is no Huffman table to repeat") }
+	if form==0 {
+		_rest(d, data, at, _length(data, at, end)?, 0, d.count)?
+		return end
+	}
+	if d.count<6||end-at<10 { fail("zstd: too few literals") }
+	let part = (d.count+3)/4
+	let b = at+6+int(_number(data, at, 2))
+	let c = b+int(_number(data, at+2, 2))
+	let e = c+int(_number(data, at+4, 2))
+	if e>end||3*part>d.count { fail("zstd: the literals are wrong") }
+	var p = _length(data, at+6, b)?
+	var q = _length(data, b, c)?
+	var r = _length(data, c, e)?
+	var s = _length(data, e, end)?
+	var i = 0
+	// all four at once: the processor works on them side by side
+	while i+4<=d.count-3*part&&p>0&&q>0&&r>0&&s>0 {
+		p = _four(d, data, at+6, p, i)
+		q = _four(d, data, b, q, part+i)
+		r = _four(d, data, c, r, 2*part+i)
+		s = _four(d, data, e, s, 3*part+i)
+		i += 4
+	}
+	_rest(d, data, at+6, p, i, part)?
+	_rest(d, data, b, q, part+i, 2*part)?
+	_rest(d, data, c, r, 2*part+i, 3*part)?
+	_rest(d, data, e, s, 3*part+i, d.count)?
+	return end
+}
+
+struct _Read {
+	at: int
+}
+
+fn _read_table(r: _Read, data: str, to, kind: int, what: _Kind, last: Table, again: bool) -> Table! {
+	if kind==0 { return what.usual }
+	if kind==1 {
+		if r.at>=to||data[r.at]>=len(what.codes.extra) { fail("zstd: a code is wrong") }
+		let s = data[r.at]
+		r.at++
+		return Table { log: 0, cells: [u64(what.codes.firsts[s])<<32|u64(what.codes.extra[s])<<24] }
+	}
+	if kind==3 {
+		if !again { fail("zstd: there is no table to repeat") }
+		return last
+	}
+	let c = _counts(data, r.at, to, len(what.codes.extra)-1, what.codes.most_log)?
+	r.at = c.end
+	return _table(c.counts, c.log, what.codes.firsts, what.codes.extra)
+}
+
+// Copies n bytes in steps of 16; what is behind them may be overwritten too.
+fn _copy(to: [u8], at: int, from: [u8], i, n: int) {
+	var k = 0
+	while k<n {
+		store(simd.u8x16_load(from, i+k), to, at+k)
+		k += 16
+	}
+}
+
+// Decodes data[from..to] behind the output. `most` is the size that a block may have in this frame.
+fn decode(d: Decoder, data: str, from, to, most: int) -> ! {
+	var at = _literals(d, data, from, to, most)?
+	let stop = min(d.room, d.at+most)
+	if at>=to { fail("zstd: a block ends too early") }
+	var count = int(data[at])
+	at++
+	if count>=128 {
+		let more = count==255 ? 2 : 1
+		if at+more>to { fail("zstd: a block ends too early") }
+		count = count==255 ? int(_number(data, at, 2))+0x7f00 : (count-128<<8)+data[at]
+		at += more
+	}
+	var used = 0
+	var n = d.at
+	let out = d.out
+	if count==0 {
+		if at!=to { fail("zstd: data after a block") }
+	} else {
+		if at>=to { fail("zstd: a block ends too early") }
+		let kinds = int(data[at])
+		if kinds&3!=0 { fail("zstd: a block is wrong") }
+		let r = _Read { at: at+1 }
+		d.lengths = _read_table(r, data, to, kinds>>6, d.length_codes, d.lengths, d.tables)?
+		d.offsets = _read_table(r, data, to, kinds>>4&3, d.offset_codes, d.offsets, d.tables)?
+		d.matches = _read_table(r, data, to, kinds>>2&3, d.match_codes, d.matches, d.tables)?
+		d.tables = true
+		let base = r.at
+		var p = _length(data, base, to)?
+		let lengths = d.lengths.cells
+		let offsets = d.offsets.cells
+		let matches = d.matches.cells
+		var w = _bits(data, base, p)
+		p -= d.lengths.log+d.offsets.log+d.matches.log
+		// >>1>>63-n is >>64-n that also gives 0 for n==0
+		var ls = int(w>>1>>(63-d.lengths.log))
+		w <<= d.lengths.log
+		var os = int(w>>1>>(63-d.offsets.log))
+		w <<= d.offsets.log
+		var ms = int(w>>1>>(63-d.matches.log))
+		for i in 0..count {
+			if p<0 { fail("zstd: the sequences end too early") }
+			let l = lengths[ls]
+			let o = offsets[os]
+			let m = matches[ms]
+			let more_o = int(o>>24&255)
+			let more_m = int(m>>24&255)
+			let more_l = int(l>>24&255)
+			w = _bits(data, base, p)
+			p -= more_o+more_m+more_l
+			var offset = long(o>>32)+long(w>>1>>(63-more_o))
+			w <<= more_o
+			let length = int(l>>32)
+			if offset>3 {
+				offset -= 3
+				d.rep2 = d.rep1
+				d.rep1 = d.rep0
+			} else {
+				let which = offset-1+(length==0 ? 1 : 0)
+				offset = which==0 ? d.rep0 : which==1 ? d.rep1 : which==2 ? d.rep2 : d.rep0-1
+				if which>1 { d.rep2 = d.rep1 }
+				if which>0 { d.rep1 = d.rep0 }
+			}
+			if more_o+more_m+more_l>30 {
+				if p<0 { fail("zstd: the sequences end too early") }
+				w = _bits(data, base, p+more_m+more_l)
+			}
+			let copy = int(m>>32)+int(w>>1>>(63-more_m))
+			w <<= more_m
+			let plain = length+int(w>>1>>(63-more_l))
+			w <<= more_l
+			if i<count-1 {
+				let next_l = int(l>>16&255)
+				let next_m = int(m>>16&255)
+				let next_o = int(o>>16&255)
+				p -= next_l+next_m+next_o
+				ls = int(l&0xffff)+int(w>>1>>(63-next_l))
+				w <<= next_l
+				ms = int(m&0xffff)+int(w>>1>>(63-next_m))
+				w <<= next_m
+				os = int(o&0xffff)+int(w>>1>>(63-next_o))
+			}
+			if plain>d.count-used { fail("zstd: a block has too few literals") }
+			if plain+copy>stop-n { fail("zstd: the output is too large") }
+			_copy(out, n, d.literals, used, plain)
+			n += plain
+			used += plain
+			if offset<=0||offset>n-d.start { fail("zstd: a match begins before the data") }
+			let back = int(offset)
+			d.rep0 = back
+			if back>=16 { _copy(out, n, out, n-back, copy) } else { for k in n..n+copy { out[k] = out[k-back] } }
+			n += copy
+		}
+		if p!=0 { fail("zstd: the sequences are wrong") }
+	}
+	if d.count-used>stop-n { fail("zstd: the output is too large") }
+	_copy(out, n, d.literals, used, d.count-used)
+	d.at = n+d.count-used
+}
