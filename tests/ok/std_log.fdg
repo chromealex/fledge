@@ -28,6 +28,17 @@ test "text lines, levels and fields" {
 	assert t[4]=='-'&&t[10]=='T'&&t[23]=='Z'&&t[24]==' '
 }
 
+test "a message stays one line" {
+	let path = "/tmp/fledge_std_log_one.txt"
+	write_file(path, "")
+	log.to_file(path)?
+	log.json_lines(false)
+	log.info("one\n2026-01-01T00:00:00.000Z ERROR made up\r\n\tC:\\new")
+	log.with(log.Info, "two", {"a": "x\ny", "b\nc": "C:\\new", "d": "\0"})
+	log.to_stderr()
+	assert join(lines(path), "|")=="INFO  one\\n2026-01-01T00:00:00.000Z ERROR made up\\r\\n\tC:\\new|INFO  two a=\"x\\ny\" b\\nc=C:\\new d=\"\\u0000\""
+}
+
 test "json lines" {
 	let path = "/tmp/fledge_std_log_json.txt"
 	write_file(path, "")
