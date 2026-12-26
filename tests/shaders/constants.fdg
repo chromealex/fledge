@@ -1,0 +1,83 @@
+// Constants alone in the functions of the GPU, floats that nothing types, code after a return, the bits of -0.0, and
+// comparisons that WGSL could take for a template.
+const FAR = 70000.0
+
+fn sure(x: float) -> float {
+	if x>1.0 { return 2.0 } else { return 3.0 }
+	if x>5.0 { return 4.0 }
+}
+
+fn inner(x: float) -> float {
+	if x>0.5 {
+		if x>1.0 { return 5.0 } else { return 6.0 }
+		if x>5.0 { return 7.0 }
+	}
+	return 8.0
+}
+
+fn other(x: float) -> float {
+	if FAR<1.0 { return x } else {
+		if FAR>1.0 { return x+1.0 } else { return x+2.0 }
+	}
+}
+
+fn one(a: bool, b: bool) -> int {
+	if a&&b { return 3 }
+	if a { return 1 }
+	return int(b)*2
+}
+
+@compute(1)
+fn constants(@builtin(global_invocation_id) id: uvec3, xs: [float], out: [float]) {
+	let i = int(id.x)
+	let at = i*24
+	out[at] = mix(1.0, 3.0, 0.5)
+	out[at+1] = smoothstep(0.0, 2.0, 1.0)
+	out[at+2] = mix(abs(-1.0), -2.0, 0.25)
+	let a = select(ivec3(1, ivec2(2, 3)), ivec3(4, 5, 6), 1>2)
+	out[at+3] = float(a.x*100+a.y*10+a.z)
+	let b = select(vec3(vec2(1.0), 2.0), vec3(3.0), true)
+	out[at+4] = b.x+b.y+b.z
+	// above the largest f16
+	out[at+5] = float(int(100000.0))
+	out[at+6] = float(int(FAR*2.0))
+	if FAR>65504.0&&FAR*2.0>FAR { out[at+7] = 1.0 }
+	out[at+8] = float(int(0.1*70.5))
+	out[at+9] = sure(xs[i])
+	out[at+10] = inner(xs[i])
+	// the sign of zero is one of the bits; xs[0] is -0.0
+	out[at+11] = float(bitcast_u32(xs[i])>>31)
+	out[at+12] = float(bitcast_int(xs[i])>>31)
+	out[at+13] = float(bitcast_int(vec2(xs[i], 1.0)).x>>31)
+	out[at+14] = float(bitcast_u32(bitcast_float(bitcast_int(xs[i])))>>31)
+	let j = i*2-1
+	out[at+15] = float(one(i<j, j>i))
+	out[at+16] = float(one(i<2, j>>1>0))
+	out[at+18] = other(1.0)
+	out[at+17] = float(select(i<2, j>0, true))
+}
+
+fn main() {
+	let xs: [float] = [-0.0, 0.75, 1.5, 6.0]
+	let out: [float] = array(96, 0.0)
+	for i in 0..4 { constants(uvec3(i, 0, 0), xs, out) }
+	for x in out { print(x) }
+}
+
+test "the bits of zeros" {
+	assert bitcast_int(0.0)==0
+	assert bitcast_int(-0.0)==-2147483648
+	assert bitcast_u32(-0.0)==u32(2147483648)
+	let v = vec2(-0.0, 0.0)
+	assert bitcast_u32(v).x==u32(2147483648)
+	assert bitcast_u32(v).y==u32(0)
+	assert 1.0/bitcast_float(bitcast_u32(-0.0))<0.0
+}
+
+test "an array of ints without a written type" {
+	let xs = array(3, 5)
+	assert count_ones(xs[1])==2
+	assert u32(xs[0])==u32(5)
+	assert ivec2(xs[0], 1).x==5
+	assert clamp(xs[2], 1, 3)==3
+}
