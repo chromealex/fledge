@@ -1835,6 +1835,14 @@ impl<'a> Checker<'a> {
         Ty::Err
     }
 
+    /// The literal of the struct `n` sets a field that `n` does not have.
+    fn no_field<'b>(&mut self, n: &str, i: &Init, fields: impl Iterator<Item = &'b str>) {
+        let mut d = Diag::new("FDG0005", i.sp, format!("{n} has no field `{}`", i.name));
+        if let Some(x) = nearest(&i.name, fields).filter(|x| misspelt(&i.name, x)) {
+            d = d.fix(i.sp.s, i.sp.e, x);
+        }
+        self.errs.push(d);
+    }
     /// Check a constant and reduce it to a literal.
     fn constant(&mut self, k: &mut Const) {
         let n = self.errs.len();
@@ -3417,11 +3425,7 @@ impl<'a> Checker<'a> {
                         }
                         None => {
                             typo = true;
-                            let mut d = Diag::new("FDG0005", i.sp, format!("{n} has no field `{}`", i.name));
-                            if let Some(x) = nearest(&i.name, fields.iter().map(|f| f.0.as_str())).filter(|x| misspelt(&i.name, x)) {
-                                d = d.fix(i.sp.s, i.sp.e, x);
-                            }
-                            self.errs.push(d);
+                            self.no_field(n, i, fields.iter().map(|f| f.0.as_str()));
                             self.expr(&mut i.val, None);
                         }
                     }

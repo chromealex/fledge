@@ -509,7 +509,10 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(k) = b.iter().position(|x| x.is_none()) {
-            if !inits.iter().any(|i| has_err(&i.val.ty)) {
+            // a wrong name says why a type is unknown
+            let wrong: Vec<&Init> = inits.iter().filter(|i| !s.fields.iter().any(|f| f.0 == i.name)).collect();
+            wrong.iter().for_each(|i| self.no_field(n, i, s.fields.iter().map(|f| f.0.as_str())));
+            if wrong.is_empty() && !inits.iter().any(|i| has_err(&i.val.ty)) {
                 let mut list: Vec<String> = tps.iter().map(|p| p.name.clone()).collect();
                 list[k] = "int".into();
                 let m = format!("the fields do not tell what `{}` of `{n}` is; write it: {n}[{}] {{ ... }}, or give the variable a type", tps[k].name, list.join(", "));
