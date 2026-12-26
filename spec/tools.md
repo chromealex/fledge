@@ -29,7 +29,7 @@ file FILE.fdg of the call. It works in tests, `run`, the interpreter and built p
 A str is stored as it is; other values as Fledge writes them (`[1, 2]`, `Item { name: "tea", price: 1.5 }`,
 `Circle(1.0)`, `none`, `ok(1)`, json.Value as JSON), on one line, or one item per line, a tab deeper, where a line
 would pass 80 columns. Map keys of numbers and str are sorted; floats are the shortest text that reads back exactly.
-Fields and types whose names begin with `_` are left out or refused. Names should be unique in a file.
+Names should be unique in a file.
 
 - The snapshot equals: nothing happens. It differs: runtime error FDG1022 with `"diff"`, the changed lines:
   `["@@ 3","-\told line","+\tnew line"]` (`@@ N`: line N of the snapshot). The file stays as it was.
