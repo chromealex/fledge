@@ -1,0 +1,32 @@
+// tests/net.sh: messages with names, long lines and other forms, to the server of tests/net/smtp.py on the port given as
+// argument; tests/net/mail_forms.py reads what came.
+use mail
+
+fn to(all: [str]) -> mail.Message = mail.Message { from: "me@example.com", to: all, subject: "s", body: "b" }
+
+fn send(m: mail.Message) {
+	match mail.send(mail.Server { url: "smtp://127.0.0.1:"+args()[0], user: "", password: "" }, m) {
+		ok => print("ok")
+		err(e) => print(e)
+	}
+}
+
+fn main() {
+	let names = to(["Ann <ann@example.com>", "Doe, Bob <bob@example.com>", "Zoë <zoe@example.com>", "<only@example.com>"])
+	names.from = "Me Too <me@example.com>"
+	send(names)
+	let long = to(["you@example.com"])
+	long.subject = join(array(60, "Grüße"), " ")
+	long.body = join(array(300, "wörd"), " ")+"\nend"
+	send(long)
+	send(to(map(array(60, 0), x => "someone.with.a.long.name@example.com")))
+	let lines = to(["you@example.com"])
+	lines.subject = "=?utf-8?B?aGk=?="
+	lines.body = "a\rb\nc\r\nd"
+	send(lines)
+	let zero = to(["you@example.com"])
+	zero.body = "a"+chr(0)+"b"
+	send(zero)
+	send(to(["a@example.com, b@example.com"]))
+	send(to(["Ann <ann@example.com"]))
+}
