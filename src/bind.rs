@@ -60,6 +60,14 @@ impl P {
             P::F64 => "f64",
         }
     }
+    /// the number of items of the array `v` as a value of this type
+    fn count(self, v: &str) -> String {
+        match self.val() {
+            "long" => format!("long(len({v}))"),
+            "u64" => format!("u64(long(len({v})))"),
+            _ => format!("len({v})"),
+        }
+    }
     /// Fledge type of a struct field or `extern fn` parameter (compact types allowed)
     fn field(self) -> &'static str {
         match self {
@@ -259,7 +267,10 @@ impl<'a> Gen<'a> {
                 let name = f.str(winmd::TYPEDEF, r, 1).to_string();
                 if name == "Apis" {
                     for m in f.list(winmd::TYPEDEF, r, 5, winmd::METHODDEF) {
-                        g.funcs.entry(f.str(winmd::METHODDEF, m, 3).to_string()).or_insert((fi, m));
+                        let at = g.funcs.entry(f.str(winmd::METHODDEF, m, 3).to_string()).or_insert((fi, m));
+                        if !md.for_x64(at.0, winmd::METHODDEF, at.1) {
+                            *at = (fi, m);
+                        }
                     }
                     for k in f.list(winmd::TYPEDEF, r, 4, winmd::FIELD) {
                         g.consts.entry(f.str(winmd::FIELD, k, 1).to_string()).or_insert((fi, k));
@@ -267,24 +278,13 @@ impl<'a> Gen<'a> {
                     continue;
                 }
                 // of types defined once per architecture, the one for x64
-                if !g.for_x64(fi, winmd::TYPEDEF, r) {
+                if !md.for_x64(fi, winmd::TYPEDEF, r) {
                     continue;
                 }
                 g.types.entry(name).or_insert((fi, r));
             }
         }
         g
-    }
-
-    fn for_x64(&self, fi: usize, table: usize, r: u32) -> bool {
-        for (n, blob, sig) in self.md.attrs(fi, table, r) {
-            if n == "SupportedArchitectureAttribute" {
-                if let Some(Arg::Int(v)) = winmd::attr_args(&blob, &sig).0.first() {
-                    return v & 2 != 0;
-                }
-            }
-        }
-        true
     }
 
     fn file(&self, id: Id) -> &winmd::File {
@@ -517,6 +517,23 @@ impl<'a> Gen<'a> {
         if let Some(b) = base {
             self.iface(b);
         }
+    }
+
+    /// The names of the methods of `chain`, for each interface of it. C++ tells overloads apart by their arguments:
+    /// here the second one with a name gets a 2, the next a 3, in the order of the vtable, so that an interface and
+    /// those that extend it give a method the same name.
+    fn method_names(&self, chain: &[Id]) -> Vec<Vec<String>> {
+        let mut taken = HashSet::new();
+        let mut unique = |n: &String| {
+            let mut name = n.clone();
+            let mut k = 2;
+            while !taken.insert(name.clone()) {
+                name = format!("{n}{k}");
+                k += 1;
+            }
+            name
+        };
+        chain.iter().map(|c| self.ifaces[c].methods.iter().map(|m| unique(&m.name)).collect()).collect()
     }
 
     /// The chain of an interface: IUnknown first, the interface last.
@@ -994,7 +1011,7 @@ impl<'a> Gen<'a> {
                 How::Scalar(_) | How::Raw => args.push(name),
                 How::Count(arr, cp) => {
                     let an = ident(&m.params[*arr].name);
-                    args.push(if *cp == P::U32 || *cp == P::I64 || *cp == P::U64 { format!("long(len({an}))") } else { format!("len({an})") });
+                    args.push(cp.count(&an));
                 }
                 How::In(t, opt) => {
                     let (s, _) = self.size_align(t);
@@ -1090,6 +1107,7 @@ impl<'a> Gen<'a> {
         } else if has_c_ret && !hres {
             Some(match &m.ret {
                 T::Iface(id) => format!("{} {{ raw: h_ }}", self.tname(*id)),
+                T::Text(w) => format!("com.{}(h_)", if *w { "text16" } else { "text" }),
                 _ => "h_".into(),
             })
         } else {
@@ -1492,7 +1510,7 @@ impl<'a> Gen<'a> {
                     T::P(p) | T::Enum(_, p) => *p,
                     _ => P::U32,
                 };
-                let conv = if p.val() == "long" { format!("long(len(v.{arr}))") } else { format!("len(v.{arr})") };
+                let conv = p.count(&format!("v.{arr}"));
                 let _ = writeln!(o, "\tif len(v.{arr}) > 0 {{\n\t\tcom.put_{}(p, {off}, {conv})\n\t}} else {{", p.acc());
                 let mut b = String::new();
                 self.put(&mut b, "\t\t", t, "p", &off.to_string(), &format!("v.{n}"), false);
@@ -1543,7 +1561,8 @@ impl<'a> Gen<'a> {
         let _ = writeln!(out.fdg, "fn {name}_QueryInterface[T](this_: {name}, kind: com.Kind[T]) -> T! {{\n\treturn com.query(this_.raw, kind)\n}}");
         if self.full_ifaces.contains(&id) {
             let mut slot = 0;
-            for c in &chain {
+            let names = self.method_names(&chain);
+            for (c, names) in chain.iter().zip(&names) {
                 let cname = self.ifaces[c].name.clone();
                 let nm = self.ifaces[c].methods.len();
                 if cname == "IUnknown" {
@@ -1555,15 +1574,15 @@ impl<'a> Gen<'a> {
                     let m = Method { name: m.name.clone(), ret: m.ret.clone(), params: m.params.iter().map(|p| Param { name: p.name.clone(), ty: p.ty.clone(), flags: p.flags, count_param: p.count_param, count_const: p.count_const, com_out: p.com_out, sized: p.sized }).collect() };
                     let sret = matches!(m.ret, T::Rec(_));
                     let how = self.classify(&m, sret);
-                    let raw = format!("_{cname}_{}", m.name);
-                    let csym = format!("{md}_{cname}_{}", m.name);
+                    let raw = format!("_{cname}_{}", names[k]);
+                    let csym = format!("{md}_{cname}_{}", names[k]);
                     // the raw function of a method is written once, with the interface that declares it
                     let key = format!("extern fn {raw}(");
                     if !out.fdg.contains(&key) {
                         self.raw(out, &raw, &csym, &m, &how, Some(slot + k), None, sret);
                     }
                     let mut w = String::new();
-                    self.wrapper(&mut w, &format!("{name}_{}", m.name), &raw, &m, &how, Some(&name), sret);
+                    self.wrapper(&mut w, &format!("{name}_{}", names[k]), &raw, &m, &how, Some(&name), sret);
                     out.fdg.push_str(&w);
                 }
                 slot += nm;
@@ -1584,11 +1603,12 @@ impl<'a> Gen<'a> {
         let mut tramps = String::new();
         let mut slots = vec!["(void *)fdgb_qi".to_string(), "(void *)fdgb_addref".into(), "(void *)fdgb_release".into()];
         let mut k = 0;
-        for c in &chain {
+        let names = self.method_names(&chain);
+        for (c, names) in chain.iter().zip(&names) {
             if self.ifaces[c].name == "IUnknown" {
                 continue;
             }
-            let methods: Vec<(String, T, Vec<T>)> = self.ifaces[c].methods.iter().map(|m| (m.name.clone(), m.ret.clone(), m.params.iter().map(|p| p.ty.clone()).collect())).collect();
+            let methods: Vec<(String, T, Vec<T>)> = self.ifaces[c].methods.iter().zip(names).map(|(m, n)| (n.clone(), m.ret.clone(), m.params.iter().map(|p| p.ty.clone()).collect())).collect();
             for (mname, mret, mparams) in &methods {
                 let cb = |t: &T| -> (&'static str, &'static str) {
                     match t {

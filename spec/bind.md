@@ -35,6 +35,7 @@ must accept; Fledge does not use it.
 |---|---|
 | `IFoo *` | `struct IFoo { raw: ptr }`; `IFoo?` where the parameter is optional |
 | method `IFoo::Bar` (own and inherited) | `IFoo_Bar(obj, args)`; vtable slot of the declaring interface |
+| a second method with the same name (C++ overload) | `IFoo_Bar2`, a third `IFoo_Bar3`, in the order of the vtable |
 | `HRESULT` result | `T!` or `-> !`: an error "IFoo_Bar: 0x887A0005 DXGI_ERROR_DEVICE_REMOVED"; `com.code(e)` gives the number |
 | last `[out]` parameter of one value | the result |
 | `REFIID riid, void **ppv` | `kind: com.Kind[T]`, result `T`: pass `IFoo_kind()` |
@@ -45,7 +46,7 @@ must accept; Fledge does not use it.
 | `T x[8]` in a struct | `[T]`; `WCHAR x[N]` is `str` |
 | `T *p` field counted by another field | `[T]`; the count field is set from it when it is not empty |
 | `IFoo *` field | `IFoo?` |
-| `PCSTR`, `PCWSTR` | `str` (UTF-8, converted to UTF-16 for wide) |
+| `PCSTR`, `PCWSTR` | `str` (UTF-8, converted to UTF-16 for wide); as a result a copy, "" for null |
 | enum, `#define` constants | `const NAME = value` |
 | GUID | `com.GUID`; iid of an interface: `IFoo_iid()` |
 | other pointers, `void *`, function pointers | `ptr` |

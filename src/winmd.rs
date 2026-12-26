@@ -449,7 +449,26 @@ impl Meta {
                 by_name.entry(n).or_default().push((fi, r));
             }
         }
-        Ok(Meta { files, by_name, outer })
+        let mut md = Meta { files, by_name, outer };
+        // of types defined once per architecture the one for x64 comes first, so that `resolve` finds that one, and
+        // the types nested in it
+        let mut by_name = std::mem::take(&mut md.by_name);
+        for v in by_name.values_mut().filter(|v| v.len() > 1) {
+            v.sort_by_key(|&(fi, r)| !md.for_x64(fi, TYPEDEF, r));
+        }
+        md.by_name = by_name;
+        Ok(md)
+    }
+    /// Is a row for x64? One without the attribute is for every architecture.
+    pub fn for_x64(&self, fi: usize, table: usize, r: u32) -> bool {
+        for (n, blob, sig) in self.attrs(fi, table, r) {
+            if n == "SupportedArchitectureAttribute" {
+                if let Some(Arg::Int(v)) = attr_args(&blob, &sig).0.first() {
+                    return v & 2 != 0;
+                }
+            }
+        }
+        true
     }
     /// The TypeDef that a TypeRef of file `fi` names, if it is in these files.
     pub fn resolve(&self, fi: usize, t: usize, r: u32) -> Option<(usize, u32)> {
