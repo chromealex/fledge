@@ -16,6 +16,8 @@ spec/concurrency.md.
 
 - `seconds` is an f64: `jobs.every(0.5, tick)`. An `every` job keeps its times: a run that was missed because
   another task took long is skipped, not made up. Time while the system sleeps does not count, except on Windows.
+- `every` runs at most 1000 times a second; `seconds` of 0 or less stops the program there (FDG1008). With 0
+  or less, `after` runs its task at once.
 - A task takes nothing and returns nothing. It runs with a copy of what it captured, made when the job is added. What
   it finds goes into an `atomic` or a `mutex`, to files or a database; a task that changes captured arrays, maps or
   structs, or a global variable, is FDG0012.

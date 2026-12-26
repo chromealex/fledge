@@ -10,6 +10,7 @@ extern fn count() -> int = "fdg_jobs_count"
 
 // task runs every `seconds`, the first time after `seconds`
 fn every(seconds: f64, task: fn()) -> Job {
+	assert seconds>0.0
 	return Job { id: core.add(seconds, seconds, task) }
 }
 
