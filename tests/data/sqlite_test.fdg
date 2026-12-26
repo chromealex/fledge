@@ -188,3 +188,26 @@ test "a loop fails at an error" {
 	if let n = count_abs(db, "select abs(x) from (select 1 as x union all select -9223372036854775807-1)") { assert false } else e { assert e=="sqlite: integer overflow in: select abs(x) from (select 1 as x union all select -9223372036854775807-1)" }
 	sqlite.close(db)
 }
+
+test "a table that changes under a prepared statement" {
+	let db = sqlite.open(":memory:")?
+	sqlite.run(db, "create table t(a int); insert into t values(1)", [])?
+	let sql = "select * from t"
+	assert len(sqlite.rows(db, sql, [])?[0])==1
+	assert join(sqlite.columns(db, sql)?, ",")=="a"
+	sqlite.run(db, "alter table t add column b int default 2", [])?
+	assert join(sqlite.columns(db, sql)?, ",")=="a,b"
+	sqlite.run(db, "alter table t add column c int default 3", [])?
+	let r = sqlite.rows(db, sql, [])?[0]
+	assert len(r)==3&&sqlite.as_int(r[2])==3
+	let q = sqlite.query(db, sql, [])?
+	for x in q { assert len(x)==3 }
+	sqlite.run(db, "alter table t add column d int default 4", [])?
+	var n = 0
+	let q2 = sqlite.query(db, sql, [])?
+	for x in q2 { n += len(x) }
+	assert n==4
+	sqlite.run(db, "alter table t drop column a", [])?
+	assert len(sqlite.rows(db, sql, [])?[0])==3
+	sqlite.close(db)
+}

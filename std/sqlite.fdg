@@ -144,9 +144,10 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	let ready = bound(db, sql, values)
 	if core.is_null(ready??core.null()) { leave(db) }
 	let st = ready?
-	let n = core.sqlite3_column_count(st)
 	var out: [[Value]] = []
 	var r = core.sqlite3_step(st)
+	// after the first step, which prepares the statement again if its tables have changed
+	let n = core.sqlite3_column_count(st)
 	while r==core.ROW {
 		var row: [Value] = []
 		for i in 0..n {
@@ -180,7 +181,6 @@ struct Rows {
 	// the running statement (std/sqlite.c); gen tells a query that has ended
 	r: ptr
 	gen: long
-	n: int
 	// what went wrong, for err: 0 nothing, CLOSED, LOCKED or 1, with SQLite's text in the first len bytes of text.
 	// next must store only numbers (spec/streams.md).
 	bad: int
@@ -207,7 +207,7 @@ fn query_now(db: Db, sql: str, values: [Value]) -> Rows! {
 		fail("sqlite: out of memory in: "+sql)
 	}
 	return Rows {
-		db: db, sql: sql, r: r, gen: core.rows_gen(r), n: core.sqlite3_column_count(st),
+		db: db, sql: sql, r: r, gen: core.rows_gen(r),
 		bad: 0, text: array(core.TEXT, 0), len: 0
 	}
 }
@@ -225,7 +225,7 @@ fn next(q: Rows) -> [Value]? {
 	if r==core.ROW {
 		// made here and not in a function between enter and leave: such a row would be copied once more
 		var row: [Value] = []
-		for i in 0..q.n {
+		for i in 0..core.sqlite3_column_count(st) {
 			push(row, core.value(st, i))
 		}
 		core.leave_row(q.db.d)
@@ -286,6 +286,9 @@ fn columns(db: Db, sql: str) -> [str]! {
 }
 
 fn columns_now(db: Db, sql: str) -> [str]! {
+	// a kept statement has the columns of the time when it was prepared, until it runs
+	let old = core.cache_take(core.db_cache(db.d), sql, long(len(sql)))
+	if !core.is_null(old) { core.sqlite3_finalize(old) }
 	let st = core.stmt(db, sql)?
 	var out: [str] = []
 	for i in 0..core.sqlite3_column_count(st) {
