@@ -898,9 +898,90 @@ int32_t fdg_fs_remove_tree(const char *path) {
 #endif
 }
 
+#ifdef _WIN32
+// The file or folder that path leads to, only to ask about it; INVALID_HANDLE_VALUE if there is none.
+static HANDLE fs_handle(const char *path) {
+    wchar_t *w = tn_wide(path);
+    HANDLE h = w ? CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0) : INVALID_HANDLE_VALUE;
+    free(w);
+    return h;
+}
+#endif
+// Whether both paths lead to one file or folder that is there: also through links and by another name of it.
+static int fs_same(const char *a, const char *b) {
+#ifdef _WIN32
+    HANDLE x = fs_handle(a), y = fs_handle(b);
+    BY_HANDLE_FILE_INFORMATION i, j;
+    // some network drives give 0 for every file
+    int r = x != INVALID_HANDLE_VALUE && y != INVALID_HANDLE_VALUE && GetFileInformationByHandle(x, &i) && GetFileInformationByHandle(y, &j)
+        && (i.nFileIndexHigh || i.nFileIndexLow) && i.dwVolumeSerialNumber == j.dwVolumeSerialNumber && i.nFileIndexHigh == j.nFileIndexHigh && i.nFileIndexLow == j.nFileIndexLow;
+    if (x != INVALID_HANDLE_VALUE) CloseHandle(x);
+    if (y != INVALID_HANDLE_VALUE) CloseHandle(y);
+    return r;
+#else
+    struct stat i, j;
+    return !stat(a, &i) && !stat(b, &j) && i.st_ino && i.st_ino == j.st_ino && i.st_dev == j.st_dev;
+#endif
+}
+// Whether the folder from is to, or a folder above it; to need not be there yet.
+int32_t fdg_fs_inside(const char *from, const char *to) {
+    tn_cap_path(from, 0);
+    tn_cap_path(to, 1);
+    int r = 0;
+    // the part of to that is there
+    char *p = fs_bare(to);
+    struct stat st;
+    while (p && stat(p, &st)) {
+        size_t n = strlen(p);
+#ifdef _WIN32
+        while (n && p[n - 1] != '/' && p[n - 1] != '\\') n--;
+#else
+        while (n && p[n - 1] != '/') n--;
+#endif
+        if (n == strlen(p)) { free(p); return 0; } // not even the root
+        if (!n) { free(p); p = strdup("."); break; }
+        p[n] = 0;
+        char *q = fs_bare(p);
+        free(p);
+        p = q;
+    }
+    if (!p) return 0;
+#ifdef _WIN32
+    // the system's own names of both: that of from begins the other
+    HANDLE x = fs_handle(from), y = fs_handle(p);
+    DWORD n = 32768;
+    wchar_t *a = malloc(n * sizeof *a), *b = malloc(n * sizeof *b);
+    if (a && b && x != INVALID_HANDLE_VALUE && y != INVALID_HANDLE_VALUE) {
+        DWORD i = GetFinalPathNameByHandleW(x, a, n, 0), j = GetFinalPathNameByHandleW(y, b, n, 0);
+        if (i && a[i - 1] == '\\') i--; // a drive
+        r = i && i < n && j < n && i <= j && !_wcsnicmp(a, b, i) && (i == j || b[i] == '\\');
+    }
+    free(a);
+    free(b);
+    if (x != INVALID_HANDLE_VALUE) CloseHandle(x);
+    if (y != INVALID_HANDLE_VALUE) CloseHandle(y);
+#else
+    // up from there, `..` by `..`, to the root, which is its own parent
+    struct stat top, up;
+    fs_len = 0;
+    if (!stat(from, &top) && top.st_ino && !stat(p, &st) && !fs_add(p, strlen(p))) for (;;) {
+        if (st.st_ino == top.st_ino && st.st_dev == top.st_dev) { r = 1; break; }
+        if (fs_add("/..", 3) || stat(fs_buf, &up) || (up.st_ino == st.st_ino && up.st_dev == st.st_dev)) break;
+        st = up;
+    }
+#endif
+    free(p);
+    return r;
+}
+
 int32_t fdg_fs_copy(const char *from, const char *to) {
     tn_cap_path(from, 0);
     tn_cap_path(to, 1);
+    if (fs_same(from, to)) { // opening it for the copy would empty it
+        fs_errno = EINVAL;
+        snprintf(fs_err, sizeof fs_err, "both are the same file");
+        return -1;
+    }
     int a = open(from, O_RDONLY | O_BINARY);
     if (a < 0) return (int32_t)fs_fail();
     struct stat st;

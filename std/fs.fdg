@@ -195,9 +195,10 @@ fn remove(path: str) -> ! {
 	}
 }
 
-// Copies a file, or a folder with everything in it; replaces files that are there.
+// Copies a file, or a folder with everything in it; replaces files that are there. Not onto or into itself.
 fn copy(from: str, to: str) -> ! {
 	if is_dir(from) {
+		if core.inside(from, to)==1 { fail("fs: cannot copy "+from+" to "+to+": a folder cannot be copied into itself") }
 		if core.clone(from, to)==1 { return }
 		make_dir(to)?
 		for name in list(from)? {

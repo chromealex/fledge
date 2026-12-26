@@ -70,6 +70,29 @@ test "folders and files" {
 	assert !fs.exists(d)
 }
 
+test "copy onto or into itself is an error and changes nothing" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "f.txt")
+	fs.make_dir(fs.join(d, "q/sub"))?
+	fs.write(f, "keep")?
+	fs.write(fs.join(d, "q/g.txt"), "keep")?
+	for to in [f, fs.join(d, "q/../f.txt"), fs.join(d, "./f.txt")] {
+		if let _ = fs.copy(f, to) { assert false } else e { assert contains(e, "same file") }
+	}
+	assert read_file(f)=="keep"
+	let q = fs.join(d, "q")
+	for to in [q, q+"/", fs.join(q, "sub"), fs.join(q, "new"), fs.join(q, "new/deeper/"), fs.join(d, "q/sub/../../q/new")] {
+		if let _ = fs.copy(q, to) { assert false } else e { assert contains(e, "into itself") }
+	}
+	assert len(fs.walk(d)?)==2&&join(fs.list(q)?, ",")=="g.txt,sub"
+	assert read_file(fs.join(q, "g.txt"))=="keep"
+	// a name that only begins like it, and the folder above, are other places
+	fs.copy(q, q+"2")?
+	fs.copy(fs.join(q, "sub"), fs.join(d, "q/sub2"))?
+	assert read_file(q+"2/g.txt")=="keep"&&fs.is_dir(fs.join(q, "sub2"))
+	fs.remove(d)?
+}
+
 test "temporary file" {
 	let f = fs.temp_file()?
 	assert fs.exists(f)&&fs.info(f)?.size==0
