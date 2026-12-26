@@ -23,6 +23,29 @@ fn num(level: log.Level) -> int {
 	}
 }
 
+// A line break or another control character, but not a tab.
+fn is_control(c: int) -> bool = c<32&&c!='\t'
+
+fn control(s: str) -> bool {
+	for i in 0..len(s) { if is_control(s[i]) { return true } }
+	return false
+}
+
+// s on one line: those characters as in JSON, `\n` for a line break; the rest as it is.
+fn one_line(s: str) -> str {
+	if !control(s) { return s }
+	var out = ""
+	var from = 0
+	for i in 0..len(s) {
+		if is_control(s[i]) {
+			let q = json.quote(chr(s[i]))
+			out += slice(s, from, i)+slice(q, 1, len(q)-1)
+			from = i+1
+		}
+	}
+	return out+slice(s, from, len(s))
+}
+
 fn put_line(level: int, text: str, fields: {str: str}) {
 	if enabled(level)==0 { return }
 	let name = trim(slice(NAMES, level*6, level*6+5))
@@ -32,13 +55,13 @@ fn put_line(level: int, text: str, fields: {str: str}) {
 		for k in keys(fields) { line += ","+json.quote(k)+":"+json.quote(fields[k]) }
 		line += "}\n"
 	} else {
-		line = time()+" "+upper(slice(NAMES, level*6, level*6+5))+" "+text
+		line = time()+" "+upper(slice(NAMES, level*6, level*6+5))+" "+one_line(text)
 		for k in keys(fields) {
 			let v = fields[k]
-			if v==""||contains(v, " ")||contains(v, "\"")||contains(v, "=") {
-				line += " "+k+"="+json.quote(v)
+			if v==""||contains(v, " ")||contains(v, "\"")||contains(v, "=")||control(v) {
+				line += " "+one_line(k)+"="+json.quote(v)
 			} else {
-				line += " "+k+"="+v
+				line += " "+one_line(k)+"="+v
 			}
 		}
 		line += "\n"

@@ -18,7 +18,8 @@ enum Level { Debug, Info, Warn, Error }
 ```
 
 Text lines: the time, the level in five letters, the text, then `key=value` per field in the order given;
-a value with spaces, quotes or `=` is quoted as in JSON.
+a value with spaces, quotes, `=` or a line break is quoted as in JSON. In the text and the keys a line break
+is `\n` and other control characters but the tab are written as in JSON too, so a message never makes a second line.
 
 ```text
 2026-12-18T09:30:00.123Z INFO  started
