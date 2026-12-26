@@ -1,0 +1,60 @@
+// Rounds that store a literal with a value from older data next to one that a call makes, or one of two older values,
+// free the rest (spec/memory.md, "New values made by calls"). Each loop kept 80 MB or more before.
+struct Unit {
+	id: int
+	name: str
+}
+
+enum State {
+	Idle
+	Chase(Unit, [int])
+}
+
+struct Order {
+	what: Unit
+	steps: [int]
+	by: str
+}
+
+struct World {
+	units: [Unit]
+	state: State
+	order: Order
+	log: [Order]
+	aim: Unit
+}
+
+fn path(i: int) -> [int] {
+	let p: [int] = []
+	for k in 0..6 {
+		push(p, i+k)
+	}
+	return p
+}
+
+fn main() {
+	let units = map(range(0, 4), i => Unit { id: i, name: "unit"+str(i) })
+	let w = World { units: units, state: Idle, order: Order { what: units[0], steps: [], by: "" }, log: [], aim: units[0] }
+	var n: long = 0
+	for i in 0..1000000 {
+		w.state = Chase(w.units[i%4], path(i))
+		match w.state {
+			Chase(u, p) => { n += u.id+p[5] }
+			Idle => {}
+		}
+	}
+	for i in 0..1000000 {
+		w.order = Order { what: w.units[i%4], steps: path(i), by: "client "+str(i) }
+		n += w.order.steps[0]+w.order.what.id+len(w.order.by)
+	}
+	for i in 0..1000000 {
+		push(w.log, Order { what: w.units[i%4], steps: path(i), by: "client "+str(i) })
+		if len(w.log)>8 { remove(w.log, 0) }
+		n += w.log[0].steps[1]
+	}
+	for i in 0..2000000 {
+		w.aim = i%3==0 ? w.units[i%4] : w.units[1]
+		n += len("round "+str(i)+" of a game that goes on for a long time")+w.aim.id
+	}
+	print(n)
+}
