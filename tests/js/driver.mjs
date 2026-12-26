@@ -6,6 +6,7 @@ const { code, exports: x } = await start([], { stdout: t => (text += t), stderr:
 text += `exit ${code}\n`;
 await new Promise(r => setTimeout(r, 20)); // promise callbacks
 text += `${x.square(7)} ${x.shout("hey")} ${x.total([1, 2, 3.5])} ${x.fledge_len("héllo")} ${x.name_of({ name: "obj" })}\n`;
+text += `${x.top()}\n`;
 stored(5);
 stored(6);
 process.stdout.write(text);

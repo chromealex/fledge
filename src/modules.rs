@@ -999,6 +999,16 @@ impl Files {
                 }
             }
         }
+        // the glue converts the values of a JavaScript function by their Fledge types, one set for each name: [int] and
+        // [f64] are the same to C, but not to it
+        let mut seen: HashMap<&str, (&[Ty], &Ty)> = HashMap::new();
+        for f in &p.funcs {
+            let Some(x) = f.ext.as_ref().filter(|x| p.native.js_syms.contains(&x.sym)) else { continue };
+            let types = (&x.params[..], &x.ret);
+            if *seen.entry(&x.sym).or_insert(types) != types {
+                errs.push(Diag::new("FDG0006", f.sp, format!("JavaScript function `{0}` is declared elsewhere with other types; export it under a second name for these: export const {0}2 = {0}", x.sym)));
+            }
+        }
         for f in self.all.iter().filter(|f| f.std) {
             let m = crate::stdlib::module_of(&f.path);
             if crate::stdlib::STD_C.iter().any(|c| c.0 == m) && !p.native.std.iter().any(|x| x == m) {

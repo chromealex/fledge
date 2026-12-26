@@ -8,8 +8,8 @@ fledge build --target wasm32-browser file.fdg   # file.wasm and file.mjs, which 
 ```
 
 Both compile the C of `build --release` with the clang of wasi-sdk against wasi-libc, at -O3.
-Get wasi-sdk from its GitHub releases (github.com/WebAssembly/wasi-sdk), unpack it, and set `WASI_SDK_PATH`
-to its folder; /opt/wasi-sdk and ~/.local/share/wasi-sdk-* are found without it. `-o` names the .wasm file,
+Get wasi-sdk 26 or later from its GitHub releases (github.com/WebAssembly/wasi-sdk), unpack it, and set
+`WASI_SDK_PATH` to its folder; /opt/wasi-sdk and ~/.local/share/wasi-sdk-* are found without it. `-o` names the .wasm file,
 `--emit-c C` keeps the C. `wasm32-wasip1` is another name for `wasm32-wasi`, `wasm32-unknown` for `wasm32-browser`.
 Hello world is 15 KB (6 KB gzipped).
 
@@ -23,8 +23,8 @@ const code = await run(["arg"], { stdout: t => out.textContent += t, stderr: t =
 `run` gives the exit code. Without callbacks, lines go to the console. `node file.mjs ARGS` runs it too.
 The glue gives arguments, output, stdin, clocks and random numbers; there are no files and no environment.
 `opts.wasm` may be a URL, bytes or a `WebAssembly.Module` instead of `file.wasm` next to the glue.
-`wasm32-wasi` modules use standard wasm exceptions (wasmtime, node 22); `wasm32-browser` ones the older
-exceptions that every browser runs.
+`wasm32-wasi` modules use standard wasm exceptions (wasmtime 47 or later, or 37 with `-W exceptions`; node 22);
+`wasm32-browser` ones the older exceptions that every browser runs.
 
 ## What differs
 

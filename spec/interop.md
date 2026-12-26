@@ -26,7 +26,10 @@ extern fn now() -> f64 = "now"
 | `ptr` | the object of the handle; 0 is undefined | any value, kept as a new handle |
 | `fn(A) -> R` | a function; calling it runs Fledge code | - |
 
-A typed array and the objects are valid only during the call. A JavaScript function made from a Fledge function
+A number that JavaScript gives is cut to the bits of its type, as in C: 300 is 44 in a `u8`. One JavaScript function
+has one signature: to call it with other types, export it under a second name.
+A typed array and the objects are valid only during the call, and only until JavaScript calls Fledge code: that may
+move the memory, and the typed array is then empty. A JavaScript function made from a Fledge function
 value may be kept and called later (event handlers, timers, promises); the value and what it holds stay alive.
 
 ## Handles

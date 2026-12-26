@@ -165,6 +165,12 @@ console.log(`error: ${g.error() ? "yes" : "no"}`);
 EOF
 		got=$(cd "$tmp/web" && node t.mjs 2>&1)
 		[ "$got" = "$want" ] && echo "ran the web library in node" || fail "web library in node: $got"
+		# u64 above 2^63 has no sign, and a text may hold a zero byte
+		printf '@export\nfn same(x: u64) -> u64 = x\n\n@export\nfn echo(s: str) -> str = s\n' >"$tmp/edge.fdg"
+		"$fledge" build --target wasm32-browser --lib shared "$tmp/edge.fdg" -o "$tmp/web/edge.wasm" >"$tmp/out" 2>&1 || fail "web edge: $(head -c 600 "$tmp/out")"
+		printf 'import { load } from "./edge.mjs";\nconst g = await load();\nconsole.log(`${g.same(18446744073709551615n)} ${g.same(5)} ${JSON.stringify([g.echo("a\\0bé"), g.echo("")])}`);\n' >"$tmp/web/edge_t.mjs"
+		got=$(cd "$tmp/web" && node edge_t.mjs 2>&1)
+		[ "$got" = '18446744073709551615 5 ["a\u0000bé",""]' ] || fail "web edge values: $got"
 	elif [ -f "$tmp/web/geo.mjs" ]; then
 		echo "SKIP mobile_lib web run: no node"
 	fi

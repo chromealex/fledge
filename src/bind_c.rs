@@ -238,8 +238,10 @@ pub fn jni(header: &str, stem: &str, class: &str) -> Result<(String, String), St
 pub fn js(header: &str, stem: &str, wasm_file: &str) -> (String, String, Vec<String>) {
     let (enums, protos) = parse(header);
     let mut c = format!("/* functions of {stem} for JavaScript (fledge build --target wasm32-browser --lib) */\n");
+    // a text may hold a zero byte: its length goes with it
+    c.push_str("static int32_t fljs_n;\n__attribute__((export_name(\"fljs_text_len\"))) int32_t fljs_text_len(void) { return fljs_n; }\n");
     let mut fns = String::new();
-    let mut names = vec![];
+    let mut names = vec!["fljs_text_len".to_string()];
     let mut skipped = vec![];
     let lib_fns = fledge::export::LIB_FUNCTIONS.map(|f| format!("{stem}_{f}"));
     // the typed array of a C item type
@@ -321,15 +323,17 @@ pub fn js(header: &str, stem: &str, wasm_file: &str) -> (String, String, Vec<Str
         let call = format!("{name}({})", args.join(", "));
         let body = match &r {
             J::Void => format!("{call};"),
-            J::Str => format!("return {call}.ptr;"),
+            J::Str => format!("fl_str r = {call}; fljs_n = (int32_t)r.len; return r.ptr;"),
             J::Bool => format!("return {call} ? 1 : 0;"),
             _ => format!("return {call};"),
         };
         let _ = writeln!(c, "__attribute__((export_name(\"fljs_{name}\"))) {cret} fljs_{name}({}) {{ {body} }}", if cps.is_empty() { "void".into() } else { cps.join(", ") });
         names.push(format!("fljs_{name}"));
         let conv = match &r {
-            J::Str => "cstr(r)",
+            J::Str => "r ? dec.decode(u8(r, x.fljs_text_len())) : null",
             J::Bool => "r !== 0",
+            // wasm gives an i64 with a sign
+            J::Num(_, _, ct) if ct == "uint64_t" => "BigInt.asUintN(64, r)",
             _ => "r",
         };
         let _ = writeln!(fns, "\t\t{name}({}) {{\n{pre}\t\t\tconst r = x.fljs_{name}({});\n{post}\t\t\treturn {conv};\n\t\t}},", jps.join(", "), jargs.join(", "));

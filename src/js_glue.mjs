@@ -61,9 +61,18 @@
 		// JavaScript value -> wasm value of a Fledge type; handles made here are listed in tmp
 		in(t, v, tmp) {
 			switch (t) {
-				case "i32": case "i8": case "i16": return v | 0;
-				case "u32": case "u8": case "u16": return v >>> 0;
-				case "i64": case "u64": return typeof v === "bigint" ? v : BigInt(Math.trunc(Number(v)));
+				case "i32": return v | 0;
+				case "u32": return v >>> 0;
+				case "i8": return v << 24 >> 24;
+				case "i16": return v << 16 >> 16;
+				case "u8": return v & 255;
+				case "u16": return v & 65535;
+				case "i64": case "u64": {
+					if (typeof v === "bigint") return v;
+					// the largest values of the type round up to a number just above it
+					const n = BigInt(Math.trunc(Number(v))), top = t === "u64" ? 0xffffffffffffffffn : 0x7fffffffffffffffn;
+					return n > top ? top : n;
+				}
 				case "f64": case "f32": return +v;
 				case "bool": return v ? 1 : 0;
 				case "ptr": { const h = H.put(v); if (tmp) tmp.push(h); return h; }
@@ -77,7 +86,8 @@
 			switch (t) {
 				case "void": return undefined;
 				case "u32": return v >>> 0;
-				case "i64": case "u64": return Number(v);
+				case "i64": return Number(v);
+				case "u64": return Number(BigInt.asUintN(64, v));
 				case "bool": return v !== 0;
 				case "ptr": return own ? H.take(v) : H.get(v);
 				case "str": return F.str(v);

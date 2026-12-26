@@ -11,6 +11,14 @@ export const t_make = () => ({ name: "a JavaScript object" });
 export const t_field = o => o.name;
 export const t_twice = (f, x) => f(f(x));
 export const t_greet = f => f("hi");
+// u64 above 2^63, and numbers too large for a small type
+export const t_u64 = x => String(x);
+export const t_u64_max = f => f(18446744073709551615n);
+export const t_i64 = x => x;
+export const t_300 = () => 300;
+export const t_300b = () => 300;
+export const t_minus = () => -1;
+export const t_70000 = () => 70000;
 let kept;
 export const t_store = f => {
 	kept = f;
