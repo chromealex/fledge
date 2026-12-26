@@ -32,7 +32,7 @@ Functions of `Q32`. When the argument is a `Q32`, `sqrt(x)` is short for `fixed.
 - `fixed.parse32(s: str)` gives the value nearest to a text such as `-1.25`, or none (`Q32?`).
 - `fixed.isqrt(n: u128)` is the whole square root, a u64.
 
-Each operation, `sqrt` and `lerp` round toward zero to the next representable value; the functions of angles give the
+Each operation and `sqrt` round toward zero to the next representable value; `lerp` adds `(b-a)*t`, rounded so, to a; the functions of angles give the
 nearest one (next to a tie perhaps its neighbour), `tan_turns` one of the nearest two while the result is below 16.
 Results outside the range saturate at the nearest endpoint, including negation of the minimum.
 Division by zero stops the program with FDG1002.

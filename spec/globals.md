@@ -14,7 +14,7 @@ fn tick() {
 ```
 
 - A global is written outside functions, with `var` or `let`, a value and, if the value does not show it, a type.
-  Other files reach it as `world.frame` after `use world`; names beginning with `_` stay in their file.
+  Other files reach it as `world.frame` after `use world`.
 - **Set once, in order.** Before `main` runs, and again before each test, the globals get their values: the files
   that the main file uses first, the main file last, each from top to bottom. A value may call functions; reading a
   global before it is set, also inside a called function, is FDG0020.
