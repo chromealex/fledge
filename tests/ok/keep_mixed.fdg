@@ -1,0 +1,213 @@
+// Literals with a part from older data next to parts that a call makes, and one of several older values, stored from the
+// rounds of a loop (spec/memory.md, "New values made by calls"). The new parts move, the older part stays the same data,
+// and it is not freed when its first place gets another value.
+struct Item {
+	id: int
+	name: str
+	tags: [int]
+}
+
+enum State {
+	Idle(int)
+	Chase(Item, [str])
+	Both([str], Item, Pair)
+}
+
+struct Pair {
+	a: Item
+	words: [str]
+	n: int
+}
+
+struct Link {
+	id: int
+	words: [str]
+	next: Link?
+}
+
+struct Same {
+	old: [int]
+	new: [int]
+}
+
+struct World {
+	one: Item
+	two: Item
+	all: [Item]
+	by: {str: Pair}
+	state: State
+	pair: Pair
+	pairs: [Pair]
+	top: Link?
+	link: Link
+	same: Same
+}
+
+fn item(i: int) -> Item = Item { id: i, name: "n"+str(i), tags: [i, i+1] }
+
+fn words(i: int) -> [str] {
+	let v: [str] = []
+	for k in 0..3 {
+		push(v, "w"+str(i+k))
+	}
+	return v
+}
+
+fn numbers(i: int) -> [int] {
+	let v: [int] = []
+	for k in 0..3 {
+		push(v, i+k)
+	}
+	return v
+}
+
+fn sound(x: Item) -> bool = x.name=="n"+str(x.id)&&x.tags[0]==x.id&&x.tags[1]==x.id+1
+
+fn said(v: [str], i: int) -> bool = len(v)==3&&v[0]=="w"+str(i)&&v[2]=="w"+str(i+2)
+
+fn world() -> World = World { one: item(1), two: item(2), all: [item(3), item(4), item(5)], by: {}, state: Idle(0), pair: Pair { a: item(0), words: [], n: 0 }, pairs: [], top: none, link: Link { id: 0, words: [], next: none }, same: Same { old: [0], new: [0] } }
+
+test "an older part and a new one in an enum" {
+	let w = world()
+	for i in 0..3000 {
+		w.state = Chase(w.all[i%3], words(i))
+		w.all[i%3].id += 0
+		let was = w.all[i%3].id
+		w.all[i%3] = item(i)
+		match w.state {
+			Chase(x, v) => { assert sound(x)&&x.id==was&&said(v, i) }
+			_ => { assert false }
+		}
+		assert len("t"+str(i))>1
+	}
+}
+
+test "the older part stays the same data" {
+	let w = world()
+	for i in 0..3000 {
+		w.pair = Pair { a: w.one, words: words(i), n: i }
+		w.pair.a.id = i
+		assert w.one.id==i&&said(w.pair.words, i)&&len("t"+str(i))>1
+		if i%7==0 { w.one = item(i) }
+		w.pair.a.id = 1
+		if i%7==0 { assert sound(w.one) }
+	}
+}
+
+test "a place that holds the older part for many rounds" {
+	let w = world()
+	var was = 1
+	for i in 0..3000 {
+		if i%50==0 {
+			was = w.one.id
+			w.pair = Pair { a: w.one, words: words(i), n: i }
+		}
+		w.one = item(i)
+		assert sound(w.pair.a)&&w.pair.a.id==was&&said(w.pair.words, w.pair.n)&&sound(w.one)
+	}
+}
+
+test "a literal in a literal" {
+	let w = world()
+	for i in 0..3000 {
+		w.state = Both(words(i), w.one, Pair { a: w.two, words: words(i+1), n: i })
+		w.one = w.two
+		w.two = item(i)
+		match w.state {
+			Both(v, x, p) => { assert said(v, i)&&said(p.words, i+1)&&sound(x)&&sound(p.a)&&p.n==i }
+			_ => { assert false }
+		}
+	}
+}
+
+test "pushed, removed and in a map" {
+	let w = world()
+	for i in 0..3000 {
+		push(w.pairs, Pair { a: w.all[i%3], words: words(i), n: i })
+		if len(w.pairs)>5 { remove(w.pairs, 0) }
+		w.by["k"+str(i%4)] = Pair { a: w.all[(i+1)%3], words: words(i), n: i }
+		if i%5==0 { w.all[i%3] = item(i) }
+		assert all(w.pairs, p => sound(p.a)&&said(p.words, p.n))
+		assert all(keys(w.by), k => sound(w.by[k].a)&&said(w.by[k].words, w.by[k].n))
+	}
+}
+
+// a new part of the older part's type could not be told from it: such a loop frees nothing, and is as right
+test "an older part of the type of a new one" {
+	let w = world()
+	for i in 0..300 {
+		w.same = Same { old: w.same.new, new: numbers(i) }
+		if i>0 { assert w.same.old[0]==i-1&&w.same.old[2]==i+1 }
+		assert w.same.new[2]==i+2&&len("t"+str(i))>1
+	}
+}
+
+test "an older part of the type of the literal" {
+	let w = world()
+	w.link = Link { id: -1, words: words(0), next: none }
+	for i in 0..300 {
+		w.link = Link { id: i, words: words(i), next: w.link }
+		assert w.link.id==i&&said(w.link.words, i)&&len("t"+str(i))>1
+	}
+	var at = w.link
+	for i in 0..300 {
+		assert at.id==299-i&&said(at.words, 299-i)
+		if let x = at.next { at = x }
+	}
+	assert at.id==-1
+}
+
+test "a list that holds all older ones" {
+	let w = world()
+	for i in 0..300 {
+		w.top = Link { id: i, words: words(i), next: w.top }
+		assert len("t"+str(i))>1
+	}
+	var at = w.top
+	var n = 299
+	while true {
+		if let x = at {
+			assert x.id==n&&said(x.words, n)
+			n -= 1
+			at = x.next
+		} else { break }
+	}
+	assert n==-1
+}
+
+test "one of several older values" {
+	let w = world()
+	for i in 0..3000 {
+		w.one = i%3==0 ? w.all[i%2] : i%3==1 ? w.two : w.all[2]
+		w.pair = Pair { a: i%2==0 ? w.one : w.two, words: words(i), n: i }
+		let was = w.one.id
+		w.all[i%3] = item(i)
+		if i%4==0 { w.two = item(i+1) }
+		assert sound(w.one)&&w.one.id==was&&sound(w.pair.a)&&said(w.pair.words, i)&&len("t"+str(i))>1
+	}
+}
+
+test "an older value or a new one" {
+	let w = world()
+	for i in 0..3000 {
+		w.one = i%2==0 ? w.all[i%3] : item(i)
+		w.pair = i%2==0 ? w.pair : Pair { a: w.one, words: words(i), n: i }
+		w.all[i%3] = item(i+1)
+		assert sound(w.one)&&(i==0||sound(w.pair.a)&&said(w.pair.words, w.pair.n))&&len("t"+str(i))>1
+	}
+}
+
+test "in the inner of two loops" {
+	let w = world()
+	for i in 0..100 {
+		let outer = item(i)
+		for j in 0..20 {
+			w.pair = Pair { a: w.one, words: words(j), n: j }
+			w.one = item(i+j)
+			assert sound(w.pair.a)&&said(w.pair.words, j)&&sound(outer)
+		}
+		w.pair = Pair { a: outer, words: words(i), n: i }
+		assert sound(w.pair.a)&&len("t"+str(i))>1
+	}
+	assert w.pair.a.id==99
+}

@@ -575,7 +575,11 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
                 if !w.keeps_as_is(site.value, keep[n]) {
                     // A shallow copy owns its outer array only. Its rows
                     // already live in the enclosing arena or an older one.
-                    let borrowed = shallow_copy(site.value).map(|(_, row)| format!("{row:?}")).into_iter().collect();
+                    // So do the older parts of a literal (`mixed`).
+                    let borrowed = match shallow_copy(site.value) {
+                        Some((_, row)) => HashSet::from([format!("{row:?}")]),
+                        None => w.mixed(site.value, keep[n]).unwrap_or_default(),
+                    };
                     k.made.insert(site.value, moved(p, &site.value.ty, &borrowed));
                 }
             }
@@ -915,6 +919,8 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> H
             // A row can now be reached from two grids. Neither an outer
             // replacement nor a direct row assignment can release it.
             shared.insert(format!("{row:?}"));
+        } else if let Some(&Target::Loop(n)) = site.push.map_or_else(|| k.stores.get(&site.stmt), |e| k.pushes.get(&e)) {
+            shared.extend(w.mixed(site.value, keep[n]).unwrap_or_default());
         }
         if let Some(key) = site.key {
             aliases(key, &w.born, &mut shared);
@@ -1464,7 +1470,38 @@ impl<'a> Walk<'a> {
     }
     /// Is a value stored from keep loop `l` safe in the arena below it? Also one that the round made (`made`).
     fn keepable(&self, e: &Expr, l: *const Stmt) -> bool {
-        self.keeps_as_is(e, l) || self.made(e) || self.region_made(e, l) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l))
+        self.keeps_as_is(e, l) || self.made(e) || self.region_made(e, l) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l)) || self.mixed(e, l).is_some()
+    }
+    /// A literal with parts that a call made next to parts from before loop `l`, `Chase(units[i], path(m))`: the types of
+    /// the older parts. The rest moves (`made`), and these parts stay where they are. So no part that moves may hold one
+    /// of these types, and nothing frees them (`frees`).
+    fn mixed(&self, e: &Expr, l: *const Stmt) -> Option<HashSet<String>> {
+        fn go<'e>(w: &Walk, e: &'e Expr, l: *const Stmt, moves: &mut Vec<&'e Ty>, own: &mut Vec<String>, older: &mut HashSet<String>) -> bool {
+            if w.new_value(e, 0) {
+                moves.push(&e.ty);
+                return true;
+            }
+            let mut part = |x| go(w, x, l, moves, own, older);
+            let literal = match &e.k {
+                EK::Struct(_, v) => v.iter().all(|i| part(&i.val)),
+                EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(part),
+                EK::Map(_) => false,
+                _ => {
+                    older.insert(format!("{:?}", e.ty));
+                    return w.keeps_as_is(e, l);
+                }
+            };
+            own.push(format!("{:?}", e.ty));
+            literal
+        }
+        if !matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Variant(..)) || !movable(self.p, &e.ty) {
+            return None;
+        }
+        let (mut moves, mut own, mut older) = (vec![], vec![], HashSet::new());
+        let ok = go(self, e, l, &mut moves, &mut own, &mut older)
+            && !own.iter().any(|t| older.contains(t))
+            && !moves.iter().any(|t| holds(self.p, t, &older, &mut HashSet::new()));
+        ok.then_some(older)
     }
     /// In a region of a call (`regions.rs`): what the call gives back when its function makes all of it
     fn region_made(&self, e: &Expr, l: *const Stmt) -> bool {
@@ -1479,6 +1516,8 @@ impl<'a> Walk<'a> {
             EK::Struct(_, v) => v.iter().all(|i| self.keeps_as_is(&i.val, l)),
             EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(|x| self.keeps_as_is(x, l)),
             EK::Map(v) => v.is_empty(),
+            // `c ? a : b` of older values, and any other `match` that gives one
+            EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_none_or(|x| self.old(x, l))),
             _ => self.old(e, l),
         }
     }
