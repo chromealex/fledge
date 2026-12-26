@@ -849,9 +849,9 @@ void fdg_http_close(int64_t id) { h_stream_end(id); }
 // ================================ mail: SMTP of its own (RFC 5321), TLS of std/http.c below ================================
 H_SMALL static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
                           int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn);
-// The buffers of a message (text, recipients, subject, commands) stay with the thread for the next one: no malloc
+// The buffers of a message (text, recipients, sender, commands, body) stay with the thread for the next one: no malloc
 // for each message, which on macOS dirties the pages of more and more of malloc's magazines as the thread moves.
-static __thread h_buf m_tl[4];
+static __thread h_buf m_tl[6];
 H_SMALL static h_buf m_take(int i) { h_buf b = m_tl[i]; b.n = 0; m_tl[i] = (h_buf){0}; return b; }
 H_SMALL static void m_give(h_buf *b, int i) {
     if (b->cap > (1 << 20)) { free(b->p); *b = (h_buf){0}; } // a large message does not stay
@@ -866,14 +866,57 @@ H_SMALL static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
         h_put(o, q, 4);
     }
 }
-// a header value as is when it is printable ASCII, else as =?UTF-8?B?...?= (RFC 2047)
-static void h_mail_word(h_buf *o, const char *s) {
-    int plain = 1;
-    for (const char *p = s; *p; p++) if ((unsigned char)*p < 32 || (unsigned char)*p > 126) plain = 0;
-    if (plain) { h_puts(o, s); return; }
-    h_puts(o, "=?UTF-8?B?");
-    h_b64(o, (const unsigned char *)s, strlen(s));
-    h_puts(o, "?=");
+// a header value as is when it is short printable ASCII, else as words =?UTF-8?B?...?= (RFC 2047), one on each line: a
+// word has at most 75 characters and whole UTF-8 characters
+static void h_mail_word(h_buf *o, const char *s, size_t n) {
+    int plain = n <= 200;
+    for (size_t i = 0; i < n; i++) if ((unsigned char)s[i] < 32 || (unsigned char)s[i] > 126 || (s[i] == '=' && i + 1 < n && s[i + 1] == '?')) plain = 0;
+    if (plain) { h_put(o, s, n); return; }
+    for (size_t i = 0; i < n;) {
+        size_t k = n - i > 42 ? 42 : n - i; // 77 characters with "Subject: "
+        for (int j = 0; j < 3 && i + k < n && k > 1 && ((unsigned char)s[i + k] & 0xC0) == 0x80; j++) k--;
+        if (i) h_puts(o, "\r\n ");
+        h_puts(o, "=?UTF-8?B?");
+        h_b64(o, (const unsigned char *)s + i, k);
+        h_puts(o, "?=");
+        i += k;
+    }
+}
+// `a@b.c` or `Name <a@b.c>`: puts it into the header `o`, and the address alone, with a zero byte, into `adr`.
+// "" or why it is no address
+H_SMALL static const char *h_mail_address(h_buf *o, h_buf *adr, const char *s, size_t n) {
+    static const char bad[] = "write an address as a@example.com or Name <a@example.com>";
+    while (n && *s == ' ') { s++; n--; }
+    while (n && s[n - 1] == ' ') n--;
+    size_t name = 0, from = 0, to = n;
+    if (n && s[n - 1] == '>') {
+        for (from = n; from && s[from - 1] != '<';) from--;
+        if (!from) return bad;
+        to = n - 1;
+        for (name = from - 1; name && s[name - 1] == ' ';) name--;
+    }
+    if (from == to) return bad;
+    if (s[from] != '"') // "a b"@example.com may have anything in the quotes
+        for (size_t i = from; i < to; i++) if ((unsigned char)s[i] <= 32 || strchr("<>,;", s[i])) return bad;
+    if (name) {
+        int ascii = 1, quote = 0, quoted = name > 1 && s[0] == '"' && s[name - 1] == '"';
+        for (size_t i = 0; i < name; i++) {
+            if ((unsigned char)s[i] > 126) ascii = 0;
+            if (strchr("()<>[]:;@\\,.\"", s[i])) quote = 1;
+        }
+        if (ascii && quote && !quoted && name <= 200) {
+            h_puts(o, "\"");
+            for (size_t i = 0; i < name; i++) { if (s[i] == '"' || s[i] == '\\') h_puts(o, "\\"); h_put(o, s + i, 1); }
+            h_puts(o, "\"");
+        } else if (!ascii && quoted) h_mail_word(o, s + 1, name - 2);
+        else h_mail_word(o, s, name);
+        h_puts(o, " <");
+    }
+    h_put(o, s + from, to - from);
+    if (name) h_puts(o, ">");
+    h_put(adr, s + from, to - from);
+    h_put(adr, "", 1);
+    return "";
 }
 // Sends a text message from `from` to the addresses in `to`, one per line. Gives "" or why it failed.
 H_SMALL const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
@@ -883,17 +926,22 @@ H_SMALL const char *fdg_http_mail_send(const char *server, const char *user, con
     if (strncasecmp(server, "smtp://", 7) != 0 && strncasecmp(server, "smtps://", 8) != 0) return "the url must start with smtp:// or smtps://";
     for (const char *p = from; *p; p++) if (*p == '\r' || *p == '\n') return "the sender has a line break";
     h_buf m = m_take(0);
-    char date[64], id[96];
+    char date[64];
     time_t now = time(0);
     struct tm g;
     nc_gmtime(now, &g);
     strftime(date, sizeof date, "%a, %d %b %Y %H:%M:%S +0000", &g);
-    const char *host = strchr(from, '@');
+    h_buf sender = m_take(2), who = m_take(4); // the address of the sender, and how the header shows it
+    const char *wrong = h_mail_address(&who, &sender, from, strlen(from));
+    if (*wrong) { m_give(&who, 4); m_give(&sender, 2); m_give(&m, 0); return wrong; }
+    const char *host = strrchr(sender.p, '@');
     int64_t sec, nsec;
     nc_wall(&sec, &nsec);
-    snprintf(id, sizeof id, "<%lld.%lld.%d@%s>", (long long)sec, (long long)nsec, nc_pid(), host ? host + 1 : "fledge");
-    h_printf(&m, "Date: %s\r\nMessage-ID: %s\r\nFrom: ", date, id);
-    h_puts(&m, from);
+    h_printf(&m, "Date: %s\r\nMessage-ID: <%lld.%lld.%d@", date, (long long)sec, (long long)nsec, nc_pid());
+    h_puts(&m, host ? host + 1 : "fledge");
+    h_puts(&m, ">\r\nFrom: ");
+    h_put(&m, who.p, who.n);
+    m_give(&who, 4);
     h_puts(&m, "\r\nTo: ");
     int first = 1, nrcpt = 0;
     h_buf rcpt = m_take(1); // the addresses, each ended by a zero byte
@@ -901,33 +949,46 @@ H_SMALL const char *fdg_http_mail_send(const char *server, const char *user, con
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
         if (n) {
-            char a[512];
-            if (n >= sizeof a) { m_give(&m, 0); m_give(&rcpt, 1); return "an address is too long"; }
-            memcpy(a, p, n); a[n] = 0;
-            if (strchr(a, '\r')) { m_give(&m, 0); m_give(&rcpt, 1); return "an address has a line break"; }
-            if (!first) h_puts(&m, ", ");
-            h_puts(&m, a);
+            const char *no = n >= 512 ? "an address is too long" : memchr(p, '\r', n) ? "an address has a line break" : "";
+            if (!first) h_puts(&m, ",\r\n "); // one on each line: a line may have 998 bytes
+            if (!*no) no = h_mail_address(&m, &rcpt, p, n);
+            if (*no) { m_give(&m, 0); m_give(&rcpt, 1); m_give(&sender, 2); return no; }
             first = 0;
-            h_put(&rcpt, a, n + 1);
             nrcpt++;
         }
         p += n + (e ? 1 : 0);
     }
-    if (first) { m_give(&m, 0); m_give(&rcpt, 1); return "the message has no recipient"; }
+    if (first) { m_give(&m, 0); m_give(&rcpt, 1); m_give(&sender, 2); return "the message has no recipient"; }
     h_puts(&m, "\r\nSubject: ");
-    h_buf subj = m_take(2);
-    h_put(&subj, subject, strlen(subject) + 1);
-    for (char *p = subj.p; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
-    h_mail_word(&m, subj.p ? subj.p : "");
-    m_give(&subj, 2);
-    h_puts(&m, "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n");
-    for (const char *p = body; *p; p++) { // lines end in \r\n
-        if (*p == '\n' && (p == body || p[-1] != '\r')) h_put(&m, "\r", 1);
-        h_put(&m, p, 1);
+    h_buf t = m_take(5);
+    h_put(&t, subject, strlen(subject) + 1);
+    for (char *p = t.p; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
+    h_mail_word(&m, t.p, t.n - 1);
+    t.n = 0;
+    size_t line = 0, longest = 0;
+    for (const char *p = body; *p; p++) { // lines end in \r\n, also after a \r or a \n alone
+        if (*p == '\r' || *p == '\n') {
+            if (*p == '\r' && p[1] == '\n') p++;
+            h_put(&t, "\r\n", 2);
+            line = 0;
+        } else {
+            h_put(&t, p, 1);
+            if (++line > longest) longest = line;
+        }
     }
-    if (m.n < 2 || memcmp(m.p + m.n - 2, "\r\n", 2) != 0) h_puts(&m, "\r\n");
-    m_send(server, user, password, from, &rcpt, nrcpt, &m, timeout_ms > 0 ? timeout_ms : 30000, err, sizeof err);
+    if (line) h_put(&t, "\r\n", 2);
+    // a line may have 998 bytes (RFC 5322 2.1.1): a text with a longer one goes in base64
+    h_puts(&m, "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: ");
+    h_puts(&m, longest > 998 ? "base64\r\n\r\n" : "8bit\r\n\r\n");
+    if (longest > 998) for (size_t i = 0; i < t.n; i += 57) {
+        h_b64(&m, (const unsigned char *)t.p + i, t.n - i < 57 ? t.n - i : 57);
+        h_puts(&m, "\r\n");
+    }
+    else if (t.n) h_put(&m, t.p, t.n);
+    m_give(&t, 5);
+    m_send(server, user, password, sender.p, &rcpt, nrcpt, &m, timeout_ms > 0 ? timeout_ms : 30000, err, sizeof err);
     m_give(&rcpt, 1);
+    m_give(&sender, 2);
     m_give(&m, 0);
     return err;
 }
