@@ -1354,17 +1354,24 @@ impl<'a> Walk<'a> {
     /// b is made in the caller's arena (`tn_ks`) when the store goes there, and is then as old as that data, so that
     /// the function may free what the store replaces (`kdrops`).
     fn born_outer(&mut self, f: &'a Func, own: &Ids) {
-        for i in 0..f.body.len() {
-            let Some((v, at)) = born_top(self.p, self.facts.values(), f, i) else { continue };
-            let Some(site) = self.sites.iter().find(|s| std::ptr::eq(s.stmt, at)) else { continue };
-            if site.call.is_some() || site.boxed || site.key.is_some() || !site.around.is_empty() || self.target(site, &[], own, true) != Some(Target::Outer) {
-                continue;
+        // `b.item = t` goes where b is: t is looked at again once b is known, in whatever order the two stand
+        loop {
+            let before = self.outer.len();
+            for i in 0..f.body.len() {
+                let Some((v, at)) = born_top(self.p, self.facts.values(), f, i) else { continue };
+                let Some(site) = self.sites.iter().find(|s| std::ptr::eq(s.stmt, at)) else { continue };
+                if self.outer.contains(&v) || site.call.is_some() || site.boxed || site.key.is_some() || !site.around.is_empty() || self.target(site, &[], own, true) != Some(Target::Outer) {
+                    continue;
+                }
+                let SK::Let(.., e, _) = &f.body[i].k else { continue };
+                self.decl.insert(v, vec![]);
+                self.born.insert(v);
+                self.outer.insert(v);
+                self.sites.push(Site { stmt: &f.body[i], once: None, push: None, call: None, args: vec![], around: vec![], root: Some(v), whole: true, into: None, value: e, key: None, boxed: false, text: false, place: None });
             }
-            let SK::Let(.., e, _) = &f.body[i].k else { continue };
-            self.decl.insert(v, vec![]);
-            self.born.insert(v);
-            self.outer.insert(v);
-            self.sites.push(Site { stmt: &f.body[i], once: None, push: None, call: None, args: vec![], around: vec![], root: Some(v), whole: true, into: None, value: e, key: None, boxed: false, text: false, place: None });
+            if self.outer.len() == before {
+                break;
+            }
         }
     }
     fn born(&mut self, f: &Func, own: &Ids, loops: &[Could<'a>]) {

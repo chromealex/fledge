@@ -1,0 +1,185 @@
+// A function makes two values under names, puts one into the other and that one into its parameter's data. Both belong to
+// the caller then, whichever of them stands first.
+struct Item {
+	n: int
+	name: str
+}
+
+struct Box {
+	item: Item
+	k: int
+	all: [Item]
+}
+
+struct Wrap {
+	box: Box
+	k: int
+}
+
+struct Shop {
+	last: Box
+	log: [Box]
+	wraps: [Wrap]
+}
+
+fn item(n: int) -> Item = Item { n: n, name: "item "+str(n) }
+
+fn box(k: int) -> Box = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+
+fn shop() -> Shop = Shop { last: box(0), log: [], wraps: [] }
+
+fn sound(x: Item, k: int) -> bool = x.n==k&&x.name=="item "+str(k)
+
+fn inner_first(s: Shop, k: int) {
+	let t = Item { n: k, name: "item "+str(k) }
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	b.item = t
+	push(s.log, b)
+}
+
+fn outer_first(s: Shop, k: int) {
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	let t = Item { n: k, name: "item "+str(k) }
+	b.item = t
+	push(s.log, b)
+}
+
+fn from_call(s: Shop, k: int) {
+	let t = item(k)
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	b.item = t
+	push(s.log, b)
+}
+
+fn stored_last(s: Shop, k: int) {
+	let t = Item { n: k, name: "item "+str(k) }
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	push(s.log, b)
+	b.item = t
+}
+
+fn two_in_one(s: Shop, k: int) {
+	let t = Item { n: k, name: "item "+str(k) }
+	let u = Item { n: k, name: "item "+str(k) }
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	b.item = t
+	push(b.all, u)
+	push(s.log, b)
+}
+
+fn three_deep(s: Shop, k: int) {
+	let t = Item { n: k, name: "item "+str(k) }
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	let w = Wrap { box: Box { item: Item { n: 0, name: "" }, k: 0, all: [] }, k: k }
+	b.item = t
+	w.box = b
+	push(s.wraps, w)
+}
+
+fn read_later(s: Shop, k: int) -> int {
+	let t = Item { n: k, name: "item "+str(k) }
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	b.item = t
+	s.last = b
+	return t.n+len(t.name)
+}
+
+// x may be younger than s.log: then nothing of the round that made it may be freed
+fn given(s: Shop, k: int, x: Item) {
+	let b = Box { item: Item { n: 0, name: "" }, k: k, all: [] }
+	b.item = x
+	push(s.log, b)
+}
+
+// each function in its own loop: what one round stores, the next rounds read and at last drop
+fn rounds(add: fn(Shop, int)) {
+	let s = shop()
+	for i in 0..3000 {
+		add(s, i)
+		for b in s.log {
+			assert sound(b.item, b.k)
+			assert all(b.all, x => sound(x, b.k))
+		}
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+	assert len(s.log)==5
+}
+
+test "the inner value first" {
+	let s = shop()
+	for i in 0..3000 {
+		inner_first(s, i)
+		for b in s.log { assert sound(b.item, b.k) }
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+}
+
+test "the outer value first" {
+	let s = shop()
+	for i in 0..3000 {
+		outer_first(s, i)
+		for b in s.log { assert sound(b.item, b.k) }
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+}
+
+test "the inner value from a call" {
+	let s = shop()
+	for i in 0..3000 {
+		from_call(s, i)
+		for b in s.log { assert sound(b.item, b.k) }
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+}
+
+test "the outer value is stored before the inner one" {
+	let s = shop()
+	for i in 0..3000 {
+		stored_last(s, i)
+		for b in s.log { assert sound(b.item, b.k) }
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+}
+
+test "two values in one" {
+	let s = shop()
+	for i in 0..3000 {
+		two_in_one(s, i)
+		for b in s.log { assert sound(b.item, b.k)&&sound(b.all[0], b.k) }
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+}
+
+test "three deep" {
+	let s = shop()
+	for i in 0..3000 {
+		three_deep(s, i)
+		for w in s.wraps { assert sound(w.box.item, w.k) }
+		if len(s.wraps)>5 { remove(s.wraps, 0) }
+	}
+}
+
+test "a value that the function gets" {
+	let s = shop()
+	for i in 0..3000 {
+		given(s, i, item(i))
+		for b in s.log { assert sound(b.item, b.k) }
+		if len(s.log)>5 { remove(s.log, 0) }
+	}
+}
+
+test "one place that each round replaces" {
+	let s = shop()
+	var sum = 0
+	for i in 0..3000 {
+		if i>0 { assert sound(s.last.item, i-1) }
+		sum += read_later(s, i)
+	}
+	assert sum==4498500+3000*5+10+180+2700+8000
+}
+
+test "through function values" {
+	rounds(inner_first)
+	rounds(from_call)
+	rounds(two_in_one)
+}
