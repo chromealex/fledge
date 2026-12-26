@@ -1310,11 +1310,12 @@ impl<'a> Walk<'a> {
     /// The arena that takes the stores of a site: the saved arena of a keep loop (an index into `keep`), or the
     /// caller's in a function that `takes` one
     fn target(&self, site: &Site, keep: &[*const Stmt], own: &Ids, takes: bool) -> Option<Target> {
-        // b of `born_outer`, and every store into its data: they go where b is
-        if site.root.is_some_and(|v| self.outer.contains(&v)) {
-            return takes.then_some(Target::Outer);
-        }
         let ks: Vec<usize> = site.around.iter().filter_map(|l| keep.iter().position(|k| k == l)).collect();
+        // b of `born_outer`, and every store into its data: they go where b is. When the caller gave no arena, that is
+        // below the keep loops around the store
+        if site.root.is_some_and(|v| self.outer.contains(&v)) {
+            return takes.then_some(ks.first().map_or(Target::Outer, |k| Target::OuterOr(*k)));
+        }
         let level_of = |v: usize| self.decl.get(&v).map_or(0, |d| d.iter().filter(|l| keep.contains(l)).count());
         // how many keep loops are around the data the site stores into, and whether that data may be older than
         // the function

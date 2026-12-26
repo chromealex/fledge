@@ -1,0 +1,112 @@
+// A function builds a value under a name in a loop of its own, then stores it into the data of its parameter
+// (spec/memory.md): what the loop puts in lives as long as the value, also when the caller has no arena for it.
+struct Item {
+	n: int
+	name: str
+}
+
+struct Box {
+	item: Item
+	all: [Item]
+	names: {str: Item}
+}
+
+struct Shop {
+	items: [Item]
+	box: Box
+	log: [Box]
+}
+
+fn shop() -> Shop = Shop { items: [], box: Box { item: Item { n: 0, name: "" }, all: [], names: {} }, log: [] }
+
+fn text(a: [Item]) -> str = join(map(a, i => $"{i.n} {i.name}"), ",")
+
+fn fill(s: Shop, k: int) {
+	let b: [Item] = []
+	for i in 0..4 {
+		let name = "item "+str(k+i)
+		push(b, Item { n: k+i, name: name })
+	}
+	s.items = b
+}
+
+test "an array filled in a loop" {
+	let s = shop()
+	fill(s, 10)
+	assert text(s.items)=="10 item 10,11 item 11,12 item 12,13 item 13"
+	fill(s, 20)
+	assert text(s.items)=="20 item 20,21 item 21,22 item 22,23 item 23"
+}
+
+fn last(s: Shop, k: int) {
+	let b = Box { item: Item { n: k, name: "" }, all: [], names: {} }
+	for i in 0..4 {
+		let name = "item "+str(k+i)
+		b.item = Item { n: k+i, name: name }
+	}
+	push(s.log, b)
+}
+
+test "a field set in a loop" {
+	let s = shop()
+	last(s, 10)
+	last(s, 20)
+	assert text(map(s.log, b => b.item))=="13 item 13,23 item 23"
+}
+
+fn nested(s: Shop, k: int) {
+	let b: [Item] = []
+	for i in 0..3 {
+		let a = "a"+str(i)
+		for j in 0..3 {
+			let name = a+" "+str(k+j)
+			push(b, Item { n: j, name: name })
+			if len(b)>4 { pop(b) }
+			b[0] = Item { n: i, name: name }
+		}
+	}
+	s.items = b
+}
+
+test "loops in loops, with items that go again" {
+	let s = shop()
+	nested(s, 5)
+	assert text(s.items)=="2 a2 7,1 a0 6,2 a0 7,0 a1 5"
+}
+
+fn mixed(s: Shop, k: int) {
+	let b = Box { item: Item { n: k, name: "" }, all: [], names: {} }
+	for i in 0..3 {
+		let name = "x"+str(k+i)
+		push(b.all, Item { n: i, name: name })
+		b.names[name] = Item { n: i, name: name+"!" }
+		b.item.name = name
+	}
+	s.box = b
+}
+
+test "stores deeper in the value" {
+	let s = shop()
+	mixed(s, 1)
+	assert text(s.box.all)=="0 x1,1 x2,2 x3"
+	assert join(keys(s.box.names), ",")=="x1,x2,x3"
+	assert s.box.names["x2"].name=="x2!"
+	assert s.box.item.name=="x3"
+}
+
+test "from a loop, with older data and with data of the round" {
+	let s = shop()
+	for k in 0..500 {
+		fill(s, k)
+		last(s, k)
+		if len(s.log)>3 { remove(s.log, 0) }
+		let own = shop()
+		fill(own, k+1)
+		last(own, k+1)
+		nested(own, k)
+		assert own.items[1].name=="a0 "+str(k+1)
+		assert own.log[0].item.name=="item "+str(k+4)
+		assert s.items[0].name=="item "+str(k)&&s.items[3].name=="item "+str(k+3)
+	}
+	assert text(map(s.log, b => b.item))=="500 item 500,501 item 501,502 item 502"
+}
