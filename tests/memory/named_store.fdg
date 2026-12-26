@@ -1,0 +1,44 @@
+// Rounds that take a struct out of older data under a name and store it there again free their texts (spec/memory.md, "Keep
+// loops"): a `let`, an item of a `for`, a pattern. Each loop kept some 100 MB or more before.
+struct Unit {
+	id: int
+	tags: [int]
+}
+
+struct Node {
+	id: int
+	next: Node?
+}
+
+struct World {
+	units: [Unit]
+	a: Unit
+	b: Unit
+	top: Node?
+}
+
+fn text(i: int) -> str = "round "+str(i)+" of a game that goes on for a long time"
+
+fn main() {
+	let w = World { units: map(range(0, 4), i => Unit { id: i, tags: [i] }), a: Unit { id: 8, tags: [8] }, b: Unit { id: 9, tags: [9] }, top: none }
+	var n: long = 0
+	for i in 0..2000000 {
+		let x = w.a
+		w.a = w.b
+		w.b = x
+		n += len(text(i))
+	}
+	for i in 0..2000000 {
+		for x in w.units {
+			if x.id==i%4 { w.a = x }
+		}
+		n += len(text(i))+w.a.tags[0]
+	}
+	for i in 0..5 { w.top = Node { id: i, next: w.top } }
+	for i in 0..2000000 {
+		if let x = w.top { w.top = x.next }
+		w.top = Node { id: i, next: w.top }
+		n += len(text(i))
+	}
+	print(n+w.b.id)
+}

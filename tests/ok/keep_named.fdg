@@ -1,0 +1,199 @@
+// Values that a round takes out of older data under a name, and stores there again (spec/memory.md, "Keep loops"). The
+// rounds free the rest, but never what such a name still means after its place got another value.
+struct Item {
+	id: int
+	name: str
+	tags: [int]
+	next: Item?
+}
+
+enum State {
+	Idle(int)
+	Walk([int], int)
+	Hold(Item)
+}
+
+struct World {
+	a: Item
+	b: Item
+	all: [Item]
+	by: {int: Item}
+	state: State
+	last: State
+	top: Item?
+	undo: [State]
+}
+
+fn item(i: int) -> Item = Item { id: i, name: "n"+str(i), tags: [i, i+1], next: none }
+
+fn sound(x: Item) -> bool = x.name=="n"+str(x.id)&&x.tags[0]==x.id&&x.tags[1]==x.id+1
+
+fn world() -> World = World { a: item(1), b: item(2), all: [item(3), item(4), item(5)], by: {0: item(6), 1: item(7)}, state: Idle(0), last: Idle(0), top: none, undo: [] }
+
+test "a let names a value that its place loses before the store" {
+	let w = world()
+	var n = 0
+	for i in 0..3000 {
+		let x = w.a
+		w.a = item(i)
+		n += len("text "+str(i))
+		w.b = x
+		assert sound(w.a)&&sound(w.b)
+		if i>0 { assert w.b.id==i-1 }
+	}
+	assert n>0
+}
+
+test "a part of a named value goes to another place" {
+	let w = world()
+	for i in 0..3000 {
+		let x = w.all[i%3]
+		let t = x.tags
+		w.all[i%3] = item(i)
+		w.b.tags = t
+		w.b.id = t[0]
+		w.b.name = "n"+str(t[0])
+		assert sound(w.b)&&sound(w.all[i%3])
+	}
+}
+
+test "items of a for and values of a map" {
+	let w = world()
+	for i in 0..2000 {
+		for x in w.all {
+			if x.id%3==i%3 { w.a = x }
+		}
+		let y = w.by[i%2]
+		w.by[i%2] = item(i)
+		w.all[i%3] = y
+		assert sound(w.a)&&sound(y)&&all(w.all, x => sound(x))
+	}
+}
+
+test "patterns name parts of a state that the arm replaces" {
+	let w = world()
+	var steps = 0
+	for i in 0..3000 {
+		let old = w.state
+		match w.state {
+			Idle(n) => {
+				w.state = i%3>0 ? Walk([i, n, 7], 0) : Hold(item(i))
+			}
+			Walk(p, k) => {
+				if k<len(p) {
+					steps += p[k]==7 ? 1 : 0
+					w.state = Walk(p, k+1)
+				} else { w.state = Idle(k) }
+			}
+			Hold(x) => {
+				w.state = Idle(x.id)
+				w.a = x
+			}
+		}
+		w.last = old
+		let text = "round "+str(i)
+		assert len(text)>6&&sound(w.a)
+		match w.last {
+			Hold(x) => { assert sound(x)&&x.id==w.a.id }
+			Walk(p, k) => { assert p[2]==7&&k<=3 }
+			Idle(_) => {}
+		}
+	}
+	assert steps>100
+}
+
+test "nodes of a list under names" {
+	let w = world()
+	for i in 0..5 {
+		let x = item(i)
+		x.next = w.top
+		w.top = x
+	}
+	for i in 0..3000 {
+		if let n = w.top { w.top = n.next }
+		let x = item(i)
+		x.next = w.top
+		w.top = x
+		if let n = w.top {
+			w.a = n
+			assert sound(n)
+		}
+		assert len(str(i)+w.a.name)>1
+	}
+}
+
+test "what pop takes out under a name" {
+	let w = world()
+	for i in 0..3000 {
+		push(w.undo, Hold(w.all[i%3]))
+		w.all[i%3] = item(i)
+		if len(w.undo)>4 {
+			let s = remove(w.undo, 0)
+			w.last = s
+			match s {
+				Hold(x) => { w.b = x }
+				_ => {}
+			}
+			let more = pop(w.undo)
+			match more {
+				Hold(x) => { w.a = x }
+				_ => {}
+			}
+			push(w.undo, more)
+		}
+		assert sound(w.a)&&sound(w.b)&&len("t"+str(i))>1
+	}
+}
+
+test "a name in the inner of two loops" {
+	let w = world()
+	for i in 0..200 {
+		let outer = w.a
+		for j in 0..20 {
+			let x = w.b
+			w.b = item(i+j)
+			w.a = x
+			assert sound(w.a)&&sound(outer)&&len("t"+str(j))>1
+		}
+		w.all[i%3] = outer
+	}
+	assert all(w.all, x => sound(x))
+}
+
+// A literal that is stored holds a part of older data for many rounds, and the place of that part gets what a call makes:
+// the old part must stay. Without the look into struct, array and enum literals (`aliases` of src/own.rs) it is freed.
+test "a part of older data in a struct literal" {
+	let w = world()
+	for i in 1..3000 {
+		if i%50==1 { w.b = Item { id: w.a.tags[0], name: "n"+str(w.a.tags[0]), tags: w.a.tags, next: none } }
+		w.a.tags = range(i, i+2)
+		assert len("t"+str(i))>1&&sound(w.b)
+	}
+}
+
+test "a part of older data in an enum literal" {
+	let w = world()
+	for i in 1..3000 {
+		if i%50==1 { w.state = Walk(w.a.tags, w.a.tags[0]) }
+		w.a.tags = range(i, i+2)
+		match w.state {
+			Walk(p, k) => { assert p[0]==k&&p[1]==k+1 }
+			_ => { assert false }
+		}
+		assert len("t"+str(i))>1
+	}
+}
+
+struct Rows {
+	now: [int]
+	kept: [[int]]
+}
+
+test "a part of older data in an array literal" {
+	let r = Rows { now: [0, 1], kept: [] }
+	for i in 1..3000 {
+		if i%50==1 { r.kept = [r.now, [i-1, i]] }
+		r.now = range(i, i+2)
+		assert len("t"+str(i))>1&&r.kept[0][0]==r.kept[1][0]&&r.kept[0][1]==r.kept[1][1]
+	}
+}
