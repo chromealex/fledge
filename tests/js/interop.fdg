@@ -14,6 +14,13 @@ extern fn field(o: ptr) -> str = "t_field"
 extern fn twice(f: fn(int) -> int, x: int) -> int = "t_twice"
 extern fn greet(f: fn(str) -> str) -> str = "t_greet"
 extern fn store(f: fn(int)) = "t_store"
+extern fn u64_text(x: u64) -> str = "t_u64"
+extern fn u64_max(f: fn(u64) -> u64) -> u64 = "t_u64_max"
+extern fn i64_same(x: long) -> long = "t_i64"
+extern fn as_u8() -> u8 = "t_300"
+extern fn as_i8() -> i8 = "t_300b"
+extern fn as_u16() -> u16 = "t_minus"
+extern fn as_i16() -> i16 = "t_70000"
 extern fn objects(a: [ptr]) -> int = "t_objects"
 
 @export
@@ -41,6 +48,11 @@ fn length_of(s: str) -> int {
 }
 
 @export
+fn top() -> u64 {
+	return 18446744073709551615
+}
+
+@export
 fn name_of(o: ptr) -> str {
 	return js.get_str(o, "name")
 }
@@ -55,6 +67,11 @@ fn main() {
 	print($"{a[0]} {a[1]} {a[2]} {a[3]}")
 	print(big(1<<40))
 	print(flip(true))
+	print(u64_text(9223372036854775808))
+	print(u64_text(18446744073709551615))
+	print(u64_max(x => x))
+	print(i64_same(9223372036854775807))
+	print($"{as_u8()} {as_i8()} {as_u16()} {as_i16()}")
 	let o = make()
 	print(field(o))
 	js.release(o)

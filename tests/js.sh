@@ -21,6 +21,14 @@ for m in js webgl webgpu; do
 	"$fledge" check "$tmp/use_$m.fdg" >"$tmp/out" 2>&1 || fail "check use $m: $(head -c 600 "$tmp/out")"
 done
 
+# the glue converts by the types of Fledge: one JavaScript function has one signature
+printf 'export const show = a => {};\n' >"$tmp/two.js"
+printf 'link "two.js"\nextern fn ints(a: [int]) = "show"\nextern fn floats(a: [f64]) = "show"\nfn main() {}\n' >"$tmp/two.fdg"
+out=$("$fledge" check "$tmp/two.fdg" 2>&1)
+[[ "$out" == *FDG0006*"JavaScript function \`show\` is declared elsewhere with other types"* ]] || fail "one JavaScript function with two signatures: $(head -c 400 <<<"$out")"
+printf 'link "two.js"\nextern fn a(a: [int]) = "show"\nextern fn b(a: [int]) = "show"\nfn main() {}\n' >"$tmp/two.fdg"
+"$fledge" check "$tmp/two.fdg" >"$tmp/out" 2>&1 || fail "the same signature twice: $(head -c 400 "$tmp/out")"
+
 node=$(command -v node)
 if [ -z "$node" ]; then echo "SKIP js: no node"; exit $bad; fi
 printf 'fn main() {\n\tprint("hi")\n}\n' >"$tmp/hi.fdg"

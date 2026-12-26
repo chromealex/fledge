@@ -47,7 +47,9 @@ fn quoted(t: &Ty) -> Option<String> {
 fn param(t: &Ty, a: &str, n: &str) -> Option<String> {
     Some(match t {
         Ty::U32 => format!("{a} >>> 0"),
-        Ty::Long | Ty::U64 => format!("Number({a})"),
+        Ty::Long => format!("Number({a})"),
+        // wasm gives an i64 with a sign
+        Ty::U64 => format!("Number(BigInt.asUintN(64, {a}))"),
         Ty::Bool => format!("{a} !== 0"),
         Ty::Ptr => format!("H.get({a})"),
         Ty::Str => format!("F.text({a}, {n})"),
@@ -66,8 +68,13 @@ fn param(t: &Ty, a: &str, n: &str) -> Option<String> {
 /// The wasm value of the result `r` of a JavaScript function, for a Fledge result of type `t`.
 fn result(t: &Ty, r: &str) -> Option<String> {
     Some(match t {
-        Ty::Int | Ty::I8 | Ty::I16 => format!("{r} | 0"),
-        Ty::U32 | Ty::U8 | Ty::U16 => format!("{r} >>> 0"),
+        Ty::Int => format!("{r} | 0"),
+        Ty::U32 => format!("{r} >>> 0"),
+        // the value must fit its type, as C gives it
+        Ty::I8 => format!("{r} << 24 >> 24"),
+        Ty::I16 => format!("{r} << 16 >> 16"),
+        Ty::U8 => format!("{r} & 255"),
+        Ty::U16 => format!("{r} & 65535"),
         Ty::Float | Ty::F32 => format!("+{r}"),
         Ty::Bool => format!("{r} ? 1 : 0"),
         Ty::Ptr => format!("H.put({r})"),
