@@ -159,7 +159,7 @@ fn _far_apart(s: surface.Surface) -> [int] {
 fn _angle(a, b, c: shape.Vec) -> f32 {
 	let p = a-b
 	let q = c-b
-	return math.acos(min(max(shape.dot(p, q)/(shape.length(p)*shape.length(q)), -1.0), 1.0))
+	return _acos(min(max(shape.dot(p, q)/(shape.length(p)*shape.length(q)), -1.0), 1.0))
 }
 
 // Moves the points so that the angles change least. Two points stay in place.
@@ -205,7 +205,7 @@ fn _relations(s: surface.Surface, t: int) -> [[_Term]] {
 	let second = _angle(p[0], p[1], p[2])
 	let angles = [first, second, f32(3.1415927)-second-first]
 	if any(angles, a => a==0.0) { return _relations_by_place(ids, p) }
-	let sines = map(angles, a => math.sin(a))
+	let sines = map(angles, a => _sin(a))
 	// The corner with the largest sine comes last.
 	let turn = sines[1]>sines[0]&&sines[1]>sines[2] ? 2 : sines[0]>sines[1]&&sines[0]>sines[2] ? 1 : 0
 	let a = ids[turn]*2
@@ -213,7 +213,7 @@ fn _relations(s: surface.Surface, t: int) -> [[_Term]] {
 	let c = ids[(turn+2)%3]*2
 	let last = sines[(turn+2)%3]
 	let ratio: f32 = last==0.0 ? 1.0 : sines[(turn+1)%3]/last
-	let cosine = math.cos(angles[turn])*ratio
+	let cosine = _cos(angles[turn])*ratio
 	let sine = sines[turn]*ratio
 	return [[_term(a, cosine-1.0), _term(a+1, -sine), _term(b, -cosine), _term(b+1, sine), _term(c, 1.0)], [_term(a, sine), _term(a+1, cosine-1.0), _term(b, -sine), _term(b+1, -cosine), _term(c+1, 1.0)]]
 }
@@ -464,9 +464,9 @@ fn _offer(w: _Work, e: int, f: int, side: f32) {
 	for k in 0..3 { at[k] = at[k]*scale }
 	let move = begin-at[i]
 	for k in 0..3 { at[k] = at[k]+move }
-	let angle = math.atan2(want.y, want.x)-math.atan2(have.y, have.x)
-	let c = math.cos(angle)
-	let d = math.sin(angle)
+	let angle = _atan2(want.y, want.x)-_atan2(have.y, have.x)
+	let c = _cos(angle)
+	let d = _sin(angle)
 	for k in 0..3 {
 		if k==i { continue }
 		let p = at[k]-at[i]
@@ -498,6 +498,24 @@ fn _shrink(s: surface.Surface, t: int, e: int, tip: int, at: [shape.Flat]) -> f3
 	let a = surface.start(s, e)
 	let real = shape.length(shape.cross(surface.start(s, surface.after(e))-a, surface.start(s, tip)-a))*0.5
 	return flat<=real ? flat/real : real/flat
+}
+
+// The C libraries of the platforms round the last bit of these differently for f32, but hardly ever for f64: so the
+// result is the same everywhere.
+fn _sin(x: f32) -> f32 {
+	return f32(math.sin(f64(x)))
+}
+
+fn _cos(x: f32) -> f32 {
+	return f32(math.cos(f64(x)))
+}
+
+fn _acos(x: f32) -> f32 {
+	return f32(math.acos(f64(x)))
+}
+
+fn _atan2(y, x: f32) -> f32 {
+	return f32(math.atan2(f64(y), f64(x)))
 }
 
 // No flat sheet keeps all angles of a ball: here they change by up to 0.29, a projection changes them by 0.73.

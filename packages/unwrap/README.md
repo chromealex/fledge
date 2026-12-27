@@ -33,8 +33,9 @@ several; `from` says which point each was.
   sheet of `size`, which may then grow a little.
 - Triangles without an area, or with a coordinate that is NaN or beyond 1,000,000, get no place: their points have
   the chart -1. Sheets have at most 32,768 pixels a side.
-- The same results to the bit as [xatlas](https://github.com/jpcy/xatlas), which it follows, but where that has errors;
-  see NOTICE for its authors.
+- The same results on every platform. They are those of [xatlas](https://github.com/jpcy/xatlas), which it follows, but
+  where that has errors, and but for the last bits of charts that are not flat: there xatlas depends on the C library of
+  the platform. See NOTICE for its authors.
 - A release build on an Apple M3 Ultra takes 1.2 s for a ball of 10,000 triangles and 0.4 s for hills of 9,800; the C++
   original takes 1.0 and 0.6 s on one thread.
 - Not there: charts from texture coordinates that a mesh already has, materials, polygons with more than three corners,
