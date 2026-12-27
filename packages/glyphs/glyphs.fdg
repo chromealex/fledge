@@ -8,14 +8,20 @@ use cff
 use raster
 
 struct Font {
-	data: str
+	data: [u8]
+	tables: Tables
+}
+
+// Where the parts of a font are in its file: numbers alone, so a host in C can keep them next to the bytes, and
+// `Font { data: data, tables: tables }` is the font again.
+value struct Tables {
 	start: int
 	map: int // the table from characters to glyphs
 	glyf, loca, metrics, hhea, head: int
 	kern, gpos: int
 	wide: bool // offsets in loca have four bytes
 	count: int // of glyphs
-	cff: cff.Cff?
+	cff: cff.Cff // only if glyf is 0
 }
 
 value struct Lines {
@@ -28,24 +34,46 @@ struct Picture {
 	pixels: [u8] // 0 outside, 255 inside
 }
 
-fn _table(s: str, start: int, name: str) -> int {
+fn _is(s: [u8], at: int, text: str) -> bool {
+	for i in 0..len(text) {
+		if cff.byte(s, at+i)!=text[i] { return false }
+	}
+	return true
+}
+
+fn _table(s: [u8], start: int, name: str) -> int {
 	for i in 0..cff.word(s, start+4) {
 		let at = start+12+16*i
 		if at+16>len(s) { return 0 }
-		if s[at..at+4]==name { return max(cff.place(s, at+8), 0) }
+		if _is(s, at, name) { return max(cff.place(s, at+8), 0) }
 	}
 	return 0
 }
 
+fn _bytes(data: str) -> [u8] {
+	let all: [u8] = array(len(data), 0)
+	for i in 0..len(data) { all[i] = data[i] }
+	return all
+}
+
 // The number of fonts in a file: more than one in a collection (.ttc), 0 if it is no font.
 fn count(data: str) -> int {
-	if starts_with(data, "ttcf") { return max(cff.place(data, 8), 0) }
-	return cff.place(data, 0)==0x00010000||starts_with(data, "OTTO")||starts_with(data, "true") ? 1 : 0
+	return count_in(_bytes(data[0..min(len(data), 12)]))
+}
+
+fn count_in(data: [u8]) -> int {
+	if _is(data, 0, "ttcf") { return max(cff.place(data, 8), 0) }
+	return cff.place(data, 0)==0x00010000||_is(data, 0, "OTTO")||_is(data, 0, "true") ? 1 : 0
 }
 
 fn open(data: str, index: int) -> Font! {
-	if index<0||index>=count(data) { fail("no such font in the file") }
-	let start = starts_with(data, "ttcf") ? cff.place(data, 12+index*4) : 0
+	return open_in(_bytes(data), index)
+}
+
+// The same for bytes, which are read where they are: they must not change while the font is in use.
+fn open_in(data: [u8], index: int) -> Font! {
+	if index<0||index>=count_in(data) { fail("no such font in the file") }
+	let start = _is(data, 0, "ttcf") ? cff.place(data, 12+index*4) : 0
 	let head = _table(data, start, "head")
 	let hhea = _table(data, start, "hhea")
 	let metrics = _table(data, start, "hmtx")
@@ -54,17 +82,16 @@ fn open(data: str, index: int) -> Font! {
 	let map = _characters(data, _table(data, start, "cmap"))
 	if head==0||hhea==0||metrics==0||map==0||glyf>0&&loca==0 { fail("the font lacks a table") }
 	let maxp = _table(data, start, "maxp")
-	let f = Font { data: data, start: start, map: map, glyf: glyf, loca: loca, metrics: metrics, hhea: hhea, head: head, kern: _table(data, start, "kern"), gpos: _table(data, start, "GPOS"), wide: cff.word(data, head+50)==1, count: maxp>0 ? cff.word(data, maxp+4) : 65535, cff: none }
-	if glyf==0 {
-		let at = _table(data, start, "CFF ")
-		if at==0 { fail("the font has no outlines") }
-		f.cff = cff.open(data, at)?
-	}
-	return f
+	let curves = _table(data, start, "CFF ")
+	if glyf==0&&curves==0 { fail("the font has no outlines") }
+	var letters = cff.nothing()
+	if glyf==0 { letters = cff.open(data, curves)? }
+	let tables = Tables { start: start, map: map, glyf: glyf, loca: loca, metrics: metrics, hhea: hhea, head: head, kern: _table(data, start, "kern"), gpos: _table(data, start, "GPOS"), wide: cff.word(data, head+50)==1, count: maxp>0 ? cff.word(data, maxp+4) : 65535, cff: letters }
+	return Font { data: data, tables: tables }
 }
 
 // The last table for Unicode in a format that `find` knows.
-fn _characters(s: str, at: int) -> int {
+fn _characters(s: [u8], at: int) -> int {
 	var found = 0
 	if at==0 { return 0 }
 	for i in 0..cff.word(s, at+2) {
@@ -83,7 +110,7 @@ fn _characters(s: str, at: int) -> int {
 // The glyph of a character, 0 if the font has none.
 fn find(f: Font, code: int) -> int {
 	let s = f.data
-	let m = f.map
+	let m = f.tables.map
 	let format = cff.word(s, m)
 	if code<0 { return 0 }
 	if format==0 { return code<cff.word(s, m+2)-6 ? cff.byte(s, m+6+code) : 0 }
@@ -121,32 +148,32 @@ fn _first(n: int, holds: fn(int) -> bool) -> int {
 
 // How far the next glyph is away.
 fn advance(f: Font, glyph: int) -> int {
-	let n = cff.word(f.data, f.hhea+34)
-	return cff.word(f.data, f.metrics+4*min(glyph, n-1))
+	let n = cff.word(f.data, f.tables.hhea+34)
+	return cff.word(f.data, f.tables.metrics+4*min(glyph, n-1))
 }
 
 // How far the outline starts from the point where the glyph starts.
 fn bearing(f: Font, glyph: int) -> int {
-	let n = cff.word(f.data, f.hhea+34)
-	return cff.short(f.data, glyph<n ? f.metrics+4*glyph+2 : f.metrics+4*n+2*(glyph-n))
+	let n = cff.word(f.data, f.tables.hhea+34)
+	return cff.short(f.data, glyph<n ? f.tables.metrics+4*glyph+2 : f.tables.metrics+4*n+2*(glyph-n))
 }
 
 // Units per em: a text of 16 pixels has a scale of 16.0/em.
 fn em(f: Font) -> int {
-	return max(cff.word(f.data, f.head+18), 1)
+	return max(cff.word(f.data, f.tables.head+18), 1)
 }
 
 // Height and distance of lines, as the maker of the font wants it, or in the old way of the table hhea.
 fn lines(f: Font, old: bool) -> Lines {
-	let table = old ? 0 : _table(f.data, f.start, "OS/2")
-	let at = table>0 ? table+68 : f.hhea+4
+	let table = old ? 0 : _table(f.data, f.tables.start, "OS/2")
+	let at = table>0 ? table+68 : f.tables.hhea+4
 	return Lines { ascent: cff.short(f.data, at), descent: cff.short(f.data, at+2), gap: cff.short(f.data, at+4) }
 }
 
 // A name of the font in English, for instance 1: the family, 2: the style, 4: both; "" if it has none.
 fn name(f: Font, which: int) -> str {
 	let s = f.data
-	let at = _table(s, f.start, "name")
+	let at = _table(s, f.tables.start, "name")
 	if at==0 { return "" }
 	for i in 0..cff.word(s, at+2) {
 		let r = at+6+12*i
@@ -169,9 +196,9 @@ fn name(f: Font, which: int) -> str {
 
 // What to add to the advance of a when b follows, from the first pair table of GPOS or from kern.
 fn kern(f: Font, a: int, b: int) -> int {
-	if f.gpos>0 { return _pair(f.data, f.gpos, a, b) }
+	if f.tables.gpos>0 { return _pair(f.data, f.tables.gpos, a, b) }
 	let s = f.data
-	let t = f.kern
+	let t = f.tables.kern
 	if t==0||cff.word(s, t+2)<1||cff.word(s, t+8)!=1 { return 0 }
 	let n = cff.word(s, t+10)
 	let i = _first(n, k => _before(a, b, cff.word(s, t+18+k*6), cff.word(s, t+20+k*6)))
@@ -182,7 +209,7 @@ fn _before(a: int, b: int, c: int, d: int) -> bool {
 	return a<c||a==c&&b<=d
 }
 
-fn _pair(s: str, gpos: int, a: int, b: int) -> int {
+fn _pair(s: [u8], gpos: int, a: int, b: int) -> int {
 	let list = gpos+cff.word(s, gpos+8)
 	for i in 0..cff.word(s, list) {
 		let lookup = list+cff.word(s, list+2+2*i)
@@ -211,7 +238,7 @@ fn _pair(s: str, gpos: int, a: int, b: int) -> int {
 }
 
 // The number of a glyph in a coverage table, or -1.
-fn _covered(s: str, t: int, glyph: int) -> int {
+fn _covered(s: [u8], t: int, glyph: int) -> int {
 	let n = cff.word(s, t+2)
 	if cff.word(s, t)==1 {
 		let i = _first(n, k => cff.word(s, t+4+2*k)>=glyph)
@@ -221,7 +248,7 @@ fn _covered(s: str, t: int, glyph: int) -> int {
 	return r<0 ? -1 : cff.word(s, r+4)+glyph-cff.word(s, r)
 }
 
-fn _class(s: str, t: int, glyph: int) -> int {
+fn _class(s: [u8], t: int, glyph: int) -> int {
 	if cff.word(s, t)==1 {
 		let i = glyph-cff.word(s, t+2)
 		return i>=0&&i<cff.word(s, t+4) ? cff.word(s, t+6+2*i) : 0
@@ -231,29 +258,29 @@ fn _class(s: str, t: int, glyph: int) -> int {
 }
 
 // The place of the record (first, last, value) with a glyph, or -1.
-fn _range(s: str, at: int, n: int, glyph: int) -> int {
+fn _range(s: [u8], at: int, n: int, glyph: int) -> int {
 	let i = _first(n, k => cff.word(s, at+6*k+2)>=glyph)
 	return i<n&&cff.word(s, at+6*i)<=glyph ? at+6*i : -1
 }
 
 // Where the glyph is in the file, or -1 if it is empty.
 fn _place(f: Font, glyph: int) -> int {
-	if glyph<0||glyph>=f.count { return -1 }
-	let a = f.wide ? cff.place(f.data, f.loca+glyph*4) : cff.word(f.data, f.loca+glyph*2)*2
-	let b = f.wide ? cff.place(f.data, f.loca+glyph*4+4) : cff.word(f.data, f.loca+glyph*2+2)*2
-	return a==b||a<0||a>=len(f.data) ? -1 : f.glyf+a
+	if glyph<0||glyph>=f.tables.count { return -1 }
+	let a = f.tables.wide ? cff.place(f.data, f.tables.loca+glyph*4) : cff.word(f.data, f.tables.loca+glyph*2)*2
+	let b = f.tables.wide ? cff.place(f.data, f.tables.loca+glyph*4+4) : cff.word(f.data, f.tables.loca+glyph*2+2)*2
+	return a==b||a<0||a>=len(f.data) ? -1 : f.tables.glyf+a
 }
 
 // The box around the outline, none if it is empty.
 fn box(f: Font, glyph: int) -> outline.Box? {
-	if let c = f.cff { return outline.box(cff.outline_of(c, glyph)) }
+	if f.tables.glyf==0 { return outline.box(cff.outline_of(f.data, f.tables.cff, glyph)) }
 	let at = _place(f, glyph)
 	if at<0 { return none }
 	return outline.Box { left: cff.short(f.data, at+2), bottom: cff.short(f.data, at+4), right: cff.short(f.data, at+6), top: cff.short(f.data, at+8) }
 }
 
 fn outline_of(f: Font, glyph: int) -> [outline.Step] {
-	if let c = f.cff { return cff.outline_of(c, glyph) }
+	if f.tables.glyf==0 { return cff.outline_of(f.data, f.tables.cff, glyph) }
 	return _outline(f, glyph, [1000], 0)
 }
 
@@ -265,7 +292,7 @@ fn _outline(f: Font, glyph: int, left: [int], depth: int) -> [outline.Step] {
 }
 
 // An outline of contours, each with points on it and points that it bends to.
-fn _simple(s: str, ends: int, contours: int) -> [outline.Step] {
+fn _simple(s: [u8], ends: int, contours: int) -> [outline.Step] {
 	let steps: [outline.Step] = []
 	if contours==0 { return steps }
 	let n = cff.word(s, ends+contours*2-2)+1
@@ -293,7 +320,7 @@ fn _simple(s: str, ends: int, contours: int) -> [outline.Step] {
 }
 
 // The coordinates of all points, and behind them the place where they end.
-fn _numbers(s: str, start: int, flags: [int], small: int, same: int) -> [int] {
+fn _numbers(s: [u8], start: int, flags: [int], small: int, same: int) -> [int] {
 	let list: [int] = []
 	var at = start
 	var x = 0
@@ -397,7 +424,7 @@ fn _signed(x: int) -> int {
 	return x>=128 ? x-256 : x
 }
 
-fn _part(s: str, at: int) -> f32 {
+fn _part(s: [u8], at: int) -> f32 {
 	return f32(cff.short(s, at))/16384.0
 }
 
@@ -420,12 +447,14 @@ test "what is no font" {
 		err(_) => true
 	}
 	assert refused
+	let bytes: [u8] = [79, 84, 84, 79]
+	assert count_in(bytes)==1&&count_in([])==0
 }
 
 test "a contour that starts between its points" {
 	// four corners of a square of 2 x 2 that are all off the line, so it becomes round
 	let bytes: [u8] = [0, 3, 0, 0, 54, 54, 54, 38, 0, 2, 2, 2, 2, 0]
-	let steps = _simple(str(bytes), 0, 1)
+	let steps = _simple(bytes, 0, 1)
 	assert len(steps)==5&&steps[0].pen==Move
 	assert steps[len(steps)-1].x==steps[0].x&&steps[len(steps)-1].y==steps[0].y
 }
