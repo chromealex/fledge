@@ -24,7 +24,7 @@ fn main() {
 ```
 
 `reduce` takes how many triangles are wanted and the largest error as a part of the size of the mesh; what comes first
-ends it. The options keep the open border or single points, and take more values of each point (normals, colours) with a
+ends it. The options keep the open border or single points, take errors as distances (`absolute`), and take more values of each point (normals, colours) with a
 weight, so that they count as well as the shape.
 
 - The same results to the bit as `meshopt_simplifyWithAttributes` of meshoptimizer 1.3, which it follows; see NOTICE.

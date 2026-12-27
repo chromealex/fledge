@@ -11,6 +11,7 @@ value struct Point {
 
 struct Options {
 	keep_border: bool // the open border stays as it is, so that parts of a larger mesh still fit
+	absolute: bool // the largest error and that of the result are distances, not parts of the size of the mesh
 	locked: [bool] // points that must stay; empty: none
 	// More values of the points, such as normals and colours, all for the first point, then for the second, and how much
 	// a change of each counts: with 1.0 a change by 1 is as bad as a move by the size of the mesh. Empty: none.
@@ -20,7 +21,7 @@ struct Options {
 
 struct Result {
 	triangles: [int] // three points each
-	error: f32 // how far the shape is off, as a part of the size of the mesh
+	error: f32 // how far the shape is off, as a part of the size of the mesh or, if `absolute`, as a distance
 }
 
 enum _Kind { Free, Border, Seam, Locked }
@@ -61,7 +62,7 @@ value struct _Ends {
 }
 
 fn plain() -> Options {
-	return Options { keep_border: false, locked: [], values: [], weights: [] }
+	return Options { keep_border: false, absolute: false, locked: [], values: [], weights: [] }
 }
 
 // The largest side of the box around the mesh: an error times this is a distance.
@@ -84,6 +85,8 @@ fn reduce(points: [Point], triangles: [int], wanted: int, limit: f32, options: O
 	let list = copy(triangles)
 	if len(points)==0||len(list)==0 { return Result { triangles: list, error: 0.0 } }
 	let m = _mesh(points, list, options)
+	let scale: f32 = options.absolute ? size(points) : 1.0
+	let most = limit*limit/(scale*scale)
 	var error: f32 = 0.0
 	while len(list)>wanted*3 {
 		_connect(m, list, true)
@@ -91,7 +94,7 @@ fn reduce(points: [Point], triangles: [int], wanted: int, limit: f32, options: O
 		if len(moves)==0 { break }
 		_rank(m, moves)
 		let to = range(0, len(points))
-		let worst = _collapse(m, moves, _order(moves), to, len(list)/3-wanted, limit*limit, error)
+		let worst = _collapse(m, moves, _order(moves), to, len(list)/3-wanted, most, error)
 		if worst<0.0 { break }
 		error = worst
 		_merge(m, to)
@@ -99,7 +102,7 @@ fn reduce(points: [Point], triangles: [int], wanted: int, limit: f32, options: O
 		_follow(m.before, to)
 		_drop(list, to, m.same)
 	}
-	return Result { triangles: list, error: sqrt(error) }
+	return Result { triangles: list, error: sqrt(error)*scale }
 }
 
 fn _mesh(points: [Point], list: [int], o: Options) -> _Mesh {
@@ -560,6 +563,17 @@ test "a flat square needs two triangles" {
 	o.keep_border = true
 	let kept = reduce(points, _square(8), 2, 0.01, o).triangles
 	assert all(range(0, 81), i => i%9!=0&&i%9!=8&&i/9!=0&&i/9!=8||contains(kept, i))
+}
+
+test "an error as a distance" {
+	let points = map(range(0, 81), i => Point { x: f32(i%9), y: f32(i/9), z: f32(i%3)*0.01 })
+	let part = reduce(points, _square(8), 10, 0.01, plain())
+	let o = plain()
+	o.absolute = true
+	let far = reduce(points, _square(8), 10, 0.08, o) // the sheet has a size of 8
+	assert len(far.triangles)==len(part.triangles)
+	assert abs(far.error-part.error*8.0)<0.00001
+	assert len(reduce(points, _square(8), 10, 0.0001, o).triangles)>len(far.triangles)
 }
 
 test "a colour can keep a point" {
