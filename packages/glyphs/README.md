@@ -21,6 +21,8 @@ fn main() {
 | Function | What |
 |---|---|
 | `glyphs.count(data)`, `glyphs.open(data, index)` | the fonts of a file |
+| `glyphs.count_in(bytes)`, `glyphs.open_in(bytes, index)` | the same for a `[u8]`, which is read in place and not copied |
+| `f.tables` | where the parts are in the file, numbers alone: `glyphs.Font { data: bytes, tables: t }` is the font again, for instance in an `@export` for C |
 | `glyphs.find(f, code)` | the glyph of a character, 0 if there is none |
 | `glyphs.advance`, `bearing`, `kern`, `box` | distances and sizes, in units of the font |
 | `glyphs.em(f)`, `lines(f, old)`, `name(f, which)` | units per em, height of lines, names |

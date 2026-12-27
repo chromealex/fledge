@@ -21,6 +21,8 @@ fn fill(steps: [outline.Step], scale: f32, left: int, top: int, w: int, h: int) 
 	let edges = _edges(outline.flatten(steps, 0.35/scale), scale)
 	let active: [_Active] = []
 	var next = 0
+	let line = array(w, f32(0.0)) // what each pixel of the row has inside
+	let rest = array(w+1, f32(0.0)) // what is added from each pixel to the end
 	for row in 0..h {
 		let y = f32(top+row)
 		var keep = 0
@@ -35,14 +37,15 @@ fn fill(steps: [outline.Step], scale: f32, left: int, top: int, w: int, h: int) 
 			push(active, _start(edges[next], left, y, row==0))
 			next++
 		}
-		let line = array(w, f32(0.0)) // what each pixel has inside
-		let rest = array(w+1, f32(0.0)) // what is added from each pixel to the end
 		for i in 0..len(active) { _edge(line, rest, active[len(active)-1-i], y) }
 		var sum: f32 = 0.0
 		for x in 0..w {
 			sum += rest[x]
 			out[row*w+x] = min(int(f32(f64(abs(line[x]+sum))*255.0+0.5)), 255)
+			line[x] = 0.0
+			rest[x] = 0.0
 		}
+		rest[w] = 0.0
 		for a in active { a.x += a.slope }
 	}
 	return out

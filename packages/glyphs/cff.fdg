@@ -2,7 +2,7 @@
 
 use outline
 
-value struct _Index { // a list of byte strings
+value struct Index { // a list of byte strings
 	first: int // where the table of offsets starts
 	count: int
 	size: int // bytes of an offset
@@ -12,62 +12,62 @@ value struct _Part {
 	from, to: int
 }
 
-struct Cff {
-	data: str
+// Where the parts of the table "CFF " are in the file.
+value struct Cff {
 	start: int
-	glyphs: _Index
-	global: _Index
-	local: _Index
-	fonts: _Index // more than one set of subroutines, with
+	glyphs: Index
+	global: Index
+	local: Index
+	fonts: Index // more than one set of subroutines, with
 	choice: int // the place of the table that says which glyph uses which; 0: none
 }
 
-fn byte(s: str, at: int) -> int {
+fn byte(s: [u8], at: int) -> int {
 	return at>=0&&at<len(s) ? s[at] : 0
 }
 
-fn word(s: str, at: int) -> int {
+fn word(s: [u8], at: int) -> int {
 	return byte(s, at)<<8|byte(s, at+1)
 }
 
-fn short(s: str, at: int) -> int {
+fn short(s: [u8], at: int) -> int {
 	let x = word(s, at)
 	return x>=0x8000 ? x-0x10000 : x
 }
 
 // Four bytes; -1 for more than 256 MB, so that sums of places stay small.
-fn place(s: str, at: int) -> int {
+fn place(s: [u8], at: int) -> int {
 	return byte(s, at)>=16 ? -1 : word(s, at)<<16|word(s, at+2)
 }
 
-fn _none() -> _Index {
-	return _Index { first: 0, count: 0, size: 1 }
+fn _none() -> Index {
+	return Index { first: 0, count: 0, size: 1 }
 }
 
-fn _index(s: str, at: int) -> _Index {
+fn _index(s: [u8], at: int) -> Index {
 	let size = byte(s, at+2)
-	return size<1||size>4 ? _none() : _Index { first: at+3, count: word(s, at), size: size }
+	return size<1||size>4 ? _none() : Index { first: at+3, count: word(s, at), size: size }
 }
 
-fn _offset(s: str, x: _Index, i: int) -> int {
+fn _offset(s: [u8], x: Index, i: int) -> int {
 	var v = long(0)
 	for k in 0..x.size { v = v<<8|long(byte(s, x.first+i*x.size+k)) }
 	return int(min(v, long(0x0fffffff)))
 }
 
-fn _item(s: str, x: _Index, i: int) -> _Part {
+fn _item(s: [u8], x: Index, i: int) -> _Part {
 	if i<0||i>=x.count { return _Part { from: 0, to: 0 } }
 	let base = x.first+(x.count+1)*x.size-1
 	return _Part { from: base+_offset(s, x, i), to: min(base+_offset(s, x, i+1), len(s)) }
 }
 
-fn _after(s: str, at: int) -> int {
+fn _after(s: [u8], at: int) -> int {
 	let x = _index(s, at)
 	return word(s, at)==0 ? at+2 : x.first+(x.count+1)*x.size-1+_offset(s, x, x.count)
 }
 
 // The numbers before an operator of a dictionary; empty if it is not there. Two-byte operators are 256 + the second.
-fn _entry(s: str, p: _Part, key: int) -> [int] {
+fn _entry(s: [u8], p: _Part, key: int) -> [int] {
 	var list: [int] = []
 	var at = p.from
 	while at<p.to {
@@ -102,12 +102,12 @@ fn _entry(s: str, p: _Part, key: int) -> [int] {
 	return []
 }
 
-fn _value(s: str, p: _Part, key: int, usual: int) -> int {
+fn _value(s: [u8], p: _Part, key: int, usual: int) -> int {
 	let list = _entry(s, p, key)
 	return len(list)>0 ? list[0] : usual
 }
 
-fn _local(s: str, start: int, font: _Part) -> _Index {
+fn _local(s: [u8], start: int, font: _Part) -> Index {
 	let private = _entry(s, font, 18)
 	if len(private)<2||private[0]<=0||private[1]<=0 { return _none() }
 	let from = start+private[1]
@@ -115,8 +115,13 @@ fn _local(s: str, start: int, font: _Part) -> _Index {
 	return at>0 ? _index(s, from+at) : _none()
 }
 
+// For a font without this table.
+fn nothing() -> Cff {
+	return Cff { start: 0, glyphs: _none(), global: _none(), local: _none(), fonts: _none(), choice: 0 }
+}
+
 // Reads the table "CFF " at a place of the file.
-fn open(data: str, start: int) -> Cff! {
+fn open(data: [u8], start: int) -> Cff! {
 	let names = start+byte(data, start+2)
 	let tops = _after(data, names)
 	let strings = _after(data, tops)
@@ -126,12 +131,11 @@ fn open(data: str, start: int) -> Cff! {
 	let fonts = _value(data, top, 256+36, 0)
 	let choice = _value(data, top, 256+37, 0)
 	if glyphs<=0||_value(data, top, 256+6, 2)!=2||fonts>0&&choice<=0 { fail("no outlines that can be read") }
-	return Cff { data: data, start: start, glyphs: _index(data, start+glyphs), global: _index(data, global), local: _local(data, start, top), fonts: fonts>0 ? _index(data, start+fonts) : _none(), choice: fonts>0 ? start+choice : 0 }
+	return Cff { start: start, glyphs: _index(data, start+glyphs), global: _index(data, global), local: _local(data, start, top), fonts: fonts>0 ? _index(data, start+fonts) : _none(), choice: fonts>0 ? start+choice : 0 }
 }
 
-fn _subroutines(c: Cff, glyph: int) -> _Index {
+fn _subroutines(s: [u8], c: Cff, glyph: int) -> Index {
 	if c.choice==0 { return c.local }
-	let s = c.data
 	var font = -1
 	if byte(s, c.choice)==0 { font = byte(s, c.choice+1+glyph) } else if byte(s, c.choice)==3 {
 		for i in 0..word(s, c.choice+1) {
@@ -203,8 +207,7 @@ fn _lines(p: _Pen, v: [f32], from: int, to: int) -> int {
 }
 
 // The outline of a glyph; empty if there is none or its program is broken.
-fn outline_of(c: Cff, glyph: int) -> [outline.Step] {
-	let s = c.data
+fn outline_of(s: [u8], c: Cff, glyph: int) -> [outline.Step] {
 	let p = _Pen { steps: [], x: 0.0, y: 0.0, first_x: 0.0, first_y: 0.0 }
 	let v: [f32] = []
 	let calls: [_Part] = []
@@ -240,7 +243,7 @@ fn outline_of(c: Cff, glyph: int) -> [outline.Step] {
 		if b==10||b==29 { // call, with the numbers left as they are
 			if n<1||len(calls)>=10 { return [] }
 			if b==10&&!known {
-				local = _subroutines(c, glyph)
+				local = _subroutines(s, c, glyph)
 				known = true
 			}
 			let table = b==10 ? local : c.global
@@ -353,9 +356,11 @@ test "a program with a call" {
 	// two glyphs; the second goes to (10, 20), calls the subroutine -107: a line by (5, 0), and ends
 	let glyphs: [u8] = [0, 2, 1, 1, 2, 9, 14, 149, 159, 21, 32, 29, 14, 14]
 	let global: [u8] = [0, 1, 1, 1, 5, 144, 139, 5, 11]
-	let all = str(glyphs)+str(global)
-	let c = Cff { data: all, start: 0, glyphs: _index(all, 0), global: _index(all, len(glyphs)), local: _none(), fonts: _none(), choice: 0 }
-	assert len(outline_of(c, 0))==0
-	let steps = outline_of(c, 1)
+	let all: [u8] = []
+	for x in glyphs { push(all, x) }
+	for x in global { push(all, x) }
+	let c = Cff { start: 0, glyphs: _index(all, 0), global: _index(all, len(glyphs)), local: _none(), fonts: _none(), choice: 0 }
+	assert len(outline_of(all, c, 0))==0
+	let steps = outline_of(all, c, 1)
 	assert len(steps)==3&&steps[0].y==20&&steps[1].x==15&&steps[2].x==10
 }
