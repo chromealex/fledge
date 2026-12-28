@@ -718,6 +718,12 @@ fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
     p.a = 2.0
 }
 F
+expect FDG0015 "@workgroup stands before one name" <<'F'
+@compute(64)
+fn f(@workgroup(64) a, b: [float], out: [float]) {
+	out[0] = a[0]+b[0]
+}
+F
 expect FDG0015 "@workgroup(n) stands before an array parameter of a compute shader" <<'F'
 @fragment
 fn f(@location(0) uv: vec2, @workgroup(8) t: [float]) -> vec4 {

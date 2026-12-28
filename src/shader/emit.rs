@@ -1770,8 +1770,9 @@ impl E<'_> {
                 let t = self.locals[*id].clone();
                 let (a, b) = (self.ex(a), self.ex(b));
                 self.tmp += 1;
-                let end = format!("{}_end{}", self.id(n), self.tmp);
-                let i = self.id(n);
+                // `for _ in`: WGSL and GLSL have no variable `_`, nor names with `__`
+                let i = if n == "_" { format!("fledge_turn{}", self.tmp) } else { self.id(n) };
+                let end = format!("{i}_end{}", self.tmp);
                 self.ind(d);
                 if m {
                     let _ = writeln!(self.out, "for ({} {i} = {a}, {end} = {b}; {i} < {end}; {i}++) {{", self.ty(&t));
