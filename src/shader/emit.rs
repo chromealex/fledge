@@ -840,9 +840,33 @@ fn other(n: &str, msl: bool) -> String {
     }
 }
 
+/// The name of a function without the signs of an operator: `fn -(a: Fixed, b: Fixed)` is `op_sub`, `fn -(a: Fixed)` `op_neg`.
+fn operator(f: &Func) -> String {
+    let x = match f.name.as_str() {
+        "+" => "op_add",
+        "-" if f.params.len() == 1 => "op_neg",
+        "-" => "op_sub",
+        "*" => "op_mul",
+        "/" => "op_div",
+        "%" => "op_rem",
+        "&" => "op_and",
+        "|" => "op_or",
+        "^" => "op_xor",
+        "<<" => "op_shl",
+        ">>" => "op_shr",
+        "~" => "op_not",
+        "==" => "op_eq",
+        "<" => "op_less",
+        "[]" => "op_get",
+        "[]=" => "op_set",
+        n => n,
+    };
+    x.to_string()
+}
+
 /// The name of the function `f` in the target: a word of the target gets a `_`.
 fn fname(p: &Prog, f: usize, t: Target) -> String {
-    let n = &p.funcs[f].name;
+    let n = &operator(&p.funcs[f]);
     let x = if reserved(n, t == Target::Msl) || t == Target::Msl && msl_global(n) || lower::FUNCS.iter().any(|x| x.0 == n) { other(n, t == Target::Msl) } else { n.clone() };
     if p.structs.iter().any(|s| s.name == *n) {
         // a struct and a function may have one name in Fledge

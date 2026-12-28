@@ -314,6 +314,8 @@ pub struct Lower<'a> {
     pub structs: HashMap<String, Vec<(String, G)>>,
     /// key in `structs` of each struct: by file and name
     skeys: HashMap<(usize, String), String>,
+    /// the operators of the program's structs: name, operands and result
+    ops: Vec<(String, Vec<G>, G)>,
     /// the file that a file calls `name` in its `use` lines
     uses: &'a dyn Fn(usize, &str) -> Option<usize>,
     /// by file and name
@@ -441,6 +443,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     let mut l = Lower {
         structs: HashMap::new(),
         skeys: HashMap::new(),
+        ops: vec![],
         uses,
         funcs: HashMap::new(),
         file: 0,
@@ -506,8 +509,11 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     }
     for f in p.funcs.iter().filter(|f| !f.is_test) {
         l.file = file_of(f.sp.s);
-        let ps = f.params.iter().map(|x| l.g(&x.2)).collect();
+        let ps: Vec<G> = f.params.iter().map(|x| l.g(&x.2)).collect();
         let r = f.ret.as_ref().map_or(G::Void, |t| l.g(t));
+        if !f.name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            l.ops.push((f.name.clone(), ps.clone(), r.clone()));
+        }
         l.funcs.entry((l.file, f.name.clone())).or_insert((ps, r, f.ext.is_some()));
     }
     l.file = 0;
@@ -583,22 +589,25 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             rename_half(t);
         }
     }
-    let src = super::prelude::source(&l.need, &l.structs, bodies);
-    match crate::lexer::lex_from(&src, 0, 1) {
-        Ok(mut t) => {
-            // the prelude belongs to the main file, which starts at 0 (names.rs lets all files see it)
-            for x in &mut t {
-                x.sp = Span { s: 0, e: 0, line: 1 };
+    // the copies of a struct stand in its file, where its name and those of its fields are known; the rest of the
+    // prelude belongs to the main file, which starts at 0 (names.rs lets all files see both)
+    let homes: HashMap<String, (String, Span)> = p.structs.iter().filter_map(|s| Some((l.skeys.get(&(file_of(s.sp.s), s.name.clone()))?.clone(), (s.name.clone(), s.sp)))).collect();
+    let main = Span { s: 0, e: 0, line: 1 };
+    for (sp, src) in super::prelude::source(&l.need, &l.structs, &homes, bodies) {
+        let sp = sp.unwrap_or(main);
+        match crate::lexer::lex_from(&src, 0, 1) {
+            Ok(mut t) => {
+                t.iter_mut().for_each(|x| x.sp = sp);
+                let mut ps = crate::parser::Parser::new(t);
+                let pre = ps.program();
+                if let Some(d) = ps.errs.first() {
+                    panic!("shader prelude: {}\n{src}", d.msg);
+                }
+                p.structs.extend(pre.structs);
+                p.funcs.extend(pre.funcs);
             }
-            let mut ps = crate::parser::Parser::new(t);
-            let pre = ps.program();
-            if let Some(d) = ps.errs.first() {
-                panic!("shader prelude: {}\n{src}", d.msg);
-            }
-            p.structs.extend(pre.structs);
-            p.funcs.extend(pre.funcs);
+            Err(d) => panic!("shader prelude: {}", d.msg),
         }
-        Err(d) => panic!("shader prelude: {}", d.msg),
     }
     l.errs
 }
@@ -953,7 +962,7 @@ impl Lower<'_> {
     fn copy(&mut self, e: &mut Expr, t: &G) {
         if is_place(e) && (t.is_value() || (self.gpu && matches!(t, G::St(_)))) {
             let x = take(e);
-            *e = self.call(format!("shader_copy_{}", t.name()), x.sp, vec![x]);
+            *e = self.call(super::prelude::copy_name(t), x.sp, vec![x]);
         }
     }
 
@@ -1285,6 +1294,18 @@ impl Lower<'_> {
         self.err("FDG0005", sp, format!("a {} has no `{name}`; its lanes are {}, read together as in v.{}", t.name(), lanes.chars().map(String::from).collect::<Vec<_>>().join(", "), &lanes[..2]));
     }
 
+    /// The type of an operator of a struct. A number may be a literal that fits another type of number.
+    fn op_ty(&self, name: &str, ts: &[G]) -> G {
+        let fits = |p: &G, t: &G| p == t || (*t == G::Other || t.is_scalar()) && (*p == G::Other || p.is_scalar());
+        let same = |o: &&(String, Vec<G>, G)| o.0 == name && o.1 == ts;
+        let near = |o: &&(String, Vec<G>, G)| o.0 == name && o.1.len() == ts.len() && o.1.iter().zip(ts).all(|(p, t)| fits(p, t));
+        if let Some(o) = self.ops.iter().find(same) {
+            return o.2.clone();
+        }
+        let mut found = self.ops.iter().filter(near).map(|o| &o.2);
+        found.next().filter(|r| found.all(|x| x == *r)).cloned().unwrap_or(G::Other)
+    }
+
     /// `a op b` for typed, lowered operands.
     fn bin(&mut self, op: Op, a: Expr, ta: G, b: Expr, tb: G, sp: Span) -> (Expr, G) {
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
@@ -1329,9 +1350,10 @@ impl Lower<'_> {
             _ => (ta, tb),
         };
         let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));
-        // an operator of a struct (spec/interfaces.md) is a function that the checker finds; its type is not known here
+        // an operator of a struct (spec/interfaces.md) is a function that the checker finds
         if matches!(ta, G::St(_)) || matches!(tb, G::St(_)) {
-            return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), if op.is_cmp() { B1 } else { G::Other });
+            let t = if op.is_cmp() { B1 } else { self.op_ty(op_sym(op), &[ta, tb]) };
+            return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), t);
         }
         if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
             let t = if vector(&ta) { &ta } else { &tb };
@@ -1419,7 +1441,7 @@ impl Lower<'_> {
             EK::Neg(a) => {
                 let t = self.ex(a);
                 if matches!(t, G::St(_)) {
-                    return G::Other;
+                    return self.op_ty("-", &[t]);
                 }
                 if t.is_value() {
                     let x = take(a);

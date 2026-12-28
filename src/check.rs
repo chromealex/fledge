@@ -747,7 +747,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     let many = p.funcs.len() >= MIN_PARALLEL;
     // a function of the shader prelude declared without body, for `fledge shader` (shader/prelude.rs)
     let gpu = files.gpu;
-    let bodiless = |f: &Func| gpu && f.body.is_empty() && f.sp.e == 0 && f.name.starts_with("shader_");
+    let bodiless = |f: &Func| gpu && f.body.is_empty() && (f.sp.e == 0 && f.name.starts_with("shader_") || f.name.starts_with("shader_copy_"));
     if many {
         // Each function is checked on all cores, on a copy of the checker as it is now. One that needs something
         // new (an instance of a generic, the enum of a `T?` in it) is checked again below, in order, on this

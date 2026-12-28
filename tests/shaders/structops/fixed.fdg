@@ -1,0 +1,23 @@
+// Numbers with 8 bits after the point, with their operators, for the shader of another file.
+struct Fixed {
+	raw: int
+}
+
+fn fixed(x: int) -> Fixed { return Fixed { raw: x*256 } }
+fn +(a: Fixed, b: Fixed) -> Fixed { return Fixed { raw: a.raw+b.raw } }
+fn -(a: Fixed, b: Fixed) -> Fixed { return Fixed { raw: a.raw-b.raw } }
+fn -(a: Fixed) -> Fixed { return Fixed { raw: -a.raw } }
+fn *(a: Fixed, b: Fixed) -> Fixed { return Fixed { raw: a.raw*b.raw/256 } }
+fn <(a: Fixed, b: Fixed) -> bool { return a.raw<b.raw }
+fn &(a: Fixed, bits: int) -> Fixed { return Fixed { raw: a.raw&bits } }
+fn size(a: Fixed) -> Fixed {
+	if a<fixed(0) { return -a }
+	return a
+}
+
+/// Copies its parameter, which has the type of this file.
+fn twice(a: Fixed) -> Fixed {
+	var b = a
+	b.raw += a.raw
+	return b
+}

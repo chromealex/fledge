@@ -2,6 +2,7 @@
 //! says what it does, so this file writes it from the name alone: `shader_add_vec3_float` adds a float to
 //! each lane of a vec3. The GPU backends read the same names (emit.rs).
 use super::*;
+use crate::diag::Span;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 
@@ -104,8 +105,16 @@ fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
 /// Source of the prelude: all types, and the functions in `need` with those they call.
 /// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
 /// checker skips, and the functions that the bodies call are left out.
-pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, bodies: bool) -> String {
+/// The function that copies a value of the type `g`. The key of a struct may have a `.` (`shapes.Body`).
+pub fn copy_name(g: &G) -> String {
+    format!("shader_copy_{}", g.name().replace('.', "__"))
+}
+
+/// The code of the prelude, and for each struct of `homes` that is copied a function for the file at its place.
+pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, homes: &HashMap<String, (String, Span)>, bodies: bool) -> Vec<(Option<Span>, String)> {
     let mut out = String::new();
+    let mut apart = vec![];
+    let copies: HashMap<String, &String> = structs.keys().map(|k| (copy_name(&G::St(k.clone())), k)).collect();
     for (p, t) in [("", "float"), ("i", "int"), ("u", "u32"), ("b", "bool")] {
         for n in 2..=4 {
             let fs: Vec<String> = L[..n].iter().map(|l| format!("{l}: {t}")).collect();
@@ -135,6 +144,14 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
             continue;
         }
         let mut more = vec![];
+        if let Some(home) = copies.get(&n).and_then(|k| homes.get(*k)) {
+            let f = copy(&n, copies[&n], &home.0, &mut more, structs);
+            apart.push((Some(home.1), if bodies { f } else { format!("{}{{}}", &f[..f.find('{').unwrap()]) }));
+            if bodies {
+                todo.extend(more);
+            }
+            continue;
+        }
         let f = func(&n, &mut more, structs);
         match f.find('{') {
             // the signature: all up to the `{` of the body (types have no braces)
@@ -150,7 +167,8 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         }
         out.push('\n');
     }
-    out
+    apart.insert(0, (None, out));
+    apart
 }
 
 /// The types named by `parts`; a type may have a `_` in its name (texture2d_array).
@@ -172,7 +190,7 @@ fn tys(parts: &[&str]) -> Vec<G> {
 fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let rest = &name["shader_".len()..];
     if let Some(t) = rest.strip_prefix("copy_") {
-        return copy(t, more, structs);
+        return copy(name, t, t, more, structs);
     }
     let parts: Vec<&str> = rest.split('_').collect();
     let sig = |ps: &[G], r: &G| {
@@ -1210,24 +1228,24 @@ const BITS_FLOAT: &str = "    let e = (a >> 23) & 255
     }
     return f32(v)";
 
-fn copy(t: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
-    let name = format!("shader_copy_{t}");
+/// `name` copies the type with the key `key`, which is called `t` in its file.
+fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let part = |e: String, g: &G, more: &mut Vec<String>| -> String {
         if g.is_value() || matches!(g, G::St(_)) {
-            more.push(format!("shader_copy_{}", g.name()));
-            format!("shader_copy_{}({e})", g.name())
+            more.push(copy_name(g));
+            format!("{}({e})", copy_name(g))
         } else {
             e
         }
     };
-    let body = match G::builtin(t) {
+    let body = match G::builtin(key) {
         Some(g @ G::V(..)) => build(&g, &(0..g.lanes() as usize).map(|i| format!("a.{}", L[i])).collect::<Vec<_>>()),
         Some(g @ G::M(n)) => {
             let v = G::V(S::F, n);
             build(&g, &(0..n as usize).map(|i| part(format!("a.{}", L[i]), &v, more)).collect::<Vec<_>>())
         }
         _ => {
-            let fs = &structs[t];
+            let fs = &structs[key];
             let inits: Vec<String> = fs.iter().map(|(f, g)| format!("{f}: {}", part(format!("a.{f}"), g, more))).collect();
             format!("{t} {{ {} }}", inits.join(", "))
         }
