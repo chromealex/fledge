@@ -3,7 +3,8 @@
 //! branch that holds. The command line sets them once (`--feature gpu`), before any file is read.
 use crate::ast::*;
 use crate::diag::Span;
-use std::sync::RwLock;
+use std::cell::RefCell;
+use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Default)]
 struct Cfg {
@@ -12,6 +13,37 @@ struct Cfg {
     features: Vec<String>,
 }
 static CFG: RwLock<Cfg> = RwLock::new(Cfg { os: None, arch: None, features: vec![] });
+
+thread_local! {
+    /// What a call of the library compiles with, instead of CFG: threads may compile with other features at the same time
+    static SCOPE: RefCell<Option<Scope>> = const { RefCell::new(None) };
+}
+#[derive(Clone)]
+pub struct Scope(Arc<Cfg>);
+/// Run `f` with these features on this thread and on those that modules::parallel starts for it.
+pub fn with_features<R>(features: Vec<String>, f: impl FnOnce() -> R) -> R {
+    within(Some(Scope(Arc::new(Cfg { os: None, arch: None, features }))), f)
+}
+pub fn within<R>(scope: Option<Scope>, f: impl FnOnce() -> R) -> R {
+    struct Back(Option<Scope>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            SCOPE.set(self.0.take());
+        }
+    }
+    let _back = Back(SCOPE.replace(scope));
+    f()
+}
+/// The scope of this thread, to give to another one.
+pub fn scope() -> Option<Scope> {
+    SCOPE.with_borrow(|s| s.clone())
+}
+fn now<R>(f: impl FnOnce(&Cfg) -> R) -> R {
+    match scope() {
+        Some(s) => f(&s.0),
+        None => f(&CFG.read().unwrap()),
+    }
+}
 
 /// The names that `target.` takes.
 pub const KEYS: &[&str] = &["os", "arch"];
@@ -22,17 +54,17 @@ pub fn set(features: Vec<String>, os: Option<String>, arch: Option<String>) {
 }
 /// The operating system of the target: macos, linux, windows (later ios, android, wasm).
 pub fn os() -> String {
-    CFG.read().unwrap().os.clone().unwrap_or_else(|| std::env::consts::OS.to_string())
+    now(|c| c.os.clone()).unwrap_or_else(|| std::env::consts::OS.to_string())
 }
 /// The processor of the target: arm64 or x86_64.
 pub fn arch() -> String {
-    CFG.read().unwrap().arch.clone().unwrap_or_else(|| match std::env::consts::ARCH {
+    now(|c| c.arch.clone()).unwrap_or_else(|| match std::env::consts::ARCH {
         "aarch64" => "arm64".into(),
         a => a.into(),
     })
 }
 pub fn feature(n: &str) -> bool {
-    CFG.read().unwrap().features.iter().any(|f| f == n)
+    now(|c| c.features.iter().any(|f| f == n))
 }
 /// The value of `target.k`.
 pub fn key(k: &str) -> Option<String> {

@@ -638,7 +638,7 @@ fn main() {
         }
         "shader" => {
             let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
-            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310")));
+            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are {}", fledge::shader::TARGETS)));
             let result = match (entry_main, t, entry.as_deref()) {
                 (true, fledge::shader::Target::Spirv, Some(name)) => fledge::shader::spirv_main(&prog, name),
                 (true, _, _) => die("--entry-main needs --target spirv and --entry NAME".into()),

@@ -160,6 +160,9 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - Fixed: a shader could not copy a struct of another file, nor use the operators of such a struct.
 - `array(N, x)` in shaders takes a `value struct` too.
 - Shader helpers can pass storage, workgroup and uniform arrays to other helpers. Uniforms stay read-only.
+- EXPERIMENTAL: `fledge_shader` in fledge.h compiles shaders inside a game, for every target, without files and on any
+  thread; `tools/shaderlib/build.sh` builds it as a small library of its own, also for iOS, Android and wasm32
+  (`fledge spec embedding`).
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
 - `fledge build --release --shared-runtime FILE` puts the runtime and the C of the standard modules in a library next

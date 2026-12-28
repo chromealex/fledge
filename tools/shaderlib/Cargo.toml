@@ -1,0 +1,24 @@
+# libfledge_shader.a: only fledge_shader and fledge_shader_free of include/fledge.h, for games that compile shaders
+# at run time. The same checker and shader writers as in `fledge`, taken from ../../src, without the machine code,
+# the interpreter, the C runtime and the standard modules that no shader can use. Build: tools/shaderlib/build.sh.
+[package]
+name = "fledge-shader"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "fledge_shader"
+path = "../../src/shaderlib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out", "glsl-out"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+[workspace]

@@ -53,6 +53,8 @@ pub struct Files {
     folder: PathBuf,
     /// contents that replace those on disk
     changed: HashMap<String, String>,
+    /// files may come from the disk; false: only from `changed` (the C function fledge_shader)
+    disk: bool,
     by_path: HashMap<String, usize>,
     /// the file that derive.rs made, if any
     pub derived: Option<usize>,
@@ -130,7 +132,8 @@ pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl
     let n = items.len();
     let slots: Vec<Mutex<Option<X>>> = items.into_iter().map(|x| Mutex::new(Some(x))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let work = || {
+    let scope = crate::cfg::scope();
+    let work = || crate::cfg::within(scope.clone(), || {
         let (mut done, mut s) = (vec![], state());
         loop {
             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -140,7 +143,7 @@ pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl
             let x = slots[i].lock().unwrap().take().unwrap();
             done.push((i, f(&mut s, x)));
         }
-    };
+    });
     let mut all = std::thread::scope(|s| {
         // as in clif.rs: this thread works too, and nested expressions need a large stack
         let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
@@ -307,7 +310,15 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
+        Ok(Files::start(main, text, changed, folder, path, pkgs, true))
+    }
+    /// The same without the disk: `use a/b` is the text of `a/b.fdg` in `texts`, or a standard module.
+    pub fn in_memory(main: &str, text: String, texts: HashMap<String, String>) -> Files {
+        let path = main.strip_suffix(".fdg").map(String::from);
+        Files::start(main, text, texts, PathBuf::new(), path, None, false)
+    }
+    fn start(main: &str, text: String, changed: HashMap<String, String>, folder: PathBuf, path: Option<String>, pkgs: Option<crate::pkg::Packages>, disk: bool) -> Files {
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, disk, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
@@ -316,7 +327,7 @@ impl Files {
         f.add(path.unwrap_or_default(), main.to_string(), text, head);
         f.follow(0);
         f.declared();
-        Ok(f)
+        f
     }
     /// The `allow` lines: those of the main file declare the program's capabilities; other files have none.
     fn declared(&mut self) {
@@ -417,12 +428,13 @@ impl Files {
         let f = self.shown(path);
         match self.changed.get(&f) {
             Some(t) => Ok(t.clone()),
+            None if !self.disk => Err(std::io::ErrorKind::NotFound.into()),
             None => std::fs::read_to_string(f),
         }
     }
     /// A file on disk, or one whose text was given (the playground has no disk).
     fn is_file(&self, shown: &str) -> bool {
-        self.changed.contains_key(shown) || Path::new(shown).is_file()
+        self.changed.contains_key(shown) || self.disk && Path::new(shown).is_file()
     }
     fn exists(&self, path: &str) -> bool {
         if owner(path).is_some() {
@@ -699,11 +711,14 @@ impl Files {
             d.msg += &format!(", and this fledge has no standard module {p} (`fledge spec {p}` lists them)");
         }
         let dir = p.rsplit_once('/').map_or("", |x| x.0);
-        let here: Vec<String> = std::fs::read_dir(self.folder.join(dir).join("."))
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".fdg").map(|n| n.to_string()))
-            .collect();
+        let here: Vec<String> = if self.disk {
+            let all = std::fs::read_dir(self.folder.join(dir).join(".")).into_iter().flatten();
+            all.filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".fdg").map(|n| n.to_string())).collect()
+        } else {
+            let mut all: Vec<String> = self.changed.keys().filter_map(|n| n.strip_suffix(".fdg")).filter(|n| n.rsplit_once('/').map_or("", |x| x.0) == dir).map(|n| last(n).to_string()).collect();
+            all.sort();
+            all
+        };
         if let Some(x) = nearest(last(p), here.iter().map(|s| s.as_str())) {
             let full = if dir.is_empty() { x.clone() } else { format!("{dir}/{x}") };
             d.msg = format!("there is no file {}; did you mean `use {full}`?", self.shown(p));
@@ -951,6 +966,9 @@ impl Files {
         }
         let full = dir.join(name);
         let missing = || format!("there is no {what} file {}; paths start in the folder of this file", full.display());
+        if !self.disk {
+            return Err(missing());
+        }
         let real = std::fs::canonicalize(&full).ok().filter(|p| p.is_file()).ok_or_else(missing)?;
         if let Some(id) = id {
             let home = self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());

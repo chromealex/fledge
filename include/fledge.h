@@ -164,6 +164,31 @@ int32_t fledge_co_status(fledge_co *co);
 /* Free it; one that waits ends first with a runtime error in its fledge_yield. */
 void fledge_co_free(fledge_co *co);
 
+/* EXPERIMENTAL: the shader compiler at run time (spec/embedding.md, "Shaders at run time"). The functions below are
+ * also in the small library libfledge_shader.a (tools/shaderlib), which has nothing else of this header. */
+
+/* The text for `use NAME` in a shader: name is "NAME" or "NAME.fdg", with / for folders. */
+typedef struct {
+    const char *name;
+    const char *source;
+} fledge_shader_file;
+/* Set all of it to zero first, then what you need; only target is needed. */
+typedef struct {
+    const char *target;   /* as `fledge shader --target`: "msl", "spirv", "hlsl", "wgsl", "glsl", "webgl2", "gles310" */
+    const char *entry;    /* only this entry point; NULL: all of them */
+    const char *features; /* the names that feature("NAME") finds, with commas between them */
+    const char *name;     /* the name of the source in errors; NULL: "shader.fdg" */
+    const fledge_shader_file *files;
+    int32_t file_count;
+    int32_t entry_main; /* 1: the entry point of SPIR-V is called main, whatever entry says */
+} fledge_shader_options;
+/* Compiles Fledge source to shader code. Gives the text or the words of SPIR-V, 16 bytes aligned and with a zero byte
+ * behind; *length, which may be NULL, does not count that byte. Gives NULL when it cannot, with JSON as `fledge check`
+ * prints it in *error (may be NULL). Free both with fledge_shader_free. Reads no files and keeps nothing between
+ * calls; any threads may call it at the same time. */
+void *fledge_shader(const char *source, const fledge_shader_options *options, size_t *length, char **error);
+void fledge_shader_free(void *p);
+
 #ifdef __cplusplus
 }
 #endif

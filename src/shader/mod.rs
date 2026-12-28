@@ -5,6 +5,7 @@
 //! and every CPU backend run shader code unchanged. The GPU backends (msl.rs, wgsl.rs, and SPIR-V and HLSL
 //! through naga) read the checked program and turn those calls back into operators.
 mod buffers;
+pub mod capi;
 pub mod emit;
 pub mod layout;
 pub mod lower;
@@ -270,6 +271,8 @@ fn stmt_uses(s: &Stmt, own: &dyn Fn(&str) -> bool) -> bool {
     a || b
 }
 
+/// What `Target::parse` takes, for errors.
+pub const TARGETS: &str = "msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310";
 /// The shader languages `fledge shader` writes.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Target {
