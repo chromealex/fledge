@@ -69,6 +69,9 @@ jobs:
     env: &test-env
       # the part of tests/parts that the job runs; none: all of them
       PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics","windows-arm64":"language","windows-arm64-std":"std","windows-arm64-graphics":"graphics"}')[matrix.name] }}
+      # Intel Macs are slow: tests/memory.sh took 599 to 860 s there on main on 28 Dec, and once more than the 900 s of
+      # tests/run.sh
+      TEST_LIMIT: ${{ startsWith(matrix.name, 'macos-x86-64') && 1800 || 900 }}
     defaults: &test-defaults
       run:
         shell: bash # Git Bash on Windows

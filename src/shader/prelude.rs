@@ -102,15 +102,15 @@ fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
     }
 }
 
-/// Source of the prelude: all types, and the functions in `need` with those they call.
-/// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
-/// checker skips, and the functions that the bodies call are left out.
 /// The function that copies a value of the type `g`. The key of a struct may have a `.` (`shapes.Body`).
 pub fn copy_name(g: &G) -> String {
     format!("shader_copy_{}", g.name().replace('.', "__"))
 }
 
-/// The code of the prelude, and for each struct of `homes` that is copied a function for the file at its place.
+/// Source of the prelude: all types, and the functions in `need` with those they call.
+/// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
+/// checker skips, and the functions that the bodies call are left out.
+/// Then, for each struct of `homes` that is copied, a function for the file at its place.
 pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, homes: &HashMap<String, (String, Span)>, bodies: bool) -> Vec<(Option<Span>, String)> {
     let mut out = String::new();
     let mut apart = vec![];
@@ -1249,7 +1249,6 @@ const BITS_FLOAT: &str = "    let e = (a >> 23) & 255
     }
     return f32(v)";
 
-/// `name` copies the type with the key `key`, which is called `t` in its file.
 /// The functions of draw_commands on the CPU, which only note what was encoded.
 fn draw(name: &str, d: &str) -> String {
     let none = "draw_indexed_args { index_count: 0, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 }";
@@ -1263,6 +1262,7 @@ fn draw(name: &str, d: &str) -> String {
     }
 }
 
+/// `name` copies the type with the key `key`, which is called `t` in its file.
 fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let part = |e: String, g: &G, more: &mut Vec<String>| -> String {
         if g.is_value() || matches!(g, G::St(_)) {
