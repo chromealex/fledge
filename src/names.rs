@@ -76,8 +76,14 @@ impl<V> Names<V> {
         if self.hidden(f, n) {
             return None;
         }
-        // the vector types and their functions (src/shader/prelude.rs) are in the main file, for all files
-        self.all[f].get(n).or_else(|| if f > 0 && crate::shader::everywhere(n) { self.all[0].get(n) } else { None })
+        // the vector types and their functions (src/shader/prelude.rs) are in the main file, for all files; the
+        // function that copies a struct is in the file of the struct
+        let everywhere = || match crate::shader::everywhere(n) {
+            true if n.starts_with("shader_copy_") => self.all.iter().find_map(|x| x.get(n)),
+            true if f > 0 => self.all[0].get(n),
+            _ => None,
+        };
+        self.all[f].get(n).or_else(everywhere)
     }
     pub fn contains_key(&self, n: &str) -> bool {
         self.get(n).is_some()
