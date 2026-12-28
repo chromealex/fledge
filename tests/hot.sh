@@ -280,7 +280,58 @@ PY
 }
 for flag in "" --interpret; do
     edit 'now stores something into its arguments that was made earlier' 'push(all, Node { name: "node number "+str(i) })' 'push(all, all[0])'
-    edit 'moves other items inside their arrays than before' 'push(all, Node { name: "node number "+str(i) })' $'push(all, Node { name: "node number "+str(i) })\n\tall[0] = all[len(all)-1]'
+    edit 'gives other values a second place than before' 'push(all, Node { name: "node number "+str(i) })' $'push(all, Node { name: "node number "+str(i) })\n\tall[0] = all[len(all)-1]'
     edit 'stores into other arguments than before' 'push(more, Node { name: "node number "+str(i) })' 'push(all, Node { name: "node number "+str(i) })'
+done
+# the same for what `filter` leaves out, and for function values in a struct
+cat > base.fdg <<'F'
+use time
+
+struct Shot {
+	pos: [int]
+	left: int
+	step: fn(int) -> int
+}
+
+struct Game {
+	shots: [Shot]
+}
+
+fn moves(i: int) -> fn(int) -> int = x => x+1
+
+fn step(g: Game, i: int) {
+	push(g.shots, Shot { pos: [i], left: 4, step: moves(i) })
+	for s in g.shots { s.left -= 1 }
+	g.shots = filter(g.shots, s => s.left>0)
+}
+
+fn main() {
+	let g = Game { shots: [] }
+	for i in 0..2000 {
+		step(g, i)
+		time.sleep(5)
+		assert all(g.shots, s => len(s.pos)==1&&s.step(1)==2)
+		if i==3 { write_file("running", "") }
+	}
+}
+F
+change() { # what the reason must say, the line before, after
+    cp base.fdg e.fdg
+    "$fledge" run --hot $flag e.fdg > out 2> err &
+    watcher=$!
+    for _ in $(seq 100); do [ -e running ] && break; sleep 0.1; done; rm -f running
+    python3 - "$2" "$3" <<'PY'
+import sys
+s = open("e.fdg").read()
+assert s.count(sys.argv[1]) == 1
+open("e.fdg", "w").write(s.replace(sys.argv[1], sys.argv[2]))
+PY
+    wait $watcher; code=$?
+    watcher=
+    [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
+}
+for flag in "" --interpret; do
+    change 'gives an array a second name or place' 'for s in g.shots { s.left -= 1 }' $'let l = g.shots\n\tfor s in l { s.left -= 1 }'
+    change 'captures values in a function value' 'x => x+1' 'x => x+i-i+1'
 done
 exit $bad

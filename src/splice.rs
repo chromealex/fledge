@@ -3,7 +3,8 @@
 //!
 //! - `splice`: a function that moves or stores a value which exists already (`push(w.dead, remove(w.alive, 0))`,
 //!   `u.target = t`) cannot be planned on its own: only its caller knows how old that value is. So a loop that calls it
-//!   gets the body of the function in place of the call.
+//!   gets the body of the function in place of the call. Where that cannot be, the loop looks at what it gives
+//!   (`own::Lent`).
 //! - `rebox`: `if let n = p.free { p.used = n }` stores the `Node?` that is there already, not a new one around `n`.
 use crate::ast::*;
 use crate::diag::Span;
@@ -36,7 +37,10 @@ pub fn splice(p: &mut Prog) {
     if !could.iter().any(|c| *c) || crate::cgen::has_private_region(p) {
         return;
     }
-    let facts = Facts::new(p);
+    // a loop can also keep some calls of such functions as they are (`Facts::lent`), but the body in the loop is better: it
+    // may get a value of the round. `calls`: the functions that stop nothing when their body cannot be there
+    let facts = Facts::unlent(p);
+    let calls = Facts::new(p).pkeep;
     let all = everything();
     let bad: Vec<bool> = (0..p.funcs.len()).map(|i| p.funcs[i].ext.is_none() && (all && could[i] || facts.info(i).0.keeps && !facts.pkeep[i])).collect();
     // a loop of the function that frees its rounds by itself would free less as a part of another loop
@@ -47,6 +51,7 @@ pub fn splice(p: &mut Prog) {
         }
         straight(f)
     }).collect();
+    let bad: Vec<bool> = bad.iter().zip(&calls).map(|(b, c)| *b && !*c).collect();
     // it helps only when nothing else in the function stops the freeing
     while !all {
         let hopeless: Vec<usize> = (0..bodies.len()).filter(|&i| bodies[i].as_ref().is_some_and(|b| stopped(b, &bad, &bodies))).collect();

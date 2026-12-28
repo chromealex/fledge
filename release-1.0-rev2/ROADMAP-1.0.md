@@ -348,6 +348,31 @@ Breaking changes wait for 2.0.
 decision: format specs in `$"..."` (width, zero padding, fixed decimals: `{n:02}`, `{f:.2}`), and an empty literal
 whose type follows from its first use, so that `let out = []` works.
 
+1.1 also gets a struct made from its values in the order of its fields (the owner, 28 Dec): `Vec(a.x-b.x, a.y-b.y, a.z-b.z)`
+next to `Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }`. Nothing of it is in 1.0, and the form with names stays.
+
+- Tokens (o200k, as in the benchmarks): this line takes 23 with names, 17 in braces without them and 16 as `Vec(...)`. Over
+  whole programs a rough estimate is 1% in bench/, 2% in examples/ and at most about 8%, in nbody. It comes from a regular
+  expression that saw only literals on one line: measure again before the work starts.
+- Why not braces: `Vec { x, y }` already means `Vec { x: x, y: y }`, so `Vec { y, x }` could be read in two ways.
+- The risk: without names, two fields of one type are easy to swap, and so they are when somebody changes the order of the
+  fields in the struct. The compiler sees neither. Decide with the design whether it warns.
+- It breaks no program that exists, so it can come in 1.x.
+
+1.1 also lets a function of one value leave out its result type (the owner, 28 Dec): `fn add(a: Vec, b: Vec) = Vec { .. }` gives
+a Vec. A function with a body in `{ }` still writes `-> T`: there the type would hide in the body, and a change of a
+`return` could change it without a word.
+
+- Tokens: `-> Vec` takes 2 of the 10 of a header. Without the type everywhere, a rough estimate is 1.6% in bench/ and 3% in
+  examples/; with this form only, less. Measure before the work starts.
+- A function that calls itself will often still need its type.
+- Compatibility, tried on dd75e636: in 1.0 `fn f() = g()` compiles when `g` gives an int. The value is dropped and `f` returns
+  nothing (spec/short.md, which is stable). When `f` returns an int instead, three kinds of programs that 1.0 accepts would
+  stop: `f` passed as a `fn()`, `f` in an `impl` of an interface whose function returns nothing, and `fn main() = g()`. A
+  plain call `f()` stays fine. `fn f(x: int) = x*x` is an error in 1.0 (FDG0008), so there the type can be inferred freely.
+- Open, for the owner before the freeze: make `= call` without `-> T` an error in 1.0 when the call gives a value. Without that,
+  1.x has to keep such functions as they are, and only values that are not calls can have their type inferred.
+
 ## Packages of algorithms after 1.0
 
 packages/ holds algorithm libraries of the engine rewritten in Fledge (MIT). What is not in main by the end of 30 December

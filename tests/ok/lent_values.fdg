@@ -1,0 +1,429 @@
+// Functions that store what they get as it is (a target, an item that moves to a pool), and arrays that are filtered back into
+// their place, next to stores and removals that free. What the program still reaches must stay as it was. The compiler looks at
+// each type in the whole program, so each test of a filtered array has a type of its own.
+struct Unit {
+	id: int
+	path: [int]
+	target: Unit?
+}
+
+struct Game {
+	units: [Unit]
+	pool: [Unit]
+	best: Unit?
+	near: [Unit]
+}
+
+fn unit(i: int) -> Unit = Unit { id: i, path: [i, i+1], target: none }
+
+fn game() -> Game = Game { units: map(range(0, 5), i => unit(i)), pool: [], best: none, near: [] }
+
+fn whole(u: Unit) -> bool = len(u.path)==2&&u.path[0]==u.id&&u.path[1]==u.id+1
+
+fn aim(u: Unit, t: Unit) { u.target = t }
+
+fn first(g: Game, t: Unit) {
+	for u in g.units {
+		if u.id%2==0 { aim(u, t) }
+	}
+}
+
+test "a target that the loop replaces in its array stays" {
+	let g = game()
+	var want = 0
+	for i in 0..300 {
+		if i%5==0 {
+			want = g.units[1+i%3].id
+			aim(g.units[0], g.units[1+i%3])
+		}
+		g.units[1+(i+1)%3] = unit(i)
+		if let t = g.units[0].target { assert whole(t)&&t.id==want }
+	}
+}
+
+test "a target that the round made" {
+	let g = game()
+	for i in 0..300 {
+		if i%5==0 { aim(g.units[0], unit(i)) }
+		g.units[1+(i+1)%3] = unit(i)
+		if let t = g.units[0].target { assert whole(t)&&t.id==i-i%5 }
+	}
+}
+
+fn fresh(g: Game, i: int) {
+	let u = unit(i)
+	aim(g.units[0], u)
+}
+
+test "a target that a called function made" {
+	let g = game()
+	for i in 0..300 {
+		if i%5==0 { fresh(g, i) }
+		g.units[1+(i+1)%3] = unit(i)
+		if let t = g.units[0].target { assert whole(t)&&t.id==i-i%5 }
+	}
+}
+
+test "a target through two functions, chosen by a condition" {
+	let g = game()
+	for i in 0..300 {
+		let t = i%2==0 ? g.units[1] : g.units[2]
+		if i%4<2 { first(g, t) } else { first(g, i%3==0 ? t : unit(i)) }
+		g.units[1+i%4] = unit(i)
+		for u in g.units {
+			if let t = u.target { assert whole(t) }
+		}
+	}
+}
+
+fn rest(g: Game) { push(g.pool, pop(g.units)) }
+
+fn wake(g: Game, i: int) {
+	let u = remove(g.pool, 0)
+	g.best = u
+	if i%3!=0 { push(g.units, u) }
+}
+
+test "an item that moves to another array" {
+	let g = game()
+	for i in 0..300 {
+		push(g.units, unit(i))
+		if i%5==0 { rest(g) } else { pop(g.units) }
+		if len(g.pool)>3 { remove(g.pool, 0) }
+		assert all(g.pool, u => whole(u))&&all(g.units, u => whole(u))
+	}
+}
+
+test "an item that gets a second place on its way" {
+	let g = game()
+	for i in 0..300 {
+		push(g.units, unit(i))
+		rest(g)
+		if len(g.pool)>2 { wake(g, i) }
+		if len(g.units)>5 { pop(g.units) }
+		if let b = g.best { assert whole(b) }
+		assert all(g.pool, u => whole(u))&&all(g.units, u => whole(u))
+	}
+}
+
+fn trim(g: Game, i: int) {
+	g.units = filter(g.units, u => u.id%3!=i%3)
+	while len(g.units)<4 { push(g.units, unit(i+len(g.units))) }
+}
+
+test "a filtered array" {
+	let g = game()
+	for i in 0..300 {
+		let u = g.units[i%4]
+		let was = u.id
+		trim(g, i)
+		trim(g, i+1)
+		g.units = g.units[1..]
+		push(g.units, unit(i))
+		assert whole(u)&&u.id==was&&all(g.units, u => whole(u))
+	}
+}
+
+struct Job {
+	id: int
+	path: [int]
+}
+
+struct Desk {
+	waiting: [Job]
+	now: [Job]
+}
+
+fn job(i: int, n: int) -> Job = Job { id: i, path: array(n, i) }
+
+fn work(d: Desk, i: int) {
+	for k in 0..3 {
+		d.now = [job(k, 1)]
+		if len(d.waiting)>0 {
+			d.now[0] = pop(d.waiting)
+			push(d.now[0].path, i)
+		}
+	}
+}
+
+test "an item that a called function moves into an array it made" {
+	for n in [1, 3, 1500, 20000] {
+		let d = Desk { waiting: [], now: [] }
+		for i in 0..60 {
+			d.waiting = [job(i, n)]
+			let path = d.waiting[0].path
+			work(d, i)
+			let waste = map(range(0, 9), k => array(n+k%2, 77))
+			assert len(path)==n+1&&path[0]==i&&path[n-1]==i&&path[n]==i
+			assert len(waste)==9
+		}
+	}
+}
+
+struct Tally {
+	counts: {str: int}
+	tags: [str]
+}
+
+fn count(t: Tally, i: int) {
+	for k in 0..6 {
+		t.counts = {}
+		t.counts["k"+str(k)] = k+i
+		t.counts["q"+str(i%10)] = i
+		t.counts["w"+str(i%7)] = i
+	}
+}
+
+fn tag(i: int, c: str) -> str = i<4 ? c+str(i%10) : c+"0123456789"+str(i%10)
+
+test "a map of a called function whose keys take the place of old texts" {
+	let t = Tally { counts: {}, tags: ["", "", "", ""] }
+	for i in 0..60 {
+		for k in 0..4 { t.tags[k] = tag(i, "n") }
+		if i>=6 {
+			count(t, i)
+			assert len(t.counts)==3&&t.counts["k5"]==i+5
+			assert t.counts["q"+str(i%10)]==i&&t.counts["w"+str(i%7)]==i
+		}
+		for x in t.tags { assert x==tag(i, "n") }
+	}
+}
+
+struct Hit {
+	pos: [int]
+	left: int
+}
+
+struct Range {
+	hits: [Hit]
+	last: Hit
+}
+
+fn hit(i: int) -> Hit = Hit { pos: [i], left: i }
+
+fn choose(r: Range, h: Hit, i: int) {
+	if i%2==0 { r.last = h } else {
+		let t = Hit { pos: [i], left: i }
+		r.last = t
+	}
+}
+
+fn change(r: Range, h: Hit, i: int) {
+	var t = h
+	if i%3==1 { t = hit(i) }
+	r.last = t
+}
+
+test "a function that links what it gets, or a new value under a name" {
+	let a = Range { hits: [hit(0)], last: hit(1) }
+	for i in 0..300 {
+		let waste = map(range(0, 40+i%30), k => Hit { pos: [k, k], left: 5000+k })
+		assert i==0||a.last.left==(i%2==0 ? i-1 : 0)&&a.last.pos[0]==a.last.left
+		choose(a, a.hits[0], i)
+		assert len(waste)>=40
+	}
+}
+
+test "a function that links a variable which holds one or the other" {
+	let b = Range { hits: [hit(0)], last: hit(1) }
+	for i in 0..300 {
+		let waste = map(range(0, 40+i%30), k => Hit { pos: [k, k], left: 5000+k })
+		assert i==0||b.last.left==(i%3==2 ? i-1 : 0)&&b.last.pos[0]==b.last.left
+		change(b, b.hits[0], i)
+		assert len(waste)>=40
+	}
+}
+
+struct Line {
+	n: int
+	text: [int]
+}
+
+struct Page {
+	lines: [Line]
+	shown: [Line]
+}
+
+fn line(i: int) -> Line = Line { n: i, text: [i] }
+
+fn cut(p: Page, i: int) {
+	p.lines = filter(p.lines, l => l.n%3!=i%3)
+	while len(p.lines)<4 { push(p.lines, line(i)) }
+}
+
+fn twice(p: Page, lines: [Line], i: int) {
+	let was = join(map(lines, l => str(l.n)), " ")
+	for k in 0..3 { cut(p, i+k) }
+	assert join(map(lines, l => str(l.text[0])), " ")==was
+}
+
+test "a filtered array that a parameter names" {
+	let p = Page { lines: map(range(0, 4), i => line(i)), shown: [] }
+	for i in 0..300 {
+		twice(p, p.lines, i)
+	}
+}
+
+struct Note {
+	n: int
+	text: [int]
+}
+
+fn note(i: int) -> Note = Note { n: i, text: [i] }
+
+struct Book {
+	notes: [Note]
+}
+
+test "a filtered array that a variable from before the loop names" {
+	let b = Book { notes: map(range(0, 4), i => note(i)) }
+	let first = b.notes
+	push(b.notes, note(4))
+	for i in 5..300 {
+		if i==5 { push(b.notes, note(5)) }
+		b.notes = filter(b.notes, n => (n.n+i)%2==0)
+		while len(b.notes)<4 { push(b.notes, note(i*2)) }
+		assert len(first)==6&&first[5].n==5&&first[5].text[0]==5
+	}
+}
+
+struct Doc {
+	rows: [[int]]
+	old: [[int]]
+}
+
+test "a filtered array that has a second place" {
+	let d = Doc { rows: [[1], [2]], old: [] }
+	d.old = d.rows
+	var want = "1 2"
+	var n = 2
+	for i in 0..300 {
+		if len(d.rows)<5 { push(d.rows, [i, i]) }
+		d.rows = filter(d.rows, r => (r[0]+i)%4!=0)
+		if i%7==0 {
+			d.old = d.rows
+			n = len(d.old)
+			want = join(map(d.old, r => str(r[0])), " ")
+		}
+		assert join(map(d.old[..n], r => str(r[0])), " ")==want
+	}
+}
+
+struct Entry {
+	n: int
+	text: [int]
+}
+
+fn entry(i: int) -> Entry = Entry { n: i, text: [i] }
+
+struct Log {
+	last: [Entry]
+	all: [Entry]
+}
+
+fn same(l: Log) { l.all = l.last }
+
+test "a filtered array that another field holds since before the loop" {
+	let l = Log { last: [entry(0)], all: [] }
+	same(l)
+	let was = Log { last: l.all, all: [] }
+	for i in 1..300 {
+		if i<6 { push(l.last, entry(i)) } else {
+			l.last = filter(l.last, x => (x.n+i)%2==0)
+			while len(l.last)<4 { push(l.last, entry(i)) }
+		}
+		if i>5 { assert join(map(l.all, x => str(x.text[0])), " ")=="0 1 2 3 4 5"&&len(was.last)==6 }
+	}
+}
+
+struct Part {
+	n: int
+	text: [int]
+}
+
+fn part(i: int) -> Part = Part { n: i, text: [i] }
+
+struct Card {
+	n: int
+	text: [int]
+}
+
+struct Deck {
+	cards: [Card]
+}
+
+fn card(i: int) -> Card = Card { n: i, text: [i] }
+
+fn deal(d: Deck, i: int) -> Card {
+	d.cards = filter(d.cards, c => c.n%3!=i%3)
+	while len(d.cards)<4 { push(d.cards, card(i*2)) }
+	return card(i)
+}
+
+test "a filtered array that a store names while its value filters it" {
+	let d = Deck { cards: map(range(0, 4), i => card(i)) }
+	for i in 0..300 {
+		d.cards[0] = deal(d, i)
+		d.cards[len(d.cards)-1] = deal(d, i+1)
+		assert all(d.cards, c => c.text[0]==c.n)&&len(d.cards)>=4
+	}
+}
+
+struct Belt {
+	parts: [Part]
+}
+
+fn drop_some(b: Belt, i: int) {
+	for k in 0..2 {
+		b.parts = filter(b.parts, p => (p.n+k)%2!=i%2)
+		while len(b.parts)<3 { push(b.parts, part(i*10+k)) }
+	}
+}
+
+test "a filtered array that a loop goes through" {
+	let b = Belt { parts: map(range(0, 4), i => part(i)) }
+	for i in 0..300 {
+		let was = join(map(b.parts, p => str(p.n)), " ")
+		let seen: [str] = []
+		for p in b.parts {
+			drop_some(b, i)
+			push(seen, str(p.text[0]))
+		}
+		assert join(seen, " ")==was
+	}
+}
+
+struct Actor {
+	n: int
+	next: fn(int) -> int
+	name: str
+	mate: Unit
+}
+
+struct Stage { actors: [Actor] }
+
+fn act(s: Stage, i: int) {
+	let u = s.actors[0].mate
+	for a in s.actors {
+		let k = a.n+i
+		let name = "n"+str(i)
+		if (a.n+i)%2==0 { a.next = x => x+k+len(name) }
+		if (a.n+i)%5==0 { a.next = x => x+u.path[0] }
+		if (a.n+i)%7==0 { a.mate = unit(i) }
+	}
+}
+
+test "function values with what they capture" {
+	let s = Stage { actors: map(range(0, 4), i => Actor { n: i, next: x => x, name: "", mate: unit(i) }) }
+	var sum = 0
+	for i in 0..300 {
+		act(s, i)
+		for a in s.actors {
+			a.name = "actor "+str(i)
+			sum = (sum*7+a.next(3))%100003
+		}
+	}
+	assert sum==37223
+}
+
+fn main() {}

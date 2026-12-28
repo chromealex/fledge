@@ -50,7 +50,7 @@ struct Region {
 /// Is there such a region in the program? It needs its calls as they are written (src/splice.rs).
 pub fn has_private_region(p: &Prog) -> bool {
     let direct = if p.funcs.len() < 512 { single_targets(p) } else { Default::default() };
-    !direct.is_empty() && private_region(p, &Facts::new(p).closed_calls(p, true), &direct).is_some()
+    !direct.is_empty() && private_region(p, &Facts::unlent(p).closed_calls(p, true), &direct).is_some()
 }
 fn private_region(p: &Prog, facts: &Facts, direct: &std::collections::HashMap<Ty, usize>) -> Option<Region> {
     use crate::lint::{walk, Node};
@@ -537,11 +537,17 @@ const ONE_FILE: &str = "#define TN_ONE
 /// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
-    let (facts, names, starts) = (Facts::new(p).closed_calls(p, lib.is_none()), names(p), starts(p));
+    let (mut facts, names, starts) = (Facts::new(p).closed_calls(p, lib.is_none()), names(p), starts(p));
     // one for each thread: functions and units are made on all cores for a large program
     let closed = lib.is_none() && dbg.is_none() && !trace && p.attrs.is_empty() && p.native.js.is_empty() && p.funcs.len() < 512;
     let direct = if closed { single_targets(p) } else { Default::default() };
-    let graph = if direct.is_empty() { None } else { private_region(p, &facts, &direct) };
+    let mut graph = if direct.is_empty() { None } else { private_region(p, &facts, &direct) };
+    if graph.is_none() && !direct.is_empty() && facts.lent.iter().any(|l| !l.types.is_empty()) {
+        // the graph pass comes first where a loop could also keep what a function links in as it is (`Facts::lent`)
+        let plain = Facts::unlent(p).closed_calls(p, true);
+        graph = private_region(p, &plain, &direct);
+        if graph.is_some() { facts = plain; }
+    }
     // Only specialise calls and coalesce units when the graph pass applies.
     let direct = if graph.is_some() { direct } else { Default::default() };
     let new_c = || C {
@@ -2074,6 +2080,14 @@ impl<'a> C<'a> {
             _ => v,
         }
     }
+    /// Before a store that puts a filtered array back in its place: frees the items of `old` that are not in `new` (`Keep::rest`)
+    fn drop_rest(&mut self, s: &Stmt, keep: Option<Target>, old: &str, new: &str) {
+        if let (Some(t), Some(d)) = (keep, self.keep.of_rest(s)) {
+            let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+            let leave = if self.keep.asks_leave(t) { leave(t) } else { "1".into() };
+            self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_rest({t}, {leave}, {old}, {new}, D); }}", d.join(", ")));
+        }
+    }
     /// Before a store that frees what it replaces (own.rs): frees `old`
     fn drop_old(&mut self, s: &Stmt, keep: Option<Target>, old: &str) {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
@@ -2108,7 +2122,7 @@ impl<'a> C<'a> {
             let n = self.n;
             return self.tmp(ty, format!("tn_keep_made({v}, {t}, D{n})"));
         }
-        if matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Map(_)) || matches!(e.k, EK::Variant(_, _, ref a) if !a.is_empty() && !e.ty.is_plain_enum()) {
+        if matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Map(_)) || matches!(e.k, EK::Closure(_, ref a) if !a.is_empty()) || matches!(e.k, EK::Variant(_, _, ref a) if !a.is_empty() && !e.ty.is_plain_enum()) {
             self.keep_to = Some(t);
         }
         let v = self.stored(e, ty);
@@ -2282,6 +2296,7 @@ impl<'a> C<'a> {
                             } else {
                                 self.value(r, pt, keep)
                             };
+                            self.drop_rest(s, keep, &p, &v);
                             self.drop_old(s, keep, &p);
                             self.line(format!("{p} = {v};"));
                             return;
@@ -2299,6 +2314,7 @@ impl<'a> C<'a> {
                         } else {
                             let rv = self.value(r, pt, keep);
                             let p = self.item_at(&av, &iv, pt, ln);
+                            self.drop_rest(s, keep, &p, &rv);
                             self.drop_old(s, keep, &p);
                             self.line(format!("{p} = {rv};"));
                         }
@@ -2324,6 +2340,7 @@ impl<'a> C<'a> {
                     }
                     None => self.value(r, pt, keep),
                 };
+                self.drop_rest(s, keep, &place, &v);
                 self.drop_old(s, keep, &place);
                 self.line(format!("{place} = {v};"));
             }
@@ -2859,9 +2876,10 @@ impl<'a> C<'a> {
                 format!("((void *)&k{})", self.n)
             }
             EK::Closure(f, caps) => {
-                let vs: Vec<String> = caps.iter().map(|x| self.expr(x)).collect();
+                let to = self.keep_to.take();
+                let vs: Vec<String> = caps.iter().map(|x| self.value(x, &x.ty, to)).collect();
                 let off = self.p.funcs[*f].env.off.clone();
-                let t = self.tmp(&e.ty, format!("tn_alloc({})", self.p.funcs[*f].env.size));
+                let t = self.tmp(&e.ty, format!("{}{})", to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, ")), self.p.funcs[*f].env.size));
                 self.line(format!("*(void **){t} = (void *){};", self.names[*f]));
                 for (i, v) in vs.iter().enumerate() {
                     let ct = &caps[i].ty;

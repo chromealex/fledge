@@ -1618,10 +1618,12 @@ static int tn_after(const void *p, const char *m) {
 TN_COLD TN_FAR void tn_drop_after(const char *m) {
     while (tn_bigs && tn_after(tn_bigs, m)) { tn_bigrec *r = tn_bigs; TN_LEAVES(r, m); tn_bigs = r->next; tn_drop(r); }
 }
+static void tn_sides_forget(void);
 TN_COLD TN_FAR void tn_release_slow(char *m) {
     if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_since(m);
     if (tn_lim_max) tn_lim_settle();
     tn_drop_after(m);
+    tn_sides_forget();
     char *top = tn_cur; // how far the current chunk is used; a chunk that was left counts to its end
     while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
         tn_chunk *c = tn_now_chunk;
@@ -1665,8 +1667,8 @@ typedef struct tn_frees { tn_fstack free[TN_CLASSES]; void **pend; int64_t np, p
 TN_TLS(tn_frees *, tn_fspare, ) // lists of loops that ended, emptied, for the next loop: no calloc per loop
 #define tn_fspare TN_TL(tn_fspare)
 #define TN_FREES_ON ((tn_frees *)1)
-typedef struct tn_side { char *cur, *end; tn_chunk *chunk, *bottom; tn_bigrec *bigs; char *cur0; tn_chunk *chunk0; tn_frees *f; int64_t np; struct tn_side *up, *over, *by; char *cur1; tn_chunk *chunk1; tn_frees *f1; int32_t np1, lets; } tn_side;
-_Static_assert(sizeof(tn_side) <= 128, "tn_side must fit the slots in clif.rs and interp.rs");
+typedef struct tn_side { char *cur, *end; tn_chunk *chunk, *bottom; tn_bigrec *bigs; char *cur0; tn_chunk *chunk0; tn_frees *f; int64_t np; struct tn_side *up, *over, *by; char *cur1; tn_chunk *chunk1; tn_frees *f1; int32_t np1, lets; tn_chunk *hit, *hit1; } tn_side;
+_Static_assert(sizeof(tn_side) <= 144, "tn_side must fit the slots in clif.rs and interp.rs");
 _Static_assert(_Alignof(tn_side) <= _Alignof(uint64_t), "tn_side must be aligned in the interpreter slot");
 // A loop in a function that got the arena ks of its caller (tn_ks) frees what it replaces there too: while it runs, ks has
 // the marks and lists of this loop (tn_side_enter_ks), and its own ones wait in cur1, chunk1, f1, np1. `by` is the side
@@ -1760,7 +1762,7 @@ TN void tn_side_enter(tn_side *s) {
     if (!tn_sides && tn_ar.text_lo) tn_text_none();
     s->up = tn_sides; tn_sides = s;
     s->cur = tn_cur; s->end = tn_end; s->chunk = tn_now_chunk; s->bigs = tn_bigs;
-    s->cur0 = tn_cur; s->chunk0 = tn_now_chunk; s->f = 0; s->np = 0; s->over = s->by = 0; s->lets = 0;
+    s->cur0 = tn_cur; s->chunk0 = tn_now_chunk; s->f = 0; s->np = 0; s->over = s->by = 0; s->lets = 0; s->hit = 0;
     tn_chunk *c = tn_spare;
     if (c) tn_spare = c->before;
     else {
@@ -1776,6 +1778,8 @@ TN void tn_side_enter(tn_side *s) {
     tn_cur = (char *)(c + 1);
     tn_end = c->end;
 }
+// a chunk leaves an arena: no loop may take it for one of the arena below it (tn_young_from)
+static void tn_sides_forget(void) { for (tn_side *d = tn_sides; d; d = d->up) d->hit = d->hit1 = 0; }
 static void tn_frees_back(tn_side *s) {
     if (s->f > TN_FREES_ON) {
         tn_frees *f = s->f;
@@ -1790,7 +1794,7 @@ static void tn_frees_join(tn_side *s, tn_frees *f);
 static __attribute__((noinline)) void tn_over_done(tn_side *ks) {
     tn_frees *f = ks->lets ? ks->f : 0;
     if (!f) tn_frees_back(ks);
-    ks->cur0 = ks->cur1; ks->chunk0 = ks->chunk1; ks->f = ks->f1; ks->np = ks->np1; ks->by = 0; ks->lets = 0;
+    ks->cur0 = ks->cur1; ks->chunk0 = ks->chunk1; ks->f = ks->f1; ks->np = ks->np1; ks->hit = ks->hit1; ks->by = 0; ks->lets = 0;
     if (f) tn_frees_join(ks, f);
 }
 static void tn_over_end(tn_side *ks) { if (ks && ks->by) tn_over_done(ks); }
@@ -4664,25 +4668,30 @@ TN tn_map *tn_map_new_in(tn_side *s) {
 // tn_data), large array and map data is freed and its record taken out of the list. When the loop ends before that,
 // the value stays in its region.
 static int tn_young_own(const void *p, tn_side *s);
-// whether p was made in the arena below s since the loop began; s is the current side arena
-static int tn_young_since(const void *p, tn_side *s) {
+// Whether p was made in the arena below s since chunk c0 was filled up to m. *hit is the chunk that gave the last yes: freed
+// blocks are used again, so most values lie in a few chunks, while a program that keeps much has a hundred.
+static int tn_young_from(const void *p, tn_side *s, const tn_chunk *c0, const char *m, tn_chunk **hit) {
+    tn_chunk *h = *hit;
+    if (h && (const char *)p > (const char *)h && (const char *)p < h->end) return h != c0 || (const char *)p >= m;
     for (tn_chunk *c = s->chunk; c; c = c->before) {
         int in = (const char *)p > (const char *)c && (const char *)p < c->end;
-        if (c == s->chunk0) return in && (const char *)p >= s->cur0;
+        if (in) *hit = c;
+        if (c == c0) return in && (const char *)p >= m;
         if (in) return 1;
     }
     return 0;
 }
+// whether p was made in the arena below s since the loop began; s is the current side arena
+static int tn_young_since(const void *p, tn_side *s) { return tn_young_from(p, s, s->chunk0, s->cur0, &s->hit); }
 // the same, or what the loop below that may be freed here too (`lets`)
 static int tn_young_in(const void *p, tn_side *s) { return s->lets ? tn_young_own(p, s) : tn_young_since(p, s); }
 // the same since the loop began that has s, also while s is lent to a loop of a function it called (tn_side_enter_ks)
 static __attribute__((noinline)) int tn_young_own(const void *p, tn_side *s) {
-    if (!s->by) return tn_young_since(p, s);
-    tn_side own = { .chunk = s->chunk, .cur0 = s->cur1, .chunk0 = s->chunk1 };
-    return tn_young_since(p, &own);
+    return s->by ? tn_young_from(p, s, s->chunk1, s->cur1, &s->hit1) : tn_young_since(p, s);
 }
 // Notes p for the start of the next round: a block of 4 * what bytes, or with bit 0 of `what` set a value whose shape
-// is at what - 1 (shapes are static int32_t data, so bit 0 of their address is free)
+// is at what - 1 (shapes are static int32_t data, so bit 0 of their address is free). A pair (i, 0) before a value says that
+// its shape begins at d[i], not at d[1].
 #define TN_NOTE_VALUE 1
 static tn_frees *tn_frees_new(void) {
     tn_frees *f = tn_fspare;
@@ -4690,16 +4699,22 @@ static tn_frees *tn_frees_new(void) {
     else if (!(f = calloc(1, sizeof(tn_frees)))) return TN_FREES_ON;
     return f;
 }
-static __attribute__((noinline)) int tn_note_f(tn_frees **at, void *p, intptr_t what) {
+static __attribute__((noinline)) int tn_note_room(tn_frees **at, int64_t n) { // room for n more words
     if (*at == TN_FREES_ON) *at = tn_frees_new();
     tn_frees *f = *at;
     if (f <= TN_FREES_ON) return 0;
-    if (f->np + 2 > f->pcap) {
+    if (f->np + n > f->pcap) {
         int64_t cap = f->pcap ? f->pcap * 2 : 64;
+        while (cap < f->np + n) cap *= 2;
         void **v = realloc(f->pend, (size_t)cap * sizeof(void *));
         if (!v) return 0; // the block stays unused
         f->pend = v; f->pcap = cap;
     }
+    return 1;
+}
+static int tn_note_f(tn_frees **at, void *p, intptr_t what) {
+    if (!tn_note_room(at, 2)) return 0;
+    tn_frees *f = *at;
     f->pend[f->np++] = p;
     f->pend[f->np++] = (void *)what;
     return 1;
@@ -4709,6 +4724,14 @@ static __attribute__((noinline)) int tn_note_below(tn_side *s, void *p, intptr_t
     if (tn_young_since(p, s)) return 0;
     if (tn_note_f(&s->f1, p, what)) s->np1 = 1;
     return 1;
+}
+// The same for a part p, of shape d[i], of a value that the loop made: `g.list[0] = pop(g.q)`. The round of the caller may hold
+// it or something in it, so all of it waits for that round, also blocks that it got in this loop.
+static __attribute__((noinline)) void tn_note_part(tn_side *s, void *p, const int32_t *d, int32_t i) {
+    if (!tn_note_room(&s->f1, 4)) return;
+    if (i != 1) tn_note_f(&s->f1, (void *)(intptr_t)i, 0);
+    tn_note_f(&s->f1, p, (intptr_t)d + TN_NOTE_VALUE);
+    s->np1 = 1;
 }
 static void tn_note(tn_side *s, void *p, intptr_t what) {
     if (__builtin_expect(s->lets != 0, 0) && tn_note_below(s, p, what)) return;
@@ -4748,7 +4771,7 @@ TN void tn_side_enter_ks(tn_side *s, tn_side *ks, int64_t ksd) {
     tn_side_enter_f(s);
     if (!ks) return;
     TN_LENT(ks, "at the start of a loop");
-    ks->cur1 = ks->cur0; ks->chunk1 = ks->chunk0; ks->f1 = ks->f; ks->np1 = ks->np != 0;
+    ks->cur1 = ks->cur0; ks->chunk1 = ks->chunk0; ks->f1 = ks->f; ks->np1 = ks->np != 0; ks->hit1 = ks->hit; ks->hit = 0;
     ks->cur0 = ks->cur; ks->chunk0 = ks->chunk; ks->np = 0; ks->by = s;
     ks->lets = ksd && ks->f;
     ks->f = ks->lets && ks->f1 > TN_FREES_ON ? tn_frees_new() : TN_FREES_ON; // lists at once: there may be blocks in f1
@@ -4781,7 +4804,7 @@ static void tn_frees_join(tn_side *s, tn_frees *f) {
         int64_t k = f->used[i];
         for (int32_t j = 0; j < f->free[k].n; j++) tn_freed(s->f, f->free[k].v[j], k);
     }
-    for (int64_t i = 0; i < f->np; i += 2) if (tn_note_f(&s->f, f->pend[i], (intptr_t)f->pend[i + 1])) s->np = 1;
+    if (tn_note_room(&s->f, f->np)) for (int64_t i = 0; i < f->np; i += 2) if (tn_note_f(&s->f, f->pend[i], (intptr_t)f->pend[i + 1])) s->np = 1;
     tn_side old = { .f = f };
     tn_frees_back(&old);
 }
@@ -4791,9 +4814,11 @@ TN_COLD TN_FAR void tn_side_round_slow(tn_side *s) {
     if (s->over && s->over->np) tn_side_round_slow(s->over);
     s->np = 0;
     if (f <= TN_FREES_ON || !f->np) return;
+    int32_t at = 1;
     for (int64_t i = 0; i < f->np; i += 2) { // a value appends its blocks
         intptr_t what = (intptr_t)f->pend[i + 1];
-        if (what & TN_NOTE_VALUE) tn_drop_v(s, f->pend[i], (const int32_t *)(what - TN_NOTE_VALUE), 1, 0);
+        if (!what) { at = (int32_t)(intptr_t)f->pend[i]; continue; }
+        if (what & TN_NOTE_VALUE) { tn_drop_v(s, f->pend[i], (const int32_t *)(what - TN_NOTE_VALUE), at, 0); at = 1; }
         else tn_freed(f, f->pend[i], what >> 1);
     }
     f->np = 0; s->np = 0;
@@ -4811,12 +4836,13 @@ static int tn_unbig(tn_side *s, void *owner) {
     return 0;
 }
 // frees p, a value of shape d[i] (own::shape), with its parts, when this run of the loop made it
-static void tn_objc_unrec(tn_side *s, void *o);
-static void tn_handle_unrec(tn_side *s, void *h);
+static void tn_objc_unrec(tn_side *s, void *o, const int32_t *d, int32_t i);
+static void tn_handle_unrec(tn_side *s, void *h, const int32_t *d, int32_t i);
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
-    if (i && p && d[i] == 7) { tn_objc_unrec(s, p); return; } // an objc.id: its record, not the object, is young
-    if (i && p && d[i] == 8) { tn_handle_unrec(s, p); return; } // the same for a task, channel, mutex...
+    if (i && p && d[i] == 7) { tn_objc_unrec(s, p, d, i); return; } // an objc.id: its record, not the object, is young
+    if (i && p && d[i] == 8) { tn_handle_unrec(s, p, d, i); return; } // the same for a task, channel, mutex...
     if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
+    if (__builtin_expect(s->lets != 0, 0) && !tn_young_since(p, s)) { tn_note_part(s, p, d, i); return; }
     switch (d[i]) {
     case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
     case 2: {
@@ -4841,12 +4867,13 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
         return;
     }
     case 4: {
+        static const int32_t key[] = { 0, 1 }; // a text; static, as a note may hold it (tn_note_part)
         tn_map *m = p;
         int64_t box = d[i + 3];
         for (int64_t j = 0; j < m->n; j++) {
             tn_ent *x = tn_map_nth(m, j);
             if (!x) continue;
-            if (d[i + 1]) tn_drop_v(s, (void *)x->key, (const int32_t[]){ 0, 1 }, 1, depth + 1);
+            if (d[i + 1]) tn_drop_v(s, (void *)x->key, key, 1, depth + 1);
             void *v = (void *)x->val;
             if (box) { if (tn_young_in(v, s)) tn_pend(s, v, box); }
             else tn_drop_v(s, v, d, d[i + 2], depth + 1);
@@ -5395,10 +5422,11 @@ TN void *tn_keep_obj(void *o, tn_side *s) {
     return o;
 }
 // a store replaces o, an objc.id: the reference that this run of the loop kept is given back
-static void tn_objc_unrec(tn_side *s, void *o) {
+static void tn_objc_unrec(tn_side *s, void *o, const int32_t *d, int32_t i) {
     for (tn_bigrec **q = &s->bigs; *q && tn_young_in(*q, s); q = &(*q)->next) {
         tn_bigrec *r = *q;
         if (r->owner != o || r->size != TN_OBJC) continue;
+        if (s->lets && !tn_young_since(r, s)) { tn_note_part(s, o, d, i); return; } // the round of the caller has it
         *q = r->next;
         tn_objc.release(o);
         tn_pend(s, r, sizeof *r);
@@ -5417,7 +5445,7 @@ TN void *tn_objc_loop(void) { return 0; }
 TN void tn_objc_round(void *rec, int64_t *n) { (void)rec, (void)n; }
 static void tn_objc_drop(tn_bigrec *r) { (void)r; }
 TN void *tn_keep_obj(void *o, tn_side *s) { (void)s; return o; }
-static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
+static void tn_objc_unrec(tn_side *s, void *o, const int32_t *d, int32_t i) { (void)s, (void)o, (void)d, (void)i; }
 #endif
 // a store into older data replaces p, a value of shape d (own::shape)
 TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
@@ -5427,6 +5455,20 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
 }
 // a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
 TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
+// `x.items = filter(x.items, f)`: the items of a that b leaves out have no place any more. b has the others in the same order;
+// when it does not, f changed x.items meanwhile, and all stay
+TN_FAR void tn_drop_rest(tn_side *s, int64_t leave, tn_arr *a, tn_arr *b, const int32_t *d) {
+    if (!s || !leave || a->len == b->len) return;
+    void **x = a->p, **y = b->p;
+    int64_t n = a->len, m = b->len, k = 0;
+    for (int64_t i = 0; i < n && k < m; i++) k += x[i] == y[k];
+    if (k < m) return;
+    k = 0;
+    for (int64_t i = 0; i < n; i++) {
+        if (k < m && x[i] == y[k]) k++;
+        else tn_drop_in(s, x[i], d);
+    }
+}
 // ---- handles: tasks, channels, mutexes, atomics, rings (spec/concurrency.md, "Memory") ----
 // A handle is shared by all threads that have it, and counts its references. They are held by regions, as those of an
 // objc.id: the region that made it, and each region that a copy went to (tn_cp_val: arguments of a task, a message, the
@@ -5502,11 +5544,12 @@ TN void *tn_keep_handle(void *h, tn_side *s) {
 }
 // A store replaces h: the reference that this run of the loop kept is given back. Only the newest records are looked at,
 // so that a loop over many handles stays linear; the reference of an older one goes with its region.
-static void tn_handle_unrec(tn_side *s, void *h) {
+static void tn_handle_unrec(tn_side *s, void *h, const int32_t *d, int32_t i) {
     int k = 0;
     for (tn_bigrec **q = &s->bigs; *q && k < 256 && tn_young_in(*q, s); q = &(*q)->next, k++) {
         tn_bigrec *r = *q;
         if (r->owner != h || r->size != TN_HANDLE) continue;
+        if (s->lets && !tn_young_since(r, s)) { tn_note_part(s, h, d, i); return; } // the round of the caller has it
         *q = r->next;
         tn_pend(s, r, sizeof *r);
         tn_handle_drop(h);

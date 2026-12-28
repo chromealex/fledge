@@ -109,7 +109,7 @@ Memory is given back by regions, never one value at a time:
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
     next round, with the parts it has then; values of the round are gone then, and functions it
-    called keep nothing of it: they store only new values into older data (below).
+    called keep nothing of it: they store only new values into older data, or values that were there before (below).
 - **Replaced in a called function.** A function that stores into its parameters' data
   (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
@@ -122,6 +122,13 @@ Memory is given back by regions, never one value at a time:
   `think` for each). It passes the leave on, but not where the calls go round in a circle. What its own loop made in this
   call is freed at the next round of that loop, what was there before at the next round of the caller's loop, which may
   still hold it. See tests/memory/step_loops.fdg and tests/ok/step_frees.fdg.
+  A function may also store a value that was there before the call: `u.target = t`, `push(u.near, g.units[i])`,
+  `push(g.pool, pop(g.units))`, where it reads the value from a parameter or from data that a parameter leads to. The loop
+  checks what it gives to such a parameter: only data from before the round (`aim(u, g.units[k])`, not `aim(u, make(i))`, for
+  which the loop frees nothing). This is for the calls that stay: where the body can stand in place of the call, it does (see
+  below). As for a store in the loop, the value then has two places, so nothing frees values of its
+  type there, except one that `pop` or `remove` takes out for the store: it moves. See tests/ok/lent_values.fdg and
+  tests/memory/lent_values.fdg.
   `let b = [..]`, stored once after that in the same block (`all.cur = b`), and otherwise only read, changed or filled
   with new values, is made in the loop's arena at once, so it counts like a value that a call made. Nothing in it may come
   from elsewhere: `let b = Box { item: all.cur }` has a value that was there before, so a loop that calls this function
@@ -144,7 +151,8 @@ Memory is given back by regions, never one value at a time:
   - it has no parallel code, no `requires` clause that is checked, no Objective-C object and no `delete`, and no loop that
     frees its rounds by itself.
 
-  Every function of this kind that the loop calls must fit: one that does not stops the freeing as before. Hot reload,
+  A function that does not fit stays a call, and the loop looks at what it gives to it, as said above under "Replaced in a
+  called function"; when that does not hold, it frees nothing. Hot reload,
   `build -g`, `--interpret`, tracing, profiling and coverage keep the calls. See tests/memory/moved_items.fdg.
 - A `T` stored into a place of type `T?` gets a small box of 16 bytes. In `if let n = p.free { p.used = n }` the box of
   `p.free` is stored again, when the function also moves whole `T?` values, as `p.free = n.next` does.
@@ -179,11 +187,19 @@ Memory is given back by regions, never one value at a time:
 For a shallow `copy(grid)` of an older array of scalar arrays, the outer array alone can move.
 Its rows are shared. Replacing the outer array reclaims its own storage, while replacements of
 individual rows of this type keep the rows alive.
-The same holds for `g.shots = filter(g.shots, f)` and a part of an array in its own place, also in a called function: only
-the new array is kept and the old one is freed. An item may move inside its own array too: `g.shots[n] = s` after
-`let s = g.shots[i]`, `g.shots[i] = pop(g.shots)`. It has two places for a moment, so no item of this type is freed: neither
-one that `filter` leaves out or `pop` takes out, nor one that a store replaces. Values of other types in the items are.
-Where many items come and go, use a dead one again instead of making a new one.
+With `g.shots = filter(g.shots, f)` and a part of an array in its own place (`g.log = g.log[1..]`), also in a called
+function, only the new array is kept and the old one is freed. The items that are left out are freed too when no array of
+this type has a second place or name in the program: it is never stored elsewhere or captured, and no function that may
+filter one, itself or in a call, has it in a parameter, a variable (`let shots = g.shots`), a `for x in` around that,
+or the place of a store whose value does it (`g.shots[0] = make(g)`).
+Otherwise the items stay, as those of a type with two places.
+An item may move inside its own array too. `g.shots[i] = pop(g.shots)` frees the item that it replaces. `g.shots[n] = s` after
+`let s = g.shots[i]` gives an item two places for a moment, so no item of this type is freed: neither one that `pop` takes
+out, nor one that a store replaces. Values of other types in the items are. So take dead items out with `filter`, `remove` or
+that `pop`, not by moving the others down by hand.
+
+A function value is made in the older arena as other literals are: `u.on_hit = d => d+k`. What it captures may be numbers,
+texts and older data. One that is replaced stays, 8 bytes and what it captures, as its size is not known there.
 
 A literal may hold values from older data next to values that a call makes: `u.state = Chase(w.units[i], path(m))`. The
 new parts move and the older one stays where it is, as long as no new part, nor the literal itself, is or holds a value of
@@ -325,8 +341,9 @@ A node that is in an array or map when the whole array or map is replaced stays 
 - These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
   that one function gives back data it got); one that calls a function which stores a struct or array from a variable
   that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
-  a call inside a loop of that function, or a value that already exists (a parameter, `w.a[i]`, what `remove` gives), when
-  the body of that function cannot stand in place of the call (see "Functions that move or store what exists already").
+  a call inside a loop of that function; one that gives a value of the round to a function which stores it as it is into
+  data older than the loop (`add(g, Unit { .. })`), when the body of that function cannot stand in place of the call (see
+  "Functions that move or store what exists already").
   A function with keep loops of its own frees nothing that it replaces outside of them.
 - The box of a `T` stored into a place of type `T?` stays until the program ends or its arena goes, when the loop also
   stores a whole `T?` that exists already. After `let top = p.free`, store `top` and not the `n` of `if let n = top`.

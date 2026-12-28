@@ -229,6 +229,15 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     if fo.quiet != fnew.quiet {
         return Err(why("fn", "", "makes a function value that stores what it gets, of a type whose calls stored nothing before (or the reverse); loops of running code free memory by that (spec/memory.md)"));
     }
+    // and what a filtered array leaves out, when no other name or place has that array
+    if !crate::own::once(old, &fo).is_subset(&crate::own::once(&new, &fnew)) {
+        return Err(why("fn", "", "gives an array a second name or place that `x.items = filter(x.items, f)` puts back; loops of running code free memory by that (spec/memory.md)"));
+    }
+    // and move values with a function in a field, when it was one that captures nothing (own::movable)
+    let fields = |p: &Prog| p.structs.iter().flat_map(|s| s.tys.clone()).filter(|t| matches!(t, Ty::Fn(..))).collect::<Vec<_>>();
+    if fields(old).iter().any(|t| crate::own::fixed_fn(fo.values(), t) && !crate::own::fixed_fn(fnew.values(), t)) {
+        return Err(why("fn", "", "captures values in a function value of a type that a struct holds, where no function did before; loops of running code free memory by that (spec/memory.md)"));
+    }
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {
@@ -246,9 +255,15 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             let how = if fo.pkeep[i] { "now stores something into its arguments that was made earlier" } else { "stores into its arguments only what it makes there, unlike before" };
             return Err(why("fn", &new.funcs[i].name, &format!("{how}; loops of running code free memory by that (spec/memory.md)")));
         }
+        if fo.idle[i] != fnew.idle[i] {
+            return Err(why("fn", &new.funcs[i].name, "makes something new for its arguments, unlike before (or the reverse); loops of running code free memory by that (spec/memory.md)"));
+        }
+        if !fnew.lent[i].params.is_subset(&fo.lent[i].params) {
+            return Err(why("fn", &new.funcs[i].name, "now stores something into its arguments that was made earlier; loops of running code free memory by that (spec/memory.md)"));
+        }
         let ((ia, na), (ib, nb)) = (crate::own::relied_on(old, &fo, i), crate::own::relied_on(&new, &fnew, i));
         if ia != ib {
-            return Err(why("fn", &new.funcs[i].name, "moves other items inside their arrays than before; loops of running code free memory by that (spec/memory.md)"));
+            return Err(why("fn", &new.funcs[i].name, "gives other values a second place than before; loops of running code free memory by that (spec/memory.md)"));
         }
         if na && !nb {
             return Err(why("fn", &new.funcs[i].name, "may give back something that was made earlier, unlike before; loops of running code free memory by that (spec/memory.md)"));

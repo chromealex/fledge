@@ -14,7 +14,7 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
 ## State on 28 Dec
 
 - Main is afc3df45 (04:32). CI and the nightly run on it are green.
-- No open issues. One open pull request, #61, and two shader branches wait for a decision (below).
+- No open issues. Two shader branches wait for a decision (below).
 - The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
@@ -36,6 +36,9 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
   - #59: a loop frees its rounds when it calls a function that moves or stores an existing value (`src/splice.rs`).
 - 28 Dec, #60: gaps of the release checklist in install, docs and the VS Code extension, which CI now runs in VS Code 1.82
   and the newest one.
+- 28 Dec, #61 (VirtualMaestro): loops free the items that `filter` or a slice leaves out, and their rounds also when they
+  call a function that has a freeing loop of its own. All test jobs of CI, with macOS and iOS, were green; about 13,000 random programs gave what
+  the interpreter gives. The speed on the Mac is not measured yet: look at havlak, bench/big and the flagship.
 
 CHANGELOG.md has the changes that users see.
 
@@ -57,12 +60,8 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
 ## Waiting for a decision
 
-Nobody has decided about these three. All are new since the morning of 28 Dec, and all change the compiler.
+Two branches, new since the morning of 28 Dec. Both change the compiler.
 
-- **Pull request #61** (VirtualMaestro, branch fix-dead-items, 1,206 lines, 436 of them in src/own.rs): frees items that `filter` or a
-  slice leaves out, and lets a loop free its rounds when it calls a function that has a freeing loop of its own. The author
-  reports 173 MB down to 1.8 MB for a game loop. CI is green on Linux, Windows, Android and WebAssembly; it ran no macOS
-  jobs. No review of it is recorded. It is a risky change, so it is either in main by the end of 28 Dec or in 1.1.
 - **`claude/shader-structs`**: shaders copy structs of other files, use their operators, and take `array(N, x)` of a value
   struct. It is contained in the next branch.
 - **`claude/shader-gaps`** (about 4,600 lines): HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C
@@ -173,6 +172,9 @@ Next for memory (22 Dec): free a replaced structure that only its own parts reac
 a function that stores into a map of a struct field and `remove`s from it (a cache with eviction: non-text values in every
 mode, texts under `--interpret`), and a loop that rebuilds a linked structure in older data and moves its nodes between
 parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a collector for the rounds of a loop.
+Syntax (the owner, 28 Dec): `Vec(a, b, c)` makes a struct from its values in the order of its fields, and
+`fn f(x: int) = x*x` needs no `-> int`; a body in `{ }` still does. The second needs a decision before the freeze: what
+`fn f() = g()` means when `g` gives a value. The numbers and the risks are in release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1.1.
 
 ## AIVERSE ports
 
@@ -188,8 +190,9 @@ parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a colle
 
 1. By the end of 28 Dec: read spec/strings.md and spec/values.md.
 2. Before 00:55 on 29 Dec: a quiet Mac until about 10:30.
-3. Pull request #61 and the shader branches: 1.0 or 1.1.
-4. The written go-ahead to tag v1.0.0, after the readiness report.
+3. The shader branches: 1.0 or 1.1.
+4. Before the freeze: is `fn f() = g()` an error in 1.0 when `g` gives a value (see "Plan for 1.1")?
+5. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 

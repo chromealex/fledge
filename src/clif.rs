@@ -53,7 +53,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_ks", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
@@ -1230,7 +1230,7 @@ impl<'a> G<'_, 'a> {
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
         let pool = self.loop_pool(s, cond, body);
         if let Some(k) = self.keep.of_loop(s) {
-            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 128, 3)); // a tn_side
+            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 144, 3)); // a tn_side
             let sv = self.b.ins().stack_addr(I, slot, 0);
             if self.keep.over.contains(&k) {
                 let ks = self.b.use_var(self.ks.unwrap());
@@ -1336,6 +1336,14 @@ impl<'a> G<'_, 'a> {
             self.b.seal_block(next);
         }
     }
+    /// Before a store that puts a filtered array back in its place: frees the items of `old` that are not in `new` (`Keep::rest`)
+    fn drop_rest(&mut self, s: &Stmt, keep: Option<Target>, old: Value, new: Value) {
+        if let (Some(t), Some(d)) = (keep, self.keep.of_rest(s)) {
+            let (d, sv) = (self.literal(Lit::Shape(shape_lit(d))), self.sv(t));
+            let leave = if self.keep.asks_leave(t) { self.leave(t) } else { self.int(1) };
+            self.rt("tn_drop_rest", &[sv, leave, old, new, d]);
+        }
+    }
     /// Before a store that frees what it replaces (own.rs): frees `old`
     fn drop_old(&mut self, s: &Stmt, keep: Option<Target>, old: Value) {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
@@ -1383,7 +1391,7 @@ impl<'a> G<'_, 'a> {
             let sv = self.sv(t);
             return self.rt("tn_keep_made", &[v, sv, d]).unwrap();
         }
-        if matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Map(_)) || matches!(e.k, EK::Variant(_, _, ref a) if !a.is_empty() && !e.ty.is_plain_enum()) {
+        if matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Map(_)) || matches!(e.k, EK::Closure(_, ref a) if !a.is_empty()) || matches!(e.k, EK::Variant(_, _, ref a) if !a.is_empty() && !e.ty.is_plain_enum()) {
             self.keep_to = Some(t);
         }
         let v = self.stored(e, ty);
@@ -2110,6 +2118,7 @@ impl<'a> G<'_, 'a> {
                         };
                         if self.keep.of_drop(s).is_some() {
                             let old = self.get(Mem::Field, t, x, off);
+                            self.drop_rest(s, keep, old, v);
                             self.drop_old(s, keep, old);
                         }
                         self.set(Mem::Field, t, v, x, off);
@@ -2187,6 +2196,7 @@ impl<'a> G<'_, 'a> {
                         let p = self.item(a, i, t, ln);
                         if self.keep.of_drop(s).is_some() {
                             let old = self.get(Mem::Item, t, p, 0);
+                            self.drop_rest(s, keep, old, v);
                             self.drop_old(s, keep, old);
                         }
                         self.set(Mem::Item, t, v, p, 0);
@@ -3325,9 +3335,10 @@ impl<'a> G<'_, 'a> {
             EK::Closure(f, caps) if caps.is_empty() => self.literal(Lit::Fn(*f)),
             EK::Closure(f, caps) => {
                 let env = &self.p.funcs[*f].env;
-                let vs: Vec<Value> = caps.iter().map(|x| self.expr(x)).collect();
+                let to = self.keep_to.take();
+                let vs: Vec<Value> = caps.iter().map(|x| self.value(x, &x.ty, to)).collect();
                 let n = self.int(env.size);
-                let p = self.rt("tn_alloc", &[n]).unwrap();
+                let p = self.alloc(n, to);
                 let r = self.fref(self.env.ids[*f].unwrap());
                 let code = self.b.ins().func_addr(I, r);
                 self.store(Mem::Field, code, p, 0);

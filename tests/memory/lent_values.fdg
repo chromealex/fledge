@@ -1,0 +1,79 @@
+// A frame loop calls functions that store what is there already: targets, near units, pools of units. Shots end and leave
+// their array by `filter`, by a swap with the last one, and by a cut at the front. Nothing of a frame stays. `step` has loops
+// of its own and stays a call; `add` gets a value of the frame, so its body takes the place of the call (src/splice.rs).
+struct Shot {
+	pos: [int]
+	left: int
+}
+
+struct Unit {
+	id: int
+	target: Unit?
+	near: [Unit]
+	shots: [Shot]
+	hit: fn(int) -> int
+	path: [int]
+}
+
+struct Wave {
+	at: int
+	size: [int]
+}
+
+struct Game {
+	units: [Unit]
+	pool: [Unit]
+	best: Unit?
+	log: [[int]]
+	waves: [Wave]
+	hits: int
+}
+
+fn aim(u: Unit, t: Unit) { u.target = t }
+
+fn look(g: Game, u: Unit, tick: int) {
+	u.near = []
+	for o in g.units {
+		if (o.id+u.id+tick)%3==0 { push(u.near, o) }
+	}
+	if len(u.near)>0 { aim(u, u.near[0]) } else { u.target = none }
+	if u.id==tick%8 { g.best = u }
+}
+
+fn shoot(g: Game, u: Unit, tick: int) {
+	push(u.shots, Shot { pos: [tick, u.id], left: 5 })
+	push(u.shots, Shot { pos: [u.id, tick], left: 9 })
+	for s in u.shots { s.left -= 1 }
+	u.shots = filter(u.shots, s => s.left>0)
+	if len(u.shots)>8 { u.shots[tick%8] = pop(u.shots) }
+	g.hits += u.hit(len(u.shots))
+}
+
+fn step(g: Game, tick: int) {
+	push(g.pool, pop(g.units))
+	push(g.units, remove(g.pool, 0))
+	for u in g.units {
+		look(g, u, tick)
+		shoot(g, u, tick)
+		u.path = map(range(0, 20), k => k+tick)
+	}
+	push(g.log, [tick, g.hits])
+	if len(g.log)>20 { g.log = g.log[1..] }
+	g.hits %= 1000
+}
+
+fn add(g: Game, w: Wave) {
+	push(g.waves, w)
+	if len(g.waves)>4 { g.waves = g.waves[1..] }
+}
+
+fn unit(i: int) -> Unit = Unit { id: i, target: none, near: [], shots: [], hit: x => x+1, path: [] }
+
+fn main() {
+	let g = Game { units: map(range(0, 8), i => unit(i)), pool: [unit(8), unit(9)], best: none, log: [], waves: [], hits: 0 }
+	for tick in 0..300000 {
+		step(g, tick)
+		add(g, Wave { at: tick, size: array(9, tick) })
+	}
+	print(str(g.hits)+" "+str(len(g.log))+" "+str(len(g.units[0].shots))+" "+str(g.waves[0].size[8]))
+}

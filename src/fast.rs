@@ -179,6 +179,11 @@ pub fn scalar(t: &Ty) -> bool {
 /// of it may run, with the types that they capture (`own::makers`).
 #[derive(Clone)]
 pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers, pub Vec<bool>);
+impl Vals {
+    fn of(p: &Prog) -> Vals {
+        Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p), p.structs.iter().map(|s| s.del).collect())
+    }
+}
 
 /// A scalar, or a value struct or enum (spec/values.md): nothing in it points into memory that a region frees.
 pub fn plain(t: &Ty, values: &Vals) -> bool {
@@ -197,6 +202,10 @@ pub struct Facts {
     /// that can be put into any older arena. A keep loop may call them: the call gets the arena of the round's
     /// older data through `tn_ks`, and their stores go there (src/own.rs).
     pub pkeep: Vec<bool>,
+    /// what the functions of `pkeep` store there as it is, without making it (src/own.rs)
+    pub lent: Vec<crate::own::Lent>,
+    /// those of `pkeep` that need no arena for it: they make and free nothing there (`own::idle`)
+    pub idle: Vec<bool>,
     /// functions that call one of `pkeep`
     pub asks: Vec<bool>,
     /// what may be reached from what, for `keeps` of calls and stores
@@ -550,12 +559,16 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
-        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()))
+        Facts::with(p, Vals::of(p), true)
+    }
+    /// Without functions that store what exists already (`lent`), which the graph pass of src/cgen.rs keeps in its own way
+    pub fn unlent(p: &Prog) -> Facts {
+        Facts::with(p, Vals::of(p), false)
     }
     /// For the interpreter and the VM, which keep every struct and enum with data on the heap (spec/values.md):
     /// there a struct made in a call or a round of a loop is in memory that the call or the round frees.
     pub fn heap(p: &Prog) -> Facts {
-        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()))
+        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()), true)
     }
     /// Native code can turn a final call into a jump if no cleanup follows.
     pub fn closed_calls(self, p: &Prog, fixed: bool) -> Self {
@@ -578,7 +591,7 @@ impl Facts {
             .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
         if !fixed && !self.quiet.is_empty() {
             // code that may still change (--hot, a library): a callback of later code may keep what it gets
-            self = Facts::with_quiet(p, self.values.clone(), HashSet::new());
+            self = Facts::with_quiet(p, self.values.clone(), HashSet::new(), true);
         }
         if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
             return self;
@@ -649,7 +662,7 @@ impl Facts {
     /// That is found from the most hopeful start: every type is quiet, then each round drops the types of which a
     /// function keeps, until none is dropped. Then each function made a value of a quiet type keeps nothing, also
     /// through the calls of function values in it.
-    fn with(p: &Prog, values: Vals) -> Facts {
+    fn with(p: &Prog, values: Vals, lend: bool) -> Facts {
         let (made, called) = made_values(p);
         // function values that C or JavaScript make: of exported functions' parameters, of what C functions give
         let mut foreign = HashSet::new();
@@ -659,7 +672,7 @@ impl Facts {
         p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fn_types(&f.ret_ty, &mut foreign));
         let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r) || crate::own::fresh_fn(p, &values, t)) && called.contains(t) && !foreign.contains(t)).collect();
         loop {
-            let f = Facts::with_quiet(p, values.clone(), quiet.clone());
+            let f = Facts::with_quiet(p, values.clone(), quiet.clone(), lend);
             let loud: HashSet<Ty> = made.iter().filter(|(_, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty()).map(|(t, _)| t.clone()).collect();
             if loud.iter().all(|t| !quiet.contains(t)) {
                 return f;
@@ -667,7 +680,7 @@ impl Facts {
             quiet.retain(|t| !loud.contains(t));
         }
     }
-    fn with_quiet(p: &Prog, values: Vals, quiet: HashSet<Ty>) -> Facts {
+    fn with_quiet(p: &Prog, values: Vals, quiet: HashSet<Ty>, lend: bool) -> Facts {
         let quiet = &quiet;
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
@@ -795,8 +808,17 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
-        f.pkeep = f.param_keepers(p, owns);
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], lent: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
+        (f.pkeep, f.lent) = f.param_keepers(p, owns, lend);
+        f.idle = (0..n).map(|i| f.pkeep[i] && crate::own::idle(p, &p.funcs[i], &f.lent[i])).collect();
+        // nor may one that they call take it
+        loop {
+            let gone: Vec<usize> = (0..n).filter(|i| f.idle[*i] && f.links.calls[*i].iter().any(|g| f.pkeep[*g] && !f.idle[*g])).collect();
+            if gone.is_empty() {
+                break;
+            }
+            gone.into_iter().for_each(|i| f.idle[i] = false);
+        }
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
     }
@@ -807,15 +829,18 @@ impl Facts {
     /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
     /// where each one, with the calls of the others allowed, keeps nothing else, and stores only values that
     /// `own::dyn_ok` accepts.
-    fn param_keepers(&self, p: &Prog, owns: Vec<Ids>) -> Vec<bool> {
+    fn param_keepers(&self, p: &Prog, owns: Vec<Ids>, lend: bool) -> (Vec<bool>, Vec<crate::own::Lent>) {
         let n = p.funcs.len();
-        let mut pk: Vec<bool> = (0..n)
+        let found: Vec<Option<crate::own::Lent>> = (0..n)
             .map(|i| {
                 let f = &p.funcs[i];
-                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))
+                let may = self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line");
+                may.then(|| crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))).flatten().filter(|l| lend || l.types.is_empty())
             })
             .collect();
-        // look again at a function when one that it calls has left the set
+        let mut pk: Vec<bool> = found.iter().map(|l| l.is_some()).collect();
+        let mut lent: Vec<_> = found.into_iter().map(|l| l.unwrap_or_default()).collect();
+        // look again at a function when one that it calls has left the set, or stores more of what it gets as it is
         let mut callers = vec![vec![]; n];
         let mut first = true;
         let mut todo: Vec<usize> = (0..n).filter(|i| pk[*i]).collect();
@@ -826,21 +851,29 @@ impl Facts {
                     continue;
                 }
                 let mut l = Look { own: owns[i].clone(), calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &pk, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young(i, e), links: Some(&self.links), quiet: &self.quiet };
-                let keeps = l.block(&p.funcs[i].body).keeps || first && !l.trust.is_some_and(|t| crate::own::seen(&p.funcs[i].body, &t));
+                let mut keeps = l.block(&p.funcs[i].body).keeps;
+                let trust = l.trust.take().unwrap_or_default();
+                keeps |= first && !crate::own::seen(&p.funcs[i].body, &trust);
+                let more = crate::own::lends(&p.funcs[i], &trust, &lent);
+                keeps |= more.is_none();
                 if first {
                     l.calls.iter().for_each(|g| callers[*g].push(i));
                 }
                 if keeps {
                     pk[i] = false;
+                    lent[i] = Default::default();
+                    gone.push(i);
+                } else if let Some(more) = more.filter(|m| !m.is_subset(&lent[i].params)) {
+                    lent[i].params.extend(more);
                     gone.push(i);
                 }
             }
             first = false;
             for g in gone {
-                todo.append(&mut callers[g]);
+                todo.extend(&callers[g]);
             }
         }
-        pk
+        (pk, lent)
     }
     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
     pub fn info(&self, i: usize) -> (Info, bool) {
