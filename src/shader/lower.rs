@@ -314,6 +314,8 @@ pub struct Lower<'a> {
     pub structs: HashMap<String, Vec<(String, G)>>,
     /// key in `structs` of each struct: by file and name
     skeys: HashMap<(usize, String), String>,
+    /// the keys of the structs written `value struct`
+    by_value: HashSet<String>,
     /// the operators of the program's structs: name, operands and result
     ops: Vec<(String, Vec<G>, G)>,
     /// the file that a file calls `name` in its `use` lines
@@ -443,6 +445,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     let mut l = Lower {
         structs: HashMap::new(),
         skeys: HashMap::new(),
+        by_value: HashSet::new(),
         ops: vec![],
         uses,
         funcs: HashMap::new(),
@@ -492,6 +495,9 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             key = format!("{key}_");
         }
         l.skeys.insert((f, s.name.clone()), key.clone());
+        if s.by_value {
+            l.by_value.insert(key.clone());
+        }
         l.structs.insert(key, vec![]);
     }
     l.errs.extend(super::layout::resolve_lengths(p, file_of));
@@ -2053,8 +2059,14 @@ impl Lower<'_> {
             rewrite(self, helper, args);
             return r;
         }
-        // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items
-        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && matches!(ts[1], G::V(S::F | S::I | S::U | S::H, _)) {
+        // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items. A struct is a value
+        // on the CPU only as a `value struct`: the items of others would be one
+        let local = |t: &G| match t {
+            G::V(S::F | S::I | S::U | S::H, _) => true,
+            G::St(k) => self.by_value.contains(k) && super::layout::lengths(t, &self.structs).is_empty(),
+            _ => false,
+        };
+        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && local(&ts[1]) {
             let t = ts[1].clone();
             let mut args = args;
             if t.is_value() {

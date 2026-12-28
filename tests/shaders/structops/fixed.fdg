@@ -1,5 +1,5 @@
 // Numbers with 8 bits after the point, with their operators, for the shader of another file.
-struct Fixed {
+value struct Fixed {
 	raw: int
 }
 

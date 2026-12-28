@@ -8,7 +8,11 @@ fn run(@builtin(global_invocation_id) id: uvec3, out: [int]) {
 	var b = fixed.size(a)
 	b.raw += 100
 	let c = (-(a-b)*b+fixed.twice(a))&0xfff0
-	out[i*2] = c.raw
+	// an array of one invocation, of structs
+	var powers = array(4, fixed.fixed(1))
+	for k in 1..4 { powers[k] = powers[k-1]*b }
+	powers[0].raw = i
+	out[i*2] = c.raw+powers[3].raw+powers[0].raw
 	out[i*2+1] = select(0, 1, a<b)
 }
 
@@ -17,7 +21,7 @@ test "structs and operators of another file" {
 	for x in 0..8 {
 		run(uvec3(u32(x), 0, 0), out)
 	}
-	assert out[8]==32
+	assert out[8]==51
 	assert out[9]==1
 }
 

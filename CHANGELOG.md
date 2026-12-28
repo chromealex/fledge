@@ -158,6 +158,7 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
 - Functions, constants, structs and entry points of shaders may have the same name in several files.
 - Fixed: a shader could not copy a struct of another file, nor use the operators of such a struct.
+- `array(N, x)` in shaders takes a `value struct` too.
 - Shader helpers can pass storage, workgroup and uniform arrays to other helpers. Uniforms stay read-only.
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
