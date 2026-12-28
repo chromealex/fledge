@@ -14,7 +14,7 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
 ## State on 28 Dec
 
 - Main is afc3df45 (04:32). CI and the nightly run on it are green.
-- No open issues. Two shader branches wait for a decision (below).
+- No open issues.
 - The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
@@ -39,6 +39,9 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
 - 28 Dec, #61 (VirtualMaestro): loops free the items that `filter` or a slice leaves out, and their rounds also when they
   call a function that has a freeing loop of its own. All test jobs of CI, with macOS and iOS, were green; about 13,000 random programs gave what
   the interpreter gives. The speed on the Mac is not measured yet: look at havlak, bench/big and the flagship.
+- 28 Dec, #63: the shader branches, which the owner took into 1.0 («Проверяй и бери все в 1.0»): HLSL for Direct3D 11 and 9,
+  `@slot`, `fledge_shader` for shaders at run time, buffer addresses, draws encoded on the GPU (all experimental), and the sign
+  of `x >> n` of an int by a u32 on the GPU. Intel Macs get 1800 s for one test, as tests/memory.sh took up to 860 of 900.
 
 CHANGELOG.md has the changes that users see.
 
@@ -57,17 +60,6 @@ CHANGELOG.md has the changes that users see.
 
 The benchmark run was put off three times (26, 27 and 28 Dec) because the Mac was busy, so the tables in main are still those
 of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
-
-## Waiting for a decision
-
-Two branches, new since the morning of 28 Dec. Both change the compiler.
-
-- **`claude/shader-structs`**: shaders copy structs of other files, use their operators, and take `array(N, x)` of a value
-  struct. It is contained in the next branch.
-- **`claude/shader-gaps`** (about 4,600 lines): HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C
-  (`fledge_shader`), buffer addresses, draws encoded on the GPU, and a repair: `x >> n` of an int by a u32 lost the sign on the GPU.
-  Its last commits say that the owner decides about main. On 28 Dec at noon macos-x86-64-std was red and two jobs were still running. Two
-  commits are called "wip" and "tmp". The repair of the shift is a wrong result in main and can land without the rest.
 
 ## Known open points
 
@@ -100,7 +92,7 @@ commits that main has.
 - Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
-  texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
+  texture tables or mesh outputs. GPU buffers cannot contain pointers, only a `buffer_address` (Metal, SPIR-V).
 - No binary is signed or notarized: 1.0 is a git tag (owner, 21 Dec).
 
 ## Stable and experimental
@@ -190,9 +182,8 @@ Syntax (the owner, 28 Dec): `Vec(a, b, c)` makes a struct from its values in the
 
 1. By the end of 28 Dec: read spec/strings.md and spec/values.md.
 2. Before 00:55 on 29 Dec: a quiet Mac until about 10:30.
-3. The shader branches: 1.0 or 1.1.
-4. Before the freeze: is `fn f() = g()` an error in 1.0 when `g` gives a value (see "Plan for 1.1")?
-5. The written go-ahead to tag v1.0.0, after the readiness report.
+3. Before the freeze: is `fn f() = g()` an error in 1.0 when `g` gives a value (see "Plan for 1.1")?
+4. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
