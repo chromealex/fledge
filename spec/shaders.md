@@ -57,6 +57,9 @@ For a file with several entries, `--entry` selects one on every target. A missin
 
 ## Runtime compute
 
+EXPERIMENTAL: `fledge_shader` in include/fledge.h compiles shader source inside a game, for every target and without a
+disk, also as a small library of its own (spec/embedding.md, "Shaders at run time").
+
 [Godot](https://github.com/chromealex/fledge/tree/main/editors/godot) can load the SPIR-V bytes
 directly into a local RenderingDevice and cache the compute pipeline.
 The [macOS example](https://github.com/chromealex/fledge/tree/main/editors/metal) compiles trusted

@@ -180,6 +180,42 @@ nothing measurable, so `fledge_interrupt` works without `fledge_set_interruptibl
 when the time is up). Limits of steps and the check of deep recursion need the interpreter, and
 errors of capabilities have no line: use the interpreter for code you do not trust.
 
+## Shaders at run time
+
+EXPERIMENTAL. `fledge_shader` compiles Fledge source to shader code inside the game: what `fledge shader` does
+(spec/shaders.md), without a process and without files. Materials that players edit, or graphs that turn into a shader
+while the game runs, need it.
+
+```c
+fledge_shader_file files[] = {{"common", common_text}, {"lib/noise", noise_text}}; // use common, use lib/noise
+fledge_shader_options o = {0};
+o.target = "msl"; // spirv, hlsl, wgsl, glsl, webgl2, gles310
+o.entry = "shade"; // NULL: all entry points
+o.features = "hdr,shadows"; // what feature("hdr") finds
+o.files = files;
+o.file_count = 2;
+size_t length;
+char *error;
+void *code = fledge_shader(source, &o, &length, &error);
+if (!code) puts(error); // JSON as `fledge check` prints it, with the line in "at"
+fledge_shader_free(code);
+fledge_shader_free(error);
+```
+
+- The code is the same, byte for byte, as that of `fledge shader`. SPIR-V is 16 bytes aligned; text ends in a zero byte.
+- `use` finds only the given files and the standard modules. The disk is not read.
+- Any threads may call it at the same time, each with its own features. It takes a few milliseconds, on a thread that it
+  starts with 64 MB of stack (only the pages in use cost memory). A graph editor can call it at each change.
+- Source from players is safe to compile: wrong text gives an error. The shader it makes is as safe as any on the GPU,
+  which means that an endless loop hangs the device.
+
+`tools/shaderlib/build.sh OUT [TARGET]` builds `libfledge_shader.a`, which has only these two functions, for games that need
+nothing else of Fledge: no JIT, no interpreter, no C code, no network. It needs only Rust, so it builds for
+aarch64-apple-ios, aarch64-linux-android and wasm32-unknown-emscripten too. It adds 5.5 MB to a stripped Linux program
+linked with `-Wl,--gc-sections`, 4.3 MB to a wasm32 one; libfledge.a adds 11.4 MB. Its only standard module is `math`.
+Link one of the two libraries, not both. wasm32 has no threads and no unwinding: give the program 8 MB of stack
+(`-sSTACK_SIZE=8388608` in Emscripten); there a bug in the compiler ends the program instead of giving an error.
+
 ## Compiled instead: a library with a header
 
 libfledge compiles and runs source text inside the host. To link compiled Fledge into a C or C++ program

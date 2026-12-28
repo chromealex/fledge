@@ -455,6 +455,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: build
         run: cargo build --release
+      # the library with only the shader compiler (tools/shaderlib): tested here, and built for the phone or the web
+      - name: shader library
+        run: |
+          FLEDGE_SHADER_LIB=build bash tests/embed_shader.sh
+          case ${{ matrix.name }} in ios*) t=aarch64-apple-ios ;; android*) t=aarch64-linux-android ;; *) t=wasm32-unknown-emscripten ;; esac
+          rustup target add $t
+          tools/shaderlib/build.sh "$RUNNER_TEMP/shaderlib" $t
       - name: iOS simulator
         if: matrix.name == 'ios-simulator'
         run: |
