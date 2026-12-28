@@ -168,7 +168,7 @@ Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of
 `count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32.
 
 `array(N, x)` in GPU code, with a literal N, is an array of N items of one invocation, each set to x
-(`var part = array(16, u32(0))`); it stays in its function.
+(`var part = array(16, u32(0))`); it stays in its function. x is a number, a vector or a `value struct`.
 
 ## Workgroups and subgroups
 
