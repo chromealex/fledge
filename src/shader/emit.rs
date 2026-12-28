@@ -422,6 +422,9 @@ static ray_hit fledge_rq_candidate(thread fledge_rq& q) {
 }
 
 ";
+/// A read at a buffer address in WGSL, which has none: naga_out::spirv finds this function in the SPIR-V by its two
+/// constants and writes its real body.
+pub const WGSL_ADDR: &str = "fn fledge_at_address(a: vec2<u32>, i: u32) -> u32 {\n    return (a.x ^ 1182033991u) + (a.y ^ 2773105427u) + i;\n}\n\n";
 /// Ray queries in WGSL (naga's wgpu_ray_query, for SPIR-V and HLSL): the hit as the ray_hit of the prelude.
 const WGSL_RQ: &str = "fn fledge_hit(h: RayIntersection) -> ray_hit {
     return ray_hit(h.kind, h.t, h.instance_custom_data, h.instance_index, h.geometry_index, h.primitive_index, h.barycentrics, h.front_face);
@@ -715,12 +718,14 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
         }
     }
     // ray queries: their hit is a struct of the prelude
+    let mut addr = false;
     let mut rq = es.iter().any(|en| en.params.iter().any(|x| x.kind == PKind::Accel));
     for &f in &order {
         for s in &p.funcs[f].body {
             lower::walk_stmt(s, &mut |x| {
                 if let EK::Call(n, ..) = &x.k {
                     rq |= n.starts_with("shader_rq_");
+                    addr |= n.starts_with("shader_addr_u32_") || n.starts_with("shader_addr_float_");
                 }
             }, &mut |_| {});
         }
@@ -761,6 +766,9 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
     }
     if rq {
         e.out.push_str(if t == Target::Msl { MSL_RQ } else { WGSL_RQ });
+    }
+    if addr && t != Target::Msl {
+        e.out.push_str(WGSL_ADDR);
     }
     // the functions of the main file keep their names
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
@@ -1006,6 +1014,8 @@ impl E<'_> {
             G::Accel => "acceleration_structure".into(),
             G::RayQ if m => "fledge_rq".into(),
             G::RayQ => "ray_query".into(),
+            G::Addr if m => "ulong".into(),
+            G::Addr => "vec2<u32>".into(),
             G::St(n) => match self.p.structs.iter().position(|s| &s.name == n) {
                 Some(i) => self.sname(i),
                 None => n.clone(),
@@ -2258,6 +2268,16 @@ impl E<'_> {
                 ("hit", true) => format!("fledge_rq_committed({})", a[0]),
                 ("hit", false) => format!("fledge_hit(rayQueryGetCommittedIntersection(&{}))", a[0]),
                 _ => format!("/*{r}*/"),
+            },
+            "addr" => match (parts[1], m) {
+                ("null", true) => format!("({} == 0)", a[0]),
+                ("null", false) => format!("all({} == vec2<u32>(0u, 0u))", a[0]),
+                (t, true) => format!("reinterpret_cast<const device {}*>({})[{}]", if t == "u32" { "uint" } else { "float" }, st(&a[0]), st(&a[1])),
+                (t, false) => {
+                    let i = if tys[1] == U1 { st(&a[1]) } else { format!("u32({})", st(&a[1])) };
+                    let v = format!("fledge_at_address({}, {i})", st(&a[0]));
+                    if t == "u32" { v } else { format!("bitcast<f32>({v})") }
+                }
             },
             "at" => format!("{}[{}]", a[0], st(&a[1])),
             "fn" => {

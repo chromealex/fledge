@@ -128,6 +128,8 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
     }
     // ray tracing on the CPU: the triangles, three corners each, and a query that walks them in order
     out.push_str("struct acceleration_structure { v: [vec3] }\nstruct ray_query { a: acceleration_structure, o: vec3, d: vec3, tmin: float, tmax: float, flags: long, mask: long, i: int, done: bool, cand: ray_hit, hit: ray_hit }\n");
+    // the address of a buffer: the array that is there, of u32 (1) or float (2), or none (0)
+    out.push_str("struct buffer_address { k: int, words: [u32], reals: [float] }\n");
     let mut todo: Vec<String> = need.iter().cloned().collect();
     let mut done = BTreeSet::new();
     while let Some(n) = todo.pop() {
@@ -407,6 +409,20 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             "depth2d" => "fn shader_mk_depth2d(w: int, h: int, data: [float]) -> depth2d {\n    return depth2d { w: w, h: h, data: data }\n}".into(),
             "sampler" if parts.get(2) == Some(&"cmp") => "fn shader_mk_sampler_cmp(linear: bool) -> sampler_cmp {\n    return sampler_cmp { linear: linear }\n}".into(),
             _ => "fn shader_mk_sampler(linear: bool, repeat: bool) -> sampler {\n    return sampler { linear: linear, repeat: repeat }\n}".into(),
+        },
+        "addr" => match (parts[1], parts[2..].first().copied().unwrap_or("")) {
+            ("new", "u32") => "fn shader_addr_new_u32(items: [u32]) -> buffer_address {\n    return buffer_address { k: 1, words: items, reals: [] }\n}".into(),
+            ("new", "float") => "fn shader_addr_new_float(items: [float]) -> buffer_address {\n    return buffer_address { k: 2, words: [], reals: items }\n}".into(),
+            ("new", _) => "fn shader_addr_new_none() -> buffer_address {\n    return buffer_address { k: 0, words: [], reals: [] }\n}".into(),
+            ("null", _) => "fn shader_addr_null(a: buffer_address) -> bool {\n    return a.k == 0\n}".into(),
+            ("u32", i) => {
+                more.push("shader_x_bcu_float".into());
+                format!("fn {name}(a: buffer_address, i: {}) -> long {{\n    if a.k == 2 {{\n        return shader_x_bcu_float(a.reals[i])\n    }}\n    return long(a.words[i])\n}}", if i == "u32" { "long" } else { "int" })
+            }
+            (_, i) => {
+                more.push("shader_x_bcf_u32".into());
+                format!("fn {name}(a: buffer_address, i: {}) -> float {{\n    if a.k == 1 {{\n        return shader_x_bcf_u32(long(a.words[i]))\n    }}\n    return a.reals[i]\n}}", if i == "u32" { "long" } else { "int" })
+            }
         },
         "x" => intrinsic(name, parts[1], &tys(&parts[2..]), more),
         "rq" => {

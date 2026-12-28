@@ -57,7 +57,86 @@ pub fn spirv(wgsl: &str, entry_main: bool) -> Result<Vec<u8>, String> {
         let non_uniform = words[5..].chunks(2).take_while(|c| c[0] == CAPABILITY).any(|c| c[1] == 5301);
         words.splice(5..5, [CAPABILITY, 29].into_iter().chain(if non_uniform { vec![CAPABILITY, 5307] } else { vec![] }));
     }
+    if wgsl.contains(super::emit::WGSL_ADDR) {
+        words = addresses(&words)?;
+    }
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
+}
+
+/// Gives `fledge_at_address` of emit.rs its body, the read of a u32 at a 64-bit address, and the module what that
+/// needs: naga has no buffer references (SPV_KHR_physical_storage_buffer).
+fn addresses(words: &[u32]) -> Result<Vec<u32>, String> {
+    let op = |code: u32, args: &[u32]| {
+        let mut v = vec![(args.len() as u32 + 1) << 16 | code];
+        v.extend(args);
+        v
+    };
+    let mut all: Vec<&[u32]> = vec![];
+    let mut at = 5;
+    while at < words.len() {
+        let n = (words[at] >> 16) as usize;
+        all.push(words.get(at..at + n).filter(|w| !w.is_empty()).ok_or("internal error: SPIR-V cut off")?);
+        at += n;
+    }
+    let code = |w: &[u32]| w[0] & 0xffff;
+    const CAPABILITY: u32 = 17;
+    const MEMORY_MODEL: u32 = 14;
+    const CONSTANT: u32 = 43;
+    const FUNCTION: u32 = 54;
+    const PARAMETER: u32 = 55;
+    const LABEL: u32 = 248;
+    let lost = || "internal error: no fledge_at_address in the SPIR-V".to_string();
+    let constant = |v: u32| all.iter().find(|w| code(w) == CONSTANT && w.len() == 4 && w[3] == v).map(|w| w[2]).ok_or_else(lost);
+    let marks = [constant(1182033991)?, constant(2773105427)?];
+    let starts: Vec<usize> = (0..all.len()).filter(|&i| code(all[i]) == FUNCTION).collect();
+    let end = |s: usize| (s..all.len()).find(|&i| code(all[i]) == 56).unwrap_or(all.len());
+    let f = *starts.iter().find(|&&s| marks.iter().all(|m| all[s..end(s)].iter().any(|w| w.len() > 3 && w[3..].contains(m)))).ok_or_else(lost)?;
+    let (uint, params) = (all[f][1], (f..end(f)).filter(|&i| code(all[i]) == PARAMETER).map(|i| all[i][2]).collect::<Vec<_>>());
+    let label = (f..end(f)).find(|&i| code(all[i]) == LABEL).ok_or_else(lost)?;
+    let [address, index] = params[..] else { return Err(lost()) };
+    let mut bound = words[3];
+    let mut id = || {
+        bound += 1;
+        bound - 1
+    };
+    let [array, block, to_block, to_uint, zero, base, place, value] = std::array::from_fn(|_| id());
+    // decorations stand before the first type, constant or variable; OpLine, OpUndef and all below 19 do not
+    let types = (0..f).find(|&i| (19..=59).contains(&code(all[i])) && code(all[i]) != 54).ok_or_else(lost)?;
+    let mut out = words[..5].to_vec();
+    for (i, w) in all.iter().enumerate() {
+        if i > 0 && code(all[i - 1]) == CAPABILITY && code(w) != CAPABILITY {
+            out.extend(op(CAPABILITY, &[5347])); // PhysicalStorageBufferAddresses
+            let name = b"SPV_KHR_physical_storage_buffer\0";
+            out.extend(op(10, &name.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect::<Vec<_>>()));
+        }
+        if i == types {
+            out.extend(op(71, &[array, 6, 4])); // ArrayStride 4
+            out.extend(op(71, &[block, 2])); // Block
+            out.extend(op(72, &[block, 0, 35, 0])); // Offset 0
+            out.extend(op(72, &[block, 0, 24])); // NonWritable
+        }
+        if i == starts[0] {
+            const PHYSICAL: u32 = 5349;
+            out.extend(op(29, &[array, uint]));
+            out.extend(op(30, &[block, array]));
+            out.extend(op(32, &[to_block, PHYSICAL, block]));
+            out.extend(op(32, &[to_uint, PHYSICAL, uint]));
+            out.extend(op(CONSTANT, &[uint, zero, 0]));
+        }
+        if code(w) == MEMORY_MODEL {
+            out.extend(op(MEMORY_MODEL, &[5348, w[2]])); // PhysicalStorageBuffer64
+        } else if i <= label || i >= end(f) {
+            out.extend(*w);
+        }
+        if i == label {
+            out.extend(op(124, &[to_block, base, address])); // OpBitcast of the uvec2
+            out.extend(op(65, &[to_uint, place, base, zero, index]));
+            out.extend(op(61, &[uint, value, place, 2, 4])); // Aligned 4
+            out.extend(op(254, &[value]));
+        }
+    }
+    out[3] = bound;
+    Ok(out)
 }
 
 pub fn hlsl(wgsl: &str) -> Result<String, String> {

@@ -853,7 +853,7 @@ impl Lower<'_> {
         if self.gpu {
             let bad = match (&g, &*t) {
                 (G::Other, _) => Some("this type"),
-                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter bound to an entry buffer (pass an item, as f(xs[i])),"),
+                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_) | G::Addr) => Some("an array, except a parameter bound to an entry buffer (pass an item, as f(xs[i])),"),
                 (G::St(_), _) if !buf && !super::layout::lengths(&g, &self.structs).is_empty() => Some("a struct with an array of fixed length, except as a parameter of an entry point (use its fields there, as p.items[i]),"),
                 _ => None,
             };
@@ -1721,6 +1721,37 @@ impl Lower<'_> {
             }
             rewrite(self, "shader_mk_acceleration_structure".into(), args);
             return G::Accel;
+        }
+        // addresses of buffers: made on the CPU from the array that a test puts there, read in shaders
+        if name == "buffer_address" {
+            self.no_gpu(nsp, "making a buffer_address");
+            let k = match &ts[..] {
+                [] => "none",
+                [G::Buf(t)] if **t == U1 => "u32",
+                [G::Buf(t)] if **t == F1 => "float",
+                _ => {
+                    self.err("FDG0006", sp, "buffer_address(words) takes a [u32] or [float] (on the CPU); buffer_address() is the null address");
+                    return G::Other;
+                }
+            };
+            rewrite(self, format!("shader_addr_new_{k}"), args);
+            return G::Addr;
+        }
+        if ts.first() == Some(&G::Addr) && matches!(name.as_str(), "load_u32" | "load_float" | "is_null") {
+            if name == "is_null" && ts.len() == 1 {
+                rewrite(self, "shader_addr_null".into(), args);
+                return B1;
+            }
+            let i = match &ts[1..] {
+                [t] if *t == I1 || *t == U1 => t.name(),
+                _ => {
+                    self.err("FDG0006", sp, if name == "is_null" { "is_null(a) takes one buffer_address".into() } else { format!("{name}(a, i) takes a buffer_address and the index of the item, an int or u32") });
+                    return G::Other;
+                }
+            };
+            let t = if name == "load_u32" { U1 } else { F1 };
+            rewrite(self, format!("shader_addr_{}_{i}", t.name()), args);
+            return t;
         }
         if name == "mesh_counts" {
             if self.stage != Some("mesh") {

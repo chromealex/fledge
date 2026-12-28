@@ -58,6 +58,8 @@ pub enum G {
     Accel,
     /// a ray query: a local of the function that makes it
     RayQ,
+    /// a 64-bit address of a buffer of u32 or float, read by index
+    Addr,
     Void,
     /// not a GPU type, or not known
     Other,
@@ -124,6 +126,7 @@ impl G {
             G::SmpCmp => "sampler_cmp".into(),
             G::Accel => "acceleration_structure".into(),
             G::RayQ => "ray_query".into(),
+            G::Addr => "buffer_address".into(),
             G::Void => "nothing".into(),
             G::Other => "?".into(),
         }
@@ -152,6 +155,7 @@ impl G {
             "sampler_cmp" => G::SmpCmp,
             "acceleration_structure" => G::Accel,
             "ray_query" => G::RayQ,
+            "buffer_address" => G::Addr,
             _ => {
                 let (s, rest) = match n.as_bytes().first()? {
                     b'v' => (S::F, n),
@@ -212,7 +216,7 @@ impl G {
 pub const VEC_NAMES: &[&str] = &[
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "texturecube", "image2d", "sampler",
     "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp", "f16", "half2", "half3", "half4",
-    "acceleration_structure", "ray_query",
+    "acceleration_structure", "ray_query", "buffer_address",
 ];
 /// Structs of the prelude: the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
 /// Direct3D 12 and WebGPU share, and a hit of a ray query.
@@ -337,10 +341,19 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             Ok(w.into_bytes())
         }
         Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Wgsl, entry)?, false),
-        Target::Hlsl => naga_out::hlsl(&emit::selected(p, Target::Wgsl, entry)?).map(String::into_bytes),
+        Target::Hlsl => {
+            let w = emit::selected(p, Target::Wgsl, entry)?;
+            if w.contains(emit::WGSL_ADDR) {
+                return Err(no_addresses("HLSL"));
+            }
+            naga_out::hlsl(&w).map(String::into_bytes)
+        }
     }
 }
 
+fn no_addresses(name: &str) -> String {
+    format!("FDG0023: {name} has no buffer addresses (load_u32 and load_float of a buffer_address); use --target msl or spirv, or put the arrays into one buffer and keep offsets into it")
+}
 /// FDG0023 if the WGSL `w` written for the target `name` uses what that target lacks: ray queries, mesh shaders.
 fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
     if w.contains("enable wgpu_ray_query;") {
@@ -348,6 +361,9 @@ fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
     }
     if w.contains("enable wgpu_mesh_shader;") {
         return Err(format!("FDG0023: {name} has no mesh shaders (@mesh); use {other}"));
+    }
+    if w.contains(emit::WGSL_ADDR) {
+        return Err(no_addresses(name));
     }
     if w.contains("enable wgpu_binding_array;") {
         return Err(format!("FDG0023: {name} has no tables of textures ([texture2d; N]); use {other}, or a texture2d_array"));
