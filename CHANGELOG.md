@@ -157,6 +157,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
     get to it, or in a function that other stages call too: use `sample_level`.
 - Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
 - Functions, constants, structs and entry points of shaders may have the same name in several files.
+- Fixed: a shader could not copy a struct of another file, nor use the operators of such a struct.
+- `array(N, x)` in shaders takes a `value struct` too.
 - Shader helpers can pass storage, workgroup and uniform arrays to other helpers. Uniforms stay read-only.
 - EXPERIMENTAL: `fledge_shader` in fledge.h compiles shaders inside a game, for every target, without files and on any
   thread; `tools/shaderlib/build.sh` builds it as a small library of its own, also for iOS, Android and wasm32

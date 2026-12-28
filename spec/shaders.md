@@ -171,7 +171,7 @@ Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of
 `count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32.
 
 `array(N, x)` in GPU code, with a literal N, is an array of N items of one invocation, each set to x
-(`var part = array(16, u32(0))`); it stays in its function.
+(`var part = array(16, u32(0))`); it stays in its function. x is a number, a vector or a `value struct`.
 
 ## Workgroups and subgroups
 
@@ -393,6 +393,8 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
 - Names: an entry point, a struct and its fields keep their names; one that MSL reserves gets a `_` (`kernel_`),
   a function with the name of a struct a `_fn`. Where files have a name in common, as `main.fdg` and `tint.fdg` a `go`,
   entry points and functions of other files get their file's name before it (`tint_go`), structs a number (`S1_Params`).
+- Operators of your structs work in shaders, also those of another file. In the target `fn -(a: Fixed, b: Fixed)` is `op_sub`
+  and `fn -(a: Fixed)` is `op_neg`.
   In a single library the two texts must not define the same name twice.
 - Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
   and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.

@@ -1,0 +1,3 @@
+compute run 2 1 1
+buf out i32 zeros 16
+compare out
