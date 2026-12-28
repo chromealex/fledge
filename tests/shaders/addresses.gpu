@@ -1,0 +1,8 @@
+compute pull 6 1 1
+data indices u32 9 2 1 0 1 2
+data square f32 0 0.5 1 9 2 2.5 3 9 4 4.5 5 9
+data flat f32 7 8 9 10 11 12 13 14 15
+data colors f32 1 2 4
+buf meshes u32 @indices @square u64:0 1 4 @indices @flat @colors 3 3
+buf out f32 zeros 24
+compare out

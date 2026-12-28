@@ -139,6 +139,8 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
     out.push_str("struct acceleration_structure { v: [vec3] }\nstruct ray_query { a: acceleration_structure, o: vec3, d: vec3, tmin: float, tmax: float, flags: long, mask: long, i: int, done: bool, cand: ray_hit, hit: ray_hit }\n");
     // the address of a buffer: the array that is there, of u32 (1) or float (2), or none (0)
     out.push_str("struct buffer_address { k: int, words: [u32], reals: [float] }\n");
+    // draws encoded by a compute shader: the arguments, and for each of 31 slots the offset of its buffer, -1 for none
+    out.push_str("struct draw_commands { draws: [draw_indexed_args], vertex_offsets: [int], fragment_offsets: [int] }\n");
     let mut todo: Vec<String> = need.iter().cloned().collect();
     let mut done = BTreeSet::new();
     while let Some(n) = todo.pop() {
@@ -191,6 +193,9 @@ fn tys(parts: &[&str]) -> Vec<G> {
 
 fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let rest = &name["shader_".len()..];
+    if let Some(d) = rest.strip_prefix("draw_") {
+        return draw(name, d);
+    }
     if let Some(t) = rest.strip_prefix("copy_") {
         return copy(name, t, t, more, structs);
     }
@@ -1245,6 +1250,19 @@ const BITS_FLOAT: &str = "    let e = (a >> 23) & 255
     return f32(v)";
 
 /// `name` copies the type with the key `key`, which is called `t` in its file.
+/// The functions of draw_commands on the CPU, which only note what was encoded.
+fn draw(name: &str, d: &str) -> String {
+    let none = "draw_indexed_args { index_count: 0, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 }";
+    match d {
+        "vertex" | "fragment" => {
+            format!("fn {name}[T](c: draw_commands, i: long, b: [T], offset: long, slot: long) {{\n    assert slot >= 0 && slot < 31\n    assert offset >= 0\n    c.{d}_offsets[i * 31 + slot] = int(offset)\n}}")
+        }
+        "new" => format!("fn {name}(n: int) -> draw_commands {{\n    let draws: [draw_indexed_args] = []\n    for i in 0..n {{\n        push(draws, {none})\n    }}\n    return draw_commands {{ draws: draws, vertex_offsets: array(n * 31, -1), fragment_offsets: array(n * 31, -1) }}\n}}"),
+        "reset" => format!("fn {name}(c: draw_commands, i: long) {{\n    c.draws[i] = {none}\n    for k in 0..31 {{\n        c.vertex_offsets[i * 31 + k] = -1\n        c.fragment_offsets[i * 31 + k] = -1\n    }}\n}}"),
+        _ => format!("fn {name}(c: draw_commands, i: long, indices: [u32], count: long, instances: long, first: long, base: long, instance: long) {{\n    assert first + count <= len(indices)\n    c.draws[i] = draw_indexed_args {{ index_count: count, instance_count: instances, first_index: first, base_vertex: int(base), first_instance: instance }}\n}}"),
+    }
+}
+
 fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let part = |e: String, g: &G, more: &mut Vec<String>| -> String {
         if g.is_value() || matches!(g, G::St(_)) {

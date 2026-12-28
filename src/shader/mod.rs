@@ -60,6 +60,8 @@ pub enum G {
     RayQ,
     /// a 64-bit address of a buffer of u32 or float, read by index
     Addr,
+    /// commands of draws that a compute shader encodes: a resource of an entry point
+    Draws,
     Void,
     /// not a GPU type, or not known
     Other,
@@ -127,6 +129,7 @@ impl G {
             G::Accel => "acceleration_structure".into(),
             G::RayQ => "ray_query".into(),
             G::Addr => "buffer_address".into(),
+            G::Draws => "draw_commands".into(),
             G::Void => "nothing".into(),
             G::Other => "?".into(),
         }
@@ -156,6 +159,7 @@ impl G {
             "acceleration_structure" => G::Accel,
             "ray_query" => G::RayQ,
             "buffer_address" => G::Addr,
+            "draw_commands" => G::Draws,
             _ => {
                 let (s, rest) = match n.as_bytes().first()? {
                     b'v' => (S::F, n),
@@ -179,7 +183,7 @@ impl G {
     }
     /// A texture, image or sampler: a resource of an entry point.
     pub fn is_res(&self) -> bool {
-        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp | G::Accel)
+        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp | G::Accel | G::Draws)
     }
     pub fn lanes(&self) -> u8 {
         match self {
@@ -216,7 +220,7 @@ impl G {
 pub const VEC_NAMES: &[&str] = &[
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "texturecube", "image2d", "sampler",
     "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp", "f16", "half2", "half3", "half4",
-    "acceleration_structure", "ray_query", "buffer_address",
+    "acceleration_structure", "ray_query", "buffer_address", "draw_commands",
 ];
 /// Structs of the prelude: the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
 /// Direct3D 12 and WebGPU share, and a hit of a ray query.

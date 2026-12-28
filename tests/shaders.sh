@@ -26,6 +26,17 @@ if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
     echo "GPU: $("$dir/metalrun" --device)"
 fi
+# Linux: compute samples also run through Vulkan (tests/shaders/host/vkrun.c), on lavapipe where there is no GPU
+vulkan=0
+if [ "$(uname -s)" = Linux ]; then
+    if [ -f /usr/include/vulkan/vulkan.h ] && cc -O2 "$here/host/vkrun.c" -lvulkan -o "$dir/vkrun" 2>"$dir/log"; then
+        vulkan=1
+        lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
+        [ -e /dev/dri ] || [ -z "$lvp" ] || export VK_DRIVER_FILES="$lvp" VK_ICD_FILENAMES="$lvp"
+    else
+        echo "SKIP shaders on Vulkan: no Vulkan headers and loader"
+    fi
+fi
 
 for f in "$here"/*.fdg; do
     n=$(basename "$f" .fdg)
@@ -41,11 +52,14 @@ for f in "$here"/*.fdg; do
         fail "build $n: $(head -c 400 "$dir/log")"
     fi
     # a line `// not in WGSL` marks a sample that WGSL cannot have (64-bit integers); it must fail
+    # (`// not in HLSL` and `// not in SPIR-V` are the same)
     nowgsl=0
     grep -q '^// not in WGSL' "$f" && nowgsl=1
     for t in msl:metal wgsl:wgsl spirv:spv hlsl:hlsl; do
-        if [ $nowgsl = 1 ] && [ "${t%%:*}" = wgsl ]; then
-            "$fledge" shader "$f" --target wgsl >/dev/null 2>&1 && fail "shader $n wgsl: WGSL should refuse it"
+        case ${t%%:*} in wgsl) lang=WGSL ;; spirv) lang=SPIR-V ;; hlsl) lang=HLSL ;; *) lang=MSL ;; esac
+        if grep -q "^// not in $lang" "$f"; then
+            "$fledge" shader "$f" --target "${t%%:*}" >"$dir/log" 2>&1 && fail "shader $n ${t%%:*}: $lang should refuse it"
+            grep -q '"FDG0023"' "$dir/log" || fail "shader $n ${t%%:*}: not FDG0023: $(head -c 400 "$dir/log")"
             continue
         fi
         out=$("$fledge" shader "$f" --target "${t%%:*}" -o "$dir/$n.${t##*:}") || fail "shader $n ${t%%:*}: $(echo "$out" | head -c 600)"
@@ -56,12 +70,12 @@ for f in "$here"/*.fdg; do
     if [ -n "$naga" ] && [ $nowgsl = 0 ]; then
         "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"
     fi
-    if have spirv-val; then
+    if have spirv-val && [ -f "$dir/$n.spv" ]; then
         spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"
     fi
     # glslang's HLSL front end has no int64_t, RayQuery or mesh shaders, which the samples `// not in WGSL` use; DXC takes them
-    # nor the Load<half> of a 16-bit buffer (tests/shaders/dxc.sh checks those on Windows)
-    if have glslangValidator && [ $nowgsl = 0 ] && ! grep -q 'Load<half' "$dir/$n.hlsl"; then
+    # nor (T[4])0 with a struct T, nor the Load<half> of a 16-bit buffer (tests/shaders/dxc.sh checks those on Windows)
+    if have glslangValidator && [ $nowgsl = 0 ] && ! grep -q 'Load<half\|(S[0-9]*_[A-Za-z_0-9]*\[[0-9]*\])0' "$dir/$n.hlsl"; then
         # every entry point, with its stage
         awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
             case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac
@@ -85,6 +99,9 @@ for f in "$here"/*.fdg; do
             glslangValidator "$dir/$n.$e.$st" >"$dir/log" 2>&1 || echo "FAIL glslang $n $e (GLSL ES): $(head -c 600 "$dir/log")"
         done >"$dir/glsl.log"
         [ -s "$dir/glsl.log" ] && fail "$(cat "$dir/glsl.log")"
+    fi
+    if [ $vulkan = 1 ] && [ -f "$here/$n.gpu" ]; then
+        python3 "$here/gpu.py" "$fledge" "$dir/vkrun" "$f" "$dir" || fail "gpu $n, Vulkan"
     fi
     if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
@@ -322,6 +339,48 @@ fixes() {
     out=$("$fledge" check "$dir/f.fdg")
     [ "$out" = '{"ok":true}' ] || fail "after fix: $out: $(cat "$dir/f.fdg")"
 }
+# addresses of buffers and draws that a compute shader encodes
+expect FDG0013 "making a buffer_address" <<'F'
+@compute(1)
+fn k(xs: [u32], out: [u32]) {
+    out[0] = load_u32(buffer_address(xs), 0)
+}
+F
+expect FDG0006 "takes a buffer_address and the index" <<'F'
+@compute(1)
+fn k(at: [buffer_address], out: [u32]) {
+    out[0] = load_u32(at[0], 0.5)
+}
+F
+expect FDG0014 "a multiple of 8" <<'F'
+struct Mesh {
+    first: u32
+    vertices: buffer_address
+}
+
+@compute(1)
+fn k(m: Mesh, out: [u32]) {
+    out[0] = load_u32(m.vertices, m.first)
+}
+F
+expect FDG0015 "only a compute shader takes draw_commands" <<'F'
+@fragment
+fn f(commands: draw_commands) -> vec4 {
+    return vec4(1.0)
+}
+F
+expect FDG0006 "indices, a [u32]" <<'F'
+@compute(1)
+fn k(commands: draw_commands, indices: [float]) {
+    draw_indexed(commands, 0, indices, 3, 1, 0, 0, 0)
+}
+F
+expect FDG0013 "not a uniform or workgroup array" <<'F'
+@compute(1)
+fn k(commands: draw_commands, @uniform(4) colors: [vec4]) {
+    set_fragment_buffer(commands, 0, colors, 0, 0)
+}
+F
 expect FDG0013 "a str cannot run on the GPU" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {

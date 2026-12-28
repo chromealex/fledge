@@ -49,6 +49,15 @@ pub fn spirv(wgsl: &str, entry_main: bool) -> Result<Vec<u8>, String> {
     opt.force_loop_bounding = false;
     opt.zero_initialize_workgroup_memory = naga::back::spv::ZeroInitializeWorkgroupMemoryMode::None;
     let mut words = naga::back::spv::write_vec(&m, &info, &opt, None).map_err(|e| format!("SPIR-V: {e}"))?;
+    // naga writes a != b of floats as OpFOrdNotEqual (182), false for a NaN: x != x would never find one. The
+    // unordered one (183) is what every other target and the CPU do.
+    let mut at = 5;
+    while at < words.len() {
+        if words[at] & 0xffff == 182 {
+            words[at] += 1;
+        }
+        at += (words[at] >> 16).max(1) as usize;
+    }
     // naga declares ShaderNonUniform, but not what an index into an array of textures needs besides: the capabilities
     // SampledImageArrayDynamicIndexing (29) and, with a NonUniform index, SampledImageArrayNonUniformIndexing (5307).
     // OpCapability (17) has 2 words; the capabilities come first, after the 5 words of the header.

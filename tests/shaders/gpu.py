@@ -6,12 +6,19 @@ Usage: gpu.py FLEDGE METALRUN NAME.fdg WORKDIR
                                                        compute, mesh and render samples with buf, accel, smp and
                                                        tables of tex and mip
 
+       gpu.py FLEDGE VKRUN NAME.fdg WORKDIR            the SPIR-V through Vulkan (host/vkrun.c); compute samples with
+                                                       uniform and storage buffers
+
 NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H   or   mesh MS FS W H GX GY GZ
                                   render may end with instances=N (N instances of the 3 vertices) and targets=N
                                   (N render targets: compare target, target1, ...) and
                                   depth=1 (a depth buffer that keeps the nearest)
   buf NAME i32|u32|f32|f16|i64|u64 VALUES     VALUES: numbers (i32:5 for another type), `zeros N`, or `py EXPR` (a list; x, y, i are free names)
+                                  @NAME is the 64-bit address of the data NAME
+  cmds NAME N                     draw_commands for N draws (Metal); `compute ... draws=VS:FS:W:H` then runs them, and
+                                  `target` is the image
+  data NAME TYPE VALUES           a buffer that only its address leads to
   tex NAME W H VALUES             rgba32float, 4 values per pixel, row by row
   mip NAME W H LEVELS VALUES      the same with mip levels, one after the other, each half the size
   cube NAME SIZE LEVELS VALUES    rgba32float cube: for each level the faces +x, -x, +y, -y, +z, -z, row by row
@@ -51,6 +58,7 @@ if gpu == "Apple Paravirtual device" and os.uname().machine == "x86_64":
     src = os.path.join(work, name + ".virtual.fdg")
     with open(src, "w") as f:
         f.write(text)
+vk = os.path.basename(metalrun).startswith("vkrun")
 r = subprocess.run([fledge, "shader", src, "--target", "hlsl" if dxc else "msl", "-o", metal], capture_output=True, text=True)
 if r.returncode:
     sys.exit(f"{name}: fledge shader: {r.stdout}{r.stderr}")
@@ -61,10 +69,11 @@ def values(words):
         return [0.0] * int(words[1])
     if words[0] == "py":
         return list(eval(" ".join(words[1:]), {"math": math}))
-    return [w if ":" in w else int(w) if w.lstrip("-").isdigit() else float(w) for w in words]
+    return [w if ":" in w or w[0] == "@" else int(w) if w.lstrip("-").isdigit() else float(w) for w in words]
 
 
 run, res, compares, outs, then, draw = None, [], [], {}, None, {}
+data_at, addresses = {}, []
 for line in open(spec):
     w = line.split()
     if not w or w[0].startswith("#") or w[0] == "virtual":
@@ -72,21 +81,31 @@ for line in open(spec):
     if w[0] in ("compute", "render", "mesh"):
         run = [x for x in w if "=" not in x]
         draw = dict(x.split("=") for x in w if "=" in x)
-    elif w[0] == "buf":
+    elif w[0] in ("buf", "data"):
         path = os.path.join(work, f"{name}.{w[1]}.bin")
         fmt = {"i32": "i", "u32": "I", "f32": "f", "i64": "q", "u64": "Q", "f16": "e"}[w[2]]
         data = b""
         # a value may give its own type: i32:200
         for v in values(w[3:]):
             f = fmt
+            if isinstance(v, str) and v[0] == "@":
+                addresses.append(f"addr:{sum(r.startswith('buf:') for r in res)}:{len(data)}:{data_at[v[1:]]}")
+                data += bytes(8)
+                continue
             if isinstance(v, str):
                 t, v = v.split(":")
                 v = int(v) if v.lstrip("-").isdigit() else float(v)
                 f = {"i32": "i", "u32": "I", "f32": "f", "i64": "q", "u64": "Q", "f16": "e"}[t]
             data += struct.pack("<" + f, float(v) if f in "fe" else v if isinstance(v, int) else int(float(v)))
         open(path, "wb").write(data)
+        if w[0] == "data":
+            data_at[w[1]] = len(data_at)
+            res.append("data:" + path)
+            continue
         res.append("buf:" + path)
         outs[w[1]] = (path + ".out", fmt)
+    elif w[0] == "cmds":
+        res.append("cmds:" + w[2])
     elif w[0] == "tex":
         path = os.path.join(work, f"{name}.{w[1]}.bin")
         vs = values(w[4:])
@@ -128,7 +147,10 @@ for line in open(spec):
         res.append("smp:" + w[1])
     elif w[0] == "compare":
         compares.append(w[1:])
-args = [metalrun] + (["--then", then] if then else []) + (["--instances", draw["instances"]] if "instances" in draw else []) + (["--depth"] if "depth" in draw else []) + [metal] + run
+res += addresses
+args = [metalrun] + (["--then", then] if then else []) + (["--instances", draw["instances"]] if "instances" in draw else []) + (["--draws", draw["draws"] + ":" + os.path.join(work, f"{name}.target.out")] if "draws" in draw else []) + (["--depth"] if "depth" in draw else []) + [metal] + run
+if "draws" in draw:
+    outs["target"] = (os.path.join(work, f"{name}.target.out"), "f")
 if run[0] in ("render", "mesh"):
     names = ["target"] + [f"target{k}" for k in range(1, int(draw.get("targets", 1)))]
     targets = [os.path.join(work, f"{name}.{n}.out") for n in names]
@@ -137,6 +159,16 @@ if run[0] in ("render", "mesh"):
     args.insert(at, ",".join(targets))
     for n, t in zip(names, targets):
         outs[n] = (t, "f")
+if vk:
+    if run[0] != "compute" or then or any(x.split(":")[0] not in ("buf", "data", "addr") for x in res):
+        sys.exit(0)
+    msl = open(metal).read()
+    size = re.search(r"// workgroup size (\d+) (\d+) (\d+)\nkernel void %s\(" % run[1], msl).groups()
+    spv = os.path.join(work, f"{name}.{run[1]}.vk.spv")
+    s = subprocess.run([fledge, "shader", src, "--target", "spirv", "--entry", run[1], "-o", spv], capture_output=True, text=True)
+    if s.returncode:
+        sys.exit(f"{name}: fledge shader: {s.stdout}{s.stderr}")
+    args = [metalrun, spv, run[1]] + [str(-(-int(g) // int(w))) for g, w in zip(run[2:5], size)]
 if dxc:
     # registers: a resource that is not in a table has the binding of its place among those (the class comes from the
     # HLSL; a sampler is a place in naga's heap of samplers); the textures of tables are t0, t1, ... of space1
@@ -192,10 +224,10 @@ if dxc:
 if r.returncode == 77 and dxc:
     sys.exit(0)
 if r.returncode == 77:
-    print(f"SKIP shaders {name} on Metal: {r.stdout.strip().removeprefix('SKIP: ')}")
+    print(f"SKIP shaders {name} on {'Vulkan' if vk else 'Metal'}: {r.stdout.strip().removeprefix('SKIP: ')}")
     sys.exit(0)
 if r.returncode:
-    sys.exit(f"{name}: metalrun: {r.stderr}")
+    sys.exit(f"{name}: {os.path.basename(metalrun)}: {r.stderr}")
 cpu = subprocess.run([fledge, "run", src], capture_output=True, text=True)
 if cpu.returncode:
     sys.exit(f"{name}: fledge run: {cpu.stdout}{cpu.stderr}")

@@ -282,6 +282,51 @@ examples/metal/gpu.fdg does.
 
 Apple silicon Macs have tier 2 (seen on an M3); the virtual GPU of Intel Macs on GitHub's CI has tier 1.
 
+## Addresses of buffers (EXPERIMENTAL)
+
+A `buffer_address` is the 64-bit address of a buffer, 8 bytes in a struct or a `[buffer_address]`. A shader reads what is there by
+index, so one dispatch reaches the vertices of every mesh of a scene without binding each:
+
+```
+struct Mesh {
+	vertices: buffer_address
+	indices: buffer_address
+}
+
+@compute(64)
+fn pull(@builtin(global_invocation_id) id: uvec3, meshes: [Mesh], out: [float]) {
+	let m = meshes[0]
+	if is_null(m.vertices) {
+		return
+	}
+	out[int(id.x)] = load_float(m.vertices, load_u32(m.indices, id.x)*3)
+}
+```
+
+- `load_u32(a, i)` and `load_float(a, i)` read the 4 bytes at item i, an int or u32, of one address as the shader likes. There is no
+  way to write through an address, or to compute with one. `is_null(a)` is true for 0.
+- The GPU does not check i, as for any storage buffer, nor that the address is one. On the CPU an address is an array,
+  `buffer_address(xs)` of a `[u32]` or `[float]`, and an index outside stops the program (FDG1001); `buffer_address()` is null.
+- Metal: a `ulong`; write `gpuAddress` of the MTLBuffer (macOS 13, iOS 16) and call `useResource`. Vulkan: SPIR-V with
+  SPV_KHR_physical_storage_buffer; write what `vkGetBufferDeviceAddress` gives, turn on the feature `bufferDeviceAddress` (1.2),
+  and align it to 4. HLSL, WGSL and GLSL ES have no addresses: `load_u32` and `load_float` are FDG0023 there.
+
+## Draws encoded on the GPU (EXPERIMENTAL)
+
+A compute shader with a parameter `commands: draw_commands` writes the commands of a Metal indirect command buffer: draws of indexed
+triangles, each with its own buffers. Only Metal has them (FDG0023 elsewhere). tests/shaders/encodedraws.fdg is a whole example.
+
+- `reset_draw(commands, i)` empties command i; a command keeps what an earlier dispatch wrote.
+- `set_vertex_buffer(commands, i, buffer, offset, slot)` and `set_fragment_buffer(...)` give the draw a storage buffer of the entry
+  point, `offset` bytes from its start, at `[[buffer(slot)]]`.
+- `draw_indexed(commands, i, indices, index_count, instance_count, first_index, base_vertex, first_instance)` with `indices` a `[u32]`.
+- i, offsets, slots and counts are int or u32. The GPU checks none of them: compare with the sizes first.
+- The host makes the MTLIndirectCommandBuffer, puts it at `[[id(0)]]` of the argument buffer at the next `[[buffer]]` index (an
+  MTLArgumentEncoder of the function), calls `useResource` for it and the buffers, and draws with `executeCommandsInBuffer`.
+- On the CPU `draw_commands(n)` notes what is encoded, for tests: `commands.draws[i]` is a draw_indexed_args, and
+  `commands.vertex_offsets[i*31+slot]` and `fragment_offsets` the offsets, -1 where there is no buffer. A draw past the end of
+  `indices` stops the program.
+
 ## How the EXPERIMENTAL parts were checked
 
 | | MSL | SPIR-V | HLSL | WGSL | GLSL ES |
@@ -292,6 +337,8 @@ Apple silicon Macs have tier 2 (seen on an M3); the virtual GPU of Intel Macs on
 | `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 | tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
+| buffer addresses | compiled and run by the CI (macOS) | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
+| encoded draws | compiled and run by the CI (macOS) | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
 HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not promised for FXC
@@ -309,15 +356,15 @@ inline functions, `for x in items`, `assert`, `print` or other built-ins with ef
 (FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
 program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
 
-Two things that one target has and others don't are written another way, which works on all of them:
+Not every target has pointers in buffers or draws encoded on the GPU ("Addresses of buffers" and "Draws encoded on the GPU"
+above). Two ways to write them work on all targets:
 
-- Pointers in buffers (`buffer_reference` in GLSL, `device T*` in a struct in Metal): put what they point to into one buffer
-  of `[u32]` and keep offsets, `words[mesh.vertices+i*mesh.stride]`, with `bitcast_float` for floats (tests/shaders/bigbuffer.fdg).
-  The host puts the data into one buffer; a device limits how large a binding is (Vulkan promises 128 MB).
-- Draws encoded on the GPU (Metal's indirect command buffers): a compute shader writes `[draw_indexed_args]`, with an
-  instance_count of 0 for a draw that must not run (tests/shaders/culldraws.fdg). Only the arguments come from the GPU: a
-  draw finds its own data with first_instance, and Metal has no call that runs many such draws, so there the CPU still
-  encodes one call for each.
+- For pointers: put what they point to into one buffer of `[u32]` and keep offsets, `words[mesh.vertices+i*mesh.stride]`, with
+  `bitcast_float` for floats (tests/shaders/bigbuffer.fdg). The host puts the data into one buffer; a device limits how large a
+  binding is (Vulkan promises 128 MB).
+- For encoded draws: a compute shader writes `[draw_indexed_args]`, with an instance_count of 0 for a draw that must not run
+  (tests/shaders/culldraws.fdg). Only the arguments come from the GPU: a draw finds its own data with first_instance, and Metal has
+  no call that runs many such draws, so there the CPU still encodes one call for each.
 
 ## Buffer layout
 
@@ -328,7 +375,7 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 | Type | Size | Alignment |
 |---|---|---|
 | `float`, `int`, `u32` | 4 | 4 |
-| `long`, `u64` | 8 | 8 |
+| `long`, `u64`, `buffer_address` | 8 | 8 |
 | `vec2` | 8 | 8 |
 | `vec3` | 12 | 16 |
 | `vec4` | 16 | 16 |

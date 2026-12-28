@@ -32,6 +32,8 @@ pub enum PKind {
     UniformArr(u32),
     /// an acceleration structure of ray tracing (a buffer in Metal)
     Accel,
+    /// draws that a compute shader encodes (a buffer in Metal, the only target that has them)
+    Draws,
     /// `@vertices(n) name: [V]` and `@triangles(n) name: [uvec3]`: the outputs of a mesh shader, at most n
     MeshVerts(u32),
     MeshTris(u32),
@@ -264,6 +266,11 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     G::Img => PKind::Image,
                     G::Smp | G::SmpCmp => PKind::Sampler,
                     G::Accel => PKind::Accel,
+                    G::Draws if stage != Stage::Compute => {
+                        bad = Some(e15(*sp, "only a compute shader takes draw_commands".into()));
+                        break;
+                    }
+                    G::Draws => PKind::Draws,
                     G::St(n) if structs[n].len() == structs[n].iter().enumerate().filter(|(k, _)| has_io(p, n, *k)).count() && !structs[n].is_empty() => {
                         if stage != Stage::Fragment {
                             bad = Some(e15(*sp, "a struct of @location fields is the input of a fragment shader; a vertex shader takes @location parameters".into()));
@@ -283,7 +290,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 },
             };
             let (b, m) = match kind {
-                PKind::Uniform | PKind::UniformArr(_) | PKind::Storage | PKind::Accel => {
+                PKind::Uniform | PKind::UniformArr(_) | PKind::Storage | PKind::Accel | PKind::Draws => {
                     bufs += 1;
                     (binding, bufs - 1)
                 }
@@ -736,8 +743,15 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
         }
     }
     let mesh = es.iter().any(|en| en.stage == Stage::Mesh);
+    let draws = es.iter().any(|en| en.params.iter().any(|x| x.kind == PKind::Draws));
+    if draws && t != Target::Msl {
+        return Err("FDG0023: only Metal encodes draws on the GPU (draw_commands); use --target msl, or write draw_indexed_args, which every target draws indirectly".into());
+    }
     if t == Target::Msl {
         e.out.push_str("#include <metal_stdlib>\n");
+        if draws {
+            e.out.push_str("#include <metal_command_buffer>\n");
+        }
         if rq {
             e.out.push_str("#include <metal_raytracing>\n");
         }
@@ -763,6 +777,9 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
     }
     for &s in &sorder {
         e.structure(s);
+    }
+    if draws {
+        e.out.push_str("// the host puts its MTLIndirectCommandBuffer here with an MTLArgumentEncoder of this buffer index\nstruct fledge_draws {\n    command_buffer commands [[id(0)]];\n};\n\n");
     }
     if rq {
         e.out.push_str(if t == Target::Msl { MSL_RQ } else { WGSL_RQ });
@@ -1038,6 +1055,7 @@ impl E<'_> {
             G::Accel => "acceleration_structure".into(),
             G::RayQ if m => "fledge_rq".into(),
             G::RayQ => "ray_query".into(),
+            G::Draws => "device fledge_draws&".into(),
             G::Addr if m => "ulong".into(),
             G::Addr => "vec2<u32>".into(),
             G::St(n) => match self.p.structs.iter().position(|s| &s.name == n) {
@@ -1332,6 +1350,7 @@ impl E<'_> {
                     self.rename.insert(x.name.clone(), glob.clone());
                     let (b, mi) = (x.binding, x.metal);
                     let text = match (k, m) {
+                        (PKind::Draws, true) => format!("device fledge_draws& {glob} [[buffer({mi})]]"),
                         (PKind::Accel, true) => format!("instance_acceleration_structure {glob} [[buffer({mi})]]"),
                         (PKind::Uniform, true) => format!("constant {}& {glob} [[buffer({mi})]]", self.g(&x.g)),
                         (PKind::Storage, true) => {
@@ -2293,6 +2312,18 @@ impl E<'_> {
                 ("hit", false) => format!("fledge_hit(rayQueryGetCommittedIntersection(&{}))", a[0]),
                 _ => format!("/*{r}*/"),
             },
+            // Metal only: the other targets refuse draw_commands before they get here
+            "draw" => {
+                let n = |i: usize| if tys[i] == U1 || matches!(args[i].k, EK::Int(_)) { st(&a[i]) } else { format!("uint({})", st(&a[i])) };
+                let c = format!("render_command({}.commands, {})", a[0], n(1));
+                let all = |from: usize| (from..a.len()).map(n).collect::<Vec<_>>().join(", ");
+                // the name of a generic function ends in its types: vertex[vec4]
+                match parts[1].split('[').next().unwrap_or("") {
+                    "reset" => format!("{c}.reset()"),
+                    "indexed" => format!("{c}.draw_indexed_primitives(primitive_type::triangle, {}, {} + {}, {}, {}, {})", n(3), a[2], n(5), n(4), st(&a[6]), n(7)),
+                    stage => format!("{c}.set_{stage}_buffer(reinterpret_cast<const device uchar*>({}) + {})", a[2], all(3)),
+                }
+            }
             "addr" => match (parts[1], m) {
                 ("null", true) => format!("({} == 0)", a[0]),
                 ("null", false) => format!("all({} == vec2<u32>(0u, 0u))", a[0]),

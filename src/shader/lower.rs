@@ -107,6 +107,14 @@ pub const BUILTINS_IN: &[(&str, &str)] = &[
     ("subgroup_size", "compute"),
 ];
 
+/// Functions of draw_commands: name, the name in the helper, arguments.
+pub const DRAWS: &[(&str, &str, &[&str])] = &[
+    ("reset_draw", "reset", &["commands", "i"]),
+    ("set_vertex_buffer", "vertex", &["commands", "i", "buffer", "offset", "slot"]),
+    ("set_fragment_buffer", "fragment", &["commands", "i", "buffer", "offset", "slot"]),
+    ("draw_indexed", "indexed", &["commands", "i", "indices", "index_count", "instance_count", "first_index", "base_vertex", "first_instance"]),
+];
+
 /// Built-in functions of shaders: name, and how they treat their arguments.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Fk {
@@ -611,6 +619,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
                 }
                 p.structs.extend(pre.structs);
                 p.funcs.extend(pre.funcs);
+                p.gfuncs.extend(pre.gfuncs);
             }
             Err(d) => panic!("shader prelude: {}", d.msg),
         }
@@ -1780,6 +1789,31 @@ impl Lower<'_> {
             let t = if name == "load_u32" { U1 } else { F1 };
             rewrite(self, format!("shader_addr_{}_{i}", t.name()), args);
             return t;
+        }
+        // draws encoded by a compute shader
+        if name == "draw_commands" {
+            self.no_gpu(nsp, "making draw_commands");
+            if ts[..] != [I1] {
+                self.err("FDG0006", sp, "draw_commands(n) takes the number of commands, an int (on the CPU)");
+                return G::Other;
+            }
+            rewrite(self, "shader_draw_new".into(), args);
+            return G::Draws;
+        }
+        if ts.first() == Some(&G::Draws) && DRAWS.iter().any(|d| d.0 == name) {
+            let &(_, short, want) = DRAWS.iter().find(|d| d.0 == name).unwrap();
+            let ok = ts.len() == want.len() && ts.iter().zip(want).all(|(t, w)| match *w {
+                "buffer" => matches!(t, G::Buf(_)),
+                "indices" => *t == G::Buf(Box::new(U1)),
+                "commands" => true,
+                _ => *t == I1 || *t == U1,
+            });
+            if !ok {
+                self.err("FDG0006", sp, format!("{name}({}) takes the parameters of the entry point for commands and {}, and an int or u32 for each other argument", want.join(", "), if short == "indexed" { "indices, a [u32]," } else { "buffer" }));
+                return G::Other;
+            }
+            rewrite(self, format!("shader_draw_{short}"), args);
+            return G::Void;
         }
         if name == "mesh_counts" {
             if self.stage != Some("mesh") {
