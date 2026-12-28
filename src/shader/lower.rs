@@ -1362,6 +1362,12 @@ impl Lower<'_> {
                 a = self.call(format!("shader_cvt_{}_{}", to.name(), G::V(*n, 1).name()), x.sp, vec![x]);
                 (to, tb.clone())
             }
+            // the shift of an int stays one, so its sign too, whatever the kind of the amount
+            (G::V(S::I, 1), G::V(S::U, 1)) if matches!(op, Op::Shl | Op::Shr) => {
+                let x = take(&mut b);
+                b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
+                (ta, I1)
+            }
             _ => (ta, tb),
         };
         let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));

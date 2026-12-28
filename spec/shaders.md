@@ -75,7 +75,7 @@ On a cache miss the graphics driver still has to prepare the pipeline.
 
 | Type | Meaning |
 |---|---|
-| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32 |
+| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32. `x << n` and `x >> n` have the type of x, n is an int or u32 |
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |
@@ -363,8 +363,8 @@ triangles, each with its own buffers. Only Metal has them (FDG0023 elsewhere). t
 | `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 | tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
-| buffer addresses | compiled, no run confirmed yet | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
-| encoded draws | compiled, no run confirmed yet | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
+| buffer addresses | run on an Apple M3 Ultra, equal to the CPU | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
+| encoded draws | run on an Apple M3 Ultra, equal to the CPU | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
 | `hlsl50` | | | run on Direct3D 11 under wine, equal to the CPU but for signed atomic min and max; not yet on Windows | | |
 | `hlsl30` | | | two samples run on Direct3D 9 under wine, equal to the CPU; not yet on Windows | | |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
