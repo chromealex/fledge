@@ -3,6 +3,7 @@
 // not in WGSL: buffer addresses
 // not in HLSL: buffer addresses
 // not in GLSL ES: pull
+// not in shader model 5: buffer addresses
 struct Mesh {
 	indices: buffer_address
 	vertices: buffer_address

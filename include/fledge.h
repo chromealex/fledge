@@ -174,13 +174,15 @@ typedef struct {
 } fledge_shader_file;
 /* Set all of it to zero first, then what you need; only target is needed. */
 typedef struct {
-    const char *target;   /* as `fledge shader --target`: "msl", "spirv", "hlsl", "wgsl", "glsl", "webgl2", "gles310" */
+    const char *target;   /* as `fledge shader --target`: "msl", "spirv", "hlsl", "hlsl50",
+                           "hlsl30", "wgsl", "glsl", "webgl2", "gles310" */
     const char *entry;    /* only this entry point; NULL: all of them */
     const char *features; /* the names that feature("NAME") finds, with commas between them */
     const char *name;     /* the name of the source in errors; NULL: "shader.fdg" */
     const fledge_shader_file *files;
     int32_t file_count;
     int32_t entry_main; /* 1: the entry point of SPIR-V is called main, whatever entry says */
+    int32_t resources;  /* 1: not the code, but its entry points and their resources, as JSON (spec/shaders.md) */
 } fledge_shader_options;
 /* Compiles Fledge source to shader code. Gives the text or the words of SPIR-V, 16 bytes aligned and with a zero byte
  * behind; *length, which may be NULL, does not count that byte. Gives NULL when it cannot, with JSON as `fledge check`

@@ -1,5 +1,6 @@
 // Shared memory of a workgroup, barriers and subgroups: the sum of each 64 numbers. On the CPU an invocation
 // runs alone, so main prints the sums that the GPU must give.
+// not in shader model 5: subgroups
 @compute(64)
 fn wsum(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) wid: uvec3, @builtin(subgroup_size) lanes: u32, xs: [float], out: [float], @workgroup(64) tile: [float]) {
 	let i = int(lid.x)

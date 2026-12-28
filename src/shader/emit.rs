@@ -47,6 +47,8 @@ pub struct Param {
     /// (buffers, textures and samplers counted apart). A table of textures is in group 1 of WGSL, counted apart
     pub binding: u32,
     pub metal: u32,
+    /// the number that `@slot(n)` gives in every target
+    pub slot: Option<u32>,
     /// format of an image2d: `@format(...)`, rgba32float without one
     pub fmt: String,
 }
@@ -98,7 +100,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             FIXED => true,    // layout.rs checks it
             "export" => true, // src/export.rs checks it
             "c" => a.args.is_empty() && (p.structs.iter().any(|s| s.sp == a.on) || p.gstructs.iter().any(|s| s.1.sp == a.on)),
-            "workgroup" | "uniform" => entry_params.contains(&(a.on.s, a.on.e)),
+            "workgroup" | "uniform" | "slot" => entry_params.contains(&(a.on.s, a.on.e)),
             "format" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1 && lower::FORMATS.iter().any(|f| f.0 == a.args[0]),
             _ => false,
         };
@@ -111,8 +113,9 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 "c" => "@c stands before a struct, without arguments: @c struct Name { ... }".into(),
                 "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
                 "uniform" => UNIFORM_USE.into(),
+                "slot" => SLOT_USE.into(),
                 "format" => format!("@format(f) stands before an image2d parameter of an entry point; f is one of {}", lower::FORMATS.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @uniform(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @uniform(n), @slot(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }
@@ -313,7 +316,24 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             if b != u32::MAX && !matches!(kind, PKind::Table(_)) {
                 binding += 1;
             }
-            params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, fmt });
+            let slot = attrs_on(p, *sp).find(|a| a.name == "slot");
+            let n = slot.and_then(|a| a.args.first()).filter(|_| slot.unwrap().args.len() == 1).and_then(|x| x.parse::<u32>().ok()).filter(|n| *n < 256);
+            if slot.is_some() && (n.is_none() || b == u32::MAX || matches!(kind, PKind::Table(_))) {
+                bad = Some(e15(slot.unwrap().sp, SLOT_USE.into()));
+                break;
+            }
+            let m = n.unwrap_or(m);
+            // Metal and Direct3D count buffers, textures and samplers apart: in one of them a number is there once
+            let class = |k: &PKind| match k {
+                PKind::Texture | PKind::Image => 1,
+                PKind::Sampler => 2,
+                _ => 0,
+            };
+            if let Some(x) = params.iter().find(|x: &&Param| b != u32::MAX && x.metal == m && class(&x.kind) == class(&kind) && (n.is_some() || x.slot.is_some())) {
+                bad = Some(e15(slot.map_or(*sp, |a| a.sp), format!("`{}` and `{name}` both have the number {m}; give each of them a @slot of its own", x.name)));
+                break;
+            }
+            params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, slot: n, fmt });
         }
         if let Some(b) = bad {
             out.push(b);
@@ -363,6 +383,7 @@ fn known(p: &Prog, t: &Ty, g: G) -> G {
     }
 }
 
+const SLOT_USE: &str = "@slot(n) stands before a buffer, uniform, texture, image or sampler of an entry point and gives it the number n, below 256: @slot(8) frame: Frame";
 const UNIFORM_USE: &str = "@uniform(n) stands before an array parameter of an entry point, n the number of items: @uniform(8) lights: [Light]";
 
 /// The n of `@uniform(n)`.
@@ -495,6 +516,7 @@ fn naga_word(n: &str) -> bool {
 
 struct E<'a> {
     p: &'a Prog,
+    made: Vec<Made>,
     /// struct_map(p, true), made once
     structs: &'a HashMap<String, Vec<(String, G)>>,
     t: Target,
@@ -636,6 +658,34 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
 /// Resolve the target names before filtering. Picking the second of two entries
 /// called run must still emit tint_run even when the first is absent.
 pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, String> {
+    Ok(coded(p, t, entry)?.0)
+}
+
+/// An entry point of the text, with its resources in the order of the parameters.
+pub struct Made {
+    pub name: String,
+    pub stage: Stage,
+    pub wg: [u32; 3],
+    pub resources: Vec<Resource>,
+}
+#[derive(Clone)]
+pub struct Resource {
+    pub name: String,
+    /// its name in the text
+    pub code: String,
+    pub kind: PKind,
+    /// how the shader uses a storage buffer or image
+    pub access: &'static str,
+    /// place among all resources, and `@slot`
+    pub place: u32,
+    pub slot: Option<u32>,
+    pub metal: u32,
+    /// bytes of a uniform
+    pub size: Option<u32>,
+}
+
+/// The text for `t`, and its entry points.
+pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String, Vec<Made>), String> {
     let structs = struct_map(p, true);
     let mut es = vec![];
     for e in entries(p, &structs, true) {
@@ -653,17 +703,30 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
             return Err(format!("there is no entry point `{name}`"));
         }
     }
-    // GLSL ES: an f16 is a float, so it cannot be in a buffer that the other targets share
-    if let Target::Glsl(_) = t {
+    if t == Target::Wgsl {
+        // one count for all resources there (and in SPIR-V and HLSL, which come from it)
         for en in &es {
-            for x in &en.params {
-                if matches!(x.kind, PKind::Uniform | PKind::UniformArr(_) | PKind::Storage) && has_half(&x.g, &structs) {
-                    return Err(format!("FDG0023: `{}` of entry point `{}` holds an f16: GLSL ES has no 16-bit floats in buffers (use float there, or --target msl, spirv or hlsl)", x.name, p.funcs[en.func].name));
+            let mut seen: HashMap<u32, &str> = HashMap::new();
+            for x in en.params.iter().filter(|x| x.binding != u32::MAX && !matches!(x.kind, PKind::Table(_))) {
+                let n = x.slot.unwrap_or(x.binding);
+                if let Some(y) = seen.insert(n, &x.name) {
+                    return Err(format!("`{y}` and `{}` of entry point `{}` both have the number {n}, and this target counts buffers, textures and samplers together: give each of them a @slot of its own", x.name, p.funcs[en.func].name));
                 }
             }
         }
     }
-    let mut e = E { p, structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false };
+    // an f16 is a float there, so it cannot be in a buffer that the other targets share
+    if let Target::Glsl(_) | Target::HlslFxc(_) = t {
+        let lang = if let Target::Glsl(_) = t { "GLSL ES" } else { "HLSL of shader model 5.0 and older" };
+        for en in &es {
+            for x in &en.params {
+                if matches!(x.kind, PKind::Uniform | PKind::UniformArr(_) | PKind::Storage) && has_half(&x.g, &structs) {
+                    return Err(format!("FDG0023: `{}` of entry point `{}` holds an f16: {lang} has no 16-bit floats in buffers (use float there, or --target msl, spirv or hlsl)", x.name, p.funcs[en.func].name));
+                }
+            }
+        }
+    }
+    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -826,7 +889,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
         let at = e.out.find("using namespace metal;\n\n").map_or(0, |i| i + "using namespace metal;\n\n".len());
         e.out.insert_str(at, "template <typename P, typename T> static inline bool fledge_cas(P p, T c, T v) {\n    return atomic_compare_exchange_weak_explicit(p, &c, v, memory_order_relaxed, memory_order_relaxed);\n}\n\n");
     }
-    Ok(e.out)
+    Ok((e.out, e.made))
 }
 
 /// Names of metal_stdlib and its macros that MSL_WORDS does not have (Metal 4.1): before the line `---` those that no name
@@ -1024,7 +1087,7 @@ impl E<'_> {
                     (S::Q, false) => "u64",
                     (S::H, true) => "half",
                     // GLSL ES has no f16: a float there
-                    (S::H, false) if matches!(self.t, Target::Glsl(_)) => "f32",
+                    (S::H, false) if matches!(self.t, Target::Glsl(_) | Target::HlslFxc(_)) => "f32",
                     (S::H, false) => "f16",
                 };
                 match (n, m) {
@@ -1255,6 +1318,9 @@ impl E<'_> {
             let name = self.global(&self.fnames[&inst.0].clone(), &format!("buf{k}"));
             self.instances.insert(inst.clone(), name);
         }
+        if !self.direct {
+            self.made.push(Made { name: name.clone(), stage: en.stage, wg: en.wg, resources: vec![] });
+        }
         let written = &plan.written;
         let mut read = HashSet::new();
         for s in &f.body {
@@ -1348,7 +1414,22 @@ impl E<'_> {
                 k => {
                     let glob = if m { id.clone() } else { self.global(&name, &x.name) };
                     self.rename.insert(x.name.clone(), glob.clone());
-                    let (b, mi) = (x.binding, x.metal);
+                    // the texts for GLSL ES and FXC are made from WGSL too, but number each kind apart: naga_out.rs
+                    let (b, mi) = (if self.t == Target::Wgsl { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
+                    if !self.direct {
+                        let size = match (k, &x.g) {
+                            (PKind::Uniform, g) => layout::size_align(g, self.structs).ok().map(|s| s.0.next_multiple_of(s.1)),
+                            (PKind::UniformArr(n), G::Buf(el)) => layout::size_align(el, self.structs).ok().map(|s| s.0.next_multiple_of(s.1) * n),
+                            _ => None,
+                        };
+                        let r = Resource { name: x.name.clone(), code: glob.clone(), kind: k.clone(), access: match k {
+                            PKind::Storage if written.contains(&x.name) => "read_write",
+                            PKind::Image if !read.contains(&x.name) => "write",
+                            PKind::Image => "read_write",
+                            _ => "read",
+                        }, place: x.binding, slot: x.slot, metal: mi, size };
+                        self.made.last_mut().unwrap().resources.push(r);
+                    }
                     let text = match (k, m) {
                         (PKind::Draws, true) => format!("device fledge_draws& {glob} [[buffer({mi})]]"),
                         (PKind::Accel, true) => format!("instance_acceleration_structure {glob} [[buffer({mi})]]"),
@@ -1839,7 +1920,7 @@ impl E<'_> {
 
     /// A float literal of kind `k`: f32 or f16.
     fn lit_k(&self, v: f64, k: S) -> String {
-        if k != S::H || matches!(self.t, Target::Glsl(_)) {
+        if k != S::H || matches!(self.t, Target::Glsl(_) | Target::HlslFxc(_)) {
             return self.lit_f(v);
         }
         let h = round_f16(v);

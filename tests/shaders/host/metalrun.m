@@ -199,6 +199,8 @@ int main(int argc, char **argv) {
                 [bufs addObject:b];
                 [bufOut addObject:@[ b, [NSString stringWithFormat:@"%s.out", r + 4] ]];
             } else if (!strncmp(r, "cmds:", 5)) {
+                // a kernel encodes draws on these families only; the virtual GPU of Intel Macs in CI has none
+                if (![dev supportsFamily:MTLGPUFamilyMac2] && ![dev supportsFamily:MTLGPUFamilyApple4]) { printf("SKIP: this GPU encodes no draws\n"); return 77; }
                 MTLIndirectCommandBufferDescriptor *cd = [MTLIndirectCommandBufferDescriptor new];
                 cd.commandTypes = MTLIndirectCommandTypeDrawIndexed;
                 cd.inheritPipelineState = YES;
@@ -216,6 +218,8 @@ int main(int argc, char **argv) {
             } else if (!strncmp(r, "addr:", 5)) {
                 unsigned b, at, d;
                 if (sscanf(r, "addr:%u:%u:%u", &b, &at, &d) != 3 || b >= bufs.count || d >= datas.count) { fprintf(stderr, "metalrun: %s\n", r); return 2; }
+                // the shader follows an address where argument buffers of tier 2 are
+                if (dev.argumentBuffersSupport < MTLArgumentBuffersTier2) { printf("SKIP: this GPU follows no addresses (argument buffers of tier 1)\n"); return 77; }
                 uint64_t address = datas[d].gpuAddress;
                 memcpy((char *)((id<MTLBuffer>)bufs[b]).contents + at, &address, 8);
             } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "arrmip:", 7) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {

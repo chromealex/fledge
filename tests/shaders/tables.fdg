@@ -1,5 +1,6 @@
 // not in WGSL
 // not in GLSL ES: look
+// not in shader model 5: tables of textures
 // A table of textures of different sizes, `[texture2d; N]`: another texture for each pixel, by an index of a buffer and by
 // the id of the workgroup. tables.gpu gives the GPU indices below 0 and past the end, which read the last texture;
 // on the CPU they stop the program, so main gives that texture itself.

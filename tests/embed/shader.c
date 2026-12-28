@@ -74,9 +74,10 @@ static void *work(void *user) {
 #endif
 
 int main(int argc, char **argv) {
-    static const char *targets[] = {"msl", "spirv", "wgsl", "hlsl", "webgl2"};
-    for (int i = 0; i < 5; i++) {
-        fledge_shader_options o = opts(targets[i], "shade");
+    static const char *targets[] = {"msl", "spirv", "wgsl", "hlsl", "webgl2", "hlsl50", "resources"};
+    for (int i = 0; i < 7; i++) {
+        fledge_shader_options o = opts(i == 6 ? "msl" : targets[i], "shade");
+        o.resources = i == 6;
         size_t n = 0;
         char *e = 0, path[1000];
         char *p = fledge_shader(graph, &o, &n, &e);

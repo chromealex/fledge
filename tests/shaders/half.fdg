@@ -2,6 +2,7 @@
 // f16; f16 and float do not mix (convert with f16(x), float(h), half3(v), vec3(h)). On the CPU an f16 is an f64
 // rounded to f16 after each operation.
 // not in GLSL ES: shade
+// not in shader model 5: f16 in buffers
 struct Tint {
 	gain: f16
 	bias: f16

@@ -5,6 +5,7 @@
 // not in HLSL: draw_commands
 // not in SPIR-V: draw_commands
 // not in GLSL ES: encode place paint
+// not in shader model 5: draw_commands
 struct Limits {
 	count: u32
 	indices: u32

@@ -19,9 +19,16 @@ path = "src/main.rs"
 name = "fledge-interp"
 path = "src/interp_main.rs"
 
+# what `fledge shader` writes through naga: all of it here; tools/shaderlib can leave some out
+[features]
+default = ["spirv", "hlsl", "glsl"]
+spirv = ["naga/spv-out"]
+hlsl = ["naga/hlsl-out"]
+glsl = ["naga/glsl-out"]
+
 [dependencies]
 # shaders: WGSL to SPIR-V and HLSL, spec/shaders.md
-naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out", "glsl-out"] }
+naga = { version = "31", features = ["wgsl-in"] }
 
 # The JIT is not part of the playground build for wasm32 (tools/play, spec/wasm.md).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

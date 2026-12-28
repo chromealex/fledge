@@ -3,6 +3,7 @@
 // acceleration_structure([vec3]) in order. Triangles 0 and 2 show their back to the rays, triangle 1 its front.
 // not in WGSL: ray queries
 // not in GLSL ES: trace
+// not in shader model 5: ray queries
 // the nearest hit; flags 2 makes the triangles not opaque, so they come as candidates to confirm
 fn first_hit(scene: acceleration_structure, o: vec3, d: vec3, flags: u32) -> ray_hit {
 	var q = ray_query(scene, o, d, 0.0, 100.0, flags, 255)

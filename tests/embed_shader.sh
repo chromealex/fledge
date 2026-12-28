@@ -46,8 +46,11 @@ mkdir -p src/lib
 sed -n '/^static const char \*graph/,/;$/p' "$root/tests/embed/shader.c" | sed -n 's/^    "\(.*\)\\n";*$/\1/p' | sed 's/\\t/	/g; s/\\"/"/g' > src/shader.fdg
 printf 'fn twice(c: vec4) -> vec4 {\n\treturn c*2.0\n}\n' > src/common.fdg
 printf 'fn wave(x: float) -> float {\n\treturn sin(x)\n}\n' > src/lib/noise.fdg
-for t in msl spirv wgsl hlsl webgl2; do
-    "$fledge" shader src/shader.fdg --target $t --entry shade -o cli.$t > log || { echo "FAIL fledge shader --target $t"; cat log; exit 1; }
+for t in msl spirv wgsl hlsl webgl2 hlsl50 resources; do
+    how=$t
+    [ $t = resources ] && how="msl --resources"
+    "$fledge" shader src/shader.fdg --target $how --entry shade -o cli.$t > log || { echo "FAIL fledge shader --target $t"; cat log; exit 1; }
     cmp cli.$t lib.$t || { echo "FAIL $t: the library and the command give different code"; exit 1; }
 done
-echo "shaders at run time: 5 targets"
+grep -q '"name":"shade","stage"' lib.resources || { echo "FAIL the list of resources: $(cat lib.resources)"; exit 1; }
+echo "shaders at run time: 6 targets"

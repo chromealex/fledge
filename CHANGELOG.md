@@ -163,6 +163,9 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - EXPERIMENTAL: `fledge_shader` in fledge.h compiles shaders inside a game, for every target, without files and on any
   thread; `tools/shaderlib/build.sh` builds it as a small library of its own, also for iOS, Android and wasm32
   (`fledge spec embedding`).
+- EXPERIMENTAL: `fledge shader --target hlsl50` and `hlsl30`, HLSL for Direct3D 11 and Direct3D 9 (FXC, `D3DCompile`).
+- EXPERIMENTAL: `@slot(n)` gives a buffer, texture or sampler of an entry point its number, and `fledge shader --resources`
+  lists what a host binds, as JSON.
 - EXPERIMENTAL: addresses of buffers in shaders, `buffer_address` with `load_u32` and `load_float` (Metal and SPIR-V), and draws
   encoded by a compute shader, `draw_commands` (Metal).
 - Fixed: `x != x` of a float NaN was false in SPIR-V.
