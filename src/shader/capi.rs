@@ -22,6 +22,7 @@ pub struct Options {
     files: *const File,
     file_count: i32,
     entry_main: i32,
+    resources: i32,
 }
 
 /// What a call does, with owned values: it runs on a thread of its own.
@@ -35,6 +36,7 @@ pub struct Job {
     /// `a/b.fdg` and its text, for `use a/b`
     pub files: HashMap<String, String>,
     pub entry_main: bool,
+    pub resources: bool,
 }
 
 fn json(code: &str, msg: &str) -> String {
@@ -54,6 +56,7 @@ pub fn run(j: Job) -> Result<Vec<u8>, String> {
         files.gpu = true;
         let prog = files.checked().map_err(|e| crate::diag::report(&files, &e))?;
         let code = match &j.entry {
+            n if j.resources => super::resources(&prog, t, n.as_deref()).map(String::into_bytes),
             Some(n) if j.entry_main => super::spirv_main(&prog, n),
             n => super::compile(&prog, t, n.as_deref()),
         };
@@ -131,6 +134,7 @@ unsafe fn job(source: *const c_char, o: *const Options) -> Result<Job, String> {
         name: with_ending(&text(o.name, "the name")?.filter(|n| !n.is_empty()).unwrap_or_else(|| "shader".into())),
         files,
         entry_main: o.entry_main != 0,
+        resources: o.resources != 0,
     })
 }
 

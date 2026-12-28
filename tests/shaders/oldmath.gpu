@@ -1,0 +1,5 @@
+render math_vs math_fs 16 16
+# a triangle over the image; each corner takes another bone
+vertices 3,1 -1 1 0 0  3 1 0 1  -1 -3 0 0
+buf b f32 2 0 0 0  0 2 0 0  0 0 2 0  0 0 0 1   0.5 0 0 0  0 0.5 0 0  0 0 0.5 0  0 0 0 1   1 2 3 4   0.5 0 0.25 1   0.5 0 0 0
+compare target tol=0.002

@@ -26,6 +26,17 @@ if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
     echo "GPU: $("$dir/metalrun" --device)"
 fi
+# Linux: compute samples also run through Vulkan (tests/shaders/host/vkrun.c), on lavapipe where there is no GPU
+vulkan=0
+if [ "$(uname -s)" = Linux ]; then
+    if [ -f /usr/include/vulkan/vulkan.h ] && cc -O2 "$here/host/vkrun.c" -lvulkan -o "$dir/vkrun" 2>"$dir/log"; then
+        vulkan=1
+        lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
+        [ -e /dev/dri ] || [ -z "$lvp" ] || export VK_DRIVER_FILES="$lvp" VK_ICD_FILENAMES="$lvp"
+    else
+        echo "SKIP shaders on Vulkan: no Vulkan headers and loader"
+    fi
+fi
 
 for f in "$here"/*.fdg; do
     n=$(basename "$f" .fdg)
@@ -41,27 +52,37 @@ for f in "$here"/*.fdg; do
         fail "build $n: $(head -c 400 "$dir/log")"
     fi
     # a line `// not in WGSL` marks a sample that WGSL cannot have (64-bit integers); it must fail
+    # (`// not in HLSL` and `// not in SPIR-V` are the same)
     nowgsl=0
     grep -q '^// not in WGSL' "$f" && nowgsl=1
     for t in msl:metal wgsl:wgsl spirv:spv hlsl:hlsl; do
-        if [ $nowgsl = 1 ] && [ "${t%%:*}" = wgsl ]; then
-            "$fledge" shader "$f" --target wgsl >/dev/null 2>&1 && fail "shader $n wgsl: WGSL should refuse it"
+        case ${t%%:*} in wgsl) lang=WGSL ;; spirv) lang=SPIR-V ;; hlsl) lang=HLSL ;; *) lang=MSL ;; esac
+        if grep -q "^// not in $lang" "$f"; then
+            "$fledge" shader "$f" --target "${t%%:*}" >"$dir/log" 2>&1 && fail "shader $n ${t%%:*}: $lang should refuse it"
+            grep -q '"FDG0023"' "$dir/log" || fail "shader $n ${t%%:*}: not FDG0023: $(head -c 400 "$dir/log")"
             continue
         fi
         out=$("$fledge" shader "$f" --target "${t%%:*}" -o "$dir/$n.${t##*:}") || fail "shader $n ${t%%:*}: $(echo "$out" | head -c 600)"
     done
+    # HLSL for Direct3D 11: a line `// not in shader model 5` is the same. tests/shaders/fxc.sh compiles it on Windows
+    if "$fledge" shader "$f" --target hlsl50 -o "$dir/$n.50.hlsl" >"$dir/log" 2>&1; then
+        ! grep -q '^// not in shader model 5' "$f" || fail "shader $n hlsl50: it should refuse it"
+        ! grep -n 'LOC[0-9]\|nagaSampler\|space[0-9]' "$dir/$n.50.hlsl" || fail "shader $n hlsl50: not what Direct3D 11 takes"
+    else
+        grep -q '^// not in shader model 5' "$f" && grep -q '"FDG0023"' "$dir/log" || fail "shader $n hlsl50: $(head -c 400 "$dir/log")"
+    fi
     if [ $metal = 1 ]; then
         xcrun metal -c "$dir/$n.metal" -o "$dir/$n.air" 2>"$dir/log" || fail "xcrun metal $n: $(head -c 600 "$dir/log")"
     fi
     if [ -n "$naga" ] && [ $nowgsl = 0 ]; then
         "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"
     fi
-    if have spirv-val; then
+    if have spirv-val && [ -f "$dir/$n.spv" ]; then
         spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"
     fi
     # glslang's HLSL front end has no int64_t, RayQuery or mesh shaders, which the samples `// not in WGSL` use; DXC takes them
-    # nor the Load<half> of a 16-bit buffer (tests/shaders/dxc.sh checks those on Windows)
-    if have glslangValidator && [ $nowgsl = 0 ] && ! grep -q 'Load<half' "$dir/$n.hlsl"; then
+    # nor (T[4])0 with a struct T, nor the Load<half> of a 16-bit buffer (tests/shaders/dxc.sh checks those on Windows)
+    if have glslangValidator && [ $nowgsl = 0 ] && ! grep -q 'Load<half\|(S[0-9]*_[A-Za-z_0-9]*\[[0-9]*\])0' "$dir/$n.hlsl"; then
         # every entry point, with its stage
         awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
             case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac
@@ -85,6 +106,9 @@ for f in "$here"/*.fdg; do
             glslangValidator "$dir/$n.$e.$st" >"$dir/log" 2>&1 || echo "FAIL glslang $n $e (GLSL ES): $(head -c 600 "$dir/log")"
         done >"$dir/glsl.log"
         [ -s "$dir/glsl.log" ] && fail "$(cat "$dir/glsl.log")"
+    fi
+    if [ $vulkan = 1 ] && [ -f "$here/$n.gpu" ]; then
+        python3 "$here/gpu.py" "$fledge" "$dir/vkrun" "$f" "$dir" || fail "gpu $n, Vulkan"
     fi
     if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
@@ -177,8 +201,127 @@ F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
+# HLSL for Direct3D 9: the registers and semantics that a program sets, and what shader model 3.0 lacks
+for n in quad oldmath; do
+    "$fledge" shader "$here/$n.fdg" --target hlsl30 -o "$dir/$n.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 $n: $(head -c 400 "$dir/log")"
+done
+for w in '// quad_vs: fxc /T vs_3_0 /E quad_vs' '// quad_vs: quad_vs_u is c0 to c16' '// quad_fs: quad_fs_a with quad_fs_near is s0' '// quad_fs: quad_fs_b with quad_fs_soft is s1' \
+    'uniform float4 quad_fs_u[17] : register(c0);' 'sampler2D quad_fs_b : register(s1);' ' : POSITION;' 'float3 normal : TEXCOORD1;' ' : COLOR0;'; do
+    grep -qF "$w" "$dir/quad.30.hlsl" || fail "hlsl30 quad: no $w"
+done
+for w in '// quad_vs: fxc /T vs_5_0 /E quad_vs' '// quad_fs: quad_fs_u is b0' '// quad_fs: quad_fs_b is t1' '// quad_fs: quad_fs_soft is s1' 'SamplerState quad_fs_soft : register(s1);' ' : TEXCOORD2;'; do
+    grep -qF "$w" "$dir/quad.50.hlsl" || fail "hlsl50 quad: no $w"
+done
+old() {
+    printf '%s\n' "$2" >"$dir/old.fdg"
+    "$fledge" shader "$dir/old.fdg" --target "${3:-hlsl30}" >"$dir/log" 2>&1 && fail "hlsl30 took $1"
+    grep -q '"FDG0023"' "$dir/log" && grep -q "$1" "$dir/log" || fail "hlsl30, $1: $(head -c 400 "$dir/log")"
+}
+old 'compute or mesh' '@compute(1)
+fn f(x: [float]) {
+	x[0] = 1.0
+}'
+old 'vertex_index' '@vertex
+fn f(@builtin(vertex_index) i: int) -> vec4 {
+	return vec4(float(i))
+}'
+old 'operators on bits' '@fragment
+fn f(@location(0) x: float) -> vec4 {
+	return vec4(float(int(x)<<2))
+}'
+old 'integers above 16777216' '@fragment
+fn f(@location(0) x: float) -> vec4 {
+	return vec4(float(int(x)*1103515245))
+}'
+old 'integers or bools in uniforms' '@fragment
+fn f(k: int) -> vec4 {
+	return vec4(float(k))
+}'
+old 'storage buffers' '@fragment
+fn f(k: [float]) -> vec4 {
+	return vec4(k[0])
+}'
+old 'two samplers' '@fragment
+fn f(@location(0) uv: vec2, t: texture2d, a: sampler, b: sampler) -> vec4 {
+	return sample(t, a, uv)+sample(t, b, uv)
+}'
+old 'depth textures' '@fragment
+fn f(@location(0) uv: vec2, t: depth2d, s: sampler_cmp) -> vec4 {
+	return vec4(sample_compare(t, s, uv, 0.5))
+}'
+old 'load or size' '@fragment
+fn f(t: texture2d) -> vec4 {
+	return load(t, ivec2(0, 0))
+}'
+old 'z and w of the position' '@fragment
+fn f(@builtin(position) p: vec4) -> vec4 {
+	return vec4(p.z)
+}'
+old 'z and w of the position' 'struct V {
+	@builtin(position) p: vec4
+	@location(0) c: vec4
+}
+
+fn far(v: V) -> vec4 {
+	return v.p
+}
+
+@fragment
+fn f(v: V) -> vec4 {
+	return far(v)
+}'
+old 'they take 240 registers' '@fragment
+fn f(@uniform(240) k: [vec4]) -> vec4 {
+	return k[1]
+}'
+old '64-bit integers' '@fragment
+fn f(@location(0) x: float) -> vec4 {
+	return vec4(float(long(x)))
+}' hlsl50
+
+# @slot(n) and the list of resources
+cat >"$dir/slot.fdg" <<'F'
+struct Frame {
+	tint: vec4
+}
+
+@fragment
+fn fs(@location(0) uv: vec2, @slot(8) frame: Frame, @slot(3) color: texture2d, @slot(2) smp: sampler, @slot(4) spare: texture2d) -> vec4 {
+	return frame.tint*sample(color, smp, uv)
+}
+
+@compute(8, 2)
+fn go(@slot(8) frame: Frame, @slot(0) xs: [float], @slot(1) out: [float]) {
+	out[0] = xs[0]*frame.tint.x
+}
+F
+slots() {
+    "$fledge" shader "$dir/slot.fdg" --target $1 --resources >"$dir/slots"
+    shift
+    for w; do grep -qF "$w" "$dir/slots" || fail "resources: no $w in $(cat "$dir/slots")"; done
+}
+slots msl '{"name":"frame","kind":"uniform","size":16,"number":8,"code":"frame"}' '{"name":"color","kind":"texture","number":3,"code":"color"}' '"workgroup":[8,2,1]' \
+    '{"name":"xs","kind":"storage","access":"read","number":0,"code":"xs"}' '{"name":"out","kind":"storage","access":"read_write","number":1,"code":"out"}'
+slots spirv '"name":"smp","kind":"sampler","number":2,"code":"fs_smp"'
+slots hlsl50 '"number":8,"register":"b8","code":"fs_frame"' '"register":"t3"' '"register":"s2"' '"register":"u1"'
+slots "hlsl30 --entry fs" '"number":0,"register":"c0"' '{"name":"color","kind":"texture","number":3,"register":"s3","sampler":"smp"}'
+slots "webgl2 --entry fs" '{"name":"frame","kind":"uniform","size":16,"number":8,"code":"Frame_block_0Fragment"}' '"number":3,"code":"_group_0_binding_1_fs","sampler":"smp"'
+grep -q spare "$dir/slots" && fail "resources: webgl2 has a texture that it does not use"
+"$fledge" shader "$dir/slot.fdg" --target msl | grep -q 'frame \[\[buffer(8)\]\], texture2d<float> color \[\[texture(3)\]\], sampler smp \[\[sampler(2)\]\]' || fail "@slot in MSL"
+"$fledge" shader "$dir/slot.fdg" --target gles310 --entry go | grep -q 'binding = 8' || fail "@slot in GLSL ES"
+slot() {
+    printf '@compute(1)\nfn f(%s) {\n\ta[0] = 1.0\n}\n' "$1" >"$dir/slot2.fdg"
+    "$fledge" ${3:-check} "$dir/slot2.fdg" ${4:+--target $4} >"$dir/log" 2>&1
+    grep -q "$2" "$dir/log" || fail "slot, $1: $(head -c 400 "$dir/log")"
+}
+slot '@slot(256) a: [float]' '"FDG0015".*@slot(n) stands before a buffer'
+slot '@slot(1) a: [float], b: [float]' '"FDG0015".*both have the number 1'
+slot '@slot(1) a: [float], @slot(1) t: texture2d' '"ok":true'
+slot '@slot(1) a: [float], @slot(1) t: texture2d' 'counts buffers, textures and samplers together' shader wgsl
+slot '@slot(1) a: [float], @slot(1) t: texture2d' 'texture(1)' shader msl
+
 # A wrong name must not overwrite the last shader that the editor built.
-for t in msl wgsl hlsl spirv glsl; do
+for t in msl wgsl hlsl hlsl50 spirv glsl; do
     echo previous > "$dir/previous"
     if "$fledge" shader "$here/samename.fdg" --target "$t" --entry absent -o "$dir/previous" >"$dir/log" 2>&1 ||
         ! grep -q "no entry point" "$dir/log" || [ "$(cat "$dir/previous")" != previous ]; then
@@ -322,6 +465,48 @@ fixes() {
     out=$("$fledge" check "$dir/f.fdg")
     [ "$out" = '{"ok":true}' ] || fail "after fix: $out: $(cat "$dir/f.fdg")"
 }
+# addresses of buffers and draws that a compute shader encodes
+expect FDG0013 "making a buffer_address" <<'F'
+@compute(1)
+fn k(xs: [u32], out: [u32]) {
+    out[0] = load_u32(buffer_address(xs), 0)
+}
+F
+expect FDG0006 "takes a buffer_address and the index" <<'F'
+@compute(1)
+fn k(at: [buffer_address], out: [u32]) {
+    out[0] = load_u32(at[0], 0.5)
+}
+F
+expect FDG0014 "a multiple of 8" <<'F'
+struct Mesh {
+    first: u32
+    vertices: buffer_address
+}
+
+@compute(1)
+fn k(m: Mesh, out: [u32]) {
+    out[0] = load_u32(m.vertices, m.first)
+}
+F
+expect FDG0015 "only a compute shader takes draw_commands" <<'F'
+@fragment
+fn f(commands: draw_commands) -> vec4 {
+    return vec4(1.0)
+}
+F
+expect FDG0006 "indices, a [u32]" <<'F'
+@compute(1)
+fn k(commands: draw_commands, indices: [float]) {
+    draw_indexed(commands, 0, indices, 3, 1, 0, 0, 0)
+}
+F
+expect FDG0013 "not a uniform or workgroup array" <<'F'
+@compute(1)
+fn k(commands: draw_commands, @uniform(4) colors: [vec4]) {
+    set_fragment_buffer(commands, 0, colors, 0, 0)
+}
+F
 expect FDG0013 "a str cannot run on the GPU" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {

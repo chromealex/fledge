@@ -11,7 +11,8 @@ fn bits(@builtin(global_invocation_id) id: uvec3, xs: [float], out: [u32]) {
 		out[i*6+k] = acc[k]
 	}
 	out[i*6+4] = bitcast_u32(bitcast_float(acc[0])*2.0)
-	out[i*6+5] = u32(bitcast_int(xs[i])>>20)
+	// the amount is an int or a u32, the sign stays
+	out[i*6+5] = u32(bitcast_int(xs[i])>>20)^u32(bitcast_int(xs[i])>>(id.x&u32(31)))
 }
 
 fn main() {

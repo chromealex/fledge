@@ -1,0 +1,8 @@
+compute encode 4 1 1 draws=place:paint:4:4
+buf draws u32 3 1 0 0 0 3 1 7 0 0 3 1 6 4 0 3 0 0 0 0
+buf indices u32 0 1 2 2 1 3 0 1 2
+cmds commands 4
+buf places f32 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 -1 -1 0 1 3 -1 0 1 -1 3 0 1 0 0 0 1
+buf colors f32 0 0.5 0.25 1 1 0.5 0.25 1 2 0.5 0.25 1 3 0.5 0.25 1
+buf limits u32 4 9 16 0
+compare target

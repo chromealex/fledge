@@ -20,6 +20,7 @@ trap 'rm -rf "$dir"' EXIT
 n=0
 for f in tests/shaders/*.fdg; do
     s=$(basename "$f" .fdg)
+    ! grep -q '^// not in HLSL' "$f" || continue
     out=$("$fledge" shader "$f" --target hlsl -o "$dir/$s.hlsl") || { fail "shader $s: $out"; continue; }
     # the first lines say how to compile each entry point: `// lit: dxc -HV 2018 -T cs_6_0 -E lit_`
     tr -d '\r' <"$dir/$s.hlsl" | sed -n 's|^// \([a-z_0-9A-Z]*\): dxc |\1 |p' >"$dir/entries"

@@ -30,11 +30,15 @@
 //                     mask, user id, opaque (0: its triangles are candidates), number of triangles; then all triangles
 //   table:N           a table of N textures (a buffer index): the next N texture resources are in it, as an argument
 //                     buffer of array<texture2d<float>, N> holds them
+//   data:PATH         a buffer that no index has, only its address
+//   addr:B:OFFSET:D   puts the address of the data buffer D into the buffer B at OFFSET (both count from 0)
+//   cmds:N            an argument buffer with an indirect command buffer of N indexed draws, for a kernel that encodes them
 //   metalrun --device   prints what the GPU says it can do
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
 // instances of the 3 vertices; --depth draws with a depth buffer that keeps the nearest (less).
+// --draws VS:FS:W:H:OUT after the kernel runs the draws it encoded into cmds: into a W x H target, which goes to OUT.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
@@ -75,10 +79,11 @@ static int cmp(const void *a, const void *b) { double x = *(double *)a, y = *(do
 int main(int argc, char **argv) {
     @autoreleasepool {
         int repeat = 1, a = 1, r32 = 0, instances = 1, zbuf = 0;
-        const char *then = NULL;
+        const char *then = NULL, *draws = NULL;
         for (;;) {
             if (argc > a + 1 && !strcmp(argv[a], "--repeat")) { repeat = atoi(argv[a + 1]); a += 2; }
             else if (argc > a + 1 && !strcmp(argv[a], "--then")) { then = argv[a + 1]; a += 2; }
+            else if (argc > a + 1 && !strcmp(argv[a], "--draws")) { draws = argv[a + 1]; a += 2; }
             else if (argc > a && !strcmp(argv[a], "--depth")) { zbuf = 1; a += 1; }
             else if (argc > a && !strcmp(argv[a], "--r32")) { r32 = 1; a += 1; }
             else if (argc > a + 1 && !strcmp(argv[a], "--instances")) { instances = atoi(argv[a + 1]); a += 2; }
@@ -112,6 +117,8 @@ int main(int argc, char **argv) {
         // acceleration structures that an instance structure uses: resident during the run
         NSMutableArray *primAS = [NSMutableArray array], *inTable = [NSMutableArray array];
         NSMutableArray *bufs = [NSMutableArray array], *texs = [NSMutableArray array], *smps = [NSMutableArray array];
+        NSMutableArray<id<MTLBuffer>> *datas = [NSMutableArray array];
+        id<MTLIndirectCommandBuffer> icb = nil;
         NSMutableArray *bufOut = [NSMutableArray array], *imgOut = [NSMutableArray array];
         // the explicit index of each resource of each kind, by its place in its list (-1: none). Not by object:
         // Metal gives the same sampler state for the same descriptor.
@@ -191,6 +198,30 @@ int main(int argc, char **argv) {
                 id<MTLBuffer> b = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
                 [bufs addObject:b];
                 [bufOut addObject:@[ b, [NSString stringWithFormat:@"%s.out", r + 4] ]];
+            } else if (!strncmp(r, "cmds:", 5)) {
+                // a kernel encodes draws on these families only; the virtual GPU of Intel Macs in CI has none
+                if (![dev supportsFamily:MTLGPUFamilyMac2] && ![dev supportsFamily:MTLGPUFamilyApple4]) { printf("SKIP: this GPU encodes no draws\n"); return 77; }
+                MTLIndirectCommandBufferDescriptor *cd = [MTLIndirectCommandBufferDescriptor new];
+                cd.commandTypes = MTLIndirectCommandTypeDrawIndexed;
+                cd.inheritPipelineState = YES;
+                cd.inheritBuffers = NO;
+                cd.maxVertexBufferBindCount = cd.maxFragmentBufferBindCount = 9;
+                icb = [dev newIndirectCommandBufferWithDescriptor:cd maxCommandCount:atoi(r + 5) options:MTLResourceStorageModePrivate];
+                id<MTLArgumentEncoder> ae = [fn(lib, [NSString stringWithUTF8String:argv[a + 2]]) newArgumentEncoderWithBufferIndex:bufs.count];
+                id<MTLBuffer> b = [dev newBufferWithLength:ae.encodedLength options:MTLResourceStorageModeShared];
+                [ae setArgumentBuffer:b offset:0];
+                [ae setIndirectCommandBuffer:icb atIndex:0];
+                [bufs addObject:b];
+            } else if (!strncmp(r, "data:", 5)) {
+                NSData *d = readAll(r + 5);
+                [datas addObject:[dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared]];
+            } else if (!strncmp(r, "addr:", 5)) {
+                unsigned b, at, d;
+                if (sscanf(r, "addr:%u:%u:%u", &b, &at, &d) != 3 || b >= bufs.count || d >= datas.count) { fprintf(stderr, "metalrun: %s\n", r); return 2; }
+                // the shader follows an address where argument buffers of tier 2 are
+                if (dev.argumentBuffersSupport < MTLArgumentBuffersTier2) { printf("SKIP: this GPU follows no addresses (argument buffers of tier 1)\n"); return 77; }
+                uint64_t address = datas[d].gpuAddress;
+                memcpy((char *)((id<MTLBuffer>)bufs[b]).contents + at, &address, 8);
             } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "arrmip:", 7) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {
                 int w, h, n = 1; char path[4096];
                 int depth = r[0] == 'd', three = r[0] == 't', layered = r[0] == 'a' || !strncmp(r, "deptharr:", 9);
@@ -302,7 +333,7 @@ int main(int argc, char **argv) {
                 [texs removeLastObject];
             }
             if (bufs.count + texs.count + smps.count > before)
-                [(r[0] == 'b' || !strncmp(r, "table", 5) || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
+                [(r[0] == 'b' || !strncmp(r, "table", 5) || !strncmp(r, "cmds", 4) || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
         }
         // the index of each resource: given, or its place among those of its kind
         NSUInteger (^place)(NSArray *, NSUInteger) = ^NSUInteger(NSArray *list, NSUInteger i) {
@@ -354,6 +385,23 @@ int main(int argc, char **argv) {
                 int x, y, z;
                 sscanf(src.UTF8String + line.location, "// workgroup size %d %d %d", &x, &y, &z);
                 tg = MTLSizeMake(x, y, z);
+            }
+            if (draws) {
+                NSArray<NSString *> *d = [[NSString stringWithUTF8String:draws] componentsSeparatedByString:@":"];
+                if (d.count < 5 || !icb) { fprintf(stderr, "metalrun: --draws VS:FS:W:H:OUT and cmds:N\n"); return 2; }
+                W = d[2].intValue; H = d[3].intValue;
+                targetPaths = @[ [[d subarrayWithRange:NSMakeRange(4, d.count - 4)] componentsJoinedByString:@":"] ];
+                MTLRenderPipelineDescriptor *rd = [MTLRenderPipelineDescriptor new];
+                rd.vertexFunction = fn(lib, d[0]);
+                rd.fragmentFunction = fn(lib, d[1]);
+                rd.supportIndirectCommandBuffers = YES;
+                rd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+                rps = [dev newRenderPipelineStateWithDescriptor:rd error:&err];
+                if (!rps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
+                MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:W height:H mipmapped:NO];
+                td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+                td.storageMode = shared;
+                [targets addObject:[dev newTextureWithDescriptor:td]];
             }
         } else if (mesh) {
             if (![dev supportsFamily:MTLGPUFamilyMetal3]) { printf("SKIP: this GPU has no mesh shaders\n"); return 77; }
@@ -413,6 +461,7 @@ int main(int argc, char **argv) {
                 [e setComputePipelineState:cps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead];
                 for (id<MTLTexture> p in inTable) [e useResource:p usage:MTLResourceUsageRead];
+                for (id<MTLBuffer> p in datas) [e useResource:p usage:MTLResourceUsageRead];
                 for (NSUInteger i = 0; i < bufs.count; i++) {
                     if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) [e setAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];
                     else [e setBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
@@ -420,12 +469,24 @@ int main(int argc, char **argv) {
                 for (NSUInteger i = 0; i < texs.count; i++) [e setTexture:texs[i] atIndex:place(texs, i)];
                 if (direct) for (NSUInteger i = 0; i < inTable.count; i++) [e setTexture:inTable[i] atIndex:texs.count + i];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setSamplerState:smps[i] atIndex:place(smps, i)];
+                if (icb) [e useResource:icb usage:MTLResourceUsageWrite];
                 [e dispatchThreads:grid threadsPerThreadgroup:tg];
                 if (cps2) {
                     [e setComputePipelineState:cps2];
                     [e dispatchThreadgroupsWithIndirectBuffer:bufs[thenBuf] indirectBufferOffset:0 threadsPerThreadgroup:tg2];
                 }
                 [e endEncoding];
+                if (draws) {
+                    MTLRenderPassDescriptor *pd = [MTLRenderPassDescriptor renderPassDescriptor];
+                    pd.colorAttachments[0].texture = targets[0];
+                    pd.colorAttachments[0].loadAction = MTLLoadActionClear;
+                    pd.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+                    id<MTLRenderCommandEncoder> d = [cb renderCommandEncoderWithDescriptor:pd];
+                    [d setRenderPipelineState:rps];
+                    for (id<MTLBuffer> b in bufs) [d useResource:b usage:MTLResourceUsageRead stages:MTLRenderStageVertex | MTLRenderStageFragment];
+                    [d executeCommandsInBuffer:icb withRange:NSMakeRange(0, icb.size)];
+                    [d endEncoding];
+                }
             } else {
                 MTLRenderPassDescriptor *pd = [MTLRenderPassDescriptor renderPassDescriptor];
                 for (NSUInteger k = 0; k < targets.count; k++) {
@@ -453,6 +514,7 @@ int main(int argc, char **argv) {
                 [e setRenderPipelineState:rps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageFragment | (mesh ? MTLRenderStageMesh : 0)];
                 for (id<MTLTexture> p in inTable) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageVertex | MTLRenderStageFragment];
+                for (id<MTLBuffer> p in datas) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageVertex | MTLRenderStageFragment];
                 for (NSUInteger i = 0; i < bufs.count; i++) {
                     if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) {
                         [e setFragmentAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];

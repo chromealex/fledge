@@ -189,7 +189,7 @@ while the game runs, need it.
 ```c
 fledge_shader_file files[] = {{"common", common_text}, {"lib/noise", noise_text}}; // use common, use lib/noise
 fledge_shader_options o = {0};
-o.target = "msl"; // spirv, hlsl, wgsl, glsl, webgl2, gles310
+o.target = "msl"; // spirv, hlsl, hlsl50, hlsl30, wgsl, glsl, webgl2, gles310
 o.entry = "shade"; // NULL: all entry points
 o.features = "hdr,shadows"; // what feature("hdr") finds
 o.files = files;
@@ -212,7 +212,9 @@ fledge_shader_free(error);
 `tools/shaderlib/build.sh OUT [TARGET]` builds `libfledge_shader.a`, which has only these two functions, for games that need
 nothing else of Fledge: no JIT, no interpreter, no C code, no network. It needs only Rust, so it builds for
 aarch64-apple-ios, aarch64-linux-android and wasm32-unknown-emscripten too. It adds 5.5 MB to a stripped Linux program
-linked with `-Wl,--gc-sections`, 4.3 MB to a wasm32 one; libfledge.a adds 11.4 MB. Its only standard module is `math`.
+linked with `-Wl,--gc-sections`, 3.7 MB to a wasm32 one; libfledge.a adds 11.4 MB. Its only standard module is `math`.
+`FLEDGE_SHADER_TARGETS="glsl"` before the command keeps only those of spirv, hlsl (with hlsl50 and hlsl30) and glsl (with
+webgl2) that it names, besides msl and wgsl: a wasm32 program with `glsl` grows by 3.1 MB, 1.1 MB as gzip sends it.
 Link one of the two libraries, not both. wasm32 has no threads and no unwinding: give the program 8 MB of stack
 (`-sSTACK_SIZE=8388608` in Emscripten); there a bug in the compiler ends the program instead of giving an error.
 

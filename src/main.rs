@@ -106,9 +106,10 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge init [DIR]               start a program: fledge.toml, main.fdg with a test, .gitignore, AGENTS.md
   fledge doctor [--text]          what this machine has for Fledge, what is missing and how to get it; changes nothing
   fledge completion SHELL         a script that completes commands; SHELL: bash, zsh, fish, powershell
-  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl, glsl, webgl2
+  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl, hlsl50, hlsl30, glsl, webgl2
                        [--entry NAME]   only this entry point (GLSL has one per text)
                        [--entry-main]   export that SPIR-V entry as main
+                       [--resources]    not the code, but its entry points and their resources, as JSON
   fledge bind OUT.fdg --plugin API.fdg Interface  Native plugin adapter and C header (experimental)
   fledge bind OUT.fdg --winmd W NAME...  Fledge bindings of Win32/COM NAMEs from Windows metadata
   fledge lsp                      language server for editors, over standard input and output
@@ -375,6 +376,7 @@ fn main() {
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let resources = entry_main && flag("--resources");
     let entry_main = entry_main && flag("--entry-main");
     let debug = flag("-g");
     if flag("--trace") || debug {
@@ -637,9 +639,10 @@ fn main() {
             exit(0) // freeing the memory would take longer
         }
         "shader" => {
-            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
+            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl, hlsl50, hlsl30 or glsl".into()));
             let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are {}", fledge::shader::TARGETS)));
             let result = match (entry_main, t, entry.as_deref()) {
+                _ if resources => fledge::shader::resources(&prog, t, entry.as_deref()).map(String::into_bytes),
                 (true, fledge::shader::Target::Spirv, Some(name)) => fledge::shader::spirv_main(&prog, name),
                 (true, _, _) => die("--entry-main needs --target spirv and --entry NAME".into()),
                 (false, target, name) => fledge::shader::compile(&prog, target, name),
@@ -654,7 +657,7 @@ fn main() {
                     std::fs::write(&o, code).unwrap_or_else(|e| die(format!("cannot write {o}: {e}")));
                     println!("{{\"ok\":true,\"output\":{}}}", esc(&o));
                 }
-                None if t == fledge::shader::Target::Spirv => die("SPIR-V is binary: give a file with -o".into()),
+                None if t == fledge::shader::Target::Spirv && !resources => die("SPIR-V is binary: give a file with -o".into()),
                 None => {
                     use std::io::Write;
                     let mut o = std::io::stdout().lock();

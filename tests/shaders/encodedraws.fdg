@@ -1,0 +1,94 @@
+// Draws that a compute shader encodes (EXPERIMENTAL): Metal's indirect command buffers. Each invocation writes one
+// command: the buffers of the vertex and fragment shader, each at its own offset, and the draw. A draw whose range
+// is not in the index buffer is not encoded; the first one draws a triangle without an area. On the CPU draw_commands notes what was encoded.
+// not in WGSL: draw_commands
+// not in HLSL: draw_commands
+// not in SPIR-V: draw_commands
+// not in GLSL ES: encode place paint
+// not in shader model 5: draw_commands
+struct Limits {
+	count: u32
+	indices: u32
+	stride: int
+	_pad0: int
+}
+
+fn valid(d: draw_indexed_args, limits: Limits) -> bool {
+	return d.index_count>0&&d.instance_count==1&&d.first_index<=limits.indices&&d.index_count<=limits.indices-d.first_index&&d.base_vertex>=0
+}
+
+fn bind(commands: draw_commands, i: u32, colors: [vec4], stride: int) {
+	set_fragment_buffer(commands, i, colors, i*u32(stride), 0)
+}
+
+@compute(4)
+fn encode(@builtin(global_invocation_id) id: uvec3, draws: [draw_indexed_args], indices: [u32], commands: draw_commands, places: [vec4], colors: [vec4], limits: Limits) {
+	let i = id.x
+	if i>=limits.count {
+		return
+	}
+	reset_draw(commands, i)
+	let d = draws[int(i)]
+	if !valid(d, limits) {
+		return
+	}
+	set_vertex_buffer(commands, i, places, 0, 0)
+	bind(commands, i, colors, limits.stride)
+	draw_indexed(commands, i, indices, d.index_count, d.instance_count, d.first_index, d.base_vertex, i)
+}
+
+struct Placed {
+	@builtin(position) position: vec4
+}
+
+@vertex
+fn place(@builtin(vertex_index) vertex: int, places: [vec4]) -> Placed {
+	return Placed { position: places[vertex] }
+}
+
+@fragment
+fn paint(colors: [vec4]) -> vec4 {
+	return colors[0]
+}
+
+fn encoded() -> draw_commands {
+	let commands = draw_commands(4)
+	let indices: [u32] = [0, 1, 2, 2, 1, 3, 0, 1, 2]
+	let draws = [
+		draw_indexed_args { index_count: 3, instance_count: 1, first_index: 0, base_vertex: 0, first_instance: 0 },
+		draw_indexed_args { index_count: 3, instance_count: 1, first_index: 7, base_vertex: 0, first_instance: 0 },
+		draw_indexed_args { index_count: 3, instance_count: 1, first_index: 6, base_vertex: 4, first_instance: 0 },
+		draw_indexed_args { index_count: 3, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 },
+	]
+	let some = array(8, vec4(0.0))
+	for i in 0..4 {
+		encode(uvec3(i, 0, 0), draws, indices, commands, some, some, Limits { count: 4, indices: 9, stride: 16, _pad0: 0 })
+	}
+	return commands
+}
+
+// The only draw that covers the image takes the color of its own command.
+fn main() {
+	let c = encoded()
+	var shown = -1
+	for i in 0..4 {
+		if c.draws[i].base_vertex==4 {
+			shown = c.fragment_offsets[i*31]/16
+		}
+	}
+	for i in 0..16 {
+		print($"{float(shown)} 0.5 0.25 1.0")
+	}
+}
+
+test "what was encoded" {
+	let c = encoded()
+	assert c.draws[0].index_count==3
+	assert c.draws[1].index_count==0
+	assert c.draws[2].first_index==6
+	assert c.draws[2].base_vertex==4
+	assert c.draws[2].first_instance==2
+	assert c.vertex_offsets[31]==-1
+	assert c.fragment_offsets[2*31]==32
+	assert c.draws[3].instance_count==0
+}

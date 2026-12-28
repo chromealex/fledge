@@ -148,6 +148,10 @@ jobs:
       - name: HLSL with DXC and WARP (Windows)
         if: env.PART == 'graphics' && !cancelled()
         run: bash tests/shaders/dxc.sh target/release/fledge.exe
+      # the HLSL for Direct3D 11 and 9 through FXC, then on WARP, and on Direct3D 9 if the machine has it
+      - name: HLSL with FXC, Direct3D 11 and 9 (Windows)
+        if: env.PART == 'graphics' && !cancelled()
+        run: bash tests/shaders/fxc.sh target/release/fledge.exe
       # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
       - name: vk on lavapipe (Linux)
         if: runner.os == 'Linux' && always()
@@ -462,6 +466,8 @@ jobs:
           case ${{ matrix.name }} in ios*) t=aarch64-apple-ios ;; android*) t=aarch64-linux-android ;; *) t=wasm32-unknown-emscripten ;; esac
           rustup target add $t
           tools/shaderlib/build.sh "$RUNNER_TEMP/shaderlib" $t
+          # and without the targets that a browser does not need
+          [ ${{ matrix.name }} != wasm ] || FLEDGE_SHADER_TARGETS=glsl tools/shaderlib/build.sh "$RUNNER_TEMP/shaderlib" $t
       - name: iOS simulator
         if: matrix.name == 'ios-simulator'
         run: |

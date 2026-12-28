@@ -3,7 +3,7 @@
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 GPU code in Fledge: a subset of the language, checked by the same compiler, that also runs on the CPU.
-`fledge shader FILE --target msl|wgsl|spirv|hlsl|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
+`fledge shader FILE --target msl|wgsl|spirv|hlsl|hlsl50|hlsl30|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
 WebGPU, Vulkan, Direct3D or OpenGL ES / WebGL2 (see GLSL ES below). `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
 
 Use `--target spirv --entry scale --entry-main -o scale.spv` for a host that expects `main`.
@@ -75,7 +75,7 @@ On a cache miss the graphics driver still has to prepare the pipeline.
 
 | Type | Meaning |
 |---|---|
-| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32 |
+| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32. `x << n` and `x >> n` have the type of x, n is an int or u32 |
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |
@@ -209,6 +209,10 @@ Fledge adds no clamping on any target (a browser clamps the WGSL itself).
 
 Bindings follow the parameter order: in WGSL, SPIR-V and HLSL every resource counts (`@group(0) @binding(i)`,
 descriptor set 0); in Metal buffers, textures and samplers count apart (`[[buffer(i)]]`, `[[texture(i)]]`, `[[sampler(i)]]`).
+`@slot(n)` before such a parameter gives it the number n, from 0 to 255, in every target (EXPERIMENTAL):
+`@slot(8) frame: Frame` is `[[buffer(8)]]`, `@binding(8)` and register b8. The others keep the number of their place. Two
+buffers, two textures or two samplers cannot have one number (FDG0015); a buffer and a texture can, but not in WGSL,
+SPIR-V and HLSL for DXC. Not for a table of textures; Direct3D 9 ignores it for uniforms.
 A vertex shader returns a vec4, the position, or a struct with `@builtin(position) pos: vec4` and `@location(n)`
 fields; a fragment shader a vec4 (color 0) or a struct of `@location(n)` fields, and maybe `@builtin(frag_depth) depth: float`,
 the depth from 0 to 1 that the depth test uses (EXPERIMENTAL). A compute shader returns nothing.
@@ -230,6 +234,26 @@ fn fs(v: VOut, tex: texture2d, smp: sampler) -> vec4 {
 	return sample(tex, smp, v.uv)
 }
 ```
+
+### What a host binds
+
+`fledge shader FILE --target T --resources` (EXPERIMENTAL) writes, instead of the code, its entry points and their resources
+as JSON, in the order of the parameters; `resources` of `fledge_shader_options` does it inside a game:
+
+```json
+{"ok":true,"entries":[{"name":"fs","stage":"fragment","resources":[
+{"name":"frame","kind":"uniform","size":32,"number":8,"code":"frame"},
+{"name":"color","kind":"texture","number":0,"code":"color"}]}]}
+```
+
+- `kind`: `uniform`, `storage`, `texture`, `table`, `image`, `sampler`, `acceleration_structure` or `draw_commands`.
+- `access` of a storage buffer (`read`, `read_write`) and of an image (`write`, `read_write`); `size` of a uniform in bytes.
+- `number`: the binding, or the index in Metal; `register` in HLSL, `b8`. A sampler of the HLSL for DXC has none: its number
+  is a place in the heap of samplers. `"group":1` for a table of textures.
+- `code`: its name in the text: in GLSL ES that of the uniform block, of the buffer block or of the sampler variable.
+- In GLSL ES and Direct3D 9 a texture has the name of its `sampler`, which is not in the list itself, and a resource that
+  the shader does not use is left out.
+- `workgroup` of a compute or mesh shader: its three sizes.
 
 ## Ray queries
 
@@ -282,6 +306,53 @@ examples/metal/gpu.fdg does.
 
 Apple silicon Macs have tier 2 (seen on an M3); the virtual GPU of Intel Macs on GitHub's CI has tier 1.
 
+## Addresses of buffers (EXPERIMENTAL)
+
+A `buffer_address` is the 64-bit address of a buffer, 8 bytes in a struct or a `[buffer_address]`. A shader reads what is there by
+index, so one dispatch reaches the vertices of every mesh of a scene without binding each:
+
+```
+struct Mesh {
+	vertices: buffer_address
+	indices: buffer_address
+}
+
+@compute(64)
+fn pull(@builtin(global_invocation_id) id: uvec3, meshes: [Mesh], out: [float]) {
+	let m = meshes[0]
+	if is_null(m.vertices) {
+		return
+	}
+	out[int(id.x)] = load_float(m.vertices, load_u32(m.indices, id.x)*3)
+}
+```
+
+- `load_u32(a, i)` and `load_float(a, i)` read the 4 bytes at item i, an int or u32, of one address as the shader likes. There is no
+  way to write through an address, or to compute with one. `is_null(a)` is true for 0.
+- The GPU does not check i, as for any storage buffer, nor that the address is one. On the CPU an address is an array,
+  `buffer_address(xs)` of a `[u32]` or `[float]`, and an index outside stops the program (FDG1001); `buffer_address()` is null.
+- Metal: a `ulong`; write `gpuAddress` of the MTLBuffer (macOS 13, iOS 16) and call `useResource`. The GPU must have
+  argument buffers of tier 2: on tier 1, as the virtual GPU of Intel Macs in CI has, a read gives rubbish. Vulkan: SPIR-V with
+  SPV_KHR_physical_storage_buffer; write what `vkGetBufferDeviceAddress` gives, turn on the feature `bufferDeviceAddress` (1.2),
+  and align it to 4. HLSL, WGSL and GLSL ES have no addresses: `load_u32` and `load_float` are FDG0023 there.
+
+## Draws encoded on the GPU (EXPERIMENTAL)
+
+A compute shader with a parameter `commands: draw_commands` writes the commands of a Metal indirect command buffer: draws of indexed
+triangles, each with its own buffers. Only Metal has them (FDG0023 elsewhere). tests/shaders/encodedraws.fdg is a whole example.
+
+- `reset_draw(commands, i)` empties command i; a command keeps what an earlier dispatch wrote.
+- `set_vertex_buffer(commands, i, buffer, offset, slot)` and `set_fragment_buffer(...)` give the draw a storage buffer of the entry
+  point, `offset` bytes from its start, at `[[buffer(slot)]]`.
+- `draw_indexed(commands, i, indices, index_count, instance_count, first_index, base_vertex, first_instance)` with `indices` a `[u32]`.
+- i, offsets, slots and counts are int or u32. The GPU checks none of them: compare with the sizes first.
+- The host makes the MTLIndirectCommandBuffer, puts it at `[[id(0)]]` of the argument buffer at the next `[[buffer]]` index (an
+  MTLArgumentEncoder of the function), calls `useResource` for it and the buffers, and draws with `executeCommandsInBuffer`.
+  The GPU must be of the family Mac2 or Apple4 (`supportsFamily:`).
+- On the CPU `draw_commands(n)` notes what is encoded, for tests: `commands.draws[i]` is a draw_indexed_args, and
+  `commands.vertex_offsets[i*31+slot]` and `fragment_offsets` the offsets, -1 where there is no buffer. A draw past the end of
+  `indices` stops the program.
+
 ## How the EXPERIMENTAL parts were checked
 
 | | MSL | SPIR-V | HLSL | WGSL | GLSL ES |
@@ -292,14 +363,48 @@ Apple silicon Macs have tier 2 (seen on an M3); the virtual GPU of Intel Macs on
 | `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 | tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
+| buffer addresses | run on an Apple M3 Ultra, equal to the CPU | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
+| encoded draws | run on an Apple M3 Ultra, equal to the CPU | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
+| `hlsl50` | | | run on Direct3D 11 (Windows on ARM64, CI), equal to the CPU | | |
+| `hlsl30` | | | two samples run on Direct3D 9 (Windows on ARM64, CI), equal to the CPU | | |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
-HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not promised for FXC
-(`D3DCompile`, 5.1 and older), which takes simple shaders, as examples/d3d12 does with 5.0.
+`--target hlsl` is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders. For FXC
+(`D3DCompile`) there are hlsl50 and hlsl30, below.
 Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
 text give the options for each entry point, `// main: dxc -HV 2018 -T cs_6_0 -E main`; one with the name of an HLSL
 intrinsic (`lit`) gets a `_`. The right side of `&&` and `||` still runs only when it decides. tests/shaders/dxc.sh compiles
 the HLSL with DXC on Windows.
+
+## Direct3D 11 and Direct3D 9
+
+EXPERIMENTAL. Both are compiled with FXC, `D3DCompile` of d3dcompiler_47.dll. The first lines of the text name the
+profile of each entry point and its registers: `// ps_main: fxc /T ps_3_0 /E ps_main`, `// ps_main: ps_main_u is c0 to c10`.
+
+`--target hlsl50`, Direct3D 11:
+
+- `@location(n)` of a vertex attribute and of what goes to the fragment shader has the semantic `TEXCOORDn`.
+- Registers count for each letter in the order of the parameters: uniforms b0, b1; textures and buffers that are only
+  read t0, t1; samplers s0; written buffers and images u0. Buffers are raw (ByteAddressBuffer).
+- Vertex and fragment shaders with uniforms and textures compile with the profiles vs_4_0 and ps_4_0 too.
+- FDG0023: ray queries, mesh shaders, tables of textures, 64-bit integers, subgroups, buffer addresses. An f16 is a
+  float, and cannot be in a buffer.
+
+`--target hlsl30`, Direct3D 9, shader model 3.0: vertex and fragment shaders with uniforms and textures.
+
+- Attributes and what goes to the fragment shader have the semantic `TEXCOORDn`, colors `COLORn`.
+- Uniforms are the registers from c0 on, one after the other, 16 bytes each, with the bytes that the other targets have:
+  `SetVertexShaderConstantF(0, bytes, registers)`, and `SetPixelShaderConstantF` for the fragment shader. A vertex shader
+  has room for 255 of them, a fragment shader for 224.
+- A texture and the sampler that reads it are one there, sN for the N-th texture. One texture with two samplers is FDG0023.
+- Direct3D 9 has the centers of the pixels half a pixel from where the others have them. Set c255 of the vertex shader to
+  (-1/width, 1/height, 0, 0) of the target, and the image is the same; without it nothing moves.
+- Integers are floats: exact up to 16777216, and they do not wrap. Compile without D3DCOMPILE_ENABLE_STRICTNESS.
+- A loop whose turns FXC cannot count when it compiles ends after 255 turns, as the hardware does.
+- FDG0023: storage buffers, compute shaders, `vertex_index` and `instance_index`, integers in uniforms, operators on bits,
+  `load`, `size` and `gather`, depth textures and arrays of textures, z and w of the `position` of a fragment.
+
+tests/shaders/fxc.sh compiles the samples with FXC on Windows and draws with both APIs; the images equal those of the CPU.
 
 ## What GPU code cannot do
 
@@ -309,15 +414,15 @@ inline functions, `for x in items`, `assert`, `print` or other built-ins with ef
 (FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
 program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
 
-Two things that one target has and others don't are written another way, which works on all of them:
+Not every target has pointers in buffers or draws encoded on the GPU ("Addresses of buffers" and "Draws encoded on the GPU"
+above). Two ways to write them work on all targets:
 
-- Pointers in buffers (`buffer_reference` in GLSL, `device T*` in a struct in Metal): put what they point to into one buffer
-  of `[u32]` and keep offsets, `words[mesh.vertices+i*mesh.stride]`, with `bitcast_float` for floats (tests/shaders/bigbuffer.fdg).
-  The host puts the data into one buffer; a device limits how large a binding is (Vulkan promises 128 MB).
-- Draws encoded on the GPU (Metal's indirect command buffers): a compute shader writes `[draw_indexed_args]`, with an
-  instance_count of 0 for a draw that must not run (tests/shaders/culldraws.fdg). Only the arguments come from the GPU: a
-  draw finds its own data with first_instance, and Metal has no call that runs many such draws, so there the CPU still
-  encodes one call for each.
+- For pointers: put what they point to into one buffer of `[u32]` and keep offsets, `words[mesh.vertices+i*mesh.stride]`, with
+  `bitcast_float` for floats (tests/shaders/bigbuffer.fdg). The host puts the data into one buffer; a device limits how large a
+  binding is (Vulkan promises 128 MB).
+- For encoded draws: a compute shader writes `[draw_indexed_args]`, with an instance_count of 0 for a draw that must not run
+  (tests/shaders/culldraws.fdg). Only the arguments come from the GPU: a draw finds its own data with first_instance, and Metal has
+  no call that runs many such draws, so there the CPU still encodes one call for each.
 
 ## Buffer layout
 
@@ -328,7 +433,7 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 | Type | Size | Alignment |
 |---|---|---|
 | `float`, `int`, `u32` | 4 | 4 |
-| `long`, `u64` | 8 | 8 |
+| `long`, `u64`, `buffer_address` | 8 | 8 |
 | `vec2` | 8 | 8 |
 | `vec3` | 12 | 16 |
 | `vec4` | 16 | 16 |

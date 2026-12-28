@@ -7,6 +7,8 @@
 mod buffers;
 pub mod capi;
 pub mod emit;
+#[cfg(not(no_hlsl))]
+mod hlsl3;
 pub mod layout;
 pub mod lower;
 pub mod prelude;
@@ -58,6 +60,10 @@ pub enum G {
     Accel,
     /// a ray query: a local of the function that makes it
     RayQ,
+    /// a 64-bit address of a buffer of u32 or float, read by index
+    Addr,
+    /// commands of draws that a compute shader encodes: a resource of an entry point
+    Draws,
     Void,
     /// not a GPU type, or not known
     Other,
@@ -124,6 +130,8 @@ impl G {
             G::SmpCmp => "sampler_cmp".into(),
             G::Accel => "acceleration_structure".into(),
             G::RayQ => "ray_query".into(),
+            G::Addr => "buffer_address".into(),
+            G::Draws => "draw_commands".into(),
             G::Void => "nothing".into(),
             G::Other => "?".into(),
         }
@@ -152,6 +160,8 @@ impl G {
             "sampler_cmp" => G::SmpCmp,
             "acceleration_structure" => G::Accel,
             "ray_query" => G::RayQ,
+            "buffer_address" => G::Addr,
+            "draw_commands" => G::Draws,
             _ => {
                 let (s, rest) = match n.as_bytes().first()? {
                     b'v' => (S::F, n),
@@ -175,7 +185,7 @@ impl G {
     }
     /// A texture, image or sampler: a resource of an entry point.
     pub fn is_res(&self) -> bool {
-        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp | G::Accel)
+        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp | G::Accel | G::Draws)
     }
     pub fn lanes(&self) -> u8 {
         match self {
@@ -212,7 +222,7 @@ impl G {
 pub const VEC_NAMES: &[&str] = &[
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "texturecube", "image2d", "sampler",
     "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp", "f16", "half2", "half3", "half4",
-    "acceleration_structure", "ray_query",
+    "acceleration_structure", "ray_query", "buffer_address", "draw_commands",
 ];
 /// Structs of the prelude: the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
 /// Direct3D 12 and WebGPU share, and a hit of a ray query.
@@ -272,14 +282,17 @@ fn stmt_uses(s: &Stmt, own: &dyn Fn(&str) -> bool) -> bool {
 }
 
 /// What `Target::parse` takes, for errors.
-pub const TARGETS: &str = "msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310";
+pub const TARGETS: &str = "msl, wgsl, spirv, hlsl (for DXC), hlsl50 (Direct3D 11), hlsl30 (Direct3D 9), glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310";
 /// The shader languages `fledge shader` writes.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Target {
     Msl,
     Wgsl,
     Spirv,
+    /// shader model 6, for DXC
     Hlsl,
+    /// for FXC (D3DCompile): 50 (Direct3D 11) or 30 (Direct3D 9)
+    HlslFxc(u8),
     /// GLSL ES: 300 (WebGL2, GLES 3.0), 310 (GLES 3.1, with compute), or 0 for the lowest that works
     Glsl(u16),
 }
@@ -290,6 +303,8 @@ impl Target {
             "wgsl" => Target::Wgsl,
             "spirv" | "spv" => Target::Spirv,
             "hlsl" => Target::Hlsl,
+            "hlsl50" | "d3d11" => Target::HlslFxc(50),
+            "hlsl30" | "d3d9" => Target::HlslFxc(30),
             "glsl" | "gles" | "glsl-es" => Target::Glsl(0),
             "webgl2" | "gles300" | "glsl300" => Target::Glsl(300),
             "gles310" | "glsl310" => Target::Glsl(310),
@@ -310,7 +325,8 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
     match t {
         Target::Glsl(v) => {
             // the WGSL for GLSL ES: an f16 is a float there
-            let w = emit::emit(p, Target::Glsl(v))?;
+            let (w, made) = emit::coded(p, Target::Glsl(v), None)?;
+            let slots = made.iter().flat_map(|e| &e.resources).filter_map(|r| Some((r.code.clone(), r.slot?))).collect();
             lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
             let structs = emit::struct_map(p, true);
             let mut es = vec![];
@@ -327,7 +343,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             if es.is_empty() {
                 return Err(format!("there is no entry point `{}`", entry.unwrap_or("")));
             }
-            naga_out::glsl(&w, &es, v).map(String::into_bytes)
+            naga_out::glsl(&w, &es, v, &slots).map(String::into_bytes)
         }
         Target::Msl => Ok(emit::selected(p, Target::Msl, entry)?.into_bytes()),
         Target::Wgsl => {
@@ -337,10 +353,143 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             Ok(w.into_bytes())
         }
         Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Wgsl, entry)?, false),
-        Target::Hlsl => naga_out::hlsl(&emit::selected(p, Target::Wgsl, entry)?).map(String::into_bytes),
+        Target::Hlsl => {
+            let w = emit::selected(p, Target::Wgsl, entry)?;
+            if w.contains(emit::WGSL_ADDR) {
+                return Err(no_addresses("HLSL"));
+            }
+            naga_out::hlsl(&w).map(String::into_bytes)
+        }
+        Target::HlslFxc(sm) => {
+            // an f16 is a float there, as in GLSL ES
+            let (w, made) = emit::coded(p, t, entry)?;
+            let name = if sm == 50 { "HLSL of shader model 5.0 (Direct3D 11)" } else { "HLSL of shader model 3.0 (Direct3D 9)" };
+            lacks(&w, name, "--target hlsl")?;
+            if naga_out::wide(&w) {
+                return Err(format!("FDG0023: {name} has no 64-bit integers (long, u64); use --target hlsl"));
+            }
+            if w.contains("subgroup") {
+                return Err(format!("FDG0023: {name} has no subgroups; use --target hlsl"));
+            }
+            if sm == 50 { naga_out::hlsl50(&w, &made) } else { naga_out::hlsl30(&w, &made) }.map(String::into_bytes)
+        }
     }
 }
 
+/// The entry points of the code for `t` and their resources, as JSON: what a host binds, and where. spec/shaders.md
+/// has the fields.
+pub fn resources(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, String> {
+    use crate::diag::esc;
+    use emit::{PKind, Stage};
+    let code = compile(p, t, entry)?;
+    // SPIR-V has the names of the WGSL
+    let text = String::from_utf8(code).unwrap_or_default();
+    let from = if matches!(t, Target::Spirv | Target::Hlsl) { Target::Wgsl } else { t };
+    // a GLSL text is one entry point, but the names of all of them decide those of each
+    let mut made = emit::coded(p, from, if matches!(t, Target::Glsl(_)) { None } else { entry })?.1;
+    if let Target::Glsl(_) = t {
+        made.retain(|e| text.lines().any(|l| l.strip_prefix("// fledge entry ").is_some_and(|l| l.split(' ').next() == Some(&e.name))));
+    }
+    let mut out = vec![];
+    for e in &made {
+        let stage = match e.stage {
+            Stage::Vertex => "vertex",
+            Stage::Fragment => "fragment",
+            Stage::Compute => "compute",
+            Stage::Mesh => "mesh",
+        };
+        // GLSL and Direct3D 9 name their variables in comments: `// texture binding 1 (NAME) + sampler binding 2 (S): CODE`
+        // and `// ENTRY: NAME with S is s0`
+        let mut named: Vec<(&str, Option<&str>, &str)> = vec![];
+        if let Target::Glsl(_) = t {
+            let part = text.split("#version ").find(|x| x.lines().nth(1).and_then(|l| l.strip_prefix("// fledge entry ")).is_some_and(|l| l.split(' ').next() == Some(&e.name))).unwrap_or("");
+            for l in part.lines().filter(|l| l.starts_with("// texture ") || l.starts_with("// buffer ")) {
+                let names: Vec<&str> = l.split('(').skip(1).filter_map(|x| x.split(')').next()).collect();
+                if let (Some(n), Some((_, code))) = (names.first(), l.rsplit_once(": ")) {
+                    named.push((n, names.get(1).copied(), code));
+                }
+            }
+        }
+        let d3d9 = format!("// {}: ", e.name);
+        for l in text.lines().filter(|_| t == Target::HlslFxc(30)).filter_map(|l| l.strip_prefix(&d3d9[..])) {
+            if let Some((n, at)) = l.split_once(" is ") {
+                let (n, sampler) = n.split_once(" with ").map_or((n, None), |(n, s)| (n, Some(s)));
+                named.push((n, sampler, at));
+            }
+        }
+        let regs = naga_out::registers(e);
+        let mut rs = vec![];
+        for (k, r) in e.resources.iter().enumerate() {
+            let kind = match r.kind {
+                PKind::Uniform | PKind::UniformArr(_) => "uniform",
+                PKind::Storage => "storage",
+                PKind::Texture => "texture",
+                PKind::Table(_) => "table",
+                PKind::Image => "image",
+                PKind::Sampler => "sampler",
+                PKind::Accel => "acceleration_structure",
+                _ => "draw_commands",
+            };
+            let all = r.slot.unwrap_or(r.place);
+            let (number, register) = match t {
+                Target::Msl => (r.metal, None),
+                Target::HlslFxc(_) => (regs[k].1, Some(regs[k].0)),
+                Target::Hlsl => (all, Some(regs[k].0).filter(|_| r.kind != PKind::Sampler)),
+                _ => (all, None),
+            };
+            let mut s = format!("{{\"name\":{},\"kind\":\"{kind}\"", esc(&r.name));
+            if matches!(r.kind, PKind::Storage | PKind::Image) {
+                s.push_str(&format!(",\"access\":\"{}\"", r.access));
+            }
+            if let PKind::Table(_) = r.kind {
+                s.push_str(",\"group\":1");
+            }
+            if let Some(n) = r.size {
+                s.push_str(&format!(",\"size\":{n}"));
+            }
+            let source = |code: &str| made.iter().flat_map(|e| &e.resources).find(|x| x.code == code).map_or(code.to_string(), |x| x.name.clone());
+            // one that the shader does not use has no variable there
+            let uses: Vec<_> = named.iter().filter(|x| x.0 == r.code).collect();
+            match t {
+                Target::HlslFxc(30) => {
+                    let Some((_, with, at)) = uses.first().filter(|_| r.kind != PKind::Sampler) else { continue };
+                    let at = at.split(' ').next().unwrap_or("");
+                    s.push_str(&format!(",\"number\":{},\"register\":\"{at}\"", &at[1..]));
+                    if let Some(with) = with {
+                        s.push_str(&format!(",\"sampler\":{}", esc(&source(with))));
+                    }
+                }
+                Target::Glsl(_) => {
+                    if r.kind == PKind::Sampler {
+                        continue;
+                    }
+                    for (_, with, code) in uses {
+                        let with = with.map_or(String::new(), |w| format!(",\"sampler\":{}", esc(&source(w))));
+                        rs.push(format!("{s},\"number\":{number},\"code\":{}{with}}}", esc(code)));
+                    }
+                    continue;
+                }
+                _ => {
+                    s.push_str(&format!(",\"number\":{number}"));
+                    if let Some(l) = register {
+                        s.push_str(&format!(",\"register\":\"{l}{number}\""));
+                    }
+                    // naga adds a `_` to some names
+                    let code = if matches!(t, Target::Hlsl | Target::HlslFxc(_)) && !text.contains(&format!(" {} : register(", r.code)) && text.contains(&format!(" {}_ : register(", r.code)) { format!("{}_", r.code) } else { r.code.clone() };
+                    s.push_str(&format!(",\"code\":{}", esc(&code)));
+                }
+            }
+            rs.push(s + "}");
+        }
+        let wg = if matches!(e.stage, Stage::Compute | Stage::Mesh) { format!(",\"workgroup\":[{},{},{}]", e.wg[0], e.wg[1], e.wg[2]) } else { String::new() };
+        out.push(format!("{{\"name\":{},\"stage\":\"{stage}\"{wg},\"resources\":[{}]}}", esc(&e.name), rs.join(",")));
+    }
+    Ok(format!("{{\"ok\":true,\"entries\":[{}]}}\n", out.join(",")))
+}
+
+fn no_addresses(name: &str) -> String {
+    format!("FDG0023: {name} has no buffer addresses (load_u32 and load_float of a buffer_address); use --target msl or spirv, or put the arrays into one buffer and keep offsets into it")
+}
 /// FDG0023 if the WGSL `w` written for the target `name` uses what that target lacks: ray queries, mesh shaders.
 fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
     if w.contains("enable wgpu_ray_query;") {
@@ -348,6 +497,9 @@ fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
     }
     if w.contains("enable wgpu_mesh_shader;") {
         return Err(format!("FDG0023: {name} has no mesh shaders (@mesh); use {other}"));
+    }
+    if w.contains(emit::WGSL_ADDR) {
+        return Err(no_addresses(name));
     }
     if w.contains("enable wgpu_binding_array;") {
         return Err(format!("FDG0023: {name} has no tables of textures ([texture2d; N]); use {other}, or a texture2d_array"));

@@ -85,6 +85,12 @@ pub fn plan(p: &Prog, en: &Entry, resolve: &dyn Fn(usize, &str, &Callee) -> Opti
                         }
                         Err(d) => err = Some(d),
                     }
+                } else if n.starts_with("shader_draw_") || lower::DRAWS.iter().any(|d| d.0 == n) {
+                    // a command keeps the address of the buffer: what Metal calls device memory
+                    let at = args.get(2).and_then(lower::root).and_then(|v| bindings.get(v));
+                    if at.is_some_and(|&k| en.params[k].kind != PKind::Storage) {
+                        err = Some(Diag::new("FDG0013", args[2].sp, "a draw command takes a storage buffer, not a uniform or workgroup array"));
+                    }
                 } else if n.starts_with("shader_x_at") || lower::ATOMICS.iter().any(|a| a.0 == n) {
                     if let Some(v) = args.first().and_then(lower::root) {
                         atomic.insert(v.to_string());

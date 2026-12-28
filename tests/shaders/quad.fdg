@@ -1,0 +1,118 @@
+// A model with a matrix, vertex attributes, textures and a light, for every target and for the old Direct3D 11 and 9
+// (--target hlsl50 and hlsl30): what shader model 3.0 has. The CPU runs the pixel shader for each pixel of the quad.
+struct Light {
+	dir: vec3
+	power: float
+}
+
+struct Frame {
+	mvp: mat4
+	turn: mat3
+	tint: vec4
+	lights: [Light; 3]
+	table: [vec4; 4]
+	fog: vec3
+	cut: float
+	size: vec2
+	pair: vec2
+}
+
+struct Vary {
+	@builtin(position) pos: vec4
+	@location(0) normal: vec3
+	@location(1) uv: vec2
+	@location(2) color: vec4
+}
+
+struct Paint {
+	base: vec4
+	edge: float
+}
+
+@vertex
+fn quad_vs(@location(0) at: vec3, @location(1) normal: vec3, @location(2) uv: vec2, @location(3) color: vec4, u: Frame) -> Vary {
+	return Vary { pos: u.mvp*vec4(at, 1.0), normal: u.turn*normal, uv: uv, color: color*u.tint }
+}
+
+fn paint(t: texture2d, s: sampler, uv: vec2, k: float) -> Paint {
+	let c = sample_level(t, s, uv, 0.0)
+	return Paint { base: c*k, edge: c.x }
+}
+
+fn light(l: Light, n: vec3) -> float {
+	return max(dot(n, l.dir), 0.0)*l.power
+}
+
+@fragment
+fn quad_fs(v: Vary, u: Frame, a: texture2d, near: sampler, b: texture2d, soft: sampler) -> vec4 {
+	let c = sample(a, near, v.uv)
+	if c.w<u.cut {
+		discard()
+	}
+	let p = paint(b, soft, v.uv, 0.5)
+	let cell = int(v.pos.x)%4
+	let row = int(v.pos.y)/4
+	var step = 0
+	var k = 0
+	while k<row {
+		k += 1
+		if k==2 {
+			continue
+		}
+		step += k
+	}
+	let parts = array(4, 0.25)
+	parts[cell] = 0.5
+	let n = normalize(v.normal)
+	var sum = 0.0
+	for i in 0..3 {
+		if u.lights[i].power<0.0 {
+			continue
+		}
+		sum += light(u.lights[i], n)
+	}
+	let lit = c.xyz*sum*v.color.xyz
+	let shade = mix(u.fog, lit, clamp(v.uv.x+0.25, 0.0, 1.0))
+	let odd = select(0.25, 1.0, cell%2==1)
+	let extra = u.table[cell].xyz*parts[cell]+vec3(float(step)*0.01, 0.0, fract(v.pos.x/3.0)*0.1)
+	return vec4(shade+extra+p.base.xyz*odd+vec3(p.edge*u.pair.y, u.size.x*0.001, 0.0), v.color.w)
+}
+
+fn main() {
+	let texels: [float] = []
+	let soft: [float] = []
+	for i in 0..16 {
+		for x in [float(i%4)/4.0, float(i/4)/4.0, 0.5, i==5 ? 0.0 : 1.0] {
+			push(texels, x)
+		}
+		for x in [float((i*7)%16)/16.0, float((i*3)%16)/16.0, float(i)/16.0, 1.0] {
+			push(soft, x)
+		}
+	}
+	let a = texture2d(4, 4, texels)
+	let b = texture2d(4, 4, soft)
+	let u = Frame {
+		mvp: mat4(vec4(0.5, 0.0, 0.0, 0.0), vec4(0.0, 0.5, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0)),
+		turn: mat3(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)), tint: vec4(1.0, 0.5, 0.25, 1.0),
+		lights: [
+			Light { dir: vec3(0.0, 0.0, 1.0), power: 0.75 },
+			Light { dir: vec3(0.0, 1.0, 0.0), power: -1.0 },
+			Light { dir: vec3(1.0, 0.0, 0.0), power: 0.5 },
+		],
+		table: [vec4(0.1, 0.2, 0.3, 0.0), vec4(0.4, 0.5, 0.6, 0.0), vec4(0.7, 0.8, 0.9, 0.0), vec4(1.0, 1.1, 1.2, 0.0)],
+		fog: vec3(0.5, 0.25, 0.125), cut: 0.5, size: vec2(16.0, 16.0), pair: vec2(8.0, 0.125),
+	}
+	for y in 0..16 {
+		for x in 0..16 {
+			// the quad covers -2..2 of the clip space
+			let s = (float(x)+0.5)/32.0+0.25
+			let t = (float(y)+0.5)/32.0+0.25
+			let at = vec3(s*4.0-2.0, 2.0-t*4.0, 0.0)
+			let v = quad_vs(at*2.0, vec3(0.0, s, 1.0), vec2(s, t), vec4(1.0, s, t, 1.0), u)
+			let c = quad_fs(Vary { pos: vec4(float(x)+0.5, float(y)+0.5, 0.0, 1.0), normal: v.normal, uv: v.uv, color: v.color }, u, a, sampler(false), b, sampler(true))
+			for z in [c.x, c.y, c.z, c.w] {
+				print(z)
+			}
+		}
+	}
+}

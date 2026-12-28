@@ -207,7 +207,7 @@ Loops run 5 to 20 times slower than machine code.
 - `fledge build FILE [-o OUT]`: a native program from the JIT's code generator, quick to make.
   `--release`: optimised through C (clang or gcc); `--native` for this processor only; `--emit-c C` (or
   `FLEDGE_EMIT_C=C`) also keeps the generated C, which gives the same last bits of floats without further flags (clang, gcc); with MinGW gcc, add `-Wa,-muse-unaligned-vector-move`. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
-- `fledge shader FILE --target msl|wgsl|spirv|hlsl [-o OUT]`: see `fledge spec shaders`.
+- `fledge shader FILE --target msl|wgsl|spirv|hlsl|hlsl50|hlsl30|glsl [-o OUT]`: see `fledge spec shaders`.
 - `fledge outline [--all] FILE...`: headers without bodies; `fledge outline --calls NAME FILE`: uses, as JSON.
 - `fledge context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`: `fledge spec agents`.
 - `fledge test --only FILE:LINE,... FILE`: only the tests that start on these lines; the others count as `skipped`.

@@ -1,0 +1,66 @@
+// Addresses of buffers (EXPERIMENTAL): a struct in a buffer holds the 64-bit address of another buffer, which the shader
+// reads by index, as u32 or float. Metal and Vulkan (SPIR-V) have them. On the CPU an address is an array.
+// not in WGSL: buffer addresses
+// not in HLSL: buffer addresses
+// not in GLSL ES: pull
+// not in shader model 5: buffer addresses
+struct Mesh {
+	indices: buffer_address
+	vertices: buffer_address
+	colors: buffer_address
+	first: u32
+	stride: int
+}
+
+fn corner(m: Mesh, i: int) -> vec3 {
+	let v = int(load_u32(m.indices, m.first+u32(i)))*m.stride
+	return vec3(load_float(m.vertices, v), load_float(m.vertices, v+1), load_float(m.vertices, v+2))
+}
+
+@compute(3)
+fn pull(@builtin(global_invocation_id) id: uvec3, meshes: [Mesh], out: [vec4]) {
+	let i = int(id.x)
+	let m = meshes[i/3]
+	var c = vec4(corner(m, i%3), -1.0)
+	if !is_null(m.colors) {
+		// the same words, as a number and as a float
+		c.w = load_float(m.colors, i%3)+float(load_u32(m.colors, i%3)>>23)
+	}
+	out[i] = c
+}
+
+fn meshes() -> [Mesh] {
+	let indices: [u32] = [9, 2, 1, 0, 1, 2]
+	let square: [float] = [0.0, 0.5, 1.0, 9.0, 2.0, 2.5, 3.0, 9.0, 4.0, 4.5, 5.0, 9.0]
+	let flat: [float] = [7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0]
+	return [
+		Mesh { indices: buffer_address(indices), vertices: buffer_address(square), colors: buffer_address(), first: 1, stride: 4 },
+		Mesh { indices: buffer_address(indices), vertices: buffer_address(flat), colors: buffer_address([1.0, 2.0, 4.0]), first: 3, stride: 3 },
+	]
+}
+
+fn main() {
+	let out = array(6, vec4(0.0))
+	let all = meshes()
+	for i in 0..6 {
+		pull(uvec3(i, 0, 0), all, out)
+	}
+	for v in out {
+		print($"{v.x} {v.y} {v.z} {v.w}")
+	}
+}
+
+fn same(a: vec4, b: vec4) -> bool {
+	return length(a-b)==0.0
+}
+
+test "read through addresses" {
+	let out = array(6, vec4(0.0))
+	let all = meshes()
+	for i in 0..6 {
+		pull(uvec3(i, 0, 0), all, out)
+	}
+	assert same(out[0], vec4(4.0, 4.5, 5.0, -1.0))
+	assert same(out[2], vec4(0.0, 0.5, 1.0, -1.0))
+	assert same(out[4], vec4(10.0, 11.0, 12.0, 130.0))
+}

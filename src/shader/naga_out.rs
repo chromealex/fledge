@@ -1,6 +1,8 @@
 //! SPIR-V and HLSL, from the WGSL of emit.rs through naga, the shader translator of wgpu. naga also
 //! validates that WGSL, so a mistake of the Fledge compiler shows here, not in a driver.
 
+use super::emit::{Made, PKind};
+
 fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
     let m = naga::front::wgsl::parse_str(wgsl).map_err(|e| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
     let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP
@@ -31,6 +33,7 @@ pub fn validate(wgsl: &str) -> Result<(), String> {
     module(wgsl).map(|_| ())
 }
 
+#[cfg(not(no_spirv))]
 pub fn spirv(wgsl: &str, entry_main: bool) -> Result<Vec<u8>, String> {
     let (mut m, info) = module(wgsl)?;
     if entry_main {
@@ -49,6 +52,15 @@ pub fn spirv(wgsl: &str, entry_main: bool) -> Result<Vec<u8>, String> {
     opt.force_loop_bounding = false;
     opt.zero_initialize_workgroup_memory = naga::back::spv::ZeroInitializeWorkgroupMemoryMode::None;
     let mut words = naga::back::spv::write_vec(&m, &info, &opt, None).map_err(|e| format!("SPIR-V: {e}"))?;
+    // naga writes a != b of floats as OpFOrdNotEqual (182), false for a NaN: x != x would never find one. The
+    // unordered one (183) is what every other target and the CPU do.
+    let mut at = 5;
+    while at < words.len() {
+        if words[at] & 0xffff == 182 {
+            words[at] += 1;
+        }
+        at += (words[at] >> 16).max(1) as usize;
+    }
     // naga declares ShaderNonUniform, but not what an index into an array of textures needs besides: the capabilities
     // SampledImageArrayDynamicIndexing (29) and, with a NonUniform index, SampledImageArrayNonUniformIndexing (5307).
     // OpCapability (17) has 2 words; the capabilities come first, after the 5 words of the header.
@@ -57,9 +69,90 @@ pub fn spirv(wgsl: &str, entry_main: bool) -> Result<Vec<u8>, String> {
         let non_uniform = words[5..].chunks(2).take_while(|c| c[0] == CAPABILITY).any(|c| c[1] == 5301);
         words.splice(5..5, [CAPABILITY, 29].into_iter().chain(if non_uniform { vec![CAPABILITY, 5307] } else { vec![] }));
     }
+    if wgsl.contains(super::emit::WGSL_ADDR) {
+        words = addresses(&words)?;
+    }
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
+#[cfg(not(no_spirv))]
+/// Gives `fledge_at_address` of emit.rs its body, the read of a u32 at a 64-bit address, and the module what that
+/// needs: naga has no buffer references (SPV_KHR_physical_storage_buffer).
+fn addresses(words: &[u32]) -> Result<Vec<u32>, String> {
+    let op = |code: u32, args: &[u32]| {
+        let mut v = vec![(args.len() as u32 + 1) << 16 | code];
+        v.extend(args);
+        v
+    };
+    let mut all: Vec<&[u32]> = vec![];
+    let mut at = 5;
+    while at < words.len() {
+        let n = (words[at] >> 16) as usize;
+        all.push(words.get(at..at + n).filter(|w| !w.is_empty()).ok_or("internal error: SPIR-V cut off")?);
+        at += n;
+    }
+    let code = |w: &[u32]| w[0] & 0xffff;
+    const CAPABILITY: u32 = 17;
+    const MEMORY_MODEL: u32 = 14;
+    const CONSTANT: u32 = 43;
+    const FUNCTION: u32 = 54;
+    const PARAMETER: u32 = 55;
+    const LABEL: u32 = 248;
+    let lost = || "internal error: no fledge_at_address in the SPIR-V".to_string();
+    let constant = |v: u32| all.iter().find(|w| code(w) == CONSTANT && w.len() == 4 && w[3] == v).map(|w| w[2]).ok_or_else(lost);
+    let marks = [constant(1182033991)?, constant(2773105427)?];
+    let starts: Vec<usize> = (0..all.len()).filter(|&i| code(all[i]) == FUNCTION).collect();
+    let end = |s: usize| (s..all.len()).find(|&i| code(all[i]) == 56).unwrap_or(all.len());
+    let f = *starts.iter().find(|&&s| marks.iter().all(|m| all[s..end(s)].iter().any(|w| w.len() > 3 && w[3..].contains(m)))).ok_or_else(lost)?;
+    let (uint, params) = (all[f][1], (f..end(f)).filter(|&i| code(all[i]) == PARAMETER).map(|i| all[i][2]).collect::<Vec<_>>());
+    let label = (f..end(f)).find(|&i| code(all[i]) == LABEL).ok_or_else(lost)?;
+    let [address, index] = params[..] else { return Err(lost()) };
+    let mut bound = words[3];
+    let mut id = || {
+        bound += 1;
+        bound - 1
+    };
+    let [array, block, to_block, to_uint, zero, base, place, value] = std::array::from_fn(|_| id());
+    // decorations stand before the first type, constant or variable; OpLine, OpUndef and all below 19 do not
+    let types = (0..f).find(|&i| (19..=59).contains(&code(all[i])) && code(all[i]) != 54).ok_or_else(lost)?;
+    let mut out = words[..5].to_vec();
+    for (i, w) in all.iter().enumerate() {
+        if i > 0 && code(all[i - 1]) == CAPABILITY && code(w) != CAPABILITY {
+            out.extend(op(CAPABILITY, &[5347])); // PhysicalStorageBufferAddresses
+            let name = b"SPV_KHR_physical_storage_buffer\0";
+            out.extend(op(10, &name.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect::<Vec<_>>()));
+        }
+        if i == types {
+            out.extend(op(71, &[array, 6, 4])); // ArrayStride 4
+            out.extend(op(71, &[block, 2])); // Block
+            out.extend(op(72, &[block, 0, 35, 0])); // Offset 0
+            out.extend(op(72, &[block, 0, 24])); // NonWritable
+        }
+        if i == starts[0] {
+            const PHYSICAL: u32 = 5349;
+            out.extend(op(29, &[array, uint]));
+            out.extend(op(30, &[block, array]));
+            out.extend(op(32, &[to_block, PHYSICAL, block]));
+            out.extend(op(32, &[to_uint, PHYSICAL, uint]));
+            out.extend(op(CONSTANT, &[uint, zero, 0]));
+        }
+        if code(w) == MEMORY_MODEL {
+            out.extend(op(MEMORY_MODEL, &[5348, w[2]])); // PhysicalStorageBuffer64
+        } else if i <= label || i >= end(f) {
+            out.extend(*w);
+        }
+        if i == label {
+            out.extend(op(124, &[to_block, base, address])); // OpBitcast of the uvec2
+            out.extend(op(65, &[to_uint, place, base, zero, index]));
+            out.extend(op(61, &[uint, value, place, 2, 4])); // Aligned 4
+            out.extend(op(254, &[value]));
+        }
+    }
+    out[3] = bound;
+    Ok(out)
+}
+
+#[cfg(not(no_hlsl))]
 pub fn hlsl(wgsl: &str) -> Result<String, String> {
     let (m, info) = module(wgsl)?;
     let mut opt = naga::back::hlsl::Options::default();
@@ -97,6 +190,106 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
     Ok(head + &non_uniform_sizes(&s))
 }
 
+/// The registers of Direct3D 11 and Direct3D 9 for the resources of an entry point: the letter, and the number among
+/// those of the letter, or that of `@slot`.
+pub fn registers(e: &Made) -> Vec<(char, u32)> {
+    let mut next = [0; 4];
+    let one = |r: &super::emit::Resource| {
+        let k = match r.kind {
+            PKind::Uniform | PKind::UniformArr(_) => 0,
+            PKind::Sampler => 2,
+            PKind::Image => 3,
+            PKind::Storage if r.access != "read" => 3,
+            _ => 1,
+        };
+        next[k] += 1;
+        (['b', 't', 's', 'u'][k], r.slot.unwrap_or(next[k] - 1))
+    };
+    e.resources.iter().map(one).collect()
+}
+
+#[cfg(not(no_hlsl))]
+/// HLSL of shader model 3.0, for Direct3D 9.
+pub fn hlsl30(wgsl: &str, made: &[Made]) -> Result<String, String> {
+    let (m, info) = module(wgsl)?;
+    let slots = made.iter().enumerate().flat_map(|(i, e)| e.resources.iter().zip(registers(e)).map(move |(r, (_, n))| (r.code.clone(), (i, n)))).collect();
+    super::hlsl3::write(&m, &info, &slots)
+}
+
+#[cfg(not(no_hlsl))]
+/// HLSL of shader model 5.0, for Direct3D 11: what `hlsl` writes, with registers and semantics as programs for
+/// Direct3D 11 have them.
+pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
+    use naga::back::hlsl;
+    let (mut m, info) = module(wgsl)?;
+    let regs: std::collections::HashMap<&str, (char, u32)> = made.iter().flat_map(|e| e.resources.iter().zip(registers(e)).map(|(r, n)| (&r.code[..], n))).collect();
+    let mut opt = hlsl::Options { shader_model: hlsl::ShaderModel::V5_0, restrict_indexing: false, force_loop_bounding: false, zero_initialize_workgroup_memory: false, ..Default::default() };
+    for (_, g) in m.global_variables.iter_mut() {
+        if let (Some(b), Some((letter, n))) = (&mut g.binding, g.name.as_ref().and_then(|n| regs.get(&n[..]))) {
+            // naga knows a binding, not a letter: a group for each letter, all in register space 0
+            let group = "btsu".find(*letter).unwrap() as u32;
+            *b = naga::ResourceBinding { group, binding: *n };
+            opt.binding_map.insert(b.clone(), hlsl::BindTarget { register: *n, ..Default::default() });
+        }
+    }
+    opt.fake_missing_bindings = true;
+    let pipe = hlsl::PipelineOptions { entry_point: None, multisampled: false };
+    let mut s = String::new();
+    let r = hlsl::Writer::new(&mut s, &opt, &pipe).write(&m, &info, None).map_err(|e| format!("HLSL: {e}"))?;
+    let mut head = String::new();
+    for (e, name) in m.entry_points.iter().zip(&r.entry_point_names) {
+        let stage = match e.stage {
+            naga::ShaderStage::Vertex => "vs",
+            naga::ShaderStage::Fragment => "ps",
+            _ => "cs",
+        };
+        head.push_str(&format!("// {}: fxc /T {stage}_5_0 /E {}\n", e.name, name.as_deref().unwrap_or(&e.name)));
+        for e in made.iter().filter(|x| x.name == e.name) {
+            for (r, (letter, n)) in e.resources.iter().zip(registers(e)) {
+                head.push_str(&format!("// {}: {} is {letter}{n}\n", e.name, r.code));
+            }
+        }
+    }
+    let mut out = head;
+    for l in s.lines() {
+        // the samplers of naga are in a heap that Direct3D 12 has: here each has its register
+        if l.starts_with("SamplerState nagaSamplerHeap[") || l.starts_with("SamplerComparisonState nagaComparisonSamplerHeap[") || l.starts_with("StructuredBuffer<uint> nagaGroup") {
+            continue;
+        }
+        if let Some((decl, index)) = l.strip_prefix("static const Sampler").and_then(|l| l.split_once(" = naga")) {
+            let n: String = index.rsplit('[').next().unwrap_or("").chars().take_while(|c| c.is_ascii_digit()).collect();
+            out.push_str(&format!("Sampler{decl} : register(s{n});\n"));
+            continue;
+        }
+        // atomic_store of workgroup memory: FXC calls the memory not initialized if only Interlocked functions write
+        // it. A plain store of 32 bits is as good.
+        if let Some((pad, call)) = l.split_once("{ ").filter(|x| x.0.trim().is_empty()).and_then(|(pad, l)| Some((pad, l.split_once("; InterlockedExchange(")?.1))) {
+            let mut depth = 0;
+            let comma = call.char_indices().find(|&(_, c)| {
+                depth += matches!(c, '(' | '[') as i32 - matches!(c, ')' | ']') as i32;
+                depth == 0 && c == ','
+            });
+            if let (Some((c, _)), Some(end)) = (comma, call.rfind(", dummy")) {
+                out.push_str(&format!("{pad}{} = {};\n", &call[..c], call[c + 1..end].trim()));
+                continue;
+            }
+        }
+        // the semantics of vertex attributes and of what goes to the fragment shader: TEXCOORDn, not LOCn
+        let mut rest = l;
+        while let Some(at) = rest.find(" : LOC") {
+            let after = &rest[at + 6..];
+            let digits = after.chars().take_while(|c| c.is_ascii_digit()).count();
+            out.push_str(&rest[..at]);
+            out.push_str(if digits > 0 { " : TEXCOORD" } else { " : LOC" });
+            rest = after;
+        }
+        out.push_str(rest);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+#[cfg(not(no_hlsl))]
 /// naga asks the size of a texture of a table through a function that takes the texture, as
 /// `NagaDimensions2D(t[NonUniformResourceIndex(k)])`: through the parameter DXC loses that the index differs
 /// between threads, and every thread of a wave gets the size of the first one's texture (WARP does so, also with
@@ -169,10 +362,11 @@ fn non_uniform_sizes(hlsl: &str) -> String {
     out
 }
 
+#[cfg(not(no_glsl))]
 /// GLSL ES of each entry point (`name`, stage) of the WGSL, one text after the other, each with its own
 /// `#version` and a comment that names the entry point and binds the names to the bindings of the other
-/// targets. `version`: 300, 310, or 0 for 300 where the entry point fits in it, else 310.
-pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) -> Result<String, String> {
+/// targets. `slots`: the numbers of `@slot`, by the name of the variable. `version`: 300, 310, or 0 for 300 where the entry point fits in it, else 310.
+pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16, slots: &std::collections::HashMap<String, u32>) -> Result<String, String> {
     use naga::back::glsl;
     use super::emit::Stage;
     let (m, info) = module(wgsl)?;
@@ -199,7 +393,7 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
             opt.zero_initialize_workgroup_memory = false;
             for (_, g) in m.global_variables.iter() {
                 if let Some(b) = &g.binding {
-                    opt.binding_map.insert(b.clone(), b.binding as u8);
+                    opt.binding_map.insert(b.clone(), g.name.as_ref().and_then(|n| slots.get(n)).copied().unwrap_or(b.binding) as u8);
                 }
             }
             let pipe = glsl::PipelineOptions { shader_stage: st, entry_point: name.clone(), multiview: None };
@@ -232,7 +426,7 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
         let mut lines = vec![];
         let gname = |h: naga::Handle<naga::GlobalVariable>| {
             let g = &m.global_variables[h];
-            let b = g.binding.as_ref().map_or(String::new(), |b| format!("binding {}", b.binding));
+            let b = g.binding.as_ref().map_or(String::new(), |b| format!("binding {}", g.name.as_ref().and_then(|n| slots.get(n)).copied().unwrap_or(b.binding)));
             format!("{b} ({})", g.name.as_deref().unwrap_or("?"))
         };
         for (glname, t) in &r.texture_mapping {
@@ -253,7 +447,39 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
     Ok(out)
 }
 
-#[cfg(test)]
+/// The small library of tools/shaderlib may leave targets out.
+#[cfg(any(no_spirv, no_hlsl, no_glsl))]
+mod absent {
+    use super::Made;
+    #[allow(dead_code)]
+    fn absent<T>(name: &str) -> Result<T, String> {
+        Err(format!("this library was built without the target {name} (tools/shaderlib/build.sh)"))
+    }
+    #[cfg(no_spirv)]
+    pub fn spirv(_: &str, _: bool) -> Result<Vec<u8>, String> {
+        absent("spirv")
+    }
+    #[cfg(no_hlsl)]
+    pub fn hlsl(_: &str) -> Result<String, String> {
+        absent("hlsl")
+    }
+    #[cfg(no_hlsl)]
+    pub fn hlsl50(_: &str, _: &[Made]) -> Result<String, String> {
+        absent("hlsl50")
+    }
+    #[cfg(no_hlsl)]
+    pub fn hlsl30(_: &str, _: &[Made]) -> Result<String, String> {
+        absent("hlsl30")
+    }
+    #[cfg(no_glsl)]
+    pub fn glsl(_: &str, _: &[(String, super::super::emit::Stage)], _: u16, _: &std::collections::HashMap<String, u32>) -> Result<String, String> {
+        absent("glsl")
+    }
+}
+#[cfg(any(no_spirv, no_hlsl, no_glsl))]
+pub use absent::*;
+
+#[cfg(all(test, not(no_hlsl)))]
 mod tests {
     #[test]
     fn sizes_of_a_table_keep_the_index_non_uniform() {

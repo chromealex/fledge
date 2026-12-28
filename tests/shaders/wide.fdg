@@ -2,6 +2,7 @@
 // on the GPU. Metal, SPIR-V and HLSL have them; WGSL and GLSL ES do not.
 // not in GLSL ES: wide
 // not in WGSL: 64-bit integers
+// not in shader model 5: 64-bit integers
 @compute(64)
 fn wide(@builtin(global_invocation_id) id: uvec3, xs: [long], us: [u64], out: [long], uo: [u64]) {
 	let i = int(id.x)

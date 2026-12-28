@@ -3,6 +3,7 @@
 // do not. On the CPU a test calls the mesh shader for each invocation and reads the arrays it wrote.
 // not in WGSL: mesh shaders
 // not in GLSL ES: quads shade
+// not in shader model 5: mesh shaders
 struct MV {
 	@builtin(position) pos: vec4
 	@location(0) color: vec4

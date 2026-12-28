@@ -13,7 +13,14 @@ path = "../../src/shaderlib.rs"
 crate-type = ["staticlib"]
 
 [dependencies]
-naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out", "glsl-out"] }
+naga = { version = "31", default-features = false, features = ["wgsl-in"] }
+
+# the targets of the library; msl and wgsl are always there
+[features]
+default = ["spirv", "hlsl", "glsl"]
+spirv = ["naga/spv-out"]
+hlsl = ["naga/hlsl-out"]
+glsl = ["naga/glsl-out"]
 
 [profile.release]
 opt-level = "s"

@@ -43,3 +43,8 @@ opt-level = 3
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+# set by tools/shaderlib/build.rs for a target that the small library leaves out; here all of them are in. No [features]:
+# they would change the names of all functions, and tools/fledge.order and tools/fledge-interp.order list those
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(no_spirv)", "cfg(no_hlsl)", "cfg(no_glsl)"] }
