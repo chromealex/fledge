@@ -365,8 +365,8 @@ triangles, each with its own buffers. Only Metal has them (FDG0023 elsewhere). t
 | tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
 | buffer addresses | run on an Apple M3 Ultra, equal to the CPU | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
 | encoded draws | run on an Apple M3 Ultra, equal to the CPU | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
-| `hlsl50` | | | run on Direct3D 11 under wine, equal to the CPU but for signed atomic min and max; not yet on Windows | | |
-| `hlsl30` | | | two samples run on Direct3D 9 under wine, equal to the CPU; not yet on Windows | | |
+| `hlsl50` | | | run on Direct3D 11 (Windows on ARM64, CI), equal to the CPU | | |
+| `hlsl30` | | | two samples run on Direct3D 9 (Windows on ARM64, CI), equal to the CPU | | |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
 `--target hlsl` is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders. For FXC

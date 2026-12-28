@@ -57,11 +57,11 @@ swaps = [w[1:] for w in map(str.split, open(spec)) if w[:1] == ["virtual"]]
 gpu = subprocess.run([metalrun, "--name"], capture_output=True, text=True).stdout.strip() if swaps and not dxc and not old else ""
 if gpu == "Apple Paravirtual device" and os.uname().machine == "x86_64":
     text = open(src).read()
-    for old, new in swaps:
-        if text.count(old) != 1:
-            sys.exit(f"{name}: `{old}` of the line virtual stands {text.count(old)} times in the source")
-        text = text.replace(old, new)
-        print(f"{name}: on {gpu} (x86-64) both sides run `{new}` for `{old}`, see {name}.gpu")
+    for was, new in swaps:
+        if text.count(was) != 1:
+            sys.exit(f"{name}: `{was}` of the line virtual stands {text.count(was)} times in the source")
+        text = text.replace(was, new)
+        print(f"{name}: on {gpu} (x86-64) both sides run `{new}` for `{was}`, see {name}.gpu")
     src = os.path.join(work, name + ".virtual.fdg")
     with open(src, "w") as f:
         f.write(text)
