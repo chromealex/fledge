@@ -928,6 +928,11 @@ impl Parser {
                 self.bump();
                 names.push(self.ident("a parameter name")?);
             }
+            // `@workgroup(64) a, b: [float]`: of both names or of the first? It says so itself
+            if let (Some(a), [first, second, ..]) = (self.attrs.first(), &names[..]) {
+                let m = format!("@{} stands before one name; give each its own type, {}: T, and its own attribute if it needs one, @{}(...) {}: T", a.name, first.0, a.name, second.0);
+                self.errs.push(Diag::new("FDG0015", a.sp, m));
+            }
             for (_, s) in &names {
                 self.attach(*s);
             }
