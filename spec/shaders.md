@@ -363,10 +363,10 @@ triangles, each with its own buffers. Only Metal has them (FDG0023 elsewhere). t
 | `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 | tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
-| buffer addresses | compiled and run by the CI (macOS) | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
-| encoded draws | compiled and run by the CI (macOS) | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
-| `hlsl50` | | | run on Direct3D 11, equal to the CPU | | |
-| `hlsl30` | | | run on Direct3D 9, equal to the CPU | | |
+| buffer addresses | compiled, no run confirmed yet | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
+| encoded draws | compiled, no run confirmed yet | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
+| `hlsl50` | | | run on Direct3D 11 under wine, equal to the CPU but for signed atomic min and max; not yet on Windows | | |
+| `hlsl30` | | | two samples run on Direct3D 9 under wine, equal to the CPU; not yet on Windows | | |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
 `--target hlsl` is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders. For FXC
