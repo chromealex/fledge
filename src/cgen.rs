@@ -362,6 +362,8 @@ pub struct C<'a> {
     sides: Vec<usize>,
     /// C names of the functions
     names: &'a [String],
+    /// functions that `widen` may make a second copy of, by number; empty without `--wide`
+    wide: &'a [bool],
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
     base: (usize, usize),
     /// the first lines of the files, as in `Prog::files`
@@ -581,6 +583,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         keep_to: None,
         sides: vec![],
         names: &names,
+        wide: &[],
         base: (0, 0),
         starts: &starts,
         dbg,
@@ -612,6 +615,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // A program keeps only the functions main reaches: those of a module it uses but does not call would otherwise
     // be compiled, and could make the program one more unit, whose functions the linker cannot see through. `fledge
     // check` has checked all of them. Libraries, debug builds and programs with attributes (@export) keep all.
+    let all = fs.clone();
     let (fs, sizes) = if lib.is_none() && dbg.is_none() && p.attrs.is_empty() && p.native.js.is_empty() {
         let mut at = vec![usize::MAX; p.funcs.len()];
         fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
@@ -628,6 +632,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     } else {
         (fs, sizes)
     };
+    // functions that --wide may compile for AVX2 as well
+    let wide = if wide() && dbg.is_none() && !trace { widened(p, &names_of, &all) } else { vec![] };
+    let new_c = || C { wide: &wide, ..new_c() };
     // Retain cross-function optimisation on small closed programs with
     // indirect calls. Bound the total C body size and keep large builds split.
     let together = !direct.is_empty() && sizes.iter().sum::<usize>() <= 128 * 1024;
@@ -768,6 +775,44 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     }
     let start = if one { String::new() } else { head.start };
     Units { units, start, header, parts }
+}
+
+/// `build --release --wide`: on x86-64, functions with loops that C compilers make vector code of stand twice, the second
+/// time for AVX2, and the program takes the one for its processor (`widen`). Set once, before anything is compiled.
+pub static WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn wide() -> bool {
+    WIDE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Where `--wide` makes a second copy of a function: x86-64 without AVX2 in every processor it is compiled for.
+const WIDE_C: &str = "defined(__x86_64__) && !defined(__AVX2__) && !defined(TN_NO_AVX2)";
+
+/// The functions that `--wide` may compile for AVX2 too: C passes vectors of 32 bytes in other places there, so none
+/// that calls, itself or further down, a function that takes or gives one.
+fn widened(p: &Prog, names_of: &[Vec<usize>], fs: &[usize]) -> Vec<bool> {
+    fn has(p: &Prog, t: &Ty) -> bool {
+        let Ty::Struct(s) = t else { return false };
+        let st = &p.structs[*s];
+        st.value && (p.std_at(st.sp) == Some("simd") && st.tys.len() * if matches!(st.tys[0], Ty::Float | Ty::Long) { 8 } else { 4 } > 16 && st.tys[0] != Ty::U8 || st.tys.iter().any(|t| has(p, t)))
+    }
+    let mut ok = vec![false; p.funcs.len()];
+    let mut callers = vec![vec![]; p.funcs.len()];
+    for (i, named) in fs.iter().zip(names_of) {
+        ok[*i] = p.funcs[*i].ext.is_none();
+        named.iter().for_each(|j| callers[*j].push(*i));
+    }
+    let mut todo: Vec<usize> = fs.iter().copied().filter(|i| {
+        let f = &p.funcs[*i];
+        has(p, &f.ret_ty) || f.locals[..f.nparams].iter().any(|t| has(p, t))
+    }).collect();
+    let mut seen = vec![false; p.funcs.len()];
+    while let Some(i) = todo.pop() {
+        if !std::mem::replace(&mut seen[i], true) {
+            ok[i] = false;
+            todo.extend(&callers[i]);
+        }
+    }
+    ok
 }
 
 /// A small fixed triangle of pairs. Unrolling its outer loop exposes the
@@ -1453,6 +1498,7 @@ impl<'a> C<'a> {
                 let _ = write!(self.o, "{DEF}{i}{DEF}");
             }
             self.next = (i, if k < copies { next } else { String::new() });
+            let from = self.o.len();
             let _ = writeln!(self.o, "{s} {{");
             if let Some(v) = &mask {
                 let _ = writeln!(self.o, "#if TN_MASKS\nreturn {v};\n#endif");
@@ -1503,7 +1549,37 @@ impl<'a> C<'a> {
             }
             self.keep.check(&f.name);
             self.o.push_str("}\n");
+            if k == 0 && self.wide.get(i) == Some(&true) {
+                self.widen(i, f, from);
+            }
         }
+    }
+    /// The condition of the copy of a loop without checks. GCC takes a chain of many tests for one that hardly ever holds, and
+    /// makes no vector code of the loop behind it, so with `--wide` the condition says that it holds.
+    fn quick(&self, test: &str) -> String {
+        if self.wide.is_empty() { test.into() } else { format!("__builtin_expect_with_probability({test}, 1, 1.0)") }
+    }
+    /// `--wide`: the function whose C starts at `from` stands twice if it has a loop with a copy without checks
+    /// (`in_range`, `counters`): these are the loops that C compilers make vector code of. The text is there once, as
+    /// `NAME__b`, and is compiled as it is and for AVX2. Both give the same bits: AVX2 brings no FMA, and floats are
+    /// never reordered.
+    fn widen(&mut self, i: usize, f: &Func, from: usize) {
+        if !["tn_fits(", "tn_fits_int(", "tn_counts("].iter().any(|x| self.o[from..].contains(x)) {
+            return;
+        }
+        let body = self.o.split_off(from);
+        let at = self.o.rfind(&format!("{DEF}{i}{DEF}")).unwrap();
+        self.o.truncate(at);
+        let (s, name) = (self.sig(i, f), &self.names[i]);
+        let part = |x: &str| s.replacen(&format!(" {name}("), &format!(" {name}__{x}("), 1);
+        let args: Vec<String> = (0..f.nparams).map(|k| format!("v{k}")).collect();
+        let call = |x: &str| {
+            let c = format!("{name}__{x}({});", args.join(", "));
+            if f.ret_ty == Ty::Void { format!("{{ {c} return; }}") } else { format!("return {c}") }
+        };
+        let _ = write!(self.o, "static __attribute__((always_inline)) inline {}{}", part("b"), &body[s.len()..]);
+        let _ = writeln!(self.o, "#if {WIDE_C}\nstatic __attribute__((noinline, target(\"avx2\"))) {} {{ {} }}\n#endif", part("w"), call("b"));
+        let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{\n#if {WIDE_C}\nif (tn_simd_get() >= 2) {}\n#endif\n{}\n}}", call("w"), call("b"));
     }
     /// The type of a variable, parameter or field: in a debug build one whose name says what is inside.
     fn dty(&self, t: &Ty) -> String {
@@ -2509,7 +2585,7 @@ impl<'a> C<'a> {
                 let keep = plan.as_ref().map(|p| self.keep(p));
                 let plan = plan.as_ref().zip(keep.as_ref());
                 if let Some((test, sure, rs)) = quick {
-                    self.line(format!("if (__builtin_expect({test}, 1)) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                    self.line(format!("if ({}) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}", self.quick(&test)));
                     self.sure = sure;
                     self.unchecked = rs;
                     self.loop_body(body, plan);
@@ -2568,7 +2644,7 @@ impl<'a> C<'a> {
                 let (free, exit) = self.cleaner(s, None, body);
                 if let Some((rs, Some(test))) = counts {
                     // a copy of the loop without overflow checks of its counters
-                    self.line(format!("if ({test}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
+                    self.line(format!("if ({}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};", self.quick(&test)));
                     self.unchecked = rs;
                     self.body(body);
                     self.unchecked.clear();

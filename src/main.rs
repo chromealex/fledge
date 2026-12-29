@@ -68,6 +68,7 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
+  fledge build --release --wide FILE   x86-64: loops also get code for AVX2, used where the processor has it
   fledge build --release --contracts=all FILE  also check ensures and invariant (release keeps requires)
   --no-contracts                  (run, test, build) check no requires, ensures or invariant
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
@@ -198,7 +199,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch", "--lcov", "--filter", "--in"].iter().any(|f| args[i] == *f) {
             i += 1;
-        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
+        } else if !["--release", "--native", "--wide", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -376,6 +377,7 @@ fn main() {
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let wide = flag("--wide");
     let resources = entry_main && flag("--resources");
     let entry_main = entry_main && flag("--entry-main");
     let debug = flag("-g");
@@ -489,6 +491,15 @@ fn main() {
     }
     if hot && args.first().map_or("", |a| a.as_str()) != "run" {
         die("--hot works only with run and watch".into());
+    }
+    if wide {
+        if !release && target.is_none() {
+            die("--wide works only with --release or --target".into());
+        }
+        if native {
+            die("--wide is for programs that run on other machines; --native already uses all of this one".into());
+        }
+        fledge::cgen::WIDE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     if native && !release {
         die("--native works only with --release".into());

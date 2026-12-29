@@ -205,7 +205,9 @@ Loops run 5 to 20 times slower than machine code.
 - `fledge check FILE`, `fix FILE`, `test FILE`: JSON on standard output; `fix` applies the fixes of the errors
   and warnings to all files of the program and repeats until nothing changes.
 - `fledge build FILE [-o OUT]`: a native program from the JIT's code generator, quick to make.
-  `--release`: optimised through C (clang or gcc); `--native` for this processor only; `--emit-c C` (or
+  `--release`: optimised through C (clang or gcc); `--native` for this processor only; `--wide`: on x86-64,
+  functions with loops over arrays also get code for AVX2, which runs where the processor has it, with the same results
+  (`FLEDGE_NO_ASM=1` turns it off; a larger program, and no gain where loops are short); `--emit-c C` (or
   `FLEDGE_EMIT_C=C`) also keeps the generated C, which gives the same last bits of floats without further flags (clang, gcc); with MinGW gcc, add `-Wa,-muse-unaligned-vector-move`. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
 - `fledge shader FILE --target msl|wgsl|spirv|hlsl|hlsl50|hlsl30|glsl [-o OUT]`: see `fledge spec shaders`.
 - `fledge outline [--all] FILE...`: headers without bodies; `fledge outline --calls NAME FILE`: uses, as JSON.
