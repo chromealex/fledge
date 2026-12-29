@@ -195,6 +195,9 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   memory of its own, which any thread may use and free (`fledge spec export`).
   Function values for C take and give arrays.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter, 1 ns for one of only arithmetic.
+- With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
+  no longer in every function with a check.
+- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
