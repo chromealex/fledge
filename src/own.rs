@@ -1124,7 +1124,7 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
             let inside = at.iter().rev().take_while(|h| !matches!(h, Holder::Loop(s) if loops.get(s) == Some(t)));
             inside.into_iter().all(|h| match h {
                 Holder::Loop(_) => true,
-                Holder::Of(ty) => !holds(p, ty, &frees[t], &mut HashSet::new()),
+                Holder::Of(ty) => !holds(p, ty, &frees[t]),
                 Holder::Any => false,
             })
         };
@@ -1145,29 +1145,61 @@ fn new_text(e: &Expr) -> bool {
         }
 }
 /// Can a value of type `t` hold or be one of the types `of` (as Shape::at names them)?
-fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> bool {
+fn holds(p: &Prog, t: &Ty, of: &HashSet<String>) -> bool {
+    if number(t) {
+        return false;
+    }
+    let size = (p.structs.len(), p.enums.len());
+    let kept = |r: &(usize, usize, HashMap<Ty, std::sync::Arc<(HashSet<String>, bool)>>)| ((r.0, r.1) == size).then(|| r.2.get(t).cloned()).flatten();
+    let found = p.reach.0.read().ok().and_then(|r| kept(&r));
+    let found = found.unwrap_or_else(|| {
+        let mut all = (HashSet::new(), false);
+        reach(p, t, &mut all);
+        let all = std::sync::Arc::new(all);
+        if let Ok(mut r) = p.reach.0.write() {
+            if (r.0, r.1) != size {
+                *r = (size.0, size.1, HashMap::new());
+            }
+            r.2.insert(t.clone(), all.clone());
+        }
+        all
+    });
+    found.1 || if of.len() < found.0.len() { of.iter().any(|x| found.0.contains(x)) } else { found.0.iter().any(|x| of.contains(x)) }
+}
+
+fn number(t: &Ty) -> bool {
     match t {
-        Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Void => return false,
-        Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 => return false,
+        Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Void => true,
+        Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 => true,
+        _ => false,
+    }
+}
+
+/// Adds the names of all types that a value of type `t` can hold or be; `.1`: what it holds is not known.
+fn reach(p: &Prog, t: &Ty, all: &mut (HashSet<String>, bool)) {
+    match t {
+        _ if number(t) => return,
         // what is behind a handle is not data of a region
         _ if t.counted() => {}
         // what is behind these is not known
-        Ty::Ptr | Ty::Fn(..) | Ty::Param(..) | Ty::Handle(..) | Ty::Err => return true,
-        Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..) => {}
+        Ty::Ptr | Ty::Fn(..) | Ty::Param(..) | Ty::Handle(..) | Ty::Err => {
+            all.1 = true;
+            return;
+        }
+        _ => {}
     }
-    let name = format!("{t:?}");
-    if of.contains(&name) {
-        return true;
-    }
-    if !seen.insert(name) {
-        return false;
+    if !all.0.insert(format!("{t:?}")) {
+        return;
     }
     match t {
-        Ty::Arr(x) => holds(p, x, of, seen),
-        Ty::Map(k, x) => holds(p, k, of, seen) || holds(p, x, of, seen),
-        Ty::Struct(s) => p.structs[*s].tys.iter().any(|x| holds(p, x, of, seen)),
-        Ty::Enum(e, _) => p.enums[*e].variants.iter().any(|v| v.tys.iter().any(|x| holds(p, x, of, seen))),
-        _ => false,
+        Ty::Arr(x) => reach(p, x, all),
+        Ty::Map(k, x) => {
+            reach(p, k, all);
+            reach(p, x, all);
+        }
+        Ty::Struct(s) => p.structs[*s].tys.iter().for_each(|x| reach(p, x, all)),
+        Ty::Enum(e, _) => p.enums[*e].variants.iter().flat_map(|v| &v.tys).for_each(|x| reach(p, x, all)),
+        _ => {}
     }
 }
 
@@ -1289,7 +1321,7 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
             continue;
         }
         let (types, into) = facts.kdrops(p, *g);
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")]), &mut HashSet::new()) || !from.shares(t, types));
+        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
         if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
             k.dcalls.insert(c);
             k.kdrops.extend(types.iter().cloned());
@@ -1314,7 +1346,7 @@ fn dcalls(p: &Prog, facts: &Facts, w: &Walk, from: &Origins, shared: &HashSet<St
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
         let (types, into) = facts.kdrops(p, *g);
         let before = |v: usize| !w.decl.get(&v).is_some_and(|d| site.around.iter().any(|l| k.loops.get(l) == Some(&t) && d.contains(l)));
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")]), &mut HashSet::new()) || !from.shares(t, types));
+        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
         if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
             k.dcalls.insert(c);
             k.reuse.insert(t);
@@ -1432,7 +1464,7 @@ impl Seconds {
     fn one_name(&self, p: &Prog, values: &Vals, t: &str, refills: &[Vec<(String, String)>], foreign: &[Ty]) -> bool {
         let is = |x: &Ty| format!("{x:?}") == t;
         let of = HashSet::from([t.to_string()]);
-        if self.into.values().flatten().any(|(_, x)| is(x)) || foreign.iter().any(|x| !scalar(x) && holds(p, x, &of, &mut HashSet::new())) {
+        if self.into.values().flatten().any(|(_, x)| is(x)) || foreign.iter().any(|x| !scalar(x) && holds(p, x, &of)) {
             return false;
         }
         // the functions that may refill one, in one that they call too
@@ -1678,15 +1710,8 @@ impl<'a> Origins<'a> {
     /// `gone`, when that value may have another place already?
     fn shares(&self, t: &Ty, gone: &HashSet<String>) -> bool {
         let all = self.facts.seconds.get_or_init(|| Seconds::new(self.p, self.facts));
-        let holds = |t: &Ty, of: &HashSet<String>| holds(self.p, t, of, &mut HashSet::new());
-        let t = format!("{t:?}");
-        let into = gone.iter().chain((!gone.contains(&t)).then_some(&t)).filter_map(|c| all.into.get(c)).flatten();
-        let mut found = into.filter(|(_, x)| holds(x, gone)).map(|x| x.0).peekable();
-        let of = HashSet::from([t.clone()]);
-        let mut unknown = all.unknown.iter().filter(|(_, x)| holds(x, &of) || holds(x, gone)).map(|x| x.0).peekable();
-        if found.peek().is_none() && unknown.peek().is_none() {
-            return false;
-        }
+        let holds = |t: &Ty, of: &HashSet<String>| holds(self.p, t, of);
+        // first which functions run here: that leaves few of the places of a large program
         let calls = self.calls.get_or_init(|| {
             let (mut seen, mut todo) = (vec![false; all.calls.len()], vec![self.me]);
             while let Some(g) = todo.pop() {
@@ -1696,7 +1721,13 @@ impl<'a> Origins<'a> {
             }
             seen
         });
-        found.chain(unknown).any(|g| calls[g])
+        let t = format!("{t:?}");
+        let mut into = gone.iter().chain((!gone.contains(&t)).then_some(&t)).filter_map(|c| all.into.get(c)).flatten();
+        if into.any(|(g, x)| calls[*g] && holds(x, gone)) {
+            return true;
+        }
+        let of = HashSet::from([t]);
+        all.unknown.iter().any(|(g, x)| calls[*g] && (holds(x, &of) || holds(x, gone)))
     }
 }
 /// The types of what a store that replaces a `t` frees (as `shape` names them)
@@ -2449,7 +2480,7 @@ impl<'a> Walk<'a> {
         let (mut moves, mut own, mut older) = (vec![], vec![format!("{:?}", e.ty)], HashSet::new());
         let ok = go(self, e, l, &mut moves, &mut own, &mut older)
             && !own.iter().any(|t| older.contains(t))
-            && !moves.iter().any(|t| holds(self.p, t, &older, &mut HashSet::new()));
+            && !moves.iter().any(|t| holds(self.p, t, &older));
         ok.then_some(older)
     }
     /// In a region of a call (`regions.rs`): what the call gives back when its function makes all of it
@@ -2633,7 +2664,7 @@ pub(crate) fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool
             if f.ext.is_some() || !one_place(p, values, &e.ty, true, &mut of) {
                 return false;
             }
-            let reach = |t: &Ty| holds(p, t, &of, &mut HashSet::new());
+            let reach = |t: &Ty| holds(p, t, &of);
             !f.locals[..f.nparams].iter().any(reach) && !calls(p, *g).iter().any(|t| reach(t))
         }
         // as a call of a function: of each function that the program makes a value of this type of (`fresh_fn`)
@@ -2720,7 +2751,7 @@ pub fn fresh_fn(p: &Prog, values: &Vals, t: &Ty) -> bool {
     if fs.is_empty() || scalar(r) || !one_place(p, values, r, true, &mut of) {
         return false;
     }
-    let reach = |t: &Ty| holds(p, t, &of, &mut HashSet::new());
+    let reach = |t: &Ty| holds(p, t, &of);
     fs.iter().all(|(h, caps)| {
         let f = &p.funcs[*h];
         // the first parameter of a function made from an inline function is the function value itself: what it gives is

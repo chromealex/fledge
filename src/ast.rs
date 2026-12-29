@@ -647,6 +647,18 @@ pub struct Prog {
     pub modes: Vec<Mode>,
     /// the types of arrays and maps that a `delete` of the program frees; structs have `Struct::del` (src/delete.rs)
     pub deleted: Vec<Ty>,
+    /// what values of a type can hold, for src/own.rs
+    pub reach: Reach,
+}
+/// Names of the types that a value of a type can hold or be, and whether there may be others: kept, as src/own.rs asks for each store.
+/// It counts for so many structs and enums; a copy of a program starts without.
+#[derive(Debug, Default)]
+pub struct Reach(pub std::sync::RwLock<(usize, usize, Reached)>);
+type Reached = std::collections::HashMap<Ty, std::sync::Arc<(std::collections::HashSet<String>, bool)>>;
+impl Clone for Reach {
+    fn clone(&self) -> Self {
+        Reach::default()
+    }
 }
 /// The text of a block `checked { }` or `unchecked { }` or of an expression `checked(x)`, with the word.
 #[derive(Clone, Copy, Debug)]
