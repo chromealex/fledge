@@ -25,6 +25,10 @@ fn main() {
 - `split_task`: tasks with methods; the first method that works is taken
 - `tick`: goes through a behavior tree made with `sequence`, `selector`, `check` and `act`, and names the act to do now;
   `is_tree` checks the nodes
+- `walk` and `is_sound`: the same for a `Tree`, which is one piece of memory instead of a struct for each node, for trees that
+  are walked very often and for C, which can give its own memory; `tree` makes one
+- `plan_told`, `split_task_told`, `tick_told` and `walk_told` do the same and call a function with a `Note` for all that happens: which
+  world, action, method or node was looked at, and how it ended. That is for debuggers.
 
 Nothing here changes the world: the caller does what the plan says. Every search has a limit for its work, and `Status`
 tells whether there is no way or the limit was reached. Ties always resolve the same way.
