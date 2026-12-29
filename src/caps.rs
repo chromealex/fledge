@@ -49,6 +49,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("fs", "make_dir remove rename temp_file temp_dir", WRITE),
     ("fs", "copy", READ | WRITE),
     ("html", "*", 0),
+    ("gl", "*", FFI),
     ("http", "serve serve_with start start_with send open get post", NET),
     ("http", "start_tls serve_tls", NET | READ),
     ("image", "read", READ),
@@ -106,6 +107,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("fs", "copy clone inside", READ | WRITE),
     ("fs", "read", READ),
     ("fs", "text error last_errno system line next_line lines_close null read_failed files_close files_next file", 0),
+    ("gl", "*", FFI),
     ("http", "send open serve start", NET),
     ("http", "read stream_error close keep start_error port stop", 0),
     ("image", "load", READ),
@@ -186,7 +188,7 @@ const C_PUBLIC: &[(&str, &str)] = &[
 ];
 /// Whether a program works with the C pointers of this standard module itself.
 pub fn raw(module: &str) -> bool {
-    matches!(module, "c" | "com" | "js" | "objc" | "vk" | "webgl" | "webgpu")
+    matches!(module, "c" | "com" | "gl" | "js" | "objc" | "vk" | "webgl" | "webgpu")
 }
 /// Whether a value of type `t` holds a C pointer. `wrapped`: what an enum made for `T?` or `T!` holds.
 fn holds_ptr(t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {

@@ -1,0 +1,5 @@
+// What std/gl.fdg keeps for itself.
+
+extern fn shader_source(shader: int, text: str, n: int) = "fdg_gl_source_of_shader"
+extern fn shader_log(shader: int, out: [u8], n: int) = "fdg_gl_shader_log"
+extern fn program_log(program: int, out: [u8], n: int) = "fdg_gl_program_log"

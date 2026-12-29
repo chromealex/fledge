@@ -108,6 +108,8 @@ objc: FDG0018
 objc with the rest: FDG0018
 vk: FDG0018
 vk with the rest: FDG0018
+gl: FDG0018
+gl with the rest: FDG0018
 link: FDG0018
 link with the rest: FDG0018
 stdin: FDG1027

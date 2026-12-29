@@ -42,6 +42,15 @@
           "text": "vendor/notices/unicode.txt"
         },
         {
+          "name": "OpenGL registry (gl.xml)",
+          "source": "https://github.com/KhronosGroup/OpenGL-Registry",
+          "licence": "Apache-2.0",
+          "where": "module `gl`: std/gl.fdg and std/gl.c are generated from it (tools/glgen.py)",
+          "modules": ["gl"],
+          "files": ["std/gl.fdg", "std/gl.c"],
+          "text": "vendor/notices/opengl.txt"
+        },
+        {
           "name": "Vulkan API registry (vk.xml)",
           "source": "https://github.com/KhronosGroup/Vulkan-Headers",
           "licence": "MIT (vk.xml is Apache-2.0 OR MIT)",

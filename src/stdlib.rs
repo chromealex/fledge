@@ -34,6 +34,7 @@ pub static MODULES: &[Module] = &[
     module!("encoding"),
     module!("fixed"),
     module!("fs"),
+    module!("gl"),
     module!("html"),
     module!("http"),
     module!("image"),
@@ -72,6 +73,7 @@ pub static MODULES: &[Module] = &[
 pub const WASM_MISSING: &[(&str, &str)] = &[
     ("audio", "audio devices"),
     ("crypto", "libsodium"),
+    ("gl", "an OpenGL driver; use webgl"),
     ("http", "sockets"),
     ("image", "the vendored stb library"),
     ("jobs", "threads and signals"),
@@ -102,6 +104,7 @@ pub const INTERNAL: &[Module] = &[
     internal!("csv"),
     internal!("encoding"),
     internal!("fs"),
+    internal!("gl"),
     internal!("http"),
     internal!("image"),
     internal!("inflate"),

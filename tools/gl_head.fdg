@@ -1,0 +1,108 @@
+// Standard module `gl`: OpenGL ES 3.2 and OpenGL 3.3, generated from gl.xml (tools/glgen.py). Page: fledge spec gl
+
+use gl/internal/core
+
+// finds the commands for the context that is current on this thread; false if there is no OpenGL
+extern fn load() -> bool = "fdg_gl_load"
+// whether the library has this command, such as "glDispatchCompute"; the context may still be too old for it
+extern fn loaded(name: str) -> bool = "fdg_gl_loaded"
+// takes a command from an extension: load_as("glDrawElementsBaseVertex", "glDrawElementsBaseVertexOES")
+extern fn load_as(name, other: str) -> bool = "fdg_gl_load_as"
+// makes an OpenGL ES 3 context without a window, current on this thread, and loads the commands (Linux, Android)
+extern fn offscreen() -> bool = "fdg_gl_offscreen"
+
+// NULL, for optional pointers
+extern fn null() -> ptr = "fdg_gl_null"
+extern fn is_null(p: ptr) -> bool = "fdg_gl_is_null"
+extern fn offset(p: ptr, n: long) -> ptr = "fdg_gl_offset"
+
+// memory of C: item i of an array of 8-byte or 4-byte numbers, floats or 8-byte places that hold an address
+extern fn u64_at(p: ptr, i: long) -> long = "fdg_gl_u64_at"
+extern fn u32_at(p: ptr, i: long) -> int = "fdg_gl_u32_at"
+extern fn f32_at(p: ptr, i: long) -> f32 = "fdg_gl_f32_at"
+extern fn ptr_at(p: ptr, i: long) -> ptr = "fdg_gl_ptr_at"
+extern fn set_u64_at(p: ptr, i, v: long) = "fdg_gl_set_u64_at"
+extern fn copy_mem(to, from: ptr, n: long) = "fdg_gl_copy"
+extern fn same_mem(a, b: ptr, n: long) -> bool = "fdg_gl_same"
+// n zeroed bytes until free_mem
+extern fn alloc(n: long) -> ptr = "fdg_gl_alloc"
+extern fn free_mem(p: ptr) = "fdg_gl_free"
+
+fn shader_source(shader: int, text: str) { core.shader_source(shader, text, len(text)) }
+
+fn _text(log: [u8]) -> str {
+	while len(log)>0&&log[len(log)-1]==0 { pop(log) }
+	return str(log)
+}
+
+fn shader_info_log(shader: int) -> str {
+	let log: [u8] = array(max(1, shader_value(shader, INFO_LOG_LENGTH)), 0)
+	core.shader_log(shader, log, len(log))
+	return _text(log)
+}
+
+fn program_info_log(program: int) -> str {
+	let log: [u8] = array(max(1, program_value(program, INFO_LOG_LENGTH)), 0)
+	core.program_log(program, log, len(log))
+	return _text(log)
+}
+
+// ---- one number instead of an array
+
+fn integer(name: int) -> int {
+	let out = [0]
+	get_integerv(name, out)
+	return out[0]
+}
+
+fn number(name: int) -> f32 {
+	let out: [f32] = [0.0]
+	get_floatv(name, out)
+	return out[0]
+}
+
+fn shader_value(shader, name: int) -> int {
+	let out = [0]
+	get_shaderiv(shader, name, out)
+	return out[0]
+}
+
+fn program_value(program, name: int) -> int {
+	let out = [0]
+	get_programiv(program, name, out)
+	return out[0]
+}
+
+fn create_buffer() -> int { return _one(gen_buffers) }
+
+fn create_texture() -> int { return _one(gen_textures) }
+
+fn create_framebuffer() -> int { return _one(gen_framebuffers) }
+
+fn create_renderbuffer() -> int { return _one(gen_renderbuffers) }
+
+fn create_vertex_array() -> int { return _one(gen_vertex_arrays) }
+
+fn create_sampler() -> int { return _one(gen_samplers) }
+
+fn create_query() -> int { return _one(gen_queries) }
+
+fn _one(make: fn(int, [int])) -> int {
+	let out = [0]
+	make(1, out)
+	return out[0]
+}
+
+fn delete_buffer(id: int) { delete_buffers(1, [id]) }
+
+fn delete_texture(id: int) { delete_textures(1, [id]) }
+
+fn delete_framebuffer(id: int) { delete_framebuffers(1, [id]) }
+
+fn delete_renderbuffer(id: int) { delete_renderbuffers(1, [id]) }
+
+fn delete_vertex_array(id: int) { delete_vertex_arrays(1, [id]) }
+
+fn delete_sampler(id: int) { delete_samplers(1, [id]) }
+
+fn delete_query(id: int) { delete_queries(1, [id]) }

@@ -139,7 +139,7 @@ ROUND = {
     "sqlite.rollback": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",
 }
 SKIP = {
-    "audio": "needs a sound device", "c": "for code with pointers", "com": "Windows only", "js": "browser only",
+    "audio": "needs a sound device", "c": "for code with pointers", "com": "Windows only", "gl": "needs a GPU", "js": "browser only",
     "llm": "asks a server", "mail": "needs a server", "objc": "macOS only", "postgres": "needs a server", "vk": "needs a GPU",
     "simd": "values of numbers: nothing to keep", "webgl": "browser only", "webgpu": "browser only", "websocket": "needs a server", "window": "opens a window",
     **{f"sqlite.{f}": "only for the module, without the lock it crashes" for f in ["enter", "leave", "leave_after", "stop_now"]},

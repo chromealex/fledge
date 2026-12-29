@@ -48,7 +48,7 @@ sys.exit(not ok)' "$2" || fail "$1: $("$fledge" check p.fdg | head -c 600)"
 # module's own file is private by FDG0029; one in its internal folder is no part of the module
 for f in "$here"/../std/*.fdg; do
     m=$(basename "$f" .fdg) core="$here/../std/$(basename "$f" .fdg)/internal/core.fdg"
-    case $m in c | com | js | objc | vk | webgl | webgpu | math) continue ;; esac
+    case $m in c | com | gl | js | objc | vk | webgl | webgpu | math) continue ;; esac
     for part in "$f" "$core"; do
         [ -f "$part" ] || continue
         grep -oE '^extern fn [A-Za-z_0-9]+' "$part" | awk '{print $3}' > names

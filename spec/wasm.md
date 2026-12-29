@@ -39,7 +39,7 @@ The glue gives arguments, output, stdin, clocks and random numbers; there are no
 
 FDG0017 names what a program needs that wasm32 lacks: `spawn`, `link` of a library (a C file of `link` is
 compiled for wasm), and the modules `http`, `websocket`, `mail`, `llm` (sockets), `jobs`, `process` (processes,
-signals), `terminal`, `audio`, `window`, `image`, `zip`, `sqlite`, `postgres`, `crypto`, `vk` (native libraries).
+signals), `terminal`, `audio`, `window`, `image`, `zip`, `sqlite`, `postgres`, `crypto`, `vk`, `gl` (native libraries).
 All other modules work: `fs` (in given folders), `json`, `csv`, `regex`, `time`, `random`, `math`, `cli`,
 `log`, `config`, `encoding`, `unicode`, `url`, `html`, `collections`, `vector`, `c`.
 

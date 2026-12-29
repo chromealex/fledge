@@ -16,6 +16,7 @@ own notice: the file `LICENSE`. On top of that, by the modules it uses, also thr
 | `zip` (`zip.compress`) | libdeflate (makes gzip) | its MIT notice |
 | `audio` | miniaudio | nothing: public domain, chosen over MIT-0 |
 | `unicode` | tables from the Unicode Character Database | the Unicode licence |
+| `gl` | bindings made from the OpenGL registry | the Apache 2.0 licence, `vendor/notices/opengl.txt` |
 | `vk` | bindings made from the Vulkan registry | the Khronos notice (MIT) |
 | `webgl` | bindings made from the WebGL specification | the Khronos notice (MIT-style) |
 | `webgpu` | bindings made from the WebGPU specification | the W3C notice |

@@ -71,6 +71,7 @@ static const struct { const char *name, *cap; int run; const char *src; } WAYS[]
     {"com", "ffi", 1, "use com\n\nfn f() -> int {\n\tlet p = com.alloc(16)\n\tcom.put_i32(p, 0, 7)\n\treturn com.get_i32(p, 0)\n}\n"},
     {"objc", "ffi", 0, "use objc\n\nfn f() -> int {\n\tlet p = objc.cls(\"NSObject\")\n\treturn 1\n}\n"},
     {"vk", "ffi", 0, "use vk\n\nfn f() -> int {\n\tlet m = vk.arena()\n\treturn 1\n}\n"},
+    {"gl", "ffi", 0, "use gl\n\nfn f() -> int {\n\tlet p = gl.null()\n\treturn 1\n}\n"},
     {"link", "ffi", 0, "link \"m\"\nextern fn cos(x: f64) -> f64\n\nfn f() -> f64 {\n\treturn cos(0.0)\n}\n"},
 };
 #define NWAYS (int)(sizeof WAYS / sizeof *WAYS)

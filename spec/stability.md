@@ -84,6 +84,7 @@ What may change in 1.x even when stable:
 | `encoding` | experimental | |
 | `fixed` | experimental | signed Q16.16 and Q32.32 values |
 | `fs` | experimental | |
+| `gl` | experimental | OpenGL ES 3.2 and OpenGL 3.3 bindings generated from gl.xml (tools/glgen.py) |
 | `html` | experimental | |
 | `http` | experimental | |
 | `image` | experimental | |
@@ -154,7 +155,7 @@ Modules: all are experimental in 1.0; functions may be added, renamed or take ot
 | Module | May change in 1.x | Stays |
 |---|---|---|
 | `audio`, `window` | names and options | a sound is f32 samples, a picture is RGBA |
-| `vk`, `webgl`, `webgpu` | what the bindings hold as their sources grow | names follow the source |
+| `gl`, `vk`, `webgl`, `webgpu` | what the bindings hold as their sources grow | names follow the source |
 | `com`, `objc` | how ownership of objects is written | an object that a value holds is released, and not before |
 | `csv`, `mail`, `websocket` | names and options | the formats: RFC 4180, SMTP, RFC 6455 |
 | `inflate` | names and options | a limit on the size holds |

@@ -22,9 +22,10 @@ pub fn parse(t: &str) -> Option<Kind> {
 }
 
 /// FDG0017 when the program needs what wasm32 lacks: such standard modules, or C libraries of `link`.
-pub fn check(files: &Files, p: &ast::Prog) -> Result<(), String> {
+/// A library may have `gl`: Emscripten compiles its C against the GLES functions that it links.
+pub fn check(files: &Files, p: &ast::Prog, lib: bool) -> Result<(), String> {
     let mut bad: Vec<String> = vec![];
-    for f in files.all.iter().filter(|f| f.std) {
+    for f in files.all.iter().filter(|f| f.std && !(lib && f.path == "gl")) {
         if let Some((m, why)) = stdlib::WASM_MISSING.iter().find(|m| m.0 == f.path) {
             bad.push(format!("`use {m}` (needs {why})"));
         }

@@ -579,7 +579,7 @@ impl Files {
     /// A standard module that the file names as `json.parse(...)` with no `use json` is used as if the line were
     /// there (spec/modules.md): unless the file has a name `json` of its own (a variable, parameter, field or
     /// function), or the program a file json.fdg, or another `use` already gives that name. Never the modules of C
-    /// pointers (c, objc, com, js, vk, webgl, webgpu: src/caps.rs `raw`): their use stays visible in the file.
+    /// pointers (c, objc, com, js, gl, vk, webgl, webgpu: src/caps.rs `raw`): their use stays visible in the file.
     fn implicit_uses(&self, text: &str, h: &mut Head) {
         // most files name no module without `use`: a look at the bytes before each `.` says so without the lexer
         let b = text.as_bytes();

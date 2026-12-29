@@ -1,0 +1,106 @@
+// A triangle without a window, read back; a compute shader when the context has ES 3.1 (tests/gl.sh).
+use gl
+
+const SIZE = 64
+
+fn shader(kind: int, text: str) -> int! {
+	let s = gl.create_shader(kind)
+	gl.shader_source(s, text)
+	gl.compile_shader(s)
+	if gl.shader_value(s, gl.COMPILE_STATUS)==0 { fail(gl.shader_info_log(s)) }
+	return s
+}
+
+fn program(shaders: [int]) -> int! {
+	let p = gl.create_program()
+	for s in shaders { gl.attach_shader(p, s) }
+	gl.link_program(p)
+	if gl.program_value(p, gl.LINK_STATUS)==0 { fail(gl.program_info_log(p)) }
+	return p
+}
+
+fn texture() -> int {
+	let t = gl.create_texture()
+	gl.bind_texture(gl.TEXTURE_2D, t)
+	gl.tex_storage_2d(gl.TEXTURE_2D, 1, gl.RGBA8, SIZE, SIZE)
+	return t
+}
+
+fn triangle() -> ! {
+	let p = program([shader(gl.VERTEX_SHADER, "#version 300 es\nlayout(location=0) in vec2 at; void main() { gl_Position = vec4(at, 0.0, 1.0); }")?, shader(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float; uniform vec4 tint; out vec4 color; void main() { color = tint; }")?])?
+	let target = gl.create_framebuffer()
+	let picture = texture()
+	gl.bind_framebuffer(gl.FRAMEBUFFER, target)
+	gl.framebuffer_texture_2d(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0)
+	if gl.check_framebuffer_status(gl.FRAMEBUFFER)!=gl.FRAMEBUFFER_COMPLETE { fail("framebuffer") }
+	let corners: [f32] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0]
+	gl.bind_vertex_array(gl.create_vertex_array())
+	let buffer = gl.create_buffer()
+	gl.bind_buffer(gl.ARRAY_BUFFER, buffer)
+	gl.buffer_data_f32(gl.ARRAY_BUFFER, len(corners)*4, corners, gl.STATIC_DRAW)
+	gl.enable_vertex_attrib_array(0)
+	gl.vertex_attrib_pointer(0, 2, gl.FLOAT, false, 8, 0)
+	gl.viewport(0, 0, SIZE, SIZE)
+	gl.clear_color(0.0, 0.0, 1.0, 1.0)
+	gl.clear(gl.COLOR_BUFFER_BIT)
+	gl.use_program(p)
+	gl.uniform4fv(gl.get_uniform_location(p, "tint"), 1, [1.0, 0.0, 0.0, 1.0])
+	gl.draw_arrays(gl.TRIANGLES, 0, 3)
+	let pixels: [u8] = array(SIZE*SIZE*4, 0)
+	gl.read_pixels_u8(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+	let inside = 4*(8*SIZE+8)
+	let outside = 4*(56*SIZE+56)
+	assert pixels[inside]==255&&pixels[inside+2]==0
+	assert pixels[outside]==0&&pixels[outside+2]==255
+	gl.delete_buffer(buffer)
+	gl.delete_texture(picture)
+	gl.delete_framebuffer(target)
+	gl.delete_program(p)
+}
+
+fn compute() -> ! {
+	let p = program([shader(gl.COMPUTE_SHADER, "#version 310 es\nlayout(local_size_x=16) in; layout(std430, binding=0) buffer B { uint item[]; }; void main() { uint i = gl_GlobalInvocationID.x; item[i] = item[i]*i; }")?])?
+	let buffer = gl.create_buffer()
+	gl.bind_buffer_base(gl.SHADER_STORAGE_BUFFER, 0, buffer)
+	gl.buffer_data_int(gl.SHADER_STORAGE_BUFFER, 64, array(16, 3), gl.DYNAMIC_COPY)
+	gl.use_program(p)
+	gl.dispatch_compute(1, 1, 1)
+	gl.memory_barrier(gl.BUFFER_UPDATE_BARRIER_BIT)
+	let mapped = gl.map_buffer_range(gl.SHADER_STORAGE_BUFFER, 0, 64, gl.MAP_READ_BIT)
+	assert !gl.is_null(mapped)
+	// from the mapped memory into a buffer and back into an array
+	let other = gl.create_buffer()
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, other)
+	gl.buffer_data(gl.COPY_WRITE_BUFFER, 64, mapped, gl.STATIC_READ)
+	gl.unmap_buffer(gl.SHADER_STORAGE_BUFFER)
+	assert gl.get_error()==gl.NO_ERROR
+	let size = [0]
+	gl.get_buffer_parameteriv(gl.COPY_WRITE_BUFFER, gl.BUFFER_SIZE, size)
+	assert size[0]==64
+	gl.delete_buffer(other)
+	gl.delete_buffer(buffer)
+	gl.delete_program(p)
+}
+
+fn main() {
+	assert !gl.loaded("glNothing")
+	if !gl.offscreen() {
+		print("SKIP: no EGL or no OpenGL ES 3 driver")
+		return
+	}
+	print(gl.get_string(gl.RENDERER))
+	assert gl.loaded("glDrawArrays")&&gl.integer(gl.MAX_TEXTURE_SIZE)>=2048&&gl.number(gl.MAX_TEXTURE_LOD_BIAS)>=1.0
+	if let _ = shader(gl.VERTEX_SHADER, "#version 300 es\nvoid main() { nothing; }") { assert false } else e { assert contains(e, "nothing") }
+	assert gl.get_error()==gl.NO_ERROR
+	assert gl.get_uniform_location(0, "none")==-1
+	assert gl.get_error()==gl.INVALID_VALUE
+	if let _ = triangle() {} else e { fail_with(e) }
+	if gl.integer(gl.MAJOR_VERSION)*10+gl.integer(gl.MINOR_VERSION)>=31 { if let _ = compute() {} else e { fail_with(e) } }
+	assert gl.get_error()==gl.NO_ERROR
+	print("gl ok")
+}
+
+fn fail_with(e: str) {
+	print("FAIL "+e)
+	assert false
+}
