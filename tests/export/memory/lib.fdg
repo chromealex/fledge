@@ -1,0 +1,77 @@
+// Objects that C holds: a function value whose captured struct lives in a memory of its own (spec/export.md).
+struct Item {
+	name: str
+	parts: [int]
+}
+
+struct Store {
+	names: {int: str}
+	items: [Item]
+	numbers: [long]
+	ask: fn(int) -> int
+	total: long
+}
+
+fn work(s: Store, what, n: int) -> long {
+	if what==0 { // keeps a text, a struct with an array, and a number in an array that grows
+		s.names[n%50] = $"name {n}"
+		if len(s.items)<200 { push(s.items, Item { name: $"item {n}", parts: array(8, n) }) } else { s.items[n%200] = Item { name: $"again {n}", parts: array(8, n) } }
+		push(s.numbers, long(n))
+		if len(s.numbers)>3000 { for _ in 0..2000 { let _last = pop(s.numbers) } }
+	}
+	if what==1 { // temporary data next to a store
+		let row = array(n, 3)
+		var sum: long = 0
+		for x in row { sum = sum+x }
+		s.total = s.total+sum
+	}
+	if what==2 { s.total = s.total+s.ask(n) }
+	if what==3 { // everything that is there, in one number
+		var h: long = s.total
+		for k in keys(s.names) { h = (h*31+k+len(s.names[k]))%1000000007 }
+		for i in s.items { h = (h*31+len(i.name)+sum(i.parts))%1000000007 }
+		for x in s.numbers { h = (h*31+x)%1000000007 }
+		return h
+	}
+	if what==4 { return s.numbers[n] }
+	return s.total
+}
+
+// One round of a loop: what an operation made and did not store goes when it returns.
+fn step(s: Store, what, n: int) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = work(s, what, n) }
+	return r
+}
+
+@export(store_open) fn open(ask: fn(int) -> int) -> fn(int, int) -> long {
+	let s = Store { names: {}, items: [], numbers: [], ask: ask, total: 0 }
+	return (what, n) => step(s, what, n)
+}
+@export(store_text) fn text(n: int) -> str { return $"text {n}" }
+@export(store_half) fn half(n: int) -> int { return n/2 }
+
+// Arrays in function values: C gives some, shows some that Fledge has, and reads those of the object in place.
+value struct Spot {
+	x: f64
+	n: int
+}
+
+struct Rows {
+	spots: [Spot]
+	bytes: [u8]
+	tell: fn([Spot], [u8]) -> [long]
+}
+
+fn add(r: Rows, more: [Spot], by: int) -> [Spot] {
+	for m in more { push(r.spots, Spot { x: m.x*2.0, n: m.n+by }) }
+	push(r.bytes, by)
+	let answer = r.tell(r.spots, r.bytes)
+	r.spots[0].n = int(sum(answer))
+	return r.spots
+}
+
+@export(rows_open) fn rows(tell: fn([Spot], [u8]) -> [long]) -> fn([Spot], int) -> [Spot] {
+	let r = Rows { spots: [], bytes: [], tell }
+	return (more, by) => add(r, more, by)
+}

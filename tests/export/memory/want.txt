@@ -1,0 +1,9 @@
+same 1
+arrays 5 1524 3 22
+asked 37
+error 0 1, then 10
+refused 2, freed after it 1
+free in use 0, 2 errors, still 10
+moved 1
+freed 1 1 1 1
+bad 0

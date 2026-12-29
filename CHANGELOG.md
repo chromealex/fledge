@@ -191,7 +191,10 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
-- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
+- Libraries: `memory_new`, `memory_use` and `memory_free` give data that C holds, such as an object behind a function value, a
+  memory of its own, which any thread may use and free (`fledge spec export`).
+  Function values for C take and give arrays.
+- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter, 1 ns for one of only arithmetic.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).

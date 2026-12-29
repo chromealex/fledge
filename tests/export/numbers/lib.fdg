@@ -1,3 +1,5 @@
+use math
+
 // Functions that give a number: their memory goes when they return, and what the call before gave stays.
 @export(numbers_total)
 fn total(n: int, at: int) -> int {
@@ -14,3 +16,39 @@ fn changed(a: [int], n: int) -> bool {
 	a[0] = -1
 	return len(a)==n+2
 }
+
+// Structs of numbers come as a copy, so they are like a number.
+value struct Span {
+	from: long
+	to: long
+	weight: f64
+}
+@export(numbers_grown)
+fn grown(s: Span, by: long, n: int) -> Span {
+	let a = array(n, by)
+	return Span { from: s.from-a[n-1], to: s.to+a[0], weight: s.weight*0.5 }
+}
+
+// Arithmetic only: these cannot stop, so the call goes straight in.
+@export(numbers_moved)
+fn moved(s: Span, by: long) -> Span = Span { from: s.from+by, to: s.to+by, weight: _half(s.weight) }
+
+@export(numbers_least)
+fn least(a, b: f64, first: bool) -> f64 {
+	if first { return a }
+	return a<b ? a : max(b, math.sin(0.0))
+}
+
+fn _half(x: f64) -> f64 = x*0.5
+
+// Looks the same, but can stop: a division and a call of itself without end.
+@export(numbers_part)
+fn part(a, b: long) -> long = a/b
+
+@export(numbers_deep)
+fn deep(n: long) -> long = n<=0 ? 0 : 1+deep(n-1)
+
+let _table = [3, 5, 7]
+
+@export(numbers_set)
+fn set() -> long = long(len(_table))

@@ -176,6 +176,23 @@ fn plain_struct(p: &Prog, i: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether nothing of a result stays in the memory of the call: numbers, and structs of only those, which C gets as a copy.
+fn no_memory(p: &Prog, k: &K) -> bool {
+    fn plain(p: &Prog, i: usize) -> bool {
+        p.structs[i].tys.iter().all(|t| match t {
+            Ty::Ptr => false,
+            Ty::Struct(j) => plain(p, *j),
+            _ => true,
+        })
+    }
+    match k {
+        K::Void | K::Bool => true,
+        K::Num(t) => *t != Ty::Ptr,
+        K::Struct(i) => plain(p, *i),
+        _ => false,
+    }
+}
+
 /// A value inside: a parameter, a field of a callback or the value of a result.
 fn kind(p: &Prog, t: &Ty) -> Result<K, String> {
     Ok(match t {
@@ -206,8 +223,8 @@ fn kind(p: &Prog, t: &Ty) -> Result<K, String> {
             let mut ks = vec![];
             for t in ps.iter().chain([&**r]) {
                 let k = kind(p, t)?;
-                if !matches!(k, K::Num(_) | K::Bool | K::Str | K::Struct(_) | K::Void) || (k == K::Void && !std::ptr::eq(t, &**r)) {
-                    return Err(format!("a function value for C takes and gives numbers, bool, str, ptr, enums without values and structs of those, not {}", show(p, t)));
+                if !matches!(k, K::Num(_) | K::Bool | K::Str | K::Struct(_) | K::Arr(_) | K::Void) || (k == K::Void && !std::ptr::eq(t, &**r)) {
+                    return Err(format!("a function value for C takes and gives numbers, bool, str, ptr, enums without values, structs of those and arrays without str, not {}", show(p, t)));
                 }
                 ks.push(k);
             }
@@ -324,6 +341,7 @@ impl Gen<'_> {
             K::Bool => "bool".into(),
             K::Str => "str".into(),
             K::Struct(i) => self.mangle(&Ty::Struct(*i)),
+            K::Arr(t) => format!("arr_{}", self.mangle(t)),
             K::Void => "void".into(),
             _ => "x".into(),
         }
@@ -637,9 +655,71 @@ fn c_names(p: &Prog) -> (HashMap<usize, String>, HashMap<usize, String>) {
     out
 }
 
+/// Which functions of the program can neither stop with an error nor take memory, by their C (`texts`): it calls nothing
+/// that could, and reaches nothing through a pointer. Arithmetic, conditions and structs of numbers are left.
+struct Plain<'a> {
+    bodies: HashMap<&'a str, &'a str>,
+    known: HashMap<&'a str, bool>,
+}
+impl<'a> Plain<'a> {
+    fn new(p: &Prog, names: &'a [String], texts: &'a [String]) -> Self {
+        let mut bodies = HashMap::new();
+        for d in texts.iter().flat_map(|t| t.split(crate::cgen::DEF)) {
+            let Some((head, body)) = d.split_once(") {\n") else { continue };
+            let head = &head[..head.find('(').unwrap_or(0)];
+            let name = &head[head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..];
+            bodies.insert(name, body);
+        }
+        // functions of the C library for numbers
+        let math = p.funcs.iter().zip(names).filter(|(f, _)| f.ext.as_ref().is_some_and(|x| crate::inline::libm(x) || crate::inline::pure(x)));
+        Plain { bodies, known: math.map(|(_, n)| (n.as_str(), true)).collect() }
+    }
+    fn is(&mut self, name: &'a str) -> bool {
+        if let Some(k) = self.known.get(name) {
+            return *k;
+        }
+        self.known.insert(name, false); // also for a function that calls itself
+        let ok = self.bodies.get(name).copied().is_some_and(|b| self.body(b));
+        self.known.insert(name, ok);
+        ok
+    }
+    fn body(&mut self, b: &'a str) -> bool {
+        const CALLS: [&str; 33] = [
+            "if", "while", "for", "switch", "return", "sizeof", "__builtin_expect", "__builtin_unreachable", "INT64_C", "UINT64_C", "tn_f2i", "tn_f2i32", "tn_f2u",
+            "tn_lt_f32", "tn_lt_f64", "tn_min_f32", "tn_min_f64", "tn_max_f32", "tn_max_f64", "sqrt", "sqrtf", "floor", "floorf", "ceil",
+            "ceilf", "trunc", "truncf", "fabs", "fabsf", "fmin", "fmax", "fminf", "fmaxf",
+        ];
+        if ["->", "\"", "#", "(&", " &tn", "= &"].iter().any(|w| b.contains(w)) {
+            return false;
+        }
+        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let (x, mut i) = (b.as_bytes(), 0);
+        while i < x.len() {
+            if !word(x[i]) {
+                i += 1;
+                continue;
+            }
+            let from = i;
+            while i < x.len() && word(x[i]) {
+                i += 1;
+            }
+            let w = &b[from..i];
+            if w.starts_with(|c: char| c.is_ascii_digit()) || CALLS.contains(&w) {
+                continue;
+            }
+            // whatever belongs to the runtime can stop, take memory or be a variable of the module
+            if w.starts_with("tn_") || w.contains("asm") || b[i..].trim_start().starts_with('(') && !self.is(w) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
-/// (cgen), `ity`: C types of the values inside (cgen).
-pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str) -> (String, String) {
+/// (cgen), `ity`: C types of the values inside (cgen), `texts`: the C of the program.
+pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str, texts: &[String]) -> (String, String) {
+    let mut plain = Plain::new(p, names, texts);
     let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug, cn: c_names(p) };
     let pre = &lib.prefix;
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
@@ -687,13 +767,23 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             let _ = writeln!(decls, "/* {what} lives until the call after next on this thread: copy it, or call {pre}keep() to keep it until {pre}thread_end() */");
         }
         let _ = writeln!(decls, "{sig};{doc}");
+        // arithmetic only: nothing to guard, and no memory to give back
+        let number = |k: &K| matches!(k, K::Num(_) | K::Bool) || matches!(k, K::Struct(i) if p.structs[*i].value);
+        if let (Ret::Plain(k), false) = (&r, lib.debug) {
+            if number(k) && pars.iter().all(|x| matches!(x, Par::Plain(k) if number(k))) && plain.is(&names[fi]) {
+                let args: Vec<String> = pars.iter().zip(&pnames).map(|(x, n)| if let Par::Plain(k) = x { g.cin(k, n) } else { unreachable!() }).collect();
+                let call = format!("{}({})", names[fi], args.join(", "));
+                let _ = writeln!(wraps, "{api} {} {{\n\ttn_lib_ok();\n\t{} x = {call};\n\treturn {};\n}}", sigs[1], (g.ity)(&f.ret_ty), g.cout(k, "x"));
+                continue;
+            }
+        }
         // the wrapper
         let mut w = format!("{api} {} {{\n\ttn_lib_frame fr;\n", sigs[1]);
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }
         // a result that is no memory: the call can give all its memory back at once, if nobody else may hold some of it
-        let num = !lib.debug && !away && matches!(rk, K::Void | K::Bool | K::Num(_)) && *rk != K::Num(Ty::Ptr) && !matches!(r, Ret::Res(..)) && f.locals[..f.nparams].iter().all(|t| !holds_fn(p, t, &mut vec![]));
+        let num = !lib.debug && !away && no_memory(p, rk) && !matches!(r, Ret::Res(..)) && f.locals[..f.nparams].iter().all(|t| !holds_fn(p, t, &mut vec![]));
         w.push_str(if num { "\ttn_lib_enter_num(&fr);\n" } else { "\ttn_lib_enter(&fr, 1);\n" });
         w.push_str("\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if lib.debug {
@@ -847,7 +937,11 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     let _ = writeln!(h, "void {pre}thread_end(void); /* frees all memory of this thread; call before it ends */");
     let _ = writeln!(h, "const char *{pre}error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */");
     let _ = writeln!(h, "int32_t {pre}error_code(void); /* the variant of an error enum after `fail`, else -1 */");
-    let _ = writeln!(h, "void {pre}on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */\n");
+    let _ = writeln!(h, "void {pre}on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */");
+    let _ = writeln!(h, "typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */");
+    let _ = writeln!(h, "fl_memory *{pre}memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */");
+    let _ = writeln!(h, "fl_memory *{pre}memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */");
+    let _ = writeln!(h, "int32_t {pre}memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */\n");
     h.push_str(&decls);
     let _ = writeln!(h, "\n#ifdef __cplusplus\n}}\n#endif\n#endif");
     // the unit: the header without its include of the C++ parts, helpers for structs, function values, wrappers
@@ -873,6 +967,9 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     let _ = writeln!(c, "{api} const char *{pre}error(void) {{ return tn_lib_error(); }}");
     let _ = writeln!(c, "{api} int32_t {pre}error_code(void) {{ return tn_lib_error_code(); }}");
     let _ = writeln!(c, "{api} void {pre}on_error(void (*h)(void *, const char *), void *ctx) {{ tn_lib_on_error(h, ctx); }}");
+    let _ = writeln!(c, "{api} fl_memory *{pre}memory_new(int64_t bytes) {{ return (fl_memory *)tn_lib_memory_new(bytes); }}");
+    let _ = writeln!(c, "{api} fl_memory *{pre}memory_use(fl_memory *m) {{ return (fl_memory *)tn_lib_memory_use((tn_lib_memory *)m); }}");
+    let _ = writeln!(c, "{api} int32_t {pre}memory_free(fl_memory *m) {{ return tn_lib_memory_free((tn_lib_memory *)m); }}");
     if lib.debug {
         let _ = writeln!(c, "__attribute__((constructor)) static void fl_check(void) {{ tn_lib_check = 1; tn_lib_prefix = \"{pre}\"; }}");
     }
@@ -896,7 +993,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
 /// The ABI of generated C entry points, independent of the compiler version.
 /// Bump only for an incompatible change (spec/export.md).
 pub const ABI_VERSION: u32 = 1;
-pub const LIB_FUNCTIONS: [&str; 7] = ["abi_version", "init", "keep", "thread_end", "error", "error_code", "on_error"];
+pub const LIB_FUNCTIONS: [&str; 10] = ["abi_version", "init", "keep", "thread_end", "error", "error_code", "on_error", "memory_new", "memory_use", "memory_free"];
 
 /// The C names the library gives: for the list of exported symbols of the linker. `prefix`: of the functions of
 /// the library (`geo_`), `names`: of the exported functions (`--prefix`).

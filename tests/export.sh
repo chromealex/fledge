@@ -170,9 +170,9 @@ fi
 [ -z "$win" ] && ! command -v nm > /dev/null && echo "SKIP export symbols: no nm"
 if [ -z "$win" ] && command -v nm > /dev/null; then
     n=$(nm -g "$dir/static/libgeo.a" | grep -cE ' (T|D|B|S) ')
-    [ "$n" = 50 ] || fail "static: $n global symbols, not 50: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
+    [ "$n" = 53 ] || fail "static: $n global symbols, not 53: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
     if [ -n "$mac" ]; then n=$(nm -gU "$dir/shared/libgeo.dylib" | wc -l); else n=$(nm -D --defined-only "$dir/shared/libgeo.so" | grep -c ' T '); fi
-    [ "$n" -eq 50 ] || fail "shared: $n exported symbols, not 50"
+    [ "$n" -eq 53 ] || fail "shared: $n exported symbols, not 53"
 fi
 # headers: strict C11 and C++11, included twice
 printf '#include "geo.h"\n#include "geo.h"\nint main(void) { return add(1, 2) - 3; }\n' > "$dir/t.c"
@@ -246,6 +246,23 @@ for t in tables badinit reenter retry numbers held arrays; do
 done
 cd "$here/export" || exit 1
 
+# objects that C holds in memories of their own: release, debug (which finds a call after the end) and AddressSanitizer
+for kind in release debug asan; do
+    how=
+    more=
+    case $kind in release) how=--release ;; asan) { [ -z "$win" ] && [ -x "$dir/a" ]; } || continue; how=--asan; more=-fsanitize=address ;; esac
+    mkdir -p "$dir/mem_$kind"
+    "$fledge" build $how --lib static memory/lib.fdg -o "$dir/mem_$kind/liblib.a" > "$dir/log" 2>&1 || { fail "memory $kind: $(head -c 800 "$dir/log")"; continue; }
+    $cc $flags $more -I"$dir/mem_$kind" memory/host.c "$dir/mem_$kind/liblib.a" -lm -pthread -o "$dir/mem_$kind/host" > "$dir/log" 2>&1 || { fail "memory $kind: the host does not build: $(head -c 1500 "$dir/log")"; continue; }
+    export ASAN_OPTIONS=detect_leaks=0
+    check "memory $kind" "$dir/mem_$kind/host" memory/want.txt
+    if [ $kind != release ]; then
+        "$dir/mem_$kind/host" stale 2>&1 | tr -d '\r' > "$dir/out"
+        cmp -s "$dir/out" memory/want_stale.txt || fail "memory $kind, stale: $(tr '\n' '|' < "$dir/out" | head -c 600)"
+    fi
+    unset ASAN_OPTIONS
+done
+
 # errors
 cd "$dir" || exit 1
 err() { # file text, command, expected part of the output
@@ -262,7 +279,7 @@ err '@export(tn_x) fn f() {\n}\n' check 'belong to the Fledge runtime'
 err '@export(g) fn f() {\n}\n@export fn g() {\n}\n' check 'the C name `g` is exported twice'
 err 'struct P {\n\tx: int\n}\nfn h(p: P) {\n\tp.x = 1\n}\n@export fn f(ps: [P]) {\n}\n' check 'the items of [P] are not in place'
 err 'struct Q {\n\tname: str\n}\n@export fn f(q: Q) {\n}\n' check 'field `name` of struct Q is str'
-err '@export fn f(g: fn([int]) -> int) {\n}\n' check 'a function value for C takes and gives'
+err '@export fn f(g: fn([str]) -> int) {\n}\n' check 'a function value for C takes and gives'
 err 'enum E { A(int), B }\n@export fn f(e: E) {\n}\n' check 'not E'
 err '@export fn f(x: [int]?) {\n}\n' check 'a `T?` parameter is a pointer in C'
 err '@exprt fn f() {\n}\n' check 'there is no attribute @exprt'

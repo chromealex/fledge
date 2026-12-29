@@ -75,7 +75,7 @@ Fledge libraries, static or shared, can be linked into one program.
   other growth copies the items into Fledge memory first; C keeps its own length.
 - A struct whose fields are changed somewhere in the program is still passed by value. Arrays of it are not
   possible, as its items are not in place (spec/values.md); FDG0019 says so.
-- Function values for C take and give numbers, bool, str, ptr, such enums and structs. C calls one from Fledge as
+- Function values for C take and give numbers, bool, str, ptr, such enums and structs, and `[T]`. C calls one from Fledge as
   `f.fn(f.ctx, ...)`; Fledge calls one from C the same way, passing your `ctx` back.
 - Module-level `let` globals that the library only reads, such as lookup tables, are set at the first call and
   read by every thread (spec/globals.md); an error in an initial value is the error of that call, and the next call
@@ -105,9 +105,10 @@ value that a call gives stays valid during the next call on the same thread, so 
 freed when the call after that one starts. The header says so above each function that gives one. Copy what you
 keep longer, or use `keep` below.
 
-A call that gives a number, bool or nothing frees what it made when it returns, and what earlier calls gave stays valid.
+A call that gives a number, bool, struct without `ptr` or nothing frees what it made when it returns, and what earlier
+calls gave stays valid.
 Such calls are cheap: about 8 ns, 13 ns with an array parameter, of which 3 ns are the `setjmp` of the C library
-(x86-64, Linux, gcc).
+(x86-64, Linux, gcc). A function of only arithmetic on `long` and `f64`, which cannot stop, takes about 1 ns.
 
 - `physics_keep()`: everything calls on this thread gave so far stays, until `physics_thread_end()`.
   For a function value that C stores, as a callback of an engine: make it, then keep.
@@ -127,6 +128,71 @@ what its calls keep stays with the arenas above. Calls from Fledge back into the
 an exported function) free nothing either. A large string passed to an `extern fn` stays valid for that
 call even when C calls back into the same library. Each nested call has its own temporary string buffers.
 Calling `physics_thread_end()` during a call has no effect. Call it after control returns to the host.
+
+## Memory of its own: objects that C holds
+
+An object with state is a function value: the export makes a struct and gives back a function that captured it. C calls that
+function for each operation, with a number that says which. For an object that lives as long as the thread, `keep` is
+enough. Objects that come and go, or that go to another thread, get a memory each:
+
+```
+struct State {
+	names: [str]
+	total: long
+}
+
+@export fn open() -> fn(int, long) -> long {
+	let s = State { names: [], total: 0 }
+	return (what, x) => step(s, what, x)
+}
+
+fn step(s: State, what: int, x: long) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = work(s, what, x) }   // what an operation makes and does not store goes with the round
+	return r
+}
+
+fn work(s: State, what: int, x: long) -> long {
+	if what==0 { push(s.names, $"object {x}") }
+	s.total += x
+	return s.total
+}
+```
+
+```c
+fl_memory *m = physics_memory_new(0);
+fl_memory *before = physics_memory_use(m);
+fl_fn_int_long__long f = open();
+physics_memory_use(before);
+
+before = physics_memory_use(m);            // around each operation
+f.fn(f.ctx, 1, 20);
+physics_memory_use(before);
+
+physics_memory_free(m);                    // f and all that it holds are gone
+```
+
+- `physics_memory_new(bytes)`: a memory. `bytes` is about how much it will hold, for its first block; 0 if unknown.
+- `physics_memory_use(m)`: from now on calls on this thread keep what they make in m; NULL is the usual memory. It gives what
+  was used before, to be set again afterwards. A callback in the middle of a call may use another memory, or the same one.
+- Nothing in it is freed when calls end, also not the results of exported functions called meanwhile: `keep` and
+  `thread_end` do nothing while it is used. Functions that give a number still free what they made.
+- `physics_memory_free(m)` frees all of it, on any thread, and gives 1. It gives 0 and frees nothing while a thread uses m or a
+  callback has left a call in it.
+- Any thread may use a memory, one at a time. Using one that another thread uses changes nothing and is an error:
+  `physics_error()` says so, `physics_on_error` gets it, and `memory_use` gives what is still used. Tasks that
+  an operation started must have ended before the memory goes.
+- After `memory_free` the function value must not be called. A debug library finds that (FDG1031), as long as it still
+  has the block among its last 64.
+
+A function value also takes and gives arrays, of what an array parameter may have but `str`. C reads the arrays of an object in
+place, without a copy: until an operation adds to them or replaces them. The object can tell C where they are:
+`@export fn open(tell: fn([Spot], [u8])) -> fn(int, long) -> long`, with `s.tell(s.spots, s.bytes)` at the end of an operation.
+An array that C passes to such a function value costs some bytes of the memory for each call.
+
+Without the loop of one round, an operation that also stores something keeps all that it made. An array, map or struct that a
+store replaces stays until the memory goes: free it with `delete s.rows` before `s.rows = []` (`fledge spec delete`), or write
+over its items. A text cannot be deleted; one that changes often is better kept as a `[u8]`.
 
 ## Debug libraries
 

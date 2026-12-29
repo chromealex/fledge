@@ -450,7 +450,7 @@ fn words(t: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
-const DEF: char = '\u{1}';
+pub const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
 pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
@@ -715,7 +715,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if let Some((lib, stem)) = lib {
         // the exported functions: a unit of their own, which uses the functions of the others
         let ity = |t: &Ty| c.ty(t);
-        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem);
+        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem, &texts);
         header = h;
         if one {
             if !p.files.is_empty() {

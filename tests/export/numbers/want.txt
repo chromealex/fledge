@@ -1,1 +1,1 @@
-sum 84010400, errors 600, bad 0
+sum 84010400, errors 2600, bad 0
