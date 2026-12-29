@@ -3,6 +3,7 @@
 # rounds. The line `// rounds: N, flat` says that it stays the same; `// rounds: N, grows: why` is growth that is known
 # (spec/memory.md, "Limits"). Both are checked, so a repair has to change the line.
 # Add // check interpreters for the same check in the VM and tree interpreter.
+# A line `// package: NAME` puts the files of packages/NAME beside the program.
 # Usage: tests/rounds.sh [path to fledge] [name...]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
@@ -53,6 +54,11 @@ for f in "$here"/rounds/*.fdg; do
     [ $# = 0 ] || [[ " $* " == *" $n "* ]] || continue
     want=$(sed -n 's|^// rounds: [0-9]*, \([a-z]*\).*|\1|p' "$f")
     count=$(sed -n 's|^// rounds: \([0-9]*\),.*|\1|p' "$f")
+    pack=$(sed -n 's|^// package: ||p' "$f")
+    if [ -n "$pack" ]; then
+        mkdir -p "$dir/src" && cp "$here/../packages/$pack"/*.fdg "$f" "$dir/src" || bad=1
+        f=$dir/src/$(basename "$f")
+    fi
     "$fledge" build --release "$f" -o "$dir/$n" > "$dir/log" 2>&1 || { echo "FAIL build $n: $(cat "$dir/log")"; bad=1; continue; }
     compare "$n" "$dir/$n"
     if grep -q '^// check interpreters$' "$f"; then

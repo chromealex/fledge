@@ -55,21 +55,28 @@ fn _box(t: Tree, leaf: bool, kid: int) -> spatial.Box {
 }
 
 fn _new(t: Tree, leaf: bool, kids: [int]) -> int {
-	let n = Node { box: spatial.box(0, 0, 0, 0, 0, 0), leaf: leaf, parent: -1, kids: kids }
-	var i = len(t.nodes)
-	if len(t.free_nodes)>0 {
-		i = pop(t.free_nodes)
-		t.nodes[i] = n
-	} else {
-		push(t.nodes, n)
+	if len(t.free_nodes)==0 {
+		push(t.free_nodes, len(t.nodes))
+		push(t.nodes, Node { box: spatial.box(0, 0, 0, 0, 0, 0), leaf: leaf, parent: -1, kids: [] })
 	}
-	for k in kids { _adopt(t, i, k) }
+	let i = pop(t.free_nodes)
+	t.nodes[i].leaf = leaf
+	t.nodes[i].parent = -1
+	for k in kids {
+		push(t.nodes[i].kids, k)
+		_adopt(t, i, k)
+	}
 	if len(kids)>0 { _fit(t, i) }
 	return i
 }
 
+fn _cut(a: [int], count: int) {
+	while len(a)>count { pop(a) }
+}
+
+// The lists of a node stay for the next one, so that boxes that move leave nothing behind.
 fn _release(t: Tree, node: int) {
-	t.nodes[node].kids = []
+	_cut(t.nodes[node].kids, 0)
 	push(t.free_nodes, node)
 }
 
@@ -171,7 +178,8 @@ fn _split(t: Tree, node: int) -> int {
 			}
 		}
 	}
-	n.kids = order[..cut]
+	for i in 0..cut { n.kids[i] = order[i] }
+	_cut(n.kids, cut)
 	_fit(t, node)
 	return _new(t, n.leaf, order[cut..])
 }
@@ -211,14 +219,13 @@ fn _insert(t: Tree, kid: int, box: spatial.Box, level: int) {
 fn put(t: Tree, id: long, box: spatial.Box) -> bool {
 	if !_valid(box) { return false }
 	erase(t, id)
-	let e = Entry { id: id, box: box, leaf: -1 }
-	var i = len(t.entries)
-	if len(t.free_entries)>0 {
-		i = pop(t.free_entries)
-		t.entries[i] = e
-	} else {
-		push(t.entries, e)
+	if len(t.free_entries)==0 {
+		push(t.free_entries, len(t.entries))
+		push(t.entries, Entry { id: id, box: box, leaf: -1 })
 	}
+	let i = pop(t.free_entries)
+	t.entries[i].id = id
+	t.entries[i].box = box
 	t.places[id] = i
 	_insert(t, i, box, 0)
 	return true

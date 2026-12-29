@@ -9,12 +9,14 @@ struct Cells {
 	boxes: {long: spatial.Box}
 	cells: {u64: [long]} // by a hash of the cell; cells with the same hash share a list
 	large: [long]
+	_spare: [[long]] // empty lists for the next cells, so that boxes that move leave nothing behind
+	_none: [long] // always empty
 }
 
 // `size` is the length of a cell, from 1 to spatial.LIMIT.
 fn cells(size: long) -> Cells? {
 	if size<1||size>spatial.LIMIT { return none }
-	return Cells { size: size, boxes: {}, cells: {}, large: [] }
+	return Cells { size: size, boxes: {}, cells: {}, large: [], _spare: [], _none: [] }
 }
 
 fn _floor(x, size: long) -> long {
@@ -68,13 +70,15 @@ fn _enter(c: Cells, r: spatial.Box, id: long) {
 		push(c.large, id)
 		return
 	}
-	let empty: [long] = []
 	for z in r.low.z..r.high.z+1 {
 		for y in r.low.y..r.high.y+1 {
 			for x in r.low.x..r.high.x+1 {
 				let k = _key(x, y, z)
-				let ids = get(c.cells, k, empty)
-				if len(ids)==0 { c.cells[k] = [id] } else { push(ids, id) }
+				let ids = get(c.cells, k, c._none)
+				if len(ids)==0 {
+					if len(c._spare)>0 { c.cells[k] = pop(c._spare) } else { c.cells[k] = [] }
+					push(c.cells[k], id)
+				} else { push(ids, id) }
 			}
 		}
 	}
@@ -91,7 +95,10 @@ fn _leave(c: Cells, r: spatial.Box, id: long) {
 				let k = _key(x, y, z)
 				let ids = c.cells[k]
 				_discard(ids, id)
-				if len(ids)==0 { remove(c.cells, k) }
+				if len(ids)==0 {
+					push(c._spare, ids)
+					remove(c.cells, k)
+				}
 			}
 		}
 	}
@@ -103,13 +110,13 @@ fn put(c: Cells, id: long, box: spatial.Box) -> bool {
 	let next = _range(c, box)
 	if has(c.boxes, id) {
 		let old = _range(c, c.boxes[id])
-		if spatial.inside(old, next)&&spatial.inside(next, old)||!_few(old)&&!_few(next) {
-			c.boxes[id] = box
-			return true
-		}
+		c.boxes[id].low = box.low
+		c.boxes[id].high = box.high
+		if spatial.inside(old, next)&&spatial.inside(next, old)||!_few(old)&&!_few(next) { return true }
 		_leave(c, old, id)
+	} else {
+		c.boxes[id] = box
 	}
-	c.boxes[id] = box
 	_enter(c, next, id)
 	return true
 }
@@ -137,11 +144,10 @@ fn query(c: Cells, box: spatial.Box) -> [long] {
 	for id in c.large {
 		if spatial.overlap(c.boxes[id], box) { push(out, id) }
 	}
-	let empty: [long] = []
 	for z in r.low.z..r.high.z+1 {
 		for y in r.low.y..r.high.y+1 {
 			for x in r.low.x..r.high.x+1 {
-				for id in get(c.cells, _key(x, y, z), empty) {
+				for id in get(c.cells, _key(x, y, z), c._none) {
 					if spatial.overlap(c.boxes[id], box) { push(out, id) }
 				}
 			}
@@ -254,7 +260,6 @@ fn swept(c: Cells, from, to, half: spatial.Point) -> [long] {
 	for id in c.large {
 		if spatial.overlap(c.boxes[id], box) { push(out, id) }
 	}
-	let empty: [long] = []
 	let start = spatial.along(from, m)
 	let up = spatial.along(to, m)>start
 	let reach = spatial.along(half, m)
@@ -301,7 +306,7 @@ fn swept(c: Cells, from, to, half: spatial.Point) -> [long] {
 			for y in cut.low.y..cut.high.y+1 {
 				for x in cut.low.x..cut.high.x+1 {
 					left--
-					for id in get(c.cells, _key(x, y, z), empty) {
+					for id in get(c.cells, _key(x, y, z), c._none) {
 						if spatial.overlap(c.boxes[id], box) { push(out, id) }
 					}
 				}
@@ -359,7 +364,7 @@ fn segment(c: Cells, from, to: spatial.Point) -> [long] {
 }
 
 fn _sample() -> Cells {
-	let c = cells(10)??Cells { size: 1, boxes: {}, cells: {}, large: [] }
+	let c = cells(10)??Cells { size: 1, boxes: {}, cells: {}, large: [], _spare: [], _none: [] }
 	for i in 0..100 { assert put(c, i, spatial.box(i*7-300, 0, 0, i*7-297, 3, 0)) }
 	return c
 }

@@ -47,8 +47,8 @@ fn tree_with(items: [spatial.Item], policy: Policy, leaf, width: int) -> Tree? {
 }
 
 fn _make(t: Tree) {
-	t.nodes = []
-	t.kids = []
+	while len(t.nodes)>0 { pop(t.nodes) } // in place, so that a tree made again leaves nothing behind
+	while len(t.kids)>0 { pop(t.kids) }
 	t.shift = 0
 	if len(t.items)==0 { return }
 	let b = _bounds(t, 0, len(t.items))
@@ -295,7 +295,7 @@ fn _join(t: Tree, root: spatial.Box) {
 	}
 	let items: [spatial.Item] = []
 	_emit(t, all, now[0], 0, items)
-	t.items = items
+	_put(t, 0, items)
 }
 
 fn _nearest_cluster(t: Tree, all: [_Cluster], now: [int], i: int) -> int {

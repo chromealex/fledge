@@ -6,26 +6,27 @@ struct Sweep {
 	items: [spatial.Item] // by id
 	order: [int]
 	axis: int
+	_next: [spatial.Item] // what `update` is looking at
 }
 
 fn sweep() -> Sweep {
-	return Sweep { items: [], order: [], axis: 0 }
+	return Sweep { items: [], order: [], axis: 0, _next: [] }
 }
 
 // The boxes that there are now. False, and no change, if one is not valid or an id comes twice.
 fn update(s: Sweep, items: [spatial.Item]) -> bool {
 	if !all(items, e => spatial.valid(e.box)) { return false }
-	let next = copy(items)
-	sort_by(next, e => e.id)
-	for i in 1..len(next) {
-		if next[i-1].id==next[i].id { return false }
+	_fill(s._next, items)
+	_by_id(s._next)
+	for i in 1..len(s._next) {
+		if s._next[i-1].id==s._next[i].id { return false }
 	}
-	var same = len(next)==len(s.items)
-	for i in 0..len(next) {
+	var same = len(s._next)==len(s.items)
+	for i in 0..len(s._next) {
 		if !same { break }
-		same = next[i].id==s.items[i].id
+		same = s._next[i].id==s.items[i].id
 	}
-	s.items = next
+	_fill(s.items, s._next)
 	if !same {
 		_sort(s)
 		return true
@@ -47,6 +48,17 @@ fn _start(s: Sweep, i: int) -> long {
 	return spatial.along(s.items[i].box.low, s.axis)
 }
 
+// In place, and the sort in a function of its own: so a frame leaves nothing behind.
+fn _fill(to, from: [spatial.Item]) {
+	while len(to)>len(from) { pop(to) }
+	for i in 0..len(to) { to[i] = from[i] }
+	for i in len(to)..len(from) { push(to, from[i]) }
+}
+
+fn _by_id(items: [spatial.Item]) {
+	sort_by(items, e => e.id)
+}
+
 // Sorts along the axis on which the boxes are spread most.
 fn _sort(s: Sweep) {
 	s.axis = 0
@@ -55,7 +67,8 @@ fn _sort(s: Sweep) {
 		for e in s.items { b = spatial.merge(b, spatial.at(e.box.low)) }
 		s.axis = spatial.longest(b)
 	}
-	s.order = range(0, len(s.items))
+	while len(s.order)>0 { pop(s.order) }
+	for i in 0..len(s.items) { push(s.order, i) }
 	sort_by(s.order, i => _start(s, i))
 }
 
