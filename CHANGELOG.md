@@ -217,6 +217,7 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
+- `long(x)` of a float is one instruction and a comparison in builds for x86-64, with the same results.
 - Small loops over `a[i*k+c]` with a literal `k`, and `a[c-i]`, run without a check per item, as those over `a[i+c]` do, and C compilers
   now make vectors of more of both. Small arrays of zeros are made several times as fast.
 - Objective-C callbacks no longer retain unused arguments or objects used only for `is_nil` and `key`.

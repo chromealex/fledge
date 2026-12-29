@@ -1219,7 +1219,10 @@ impl<'a> C<'a> {
         o.push_str(runtime);
         // float to int saturates, NaN gives 0; written with selects, which loops can do in vectors (on arm64 the
         // conversion itself saturates)
-        o.push_str("\nstatic inline int64_t tn_f2i(double x) { double c = x > -9223372036854775808.0 ? x : -9223372036854775808.0; return x != x ? 0 : c >= 9223372036854775808.0 ? INT64_MAX : (int64_t)c; }\n");
+        // SSE2 converts one number and gives INT64_MIN for all that is out of range: one comparison that is never true
+        // instead of selects, whose steps a chain like `long(sqrt(x))` waits for. Only AVX512DQ has that conversion for vectors.
+        o.push_str("\n#if defined(__x86_64__) && defined(__GNUC__) && !defined(__AVX512DQ__)\n#include <emmintrin.h>\nstatic inline int64_t tn_f2i(double x) { int64_t r = _mm_cvttsd_si64(_mm_set_sd(x)); return __builtin_expect(r != INT64_MIN, 1) ? r : x != x ? 0 : x > 0 ? INT64_MAX : INT64_MIN; }\n#else\n");
+        o.push_str("static inline int64_t tn_f2i(double x) { double c = x > -9223372036854775808.0 ? x : -9223372036854775808.0; return x != x ? 0 : c >= 9223372036854775808.0 ? INT64_MAX : (int64_t)c; }\n#endif\n");
         o.push_str("static inline int32_t tn_f2i32(double x) { double c = x > -2147483648.0 ? x : -2147483648.0; c = c < 2147483647.0 ? c : 2147483647.0; return x == x ? (int32_t)c : 0; }\n");
         o.push_str("static inline uint64_t tn_f2u(double x) { if (!(x > 0)) return 0; if (x >= 18446744073709551616.0) return UINT64_MAX; return (uint64_t)x; }\n");
         // Array items of one byte. A char could be part of anything, so after each store clang would read the
