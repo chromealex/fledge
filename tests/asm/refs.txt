@@ -12,6 +12,7 @@ src/runtime.c tn_setjmp exempt: saves the registers for a jump back; computes no
 src/runtime.c tn_longjmp exempt: the jump back; computes nothing (tests/export/errors.c)
 src/runtime.c tn_co_jump exempt: goes on on another stack; computes nothing (tests/net/waits.py)
 src/runtime.c tn_tlb exempt: reads the slot of a key where pthread_getspecific reads it; computes nothing (tests/threads.sh)
+src/runtime.c TN_JS_AS exempt: gives a function of JavaScript its name; computes nothing
 src/runtime.c TN_LIB_SWAP exempt: empty assembly that keeps two loads from becoming one; computes nothing
 src/vm.c fvm_exec exempt: empty assembly that keeps the compiler from merging jumps
 src/vm_loop.h FVM_NAME exempt: the same, where the interpreter loop is a file of its own

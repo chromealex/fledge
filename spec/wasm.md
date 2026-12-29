@@ -11,6 +11,7 @@ Both compile the C of `build --release` with the clang of wasi-sdk against wasi-
 Get wasi-sdk 26 or later from its GitHub releases (github.com/WebAssembly/wasi-sdk), unpack it, and set
 `WASI_SDK_PATH` to its folder; /opt/wasi-sdk and ~/.local/share/wasi-sdk-* are found without it. `-o` names the .wasm file,
 `--emit-c C` keeps the C. `wasm32-wasip1` is another name for `wasm32-wasi`, `wasm32-unknown` for `wasm32-browser`.
+`--target wasm32-emscripten --lib static` writes the C and the JavaScript of a library for emcc (spec/interop.md).
 Hello world is 15 KB (6 KB gzipped).
 
 ## The browser

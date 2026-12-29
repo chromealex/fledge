@@ -80,6 +80,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
                                   the C names of either kind
   fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
                                   OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
+  fledge build --target wasm32-emscripten --lib static FILE [-o OUT.c]  the C of a library, its header and OUT.js,
+                                  its JavaScript, for emcc OUT.c --js-library OUT.js (spec/interop.md)
   fledge build --target T FILE    for a phone: T is aarch64-apple-ios, aarch64-apple-ios-sim,
                                   aarch64-linux-android, x86_64-linux-android, ... (experimental, spec/mobile.md)
   --feature NAME                  (run, test, check, build) feature(\"NAME\") is true; --target-os, --target-arch
@@ -625,7 +627,7 @@ fn main() {
     if !warns.is_empty() && matches!(cmd, "run" | "test") {
         eprintln!("{{\"ok\":true{warns}}}");
     }
-    if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse) != Some(wasm::Kind::Browser) {
+    if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse).is_none_or(|k| k == wasm::Kind::Wasi) {
         let names: Vec<&str> = prog.native.js.iter().map(|j| j.0.as_str()).collect();
         fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
     }
@@ -831,15 +833,21 @@ fn main() {
         _ if lib.is_some() => {
             let dir = temp_dir(t0);
             let t = Instant::now();
+            let kind = target.as_deref().and_then(wasm::parse);
             let web = match target.as_deref() {
                 None => false,
-                Some(t) if wasm::parse(t) == Some(wasm::Kind::Browser) => true,
-                Some(t) => die(format!("--lib goes with --target wasm32-browser, phones ({}) or none, not `{t}`", cross::TARGETS)),
+                Some(_) if kind.is_some_and(|k| k != wasm::Kind::Wasi) => true,
+                Some(t) => die(format!("--lib goes with --target wasm32-browser or wasm32-emscripten, phones ({}) or none, not `{t}`", cross::TARGETS)),
             };
             if let Some(Err(e)) = web.then(|| wasm::check(&files, &prog, true)) {
                 fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
             }
-            let ok = if web {
+            let ok = if kind == Some(wasm::Kind::Emscripten) {
+                if lib.as_deref() == Some("shared") {
+                    die("--target wasm32-emscripten goes with --lib static".into());
+                }
+                cross::emscripten_lib(&mut prog, &lib_stem(file), out.as_deref(), prefix.clone(), RUNTIME_C)
+            } else if web {
                 cross::web_lib(&prog, &lib_stem(file), &dir, out.as_deref(), emit_c.as_deref(), RUNTIME_C)
             } else {
                 let how = LibHow { shared: lib.as_deref() == Some("shared"), debug: !release, asan, prefix: prefix.clone() };
@@ -858,6 +866,9 @@ fn main() {
             }
         }
         _ => {
+            if target.as_deref().and_then(wasm::parse) == Some(wasm::Kind::Emscripten) {
+                die("--target wasm32-emscripten makes libraries for a program that emcc builds: add --lib static, or build a program with --target wasm32-browser".into());
+            }
             need_main(&prog);
             let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}, and for phones {}", wasm::TARGETS, cross::TARGETS))));
             if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog, false)) {

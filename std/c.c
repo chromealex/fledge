@@ -20,5 +20,11 @@ const char *fdg_c_text(const char *p) { return p ? p : ""; }
 void *fdg_c_alloc(int64_t n) { return calloc(n > 0 ? (size_t)n : 1, 1); }
 void *fdg_c_offset(char *p, int64_t n) { return p + n; }
 void *fdg_c_ptr_at(void **p, int64_t i) { return p[i]; }
+uint32_t fdg_c_u32_at(const char *p, int64_t i) { uint32_t v; memcpy(&v, p + 4 * i, 4); return v; }
+int64_t fdg_c_u64_at(const char *p, int64_t i) { int64_t v; memcpy(&v, p + 8 * i, 8); return v; }
+float fdg_c_f32_at(const char *p, int64_t i) { float v; memcpy(&v, p + 4 * i, 4); return v; }
+void fdg_c_set_u32_at(char *p, int64_t i, int64_t v) { uint32_t u = (uint32_t)v; memcpy(p + 4 * i, &u, 4); }
+void fdg_c_set_f32_at(char *p, int64_t i, float v) { memcpy(p + 4 * i, &v, 4); }
+void fdg_c_set_u64_at(char *p, int64_t i, int64_t v) { memcpy(p + 8 * i, &v, 8); }
 void fdg_c_copy(void *to, const void *from, int64_t n) { if (n > 0) memcpy(to, from, (size_t)n); }
 int32_t fdg_c_errno(void) { return errno; }

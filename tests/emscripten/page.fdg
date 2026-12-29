@@ -1,0 +1,55 @@
+// A library with JavaScript for Emscripten: tests/emscripten.sh builds it, and main.c calls it.
+use c
+use js
+
+struct Page { title: str, calls: int, sum: f64, later: fn(ptr) }
+
+// One value that C keeps: what it does is `ask`.
+@export
+fn open_page(title: str) -> fn(int, f64) -> f64 {
+	let p = Page { title, calls: 0, sum: 0.0, later: x => js.release(x) }
+	p.later = x => add(p, js.to_num(x))
+	return (ask, x) => answer(p, ask, x)
+}
+
+fn add(p: Page, x: f64) {
+	p.calls = p.calls+1
+	p.sum = p.sum+x
+}
+
+fn answer(p: Page, ask: int, x: f64) -> f64 {
+	if ask==0 { return both_ways(p.title, x) }
+	if ask==1 { // a promise: `later` runs after the call
+		let done = js.call(js.global("Promise"), "resolve", [js.from_num(x)])
+		js.then(done, p.later, p.later)
+	}
+	return ask==2 ? p.sum : f64(p.calls)
+}
+
+// Numbers, a text and an array there and back.
+fn both_ways(title: str, x: f64) -> f64 {
+	let o = js.new_object()
+	js.set_num(o, "x", x)
+	js.set_str(o, "title", title)
+	let row = js.f32s([1.5, 2.5, 0.5])
+	let back: [f32] = [0.0, 0.0, 0.0]
+	let n = js.read_f32s(row, back)
+	let sum = js.get_num(o, "x")+f64(back[1])+f64(n)+f64(len(js.get_str(o, "title")))
+	js.release(row)
+	js.release(o)
+	let bytes = seven_bytes()
+	assert c.bytes(bytes, 7)[6]==7
+	c.free(bytes)
+	return sum
+}
+
+// C memory that JavaScript writes into.
+fn seven_bytes() -> ptr {
+	let p = c.alloc(long(7))
+	let view = js.memory(p, 7)
+	let seven = js.u8s([1, 2, 3, 4, 5, 6, 7])
+	js.release(js.call1(view, "set", seven))
+	js.release(view)
+	js.release(seven)
+	return p
+}

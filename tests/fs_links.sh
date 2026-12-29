@@ -26,6 +26,7 @@ fn main() {
 		print(fs.is_dir(at))
 	} else if what=="walk" {
 		print(len(fs.walk(at)?))
+		assert !fs.is_link(at)&&fs.is_link(fs.join(at, "link"))&&!fs.is_link(fs.join(at, "link/sub"))
 		// walk_info takes the same files, each with the details of what it leads to
 		let found = fs.walk_info(at)?
 		print(len(found)==len(fs.walk(at)?)&&all(found, f => (fs.info(f.path)??fs.Info { size: -1, modified: 0.0, is_dir: false, is_file: false, mode: 0 }).size==f.info.size))

@@ -9911,6 +9911,14 @@ TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 
 // ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
 #ifdef TN_JS
+// an imported function: of the module "js" that the glue gives, in a library of the program that emcc links
+#ifdef TN_JS_LIB
+#define TN_JS_FROM(name)
+#define TN_JS_AS(name) __asm__(name)
+#else
+#define TN_JS_FROM(name) __attribute__((import_module("js"), import_name(name)))
+#define TN_JS_AS(name)
+#endif
 static char *tn_js_buf;
 static int32_t tn_js_cap;
 // room for n bytes that the glue writes a text or the items of an array into
@@ -9930,9 +9938,18 @@ __attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, i
     return a;
 }
 __attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+#ifdef TN_JS_LIB
+// around a call of a Fledge function value from JavaScript, outside of any exported function: there a runtime error
+// ends the program, as in one of its threads. What the function makes lives as long as what an exported one gives.
+static tn_lib_frame tn_js_frames[16];
+static int tn_js_depth;
+__attribute__((used)) void fledge_js_enter(void) { if (tn_js_depth++ < 16) tn_lib_enter(&tn_js_frames[tn_js_depth - 1], 0); }
+__attribute__((used)) void fledge_js_leave(void) { if (--tn_js_depth < 16) tn_lib_leave(&tn_js_frames[tn_js_depth]); }
+#else
 // main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
 int __main_void(void);
 __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif
 #endif
 
 #ifdef TN_LIB

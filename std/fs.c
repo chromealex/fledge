@@ -930,6 +930,10 @@ static int fs_a_link(const char *path) {
     return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
 #endif
 }
+int32_t fdg_fs_link_at(const char *path) {
+    tn_cap_path(path, 0);
+    return fs_a_link(path);
+}
 int32_t fdg_fs_rename(const char *from, const char *to) {
     tn_cap_path(from, 3);
     tn_cap_path(to, 3);

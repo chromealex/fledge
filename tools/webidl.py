@@ -10,7 +10,8 @@ Sources: vendor/webidl/*.idl, the IDL of the specifications (vendor/README.md), 
   boolean -> bool; DOMString, USVString and enums -> str;
 - Float32List / Int32List / Uint32List and sequences of numbers -> [f32] / [int];
 - BufferSource, ArrayBufferView and the like -> [u8], plus variants NAME_f32, NAME_u16, NAME_i32 taking
-  [f32], [u16], [int]: JavaScript gets a typed array over the items, no copy;
+  [f32], [u16], [int]: JavaScript gets a typed array over the items, no copy; for WebGPU also NAME_object, which takes
+  a handle of any of them;
 - objects, dictionaries, unions of objects, any, Promise -> ptr (a handle, see `use js`);
 - overloads and optional arguments: one function per argument list; the first keeps the name, the others get
   the names of the arguments they add (buffer_data_size, tex_image_2d_offset...).
@@ -336,6 +337,8 @@ class Gen:
             n = ident(a["name"])
             if t == "[u8]" and self.ty.resolve(a["type"])[1] in ("BufferSource", "AllowSharedBufferSource", "ArrayBufferView", "ArrayBuffer"):
                 variants = [("", None), ("_f32", "[f32]"), ("_u16", "[u16]"), ("_i32", "[int]")]
+                if self.prefix == "gpu":
+                    variants.append(("_object", "ptr"))
             params.append((n, t))
             jsps.append(n)
             jsargs.append(conv.replace("x", n) if conv else n)

@@ -2,6 +2,7 @@
 // The glue converts values: a ptr parameter arrives as the object, a ptr result becomes a handle.
 export function fledge_js_release() {} // given by the glue
 export function fledge_js_keep() {}
+export function fledge_js_memory() {}
 export const fdg_js_global = name => globalThis[name];
 export const fdg_js_get = (o, k) => o[k];
 export const fdg_js_get_num = (o, k) => Number(o[k]);

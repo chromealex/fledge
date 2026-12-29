@@ -444,6 +444,48 @@ fn with(json: &str, set: &[(&str, String)], java: Option<PathBuf>) -> String {
     format!("{{{}}}", fields.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect::<Vec<_>>().join(","))
 }
 
+/// `fledge build --target wasm32-emscripten --lib static`: the C of the library, for emcc, its header, and what its C
+/// calls in JavaScript as an Emscripten library (src/js.rs). Gives the JSON.
+pub fn emscripten_lib(p: &mut ast::Prog, stem: &str, out: Option<&str>, names: Option<String>, runtime: &str) -> Result<String, String> {
+    if fledge::export::exports(p).is_empty() {
+        return Err("this program has no `@export fn`: mark the functions that C calls, as in `@export fn add(a: int, b: int) -> int`".into());
+    }
+    crate::no_globals(p)?;
+    if !p.native.cfiles.is_empty() {
+        return Err(format!("a library for Emscripten is one C file: give {} to emcc yourself and leave out its `link` line", p.native.cfiles.join(", ")));
+    }
+    let out: PathBuf = out.map(PathBuf::from).unwrap_or_else(|| format!("{stem}.c").into());
+    if out.extension().is_none_or(|e| e != "c") {
+        return Err(format!("--target wasm32-emscripten writes C: -o must end in .c, not `{}`", out.display()));
+    }
+    if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let mut std_c = String::new();
+    for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
+        std_c += &format!("\n// std/{name}.c\n{code}");
+    }
+    let pre = names.clone().unwrap_or(format!("{stem}_"));
+    // a program may have several Fledge libraries, each with its own objects of JavaScript: no name of one is in another
+    let own = crate::js::own_names(p, &pre);
+    let head = format!("#ifndef __wasi__\n#define __wasi__ 1 // the runtime for WebAssembly\n#endif\n#define TN_JS 1\n#define TN_JS_LIB 1\n{runtime}");
+    let lib = fledge::export::Lib { prefix: pre.clone(), names: names.unwrap_or_default(), shared: false, windows: false, debug: false };
+    let mut u = cgen::emit_with(p, &head, &std_c, true, None, false, Some((&lib, stem)));
+    let c = u.units.swap_remove(0).replace("fledge_js_", &format!("{pre}js_"));
+    let js = crate::js::library(p, &own, &c, &pre)?;
+    let file = |ext: &str| out.with_extension(ext);
+    let mut wrote = vec![(out.clone(), &c), (file("h"), &u.header)];
+    if let Some(js) = &js {
+        wrote.push((file("js"), js));
+    }
+    for (path, text) in &wrote {
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let e = |p: &Path| fledge::diag::esc(&p.to_string_lossy());
+    let js = js.map(|_| format!(",\"js\":{}", e(&file("js")))).unwrap_or_default();
+    Ok(format!("{{\"ok\":true,\"output\":{}{js},\"header\":{},\"target\":\"wasm32-emscripten\"}}", e(&out), e(&file("h"))))
+}
+
 /// `fledge build --target wasm32-browser --lib shared`: the library as a wasm module (a WASI reactor) whose exports
 /// JavaScript calls, NAME.mjs that loads it and converts JS values (src/bind_c.rs), and the C header. Gives the JSON.
 pub fn web_lib(p: &ast::Prog, stem: &str, dir: &Path, out: Option<&str>, keep: Option<&str>, runtime: &str) -> Result<String, String> {

@@ -1393,7 +1393,7 @@ impl<'a> C<'a> {
                 }).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
-                h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
+                h.add(vec![format!("x_{}", x.sym)], format!("TN_JS_FROM(\"{0}\") extern {r} x_{0}({ps}) TN_JS_AS(\"{0}\");\n", x.sym));
             } else if sigs[x.sym.as_str()].len() > 1 && syms.insert(id.clone()) {
                 let any = format!("tn_x_{}", x.sym);
                 if syms.insert(any.clone()) {

@@ -26,8 +26,22 @@
 	const X = () => inst.exports;
 	const VIEW = { i32: Int32Array, u32: Uint32Array, i64: BigInt64Array, u64: BigUint64Array, f64: Float64Array, f32: Float32Array, bool: Uint8Array, i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array, ptr: Uint32Array };
 	const u32 = p => new Uint32Array(memory.buffer, p, 1)[0];
+	let all = new Uint8Array(0);
 	const F = {
-		text: (p, n) => dec.decode(new Uint8Array(memory.buffer, p, n)),
+		// all of wasm memory; its buffer is another one after it grew
+		bytes: () => all.buffer === memory.buffer ? all : (all = new Uint8Array(memory.buffer)),
+		text(p, n) {
+			const b = F.bytes();
+			p >>>= 0;
+			if (n > 24) return dec.decode(b.subarray(p, p + n));
+			// names of settings and fields: a decoder takes longer to start than this
+			let s = "";
+			for (let i = p; i < p + n; i++) {
+				if (b[i] > 127) return dec.decode(b.subarray(p, p + n));
+				s += String.fromCharCode(b[i]);
+			}
+			return s;
+		},
 		// the items of a Fledge array as a typed array over wasm memory, valid until the call returns
 		view(t, p, n) {
 			const V = VIEW[t];
@@ -99,6 +113,7 @@
 		call(fn, ps, r, args, pre) {
 			if (dead) throw new Error(`fledge: the program has ended (exit code ${dead.code})`);
 			const tmp = [];
+			X().fledge_js_enter?.(); // a library
 			try {
 				const a = ps.map((t, i) => F.in(t, args[i], tmp));
 				return F.out(r, fn(...pre, ...a), false);
@@ -111,6 +126,7 @@
 			} finally {
 				tmp.forEach(H.release);
 				X().fledge_js_flush();
+				X().fledge_js_leave?.();
 			}
 		},
 		// a Fledge function value (a pointer to its code and captures) as a JavaScript function, one per value
@@ -129,5 +145,6 @@
 	const builtins = {
 		fledge_js_release: p => H.release(p),
 		fledge_js_keep: p => H.put(H.get(p)),
+		fledge_js_memory: (p, n) => H.put(new Uint8Array(memory.buffer, p >>> 0, n)),
 	};
 	/*FLEDGE_JS_IMPORTS*/

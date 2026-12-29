@@ -2073,8 +2073,10 @@ impl Parser {
         if !starts(self.next()) {
             return false;
         }
+        // where each $"..." that is open here starts; a part of one from before the `?` ends the expression
+        let (from, mut texts) = (self.cur().sp.s, vec![]);
         let (mut depth, mut open) = (0i32, 0);
-        for t in &self.t[self.i + 1..] {
+        for (k, t) in self.t.iter().enumerate().skip(self.i + 1) {
             if depth == 0 && t.nl && self.depth == 0 {
                 return false;
             }
@@ -2082,10 +2084,15 @@ impl Parser {
                 T::P("(" | "[" | "{") => depth += 1,
                 T::P(")" | "]" | "}") if depth == 0 => return false,
                 T::P(")" | "]" | "}") => depth -= 1,
-                T::P("?") if depth == 0 => open += 1,
+                // what is in a text has its own conditions, and a `?` with no value after it is the one of `f(x)?`
+                T::P(_) if !texts.is_empty() => {}
+                T::P("?") if depth == 0 && self.t.get(k + 1).is_some_and(starts) => open += 1,
                 T::P(":") if depth == 0 && open == 0 => return true,
                 T::P(":") if depth == 0 => open -= 1,
-                T::P("," | "=" | "=>") | T::FmtEnd(_) | T::Eof if depth == 0 => return false,
+                T::P("," | "=" | "=>") if depth == 0 => return false,
+                T::Fmt(_, _, at) if at < from => return false,
+                T::Fmt(_, _, at) if texts.last() != Some(&at) => texts.push(at),
+                T::FmtEnd(_) if texts.pop().is_none() => return false,
                 T::Eof => return false,
                 _ => {}
             }

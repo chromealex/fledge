@@ -6,7 +6,7 @@ The OpenGL C API, generated from the registry gl.xml (tools/glgen.py): every com
 OpenGL 3.3 that ES lacks (`gl.clear_depth`, `gl.get_buffer_sub_data`, `gl.polygon_mode`, `gl.query_counter` ...), and the
 constants of both. The library of the driver is opened at run time; nothing to link. Not in `--interpret`, and not for
 programs in `wasm32`: a page uses `webgl`, which has the same names. A library may have it: the C of
-`fledge build --lib static --target wasm32-browser --emit-c` compiles with Emscripten, where the commands of ES 3.0 are
+`fledge build --lib static --target wasm32-emscripten` (spec/interop.md) compiles with Emscripten, where the commands of ES 3.0 are
 those of WebGL 2, and the later ones do nothing.
 
 Names: `glBufferData` is `gl.buffer_data`, `glTexImage2D` is `gl.tex_image_2d`, `GL_ARRAY_BUFFER` is `gl.ARRAY_BUFFER`.

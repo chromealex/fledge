@@ -25,6 +25,7 @@ FDG0017. A `ptr` is a handle of a JavaScript value; 0 (`c.null()`) is null and u
 | `later(ms, f)` | `setTimeout(f, ms)` |
 | `f32s(a)`, `f64s`, `i32s`, `u16s`, `u8s` | a typed array, a copy of a |
 | `read_f32s(p, into)`, `read_u8s` | copies a typed array into a Fledge array; gives the count |
+| `memory(p, n)` | a Uint8Array over the n bytes of C memory at p (`c.alloc`, or what C gave), not a copy; use it at once: it is no longer valid when memory grows |
 | `log(s)`, `release(p)`, `keep(p)` | `console.log`; let a handle go; a second handle |
 
 ```

@@ -47,6 +47,8 @@ fn main() {
 | `c.bytes(p, n)`, `c.write(p, b)` | n bytes at p as `[u8]`; copy b to p |
 | `c.alloc(n)`, `c.free(p)` | n zeroed bytes of C memory; free it |
 | `c.offset(p, n)`, `c.ptr_at(p, i)` | p + n bytes; item i of a `void **` |
+| `c.u32_at(p, i)`, `c.u64_at(p, i)`, `c.f32_at(p, i)` | item i of an array of such numbers: a long, a long, an f32 |
+| `c.set_u32_at(p, i, v)`, `c.set_u64_at`, `c.set_f32_at`, `c.copy_mem(to, from, n)` | writes item i, a long for the first two; copies n bytes |
 | `c.errno()` | errno after a failed call |
 
 ```

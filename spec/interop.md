@@ -2,7 +2,8 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-For `fledge build --target wasm32-browser` (spec/wasm.md).
+For `fledge build --target wasm32-browser` (spec/wasm.md) and, as part of a program of C or C++, for libraries of
+`--target wasm32-emscripten` (below).
 
 ## Calling JavaScript
 
@@ -61,6 +62,20 @@ exports.score("ana", [1, 2.5]);
 
 No blocking waits: `main` returns, and work goes on in callbacks. `js.then(p, ok, err)` for promises,
 `js.frames(f)` for animation frames, `js.later(ms, f)` for timers.
+
+## Libraries for Emscripten
+
+```
+fledge build --release --lib static --target wasm32-emscripten gfx.fdg -o gfx.c    # gfx.c, gfx.h and gfx.js
+emcc main.c gfx.c --js-library gfx.js -o game.html
+```
+
+The C of the library (spec/export.md), its header, and one file with the JavaScript of its `link` lines and standard
+modules, `js`, `webgl` and `webgpu` among them, and only the functions that the C calls. A program can link several
+such libraries: each has its own names (from the file name, or `--prefix`) and its own table of handles, so a handle of
+one means nothing in another. `use gl` works there too. Not in an exported function, that is from a promise, a timer or a
+frame, a Fledge function value runs like one that C keeps: a runtime error in it ends the program, and `NAME_keep()`
+after making it keeps it alive (spec/export.md, Memory). A linked .js file cannot `import` others.
 
 ## Browser APIs
 

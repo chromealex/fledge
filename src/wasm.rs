@@ -9,14 +9,17 @@ pub enum Kind {
     Wasi,
     /// the same module with old-style wasm exceptions, which every browser runs, and NAME.mjs that gives it a small WASI
     Browser,
+    /// only libraries: their C, for Emscripten to compile, and their JavaScript as one of its libraries
+    Emscripten,
 }
 
-pub const TARGETS: &str = "wasm32-wasi (also wasm32-wasip1) and wasm32-browser (also wasm32-unknown)";
+pub const TARGETS: &str = "wasm32-wasi (also wasm32-wasip1), wasm32-browser (also wasm32-unknown) and wasm32-emscripten (libraries)";
 
 pub fn parse(t: &str) -> Option<Kind> {
     match t {
         "wasm32-wasi" | "wasm32-wasip1" => Some(Kind::Wasi),
         "wasm32-browser" | "wasm32-unknown" | "wasm32-unknown-unknown" => Some(Kind::Browser),
+        "wasm32-emscripten" | "wasm32-unknown-emscripten" => Some(Kind::Emscripten),
         _ => None,
     }
 }

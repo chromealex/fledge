@@ -13,6 +13,15 @@ extern fn free(p: ptr) = "free"
 extern fn offset(p: ptr, n: long) -> ptr = "fdg_c_offset"
 // item i of an array of pointers, such as a char **
 extern fn ptr_at(p: ptr, i: long) -> ptr = "fdg_c_ptr_at"
+// the same for numbers: values of 4 and 8 bytes at p; set_*_at writes item i
+extern fn u32_at(p: ptr, i: long) -> u32 = "fdg_c_u32_at"
+extern fn u64_at(p: ptr, i: long) -> long = "fdg_c_u64_at"
+extern fn f32_at(p: ptr, i: long) -> f32 = "fdg_c_f32_at"
+extern fn set_u32_at(p: ptr, i, v: long) = "fdg_c_set_u32_at"
+extern fn set_f32_at(p: ptr, i: long, v: f32) = "fdg_c_set_f32_at"
+extern fn set_u64_at(p: ptr, i, v: long) = "fdg_c_set_u64_at"
+// n bytes from one place to another; they may not overlap
+extern fn copy_mem(to, from: ptr, n: long) = "fdg_c_copy"
 // errno of this thread, after a C function failed
 extern fn errno() -> int = "fdg_c_errno"
 

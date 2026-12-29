@@ -64,6 +64,8 @@ extern fn u16s(a: [u16]) -> ptr = "fdg_js_u16s"
 extern fn u8s(a: [u8]) -> ptr = "fdg_js_u8s"
 extern fn read_f32s(p: ptr, into: [f32]) -> int = "fdg_js_read"
 extern fn read_u8s(p: ptr, into: [u8]) -> int = "fdg_js_read_u8"
+// the n bytes of C memory at p (`c`) as a Uint8Array, not a copy: only until memory is made, which may move all of it
+extern fn memory(p: ptr, n: int) -> ptr = "fledge_js_memory"
 
 // o.method() and o.method(a) without building an array
 fn call0(o: ptr, method: str) -> ptr {

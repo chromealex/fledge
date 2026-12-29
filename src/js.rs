@@ -1,7 +1,7 @@
 //! JavaScript interop for `fledge build --target wasm32-browser` (experimental, spec/interop.md): the glue that turns
 //! the wasm imports of `extern fn`s of linked .js files and the exports of `@export fn`s into JavaScript calls,
 //! converting texts, arrays, handles and function values on the way.
-use fledge::ast::{Prog, Ty};
+use fledge::ast::{Ext, Prog, Ty};
 use std::fmt::Write;
 
 pub struct Glue {
@@ -151,6 +151,104 @@ pub fn imports(wasm: &[u8]) -> Vec<String> {
     out
 }
 
+/// The parameters of the wasm import `x` and the statements that call `call` with them, converted. None: a type has no
+/// value in JavaScript.
+fn import(x: &Ext, call: &str) -> Option<(String, String)> {
+    let (mut ps, mut args) = (vec![], vec![]);
+    for (i, t) in x.params.iter().enumerate() {
+        let (a, n) = (format!("a{i}"), format!("n{i}"));
+        ps.push(a.clone());
+        if matches!(t, Ty::Str | Ty::Arr(_)) {
+            ps.push(n.clone());
+        }
+        args.push(param(t, &a, &n)?);
+    }
+    let call = format!("{call}({})", args.join(", "));
+    let body = if x.ret == Ty::Void { format!("{call};") } else { format!("const r = {call}; return {};", result(&x.ret, "r")?) };
+    Some((ps.join(", "), body))
+}
+
+fn no_value(f: &str) -> String {
+    format!("`extern fn {f}` cannot be a JavaScript function: its types have no value in JavaScript")
+}
+
+/// Puts `pre` in front of the names of the JavaScript functions of `p`; gives the names there were.
+pub fn own_names(p: &mut Prog, pre: &str) -> Vec<(String, String)> {
+    let mut own: Vec<(String, String)> = vec![];
+    for x in p.funcs.iter_mut().filter_map(|f| f.ext.as_mut()) {
+        if p.native.js_syms.contains(&x.sym) && !x.sym.starts_with("fledge_js_") {
+            let name = format!("{pre}{}", x.sym);
+            if !own.iter().any(|o| o.0 == name) {
+                own.push((name.clone(), x.sym.clone()));
+            }
+            x.sym = name;
+        }
+    }
+    // the C generator passes the length of a text or array to these
+    p.native.js_syms.extend(own.iter().map(|o| o.0.clone()));
+    own
+}
+
+/// How often `text` has the word `name`.
+fn words(text: &str, name: &str) -> usize {
+    let part = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$');
+    let b = text.as_bytes();
+    text.match_indices(name).filter(|(i, _)| !part(i.checked_sub(1).and_then(|k| b.get(k))) && !part(b.get(i + name.len()))).count()
+}
+
+/// Whether the C `c` calls the imported function `name`: each has a function of its own around it, which may be all.
+fn called(c: &str, name: &str) -> bool {
+    let call = format!("x_{name}(");
+    let Some(l) = c.lines().find(|l| l.starts_with("static ") && l.contains(&call)) else { return c.matches(&call).count() > 1 };
+    let around = l.split('(').next().and_then(|h| h.rsplit([' ', '*']).next()).unwrap_or("");
+    let own = c.lines().filter(|l| l.starts_with("static ") && l.split('(').next().is_some_and(|h| h.ends_with(around))).count();
+    words(c, around) > own
+}
+
+/// The text of a linked module without `export` and without the functions, each in a line of its own, that neither
+/// `used` nor the rest of the module names: std/webgpu.js has hundreds.
+fn needed(text: &str, used: &[&str]) -> String {
+    let mut lines: Vec<&str> = text.lines().filter(|l| !l.contains("fledge_js_") && !l.trim_start().starts_with("//")).collect();
+    loop {
+        let all = lines.join("\n");
+        let before = lines.len();
+        lines.retain(|l| {
+            let name = l.strip_prefix("export const ").filter(|_| l.ends_with(';')).and_then(|r| r.split([' ', '=']).next());
+            name.is_none_or(|n| used.contains(&n) || words(&all, n) > words(l, n))
+        });
+        if lines.len() == before {
+            return lines.iter().map(|l| format!("\t\t{}\n", l.strip_prefix("export ").unwrap_or(l))).collect();
+        }
+    }
+}
+
+/// The JavaScript of a library for Emscripten (`emcc --js-library`): the linked modules and the imports of its C `c`
+/// inside one object, `PREjs`. `own`: see `own_names`.
+pub fn library(p: &Prog, own: &[(String, String)], c: &str, pre: &str) -> Result<Option<String>, String> {
+    if p.native.js.is_empty() {
+        return Ok(None);
+    }
+    let used: Vec<&(String, String)> = own.iter().filter(|o| called(c, &o.0)).collect();
+    let (mut modules, mut imports, mut entries) = (String::new(), String::new(), String::new());
+    for (k, (file, text)) in p.native.js.iter().enumerate() {
+        if text.lines().any(|l| l.starts_with("import ")) {
+            return Err(format!("{file}: a JavaScript file of a library for Emscripten cannot `import` another: put the code into one file"));
+        }
+        let names = fledge::modules::js_exports(text);
+        let here: Vec<&str> = used.iter().map(|u| u.1.as_str()).filter(|n| names.iter().any(|x| x == n)).collect();
+        let _ = writeln!(modules, "\tconst j{k} = (() => {{\n{}\t\treturn {{ {} }};\n\t}})();", needed(text, &here), here.join(", "));
+        for (name, js) in used.iter().filter(|u| here.contains(&u.1.as_str())) {
+            let f = p.funcs.iter().find(|f| f.ext.as_ref().is_some_and(|x| x.sym == *name)).unwrap();
+            let (ps, body) = import(f.ext.as_ref().unwrap(), &format!("j{k}.{js}")).ok_or_else(|| no_value(&f.name))?;
+            let _ = writeln!(imports, "\t\t{js}({ps}) {{ {body} }},");
+            let _ = writeln!(entries, "\t{name}__deps: [\"$PREjs\"],\n\t{name}: ({ps}) => PREjs.{js}({ps}),");
+        }
+    }
+    let glue = include_str!("js_glue.mjs").replace("\t/*FLEDGE_JS_IMPORTS*/\n", "");
+    let text = include_str!("js_emscripten.js").replace("/*GLUE*/\n", &glue).replace("/*ENTRIES*/\n", &entries).replace("/*IMPORTS*/\n", &imports);
+    Ok(Some(text.replace("PRE", pre).replace("/*MODULES*/\n", &modules)))
+}
+
 /// `used`: the functions the module imports (see `imports`).
 pub fn glue(p: &Prog, used: &[String]) -> Result<Glue, String> {
     let mut imports = String::new();
@@ -165,23 +263,12 @@ pub fn glue(p: &Prog, used: &[String]) -> Result<Glue, String> {
         if !p.native.js_syms.contains(&x.sym) || !used.contains(&x.sym) || !done.insert(x.sym.clone()) {
             continue;
         }
-        let bad = || format!("`extern fn {}` cannot be a JavaScript function: its types have no value in JavaScript", f.name);
         if x.sym.starts_with("fledge_js_") {
             continue; // given by the glue itself (builtins)
         }
         let k = mods.iter().position(|m| m.contains(&x.sym)).unwrap();
-        let (mut ps, mut args) = (vec![], vec![]);
-        for (i, t) in x.params.iter().enumerate() {
-            let (a, n) = (format!("a{i}"), format!("n{i}"));
-            ps.push(a.clone());
-            if matches!(t, Ty::Str | Ty::Arr(_)) {
-                ps.push(n.clone());
-            }
-            args.push(param(t, &a, &n).ok_or_else(bad)?);
-        }
-        let call = format!("j{k}.{}({})", x.sym, args.join(", "));
-        let body = if x.ret == Ty::Void { format!("{{ {call}; }}") } else { format!("{{ const r = {call}; return {}; }}", result(&x.ret, "r").ok_or_else(bad)?) };
-        let _ = writeln!(table, "\t\t{}({}) {body},", x.sym, ps.join(", "));
+        let (ps, body) = import(x, &format!("j{k}.{}", x.sym)).ok_or_else(|| no_value(&f.name))?;
+        let _ = writeln!(table, "\t\t{}({ps}) {{ {body} }},", x.sym);
     }
     let setup = format!("{}\timports.js = {{\n\t\t...builtins,\n{table}\t}};\n", include_str!("js_glue.mjs").replace("\t/*FLEDGE_JS_IMPORTS*/\n", ""));
     let mut exports = String::from("{\n");

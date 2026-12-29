@@ -9,7 +9,7 @@ test "paths" {
 
 test "folders and files" {
 	let d = fs.temp_dir()?
-	assert fs.is_dir(d)&&len(fs.list(d)?)==0
+	assert fs.is_dir(d)&&!fs.is_link(d)&&!fs.is_link(fs.join(d, "no"))&&len(fs.list(d)?)==0
 	fs.make_dir(fs.join(d, "a/b/c"))?
 	fs.make_dir(fs.join(d, "a/b"))?
 	write_file(fs.join(d, "a/x.txt"), "hello")

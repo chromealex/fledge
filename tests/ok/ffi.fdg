@@ -63,6 +63,21 @@ test "numbers of every size" {
 	assert ldexp(1.0, 10)==1024.0
 }
 
+test "numbers in C memory" {
+	let p = c.alloc(long(32))
+	c.set_u64_at(p, 1, -2)
+	assert c.u64_at(p, 1)==-2&&c.u64_at(p, 0)==0
+	assert c.u32_at(p, 2)==4294967294&&c.u32_at(p, 3)==4294967295
+	c.set_u64_at(p, 0, 0x3FC00000)
+	assert c.f32_at(p, 0)==1.5
+	c.copy_mem(c.offset(p, 16), p, 16)
+	assert c.u64_at(p, 3)==-2
+	c.set_u32_at(p, 7, 4294967295)
+	c.set_f32_at(p, 6, 2.5)
+	assert c.f32_at(p, 6)==2.5&&c.u32_at(p, 7)==4294967295
+	c.free(p)
+}
+
 test "arrays give C the address of their items" {
 	let b: [u8] = array(4, 1)
 	memset(b, 7, 3)
