@@ -10,7 +10,7 @@ fledge build --target wasm32-browser file.fdg   # file.wasm and file.mjs, which 
 Both compile the C of `build --release` with the clang of wasi-sdk against wasi-libc, at -O3.
 Get wasi-sdk 26 or later from its GitHub releases (github.com/WebAssembly/wasi-sdk), unpack it, and set
 `WASI_SDK_PATH` to its folder; /opt/wasi-sdk and ~/.local/share/wasi-sdk-* are found without it. `-o` names the .wasm file,
-`--emit-c C` keeps the C. `wasm32-wasip1` is another name for `wasm32-wasi`, `wasm32-unknown` for `wasm32-browser`.
+`--emit-c C` keeps the C; a library that is built with it may have `spawn`, for the C to be compiled elsewhere with threads. `wasm32-wasip1` is another name for `wasm32-wasi`, `wasm32-unknown` for `wasm32-browser`.
 `--target wasm32-emscripten --lib static` writes the C and the JavaScript of a library for emcc (spec/interop.md).
 Hello world is 15 KB (6 KB gzipped).
 

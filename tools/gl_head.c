@@ -101,11 +101,16 @@ _Bool fdg_gl_load_as(const char *name, const char *other) {
     return p != 0;
 }
 
-// A context without a window, through EGL; other systems have none here.
-_Bool fdg_gl_offscreen(void) {
 #if defined(_WIN32) || defined(__APPLE__) || defined(__wasm__)
-    return 0;
+_Bool fdg_gl_offscreen(void) { return 0; }
+_Bool fdg_gl_begin_thread(void) { return 0; }
+void fdg_gl_end_thread(void) {}
 #else
+// What begin_thread made on this thread: display, surface, context.
+static _Thread_local void *fdg_gl_own[3];
+
+// A context without a window, through EGL; other systems have none here. `own`: keeps what it made in there.
+static _Bool fdg_gl_context(void **own) {
     void *lib = fdg_gl_egl();
     if (!lib) return 0;
     void *(*gpa)(const char *) = (void *(*)(const char *))dlsym(lib, "eglGetProcAddress");
@@ -134,10 +139,28 @@ _Bool fdg_gl_offscreen(void) {
     void *context = create(d, config, 0, version);
     if (!context) return 0;
     void *surface = pbuffer(d, config, size);
-    if (!current(d, surface, surface, context) && !current(d, 0, 0, context)) return 0;
-    return fdg_gl_load();
-#endif
+    if (own) own[0] = d, own[1] = surface, own[2] = context;
+    return current(d, surface, surface, context) || current(d, 0, 0, context);
 }
+_Bool fdg_gl_offscreen(void) { return fdg_gl_context(0) && fdg_gl_load(); }
+
+// The table of commands is that of the program and stays as it is.
+void fdg_gl_end_thread(void) {
+    void **own = fdg_gl_own, *lib = fdg_gl_egl();
+    if (!own[2]) return;
+    ((unsigned (*)(void *, void *, void *, void *))dlsym(lib, "eglMakeCurrent"))(own[0], 0, 0, 0);
+    if (own[1]) ((unsigned (*)(void *, void *))dlsym(lib, "eglDestroySurface"))(own[0], own[1]);
+    ((unsigned (*)(void *, void *))dlsym(lib, "eglDestroyContext"))(own[0], own[2]);
+    own[0] = own[1] = own[2] = 0;
+}
+_Bool fdg_gl_begin_thread(void) {
+    if (fdg_gl_own[2]) return 1;
+    if (!fdg_gl_fp[FDG_GL_GetString]) return 0;
+    if (fdg_gl_context(fdg_gl_own)) return 1;
+    fdg_gl_end_thread();
+    return 0;
+}
+#endif
 #else
 _Bool fdg_gl_load(void) { return 1; }
 _Bool fdg_gl_loaded(const char *name) {
@@ -152,6 +175,8 @@ _Bool fdg_gl_loaded(const char *name) {
 }
 _Bool fdg_gl_load_as(const char *name, const char *other) { return 0; }
 _Bool fdg_gl_offscreen(void) { return 0; }
+_Bool fdg_gl_begin_thread(void) { return 0; }
+void fdg_gl_end_thread(void) {}
 #endif
 
 void *fdg_gl_null(void) { return 0; }

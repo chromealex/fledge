@@ -15,6 +15,7 @@ Names: `glBufferData` is `gl.buffer_data`, `glTexImage2D` is `gl.tex_image_2d`, 
 |---|---|
 | `load()` | finds the commands for the context that is current on this thread; false without OpenGL |
 | `offscreen()` | makes an ES 3 context without a window through EGL (Linux, Android) and loads; false elsewhere |
+| `begin_thread()`, `end_thread()` | an ES 3 context of its own for a task, beside the one of the main thread, and its end (Linux, Android; false elsewhere): programs built there come back with `get_program_binary` |
 | `loaded("glDispatchCompute")` | whether the library has the command; ask `get_string(gl.VERSION)` what the context can |
 | `load_as(name, other)` | takes the command from an extension: `load_as("glTexBuffer", "glTexBufferEXT")` |
 | `integer(name)`, `number(name)` | one value of `get_integerv`, `get_floatv` |

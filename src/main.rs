@@ -839,7 +839,7 @@ fn main() {
                 Some(_) if kind.is_some_and(|k| k != wasm::Kind::Wasi) => true,
                 Some(t) => die(format!("--lib goes with --target wasm32-browser or wasm32-emscripten, phones ({}) or none, not `{t}`", cross::TARGETS)),
             };
-            if let Some(Err(e)) = web.then(|| wasm::check(&files, &prog, true)) {
+            if let Some(Err(e)) = web.then(|| wasm::check(&files, &prog, true, emit_c.is_some())) {
                 fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
             }
             let ok = if kind == Some(wasm::Kind::Emscripten) {
@@ -871,7 +871,7 @@ fn main() {
             }
             need_main(&prog);
             let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}, and for phones {}", wasm::TARGETS, cross::TARGETS))));
-            if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog, false)) {
+            if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog, false, false)) {
                 fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
             }
             if wasm.is_some() && native {

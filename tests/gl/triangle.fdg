@@ -82,6 +82,42 @@ fn compute() -> ! {
 	gl.delete_program(p)
 }
 
+const VERTEX = "#version 300 es\nvoid main() { gl_Position = vec4(0.0); }"
+const FRAGMENT = "#version 300 es\nprecision highp float; out vec4 color; void main() { color = vec4(1.0); }"
+
+// The binary of a program, with its format as the last item; empty without one.
+fn build() -> [int] {
+	if !gl.begin_thread() { return [] }
+	var out: [int] = []
+	if let p = program([shader(gl.VERTEX_SHADER, VERTEX)??0, shader(gl.FRAGMENT_SHADER, FRAGMENT)??0]) {
+		let size = gl.program_value(p, gl.PROGRAM_BINARY_LENGTH)
+		let data: [u8] = array(size, 0)
+		let got = [0]
+		let format = [0]
+		gl.get_program_binary_u8(p, size, got, format, data)
+		out = map(slice(data, 0, got[0]), b => int(b))
+		push(out, format[0])
+		gl.delete_program(p)
+	}
+	gl.end_thread()
+	return out
+}
+
+fn threads() {
+	if gl.integer(gl.NUM_PROGRAM_BINARY_FORMATS)==0 { return }
+	let was = gl.create_buffer()
+	for data in map([spawn build(), spawn build()], t => wait(t)) {
+		assert len(data)>1
+		let p = gl.create_program()
+		let bytes: [u8] = array(len(data)-1, 0)
+		for i in 0..len(bytes) { bytes[i] = data[i] }
+		gl.program_binary_u8(p, data[len(data)-1], bytes, len(bytes))
+		assert gl.program_value(p, gl.LINK_STATUS)!=0
+		gl.delete_program(p)
+	}
+	assert gl.create_buffer()!=was&&gl.get_error()==gl.NO_ERROR // the context of this thread is still current
+}
+
 fn main() {
 	assert !gl.loaded("glNothing")
 	if !gl.offscreen() {
@@ -96,6 +132,7 @@ fn main() {
 	assert gl.get_error()==gl.INVALID_VALUE
 	if let _ = triangle() {} else e { fail_with(e) }
 	if gl.integer(gl.MAJOR_VERSION)*10+gl.integer(gl.MINOR_VERSION)>=31 { if let _ = compute() {} else e { fail_with(e) } }
+	threads()
 	assert gl.get_error()==gl.NO_ERROR
 	print("gl ok")
 }

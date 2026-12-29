@@ -992,10 +992,6 @@ static int fs_a_link(const char *path) {
     return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
 #endif
 }
-int32_t fdg_fs_link_at(const char *path) {
-    tn_cap_path(path, 0);
-    return fs_a_link(path);
-}
 int32_t fdg_fs_rename(const char *from, const char *to) {
     tn_cap_path(from, 3);
     tn_cap_path(to, 3);
@@ -1217,7 +1213,9 @@ int32_t fdg_fs_temp(int32_t folder) {
     // WASI has no mkdtemp: random names until one is free
     char *x = fs_buf + fs_len - 6;
     for (int i = 0;; i++) {
-        snprintf(x, 7, "%06x", (unsigned)(arc4random() & 0xffffff));
+        uint32_t n = 0;
+        getentropy(&n, sizeof n); // Emscripten has no arc4random
+        snprintf(x, 7, "%06x", (unsigned)(n & 0xffffff));
         int r = folder ? mkdir(fs_buf, 0700) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (r >= 0) {
             if (!folder) close(r);

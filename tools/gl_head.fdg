@@ -10,6 +10,10 @@ extern fn loaded(name: str) -> bool = "fdg_gl_loaded"
 extern fn load_as(name, other: str) -> bool = "fdg_gl_load_as"
 // makes an OpenGL ES 3 context without a window, current on this thread, and loads the commands (Linux, Android)
 extern fn offscreen() -> bool = "fdg_gl_offscreen"
+// an ES 3 context of its own for a task, current on its thread: it can build programs whose binary the main thread loads (Linux, Android)
+extern fn begin_thread() -> bool = "fdg_gl_begin_thread"
+// before a task with begin_thread ends
+extern fn end_thread() = "fdg_gl_end_thread"
 
 // NULL, for optional pointers
 extern fn null() -> ptr = "fdg_gl_null"
