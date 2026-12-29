@@ -243,7 +243,7 @@ fn swept(c: Cells, from, to, half: spatial.Point) -> [long] {
 	let box = spatial.box(max(way.low.x-half.x, -spatial.LIMIT), max(way.low.y-half.y, -spatial.LIMIT), max(way.low.z-half.z, -spatial.LIMIT), min(way.high.x+half.x, spatial.LIMIT), min(way.high.y+half.y, spatial.LIMIT), min(way.high.z+half.z, spatial.LIMIT))
 	let r = _range(c, box)
 	let m = spatial.longest(way)
-	let d = spatial.along(way.high, m)-spatial.along(way.low, m)
+	let d = i128(spatial.along(way.high, m))-i128(spatial.along(way.low, m))
 	if d==0||_touched(r, 64) { return query(c, box) }
 	let first = spatial.along(r.low, m)
 	let last = spatial.along(r.high, m)
@@ -311,14 +311,17 @@ fn swept(c: Cells, from, to, half: spatial.Point) -> [long] {
 	return _distinct(out)
 }
 
-// How far along a segment something is: n/d, n>=0, d>0.
+// How far along a segment something is: n/d, d>0. Two coordinates can be 2^63 apart, more than a long holds.
 value struct _Part {
-	n: long
-	d: u64
+	n, d: u64
+}
+
+fn _apart(a, b: long) -> u64 {
+	return a<b ? u64(b-a) : u64(a-b)
 }
 
 fn _before(a, b: _Part) -> bool {
-	return u128(u64(a.n))*u128(b.d)<u128(u64(b.n))*u128(a.d)
+	return u128(a.n)*u128(b.d)<u128(b.n)*u128(a.d)
 }
 
 value struct _Hit {
@@ -339,15 +342,13 @@ fn segment(c: Cells, from, to: spatial.Point) -> [long] {
 			let p = spatial.along(from, a)
 			let q = spatial.along(to, a)
 			if p==q { continue } // query has compared this axis
-			var low = _Part { n: spatial.along(b.low, a)-p, d: u64(abs(q-p)) }
-			var high = _Part { n: spatial.along(b.high, a)-p, d: low.d }
-			if q<p {
-				let n = -low.n
-				low.n = -high.n
-				high.n = n
-			}
-			// The box meets the box around the segment, so high.n is never below 0.
-			if low.n>0&&_before(enter, low) { enter = low }
+			// The box meets the box around the segment, so its far side is never behind p.
+			let near = q>p ? spatial.along(b.low, a) : spatial.along(b.high, a)
+			let far = q>p ? spatial.along(b.high, a) : spatial.along(b.low, a)
+			let d = _apart(p, q)
+			let low = _Part { n: (near>p)==(q>p) ? _apart(p, near) : 0, d: d }
+			let high = _Part { n: _apart(p, far), d: d }
+			if _before(enter, low) { enter = low }
 			if _before(high, leave) { leave = high }
 			if _before(leave, enter) { hit = false }
 		}
@@ -433,5 +434,14 @@ test "limits" {
 	assert !put(c, 1, spatial.box(1, 0, 0, 0, 0, 0))&&!put(c, 1, spatial.box(0, 0, 0, l+1, 0, 0))
 	assert put(c, 1, spatial.box(-l, -l, -l, l, l, l))&&put(c, 2, spatial.box(l, l, l, l, l, l))
 	assert len(within(c, spatial.Point { x: l, y: l, z: l }, 0))==2
+	assert len(within(c, spatial.Point { x: l, y: l, z: l }, l))==2
 	assert nearest(c, spatial.Point { x: l, y: l, z: l }, 5)[1]==2
+	assert put(c, 3, spatial.box(0, 0, 0, 3, 3, 3))
+	let from = spatial.Point { x: -l, y: 1, z: 1 }
+	let to = spatial.Point { x: l, y: 1, z: 1 }
+	assert put(c, 2, spatial.box(l, 0, 0, l, 3, 3))
+	let there = segment(c, from, to)
+	let back = segment(c, to, from)
+	assert len(there)==3&&there[0]==1&&there[1]==3&&there[2]==2
+	assert len(back)==3&&back[0]==1&&back[1]==2&&back[2]==3
 }
