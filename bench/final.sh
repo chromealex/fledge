@@ -84,7 +84,7 @@ with_numpy() {
 measure() {
     case $step in
         core | scripting | threads | values | interfaces | flagship | shaders | generics | f32 | modules:*) reproduce "$step" --write --save --allow-mismatch ;;  # a full run re-measures every table, also after a compiler update
-        parallel:http) for t in compiled scripting; do "$py" bench/parallel/bench.py measure http --table $t --runs 2 || return 1; done ;;
+        parallel:http) local kind; for kind in compiled scripting; do "$py" bench/parallel/bench.py measure http --table $kind --runs 2 || return 1; done ;;  # not t: the caller keeps its start time there
         parallel:*) "$py" bench/parallel/bench.py measure "${step#*:}" ;;
         compile:*) "$py" bench/compile.py "${step#*:}" ;;
         real-shaders) "$py" bench/shaders/real/bench.py 5 && "$py" bench/shaders/real/readme.py ;;

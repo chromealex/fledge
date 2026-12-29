@@ -5,10 +5,13 @@
 use collections
 use volume
 
+// So that long flights through an empty space do not fill the memory
+const _MOST_PLAIN = 4096
+
 struct Regions {
 	space: volume.Space
 	_known: {long: _Region} // of bricks that have something in or beside them
-	_plain: {long: _Region} // of others, for one search
+	_plain: {long: _Region} // of others, at most _MOST_PLAIN
 	_need: [int]
 	_back: [int]
 	_version: int
@@ -215,15 +218,20 @@ fn _alone(s: volume.Space, b: volume.Cell) -> bool {
 
 fn _region(r: Regions, b: volume.Cell) -> _Region {
 	let key = volume._key(b)
+	_prepare(r, b, key)
 	if has(r._known, key) { return r._known[key] }
-	if has(r._plain, key) { return r._plain[key] }
-	let g = _made(r, b)
+	return r._plain[key]
+}
+
+// Gives nothing back: a function that stores a new value and also gives it keeps the caller's loop from freeing.
+fn _prepare(r: Regions, b: volume.Cell, key: long) {
+	if has(r._known, key)||has(r._plain, key) { return }
 	if _alone(r.space, b) {
-		r._plain[key] = g
+		if len(r._plain)>=_MOST_PLAIN { r._plain = {} }
+		r._plain[key] = _made(r, b)
 	} else {
-		r._known[key] = g
+		r._known[key] = _made(r, b)
 	}
-	return g
 }
 
 fn _made(r: Regions, b: volume.Cell) -> _Region {
@@ -284,11 +292,13 @@ fn _made(r: Regions, b: volume.Cell) -> _Region {
 		n += 1
 	}
 	if !g.free {
-		for i in 0..512 { push(g.walls, volume._around(s, _in(b, i))) }
+		// g gets a copy: an array handed to a function does not count as new, and the caller's loop would free nothing
+		let walls = map(range(0, 512), i => volume._around(s, _in(b, i)))
 		for door in g.doors {
-			let far = _spread(g, r._need, door)
+			let far = _spread(walls, r._need, door)
 			for to in g.doors { push(g.costs, far[to]) }
 		}
+		g.walls = walls[0..512]
 	}
 	return g
 }
@@ -298,7 +308,7 @@ fn _packed(from, to: volume.Cell) -> u128 {
 }
 
 // The costs inside a brick from a cell to all, or with `_back` from all to it.
-fn _spread(g: _Region, need: [int], from: int) -> [u32] {
+fn _spread(walls: [int], need: [int], from: int) -> [u32] {
 	let far: [u32] = array(512, 0xFFFFFFFF)
 	let open = collections.heap[long]()
 	far[from] = 0
@@ -309,7 +319,7 @@ fn _spread(g: _Region, need: [int], from: int) -> [u32] {
 		let cost = e>>9
 		if cost!=long(far[i]) { continue }
 		for k in 0..26 {
-			if g.walls[i]&need[k]!=0 { continue }
+			if walls[i]&need[k]!=0 { continue }
 			let j = _inner(i, k)
 			if j<0 { continue }
 			let c = cost+_price(k)
@@ -335,7 +345,6 @@ fn _inner(i, k: int) -> int {
 
 fn _refresh(r: Regions) {
 	let s = r.space
-	r._plain = {}
 	if r._version!=s.version {
 		for k in keys(s._bricks) {
 			if s._bricks[k].version>r._version { _forget(r, volume._cell(k)) }
@@ -343,8 +352,10 @@ fn _refresh(r: Regions) {
 		r._version = s.version
 	}
 	for i in r._links..len(s._edges) {
-		remove(r._known, volume._brick(s._edges[i].from))
-		remove(r._known, volume._brick(s._edges[i].to))
+		for c in [s._edges[i].from, s._edges[i].to] {
+			remove(r._known, volume._brick(c))
+			remove(r._plain, volume._brick(c))
+		}
 	}
 	r._links = len(s._edges)
 }
@@ -352,7 +363,10 @@ fn _refresh(r: Regions) {
 fn _forget(r: Regions, b: volume.Cell) {
 	for i in 0..27 {
 		let n = volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)
-		if n.x>=0&&n.y>=0&&n.z>=0 { remove(r._known, volume._key(n)) }
+		if n.x>=0&&n.y>=0&&n.z>=0 {
+			remove(r._known, volume._key(n))
+			remove(r._plain, volume._key(n))
+		}
 	}
 }
 
@@ -395,8 +409,8 @@ fn path(r: Regions, start, goal: volume.Cell, most: int, exact: bool) -> volume.
 	let last = _region(r, there)
 	var ahead: [u32] = [] // from the start to the cells of its brick
 	var back: [u32] = [] // from the cells of the last brick to the goal
-	if !first.free { ahead = _spread(first, r._need, _local(start)) }
-	if !last.free { back = _spread(last, r._back, _local(goal)) }
+	if !first.free { ahead = _spread(first.walls, r._need, _local(start)) }
+	if !last.free { back = _spread(last.walls, r._back, _local(goal)) }
 	let known = _door(last, goal)>=0
 	_reach(s, q, start, 0, -1, -1)
 	while len(q.open)>0 {

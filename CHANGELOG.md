@@ -100,6 +100,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   config (TOML and .env), log, cli (options and generated `--help`).
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
+- `fs.is_link`, `fs.real`, `fs.link` (hard links), `fs.free_space`, and `fs.sync` for data that has to survive a power cut.
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
   shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,
   and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
@@ -280,6 +281,8 @@ Measurements are in README.md and bench/*/README.md.
   cannot lose the rename.
 - Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
   f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
+- Structs and value structs in a map that went through a `mutex`, a channel, `spawn` or a function value were not copied: when the
+  thread that made them had ended, the map had garbage.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
 - `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built

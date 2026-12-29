@@ -61,7 +61,7 @@ fn _weights(x, b, c, d: space.Vec) -> space.Vec? {
 
 struct _Search {
 	relation: Relation
-	seed: [space.Vec] // four corners around the origin, or empty
+	seed: [_Pair] // if together, one to four corners that hold the origin
 }
 
 fn _found(relation: Relation) -> _Search {
@@ -71,10 +71,10 @@ fn _found(relation: Relation) -> _Search {
 struct _Nearest {
 	at: space.Vec
 	square: f64
-	points: [space.Vec]
+	points: [_Pair]
 }
 
-fn _offer(best: _Nearest, at: space.Vec, points: [space.Vec]) {
+fn _offer(best: _Nearest, at: space.Vec, points: [_Pair]) {
 	let n = space.dot(at, at)
 	if n<best.square {
 		best.square = n
@@ -85,47 +85,43 @@ fn _offer(best: _Nearest, at: space.Vec, points: [space.Vec]) {
 
 // Gilbert, Johnson and Keerthi: walks to the point of a-b that is nearest to the origin.
 fn _search(a, b: [space.Vec], tolerance: f64, rounds: int) -> _Search {
-	var points = [_pair(a, b, space.vec(1.0, 0.0, 0.0)).at]
-	var nearest = points[0]
+	var points = [_pair(a, b, space.vec(1.0, 0.0, 0.0))]
+	var nearest = points[0].at
 	let least = tolerance*tolerance
 	for round in 0..rounds {
 		let square = space.dot(nearest, nearest)
-		if square<=least { return _found(Relation.Together) }
+		if square<=least { return _Search { relation: Relation.Together, seed: points } }
 		let d = nearest*-1.0
-		let p = _pair(a, b, d).at
-		if space.dot(p, d)<-tolerance*sqrt(square) { return _found(Relation.Apart) }
-		if any(points, q => space.squared_distance(p, q)<=least) { return _found(Relation.Unknown) }
+		let p = _pair(a, b, d)
+		if space.dot(p.at, d)<-tolerance*sqrt(square) { return _found(Relation.Apart) }
+		if any(points, q => space.squared_distance(p.at, q.at)<=least) { return _found(Relation.Unknown) }
 		push(points, p)
 		let n = len(points)
 		if n==4 {
-			if let w = _weights(points[0], points[1], points[2], points[3]) {
-				let sum = w.x+w.y+w.z
-				if w.x>=0.0&&w.y>=0.0&&w.z>=0.0&&sum<=1.0 {
-					if w.x>0.0&&w.y>0.0&&w.z>0.0&&sum<1.0 { return _Search { relation: Relation.Together, seed: points } }
-					return _found(Relation.Together)
-				}
+			if let w = _weights(points[0].at, points[1].at, points[2].at, points[3].at) {
+				if w.x>=0.0&&w.y>=0.0&&w.z>=0.0&&w.x+w.y+w.z<=1.0 { return _Search { relation: Relation.Together, seed: points } }
 			}
 		}
 		// Keep only the corner, edge or face that is nearest.
 		let best = _Nearest { at: nearest, square: math.INF, points: points }
-		for q in points { _offer(best, q, [q]) }
+		for q in points { _offer(best, q.at, [q]) }
 		for i in 0..n {
 			for j in i+1..n {
-				let edge = space.Segment { a: points[i], b: points[j] }
+				let edge = space.Segment { a: points[i].at, b: points[j].at }
 				_offer(best, space.nearest_on_segment(edge, _zero()), [points[i], points[j]])
 			}
 		}
 		for i in 0..n {
 			for j in i+1..n {
 				for k in j+1..n {
-					let face = space.Triangle { a: points[i], b: points[j], c: points[k] }
+					let face = space.Triangle { a: points[i].at, b: points[j].at, c: points[k].at }
 					_offer(best, space.nearest_on_triangle(face, _zero()), [points[i], points[j], points[k]])
 				}
 			}
 		}
 		points = best.points
 		nearest = best.at
-		if best.square<=least { return _found(Relation.Together) }
+		if best.square<=least { return _Search { relation: Relation.Together, seed: points } }
 		if best.square>=square { return _found(Relation.Unknown) }
 	}
 	return _found(Relation.Unknown)
@@ -336,14 +332,13 @@ value struct _Face {
 	distance: f64
 }
 
+// The corners turn left seen from outside.
 fn _face(p: [_Pair], i, j, k: int) -> _Face? {
 	let n = space.cross(p[j].at-p[i].at, p[k].at-p[i].at)
 	let length = sqrt(space.dot(n, n))
 	if length==0.0 { return none }
 	let normal = n*(1.0/length)
-	let d = space.dot(normal, p[i].at)
-	if d<0.0 { return _Face { a: i, b: k, c: j, normal: normal*-1.0, distance: -d } }
-	return _Face { a: i, b: j, c: k, normal: normal, distance: d }
+	return _Face { a: i, b: j, c: k, normal: normal, distance: space.dot(normal, p[i].at) }
 }
 
 value struct _Side {
@@ -361,13 +356,14 @@ fn _rim(rim: [_Side], from, to: int) {
 	push(rim, _Side { from: from, to: to })
 }
 
-// Expands a tetrahedron around the origin until a face lies on the surface of a-b. None if it is not one.
-fn _expand(a, b: [space.Vec], seed: [_Pair], known: bool, tolerance: f64, rounds: int) -> Contact? {
+// Expands a tetrahedron that holds the origin until a face lies on the surface of a-b. None if it is not one.
+fn _expand(a, b: [space.Vec], seed: [_Pair], tolerance: f64, rounds: int) -> Contact? {
 	let p = seed[0..len(seed)]
 	var faces: [_Face] = []
 	for t in [[0, 1, 2, 3], [0, 3, 1, 2], [0, 2, 3, 1], [1, 3, 2, 0]] {
-		let f = _face(p, t[0], t[1], t[2])?
-		if f.distance<=0.0||space.dot(f.normal, p[t[3]].at)>=f.distance { return none }
+		var f = _face(p, t[0], t[1], t[2])?
+		if space.dot(f.normal, p[t[3]].at)>f.distance { f = _face(p, t[0], t[2], t[1])? }
+		if f.distance<-tolerance { return none }
 		push(faces, f)
 	}
 	let unknown = _contact(Relation.Unknown)
@@ -380,12 +376,14 @@ fn _expand(a, b: [space.Vec], seed: [_Pair], known: bool, tolerance: f64, rounds
 		let next = _pair(a, b, f.normal)
 		let gap = space.dot(next.at, f.normal)-f.distance
 		if gap<-tolerance { return none }
-		if gap<=tolerance { return _touching(p, f, known) }
+		if gap<=tolerance { return _touching(p, faces, f, tolerance) }
 		if any(p, q => space.squared_distance(q.at, next.at)<=tolerance*tolerance) { return unknown }
 		let rim: [_Side] = []
 		let kept: [_Face] = []
+		// Faces in one plane with the new corner go as well: beside them it could make a face without an area.
+		let flat = 1e-11*sqrt(space.dot(next.at, next.at))
 		for g in faces {
-			if space.dot(g.normal, next.at)-g.distance>0.0 {
+			if space.dot(g.normal, next.at)-g.distance>-flat {
 				_rim(rim, g.a, g.b)
 				_rim(rim, g.b, g.c)
 				_rim(rim, g.c, g.a)
@@ -395,7 +393,7 @@ fn _expand(a, b: [space.Vec], seed: [_Pair], known: bool, tolerance: f64, rounds
 		push(p, next)
 		for s in rim {
 			if let g = _face(p, s.from, s.to, len(p)-1) {
-				if g.distance<=0.0 { return unknown }
+				if g.distance<-tolerance { return unknown }
 				push(kept, g)
 			} else { return unknown }
 		}
@@ -404,11 +402,30 @@ fn _expand(a, b: [space.Vec], seed: [_Pair], known: bool, tolerance: f64, rounds
 	return unknown
 }
 
-fn _touching(p: [_Pair], f: _Face, known: bool) -> Contact {
+// A flat side can have many faces: the points come from the one that the origin is over.
+fn _touching(p: [_Pair], faces: [_Face], f: _Face, tolerance: f64) -> Contact {
 	var out = _contact(Relation.Together)
-	out.depth = f.distance
+	out.depth = max(0.0, f.distance)
 	out.normal = f.normal
-	if !known { return out }
+	if let q = _over(p, f) { return _with(out, q) }
+	for g in faces {
+		if g.distance<=f.distance+tolerance&&space.dot(g.normal, f.normal)>1.0-1e-9 {
+			if let q = _over(p, g) { return _with(out, q) }
+		}
+	}
+	return out
+}
+
+fn _with(c: Contact, q: _Pair) -> Contact {
+	var out = c
+	out.a = q.a
+	out.b = q.b
+	out.points = true
+	return out
+}
+
+// The point of a face that is nearest to the origin, if it is not beside the face.
+fn _over(p: [_Pair], f: _Face) -> _Pair? {
 	let x = p[f.a].at
 	let u = p[f.b].at-x
 	let v = p[f.c].at-x
@@ -416,20 +433,16 @@ fn _touching(p: [_Pair], f: _Face, known: bool) -> Contact {
 	let uv = space.dot(u, v)
 	let n = space.cross(u, v)
 	let den = space.dot(n, n)
-	if den>0.0 {
-		let j = (space.dot(v, v)*space.dot(q, u)-uv*space.dot(q, v))/den
-		let k = (space.dot(u, u)*space.dot(q, v)-uv*space.dot(q, u))/den
-		let i = 1.0-j-k
-		if i>=-1e-8&&j>=-1e-8&&k>=-1e-8 {
-			out.a = p[f.a].a*i+p[f.b].a*j+p[f.c].a*k
-			out.b = p[f.a].b*i+p[f.b].b*j+p[f.c].b*k
-			out.points = true
-		}
-	}
-	return out
+	if den<=0.0 { return none }
+	let j = (space.dot(v, v)*space.dot(q, u)-uv*space.dot(q, v))/den
+	let k = (space.dot(u, u)*space.dot(q, v)-uv*space.dot(q, u))/den
+	let i = 1.0-j-k
+	if i<-1e-8||j<-1e-8||k<-1e-8 { return none }
+	return _Pair { at: q+x, a: p[f.a].a*i+p[f.b].a*j+p[f.c].a*k, b: p[f.a].b*i+p[f.b].b*j+p[f.c].b*k }
 }
 
-// Four corners of a-b around the origin, looked for in 26 directions.
+// Four corners of a-b around the origin, looked for in 26 directions. It may lie on a face if there is no better one,
+// as for bodies with the same center.
 fn _seed(a, b: [space.Vec]) -> [_Pair] {
 	let p: [_Pair] = []
 	for x in -1..2 {
@@ -442,18 +455,60 @@ fn _seed(a, b: [space.Vec]) -> [_Pair] {
 		}
 	}
 	let n = len(p)
+	var second: [_Pair] = []
 	for i in 0..n {
 		for j in i+1..n {
 			for k in j+1..n {
 				for l in k+1..n {
 					if let w = _weights(p[i].at, p[j].at, p[k].at, p[l].at) {
 						if w.x>1e-10&&w.y>1e-10&&w.z>1e-10&&w.x+w.y+w.z<1.0-1e-10 { return [p[i], p[j], p[k], p[l]] }
+						if len(second)==0&&w.x>=0.0&&w.y>=0.0&&w.z>=0.0&&w.x+w.y+w.z<=1.0&&_full(p[i].at, p[j].at, p[k].at, p[l].at) { second = [p[i], p[j], p[k], p[l]] }
 					}
 				}
 			}
 		}
 	}
-	return []
+	return second
+}
+
+// Makes a tetrahedron of a corner, edge or face of a-b. Empty if a-b is flat.
+fn _filled(a, b: [space.Vec], from: [_Pair], tolerance: f64) -> [_Pair] {
+	let p = from[0..len(from)]
+	let axes = [space.vec(1.0, 0.0, 0.0), space.vec(0.0, 1.0, 0.0), space.vec(0.0, 0.0, 1.0)]
+	while len(p)<4 {
+		let x = p[0]
+		let n = len(p)
+		var most = tolerance
+		var next = x
+		for axis in axes {
+			var d = axis
+			if n==2 { d = space.cross(p[1].at-x.at, axis) }
+			if n==3 { d = space.cross(p[1].at-x.at, p[2].at-x.at) }
+			let length = sqrt(space.dot(d, d))
+			if length==0.0 { continue }
+			for sign in [1.0, -1.0] {
+				let u = d*(sign/length)
+				let q = _pair(a, b, u)
+				let far = space.dot(q.at-x.at, u)
+				if far>most {
+					most = far
+					next = q
+				}
+			}
+		}
+		if most<=tolerance { return [] }
+		push(p, next)
+	}
+	return p
+}
+
+// Whether a tetrahedron is not flat.
+fn _full(x, b, c, d: space.Vec) -> bool {
+	let u = b-x
+	let v = c-x
+	let w = d-x
+	let det = space.dot(u, space.cross(v, w))
+	return det*det>1e-18*space.dot(u, u)*space.dot(v, v)*space.dot(w, w)
 }
 
 // How deep two shapes are in each other, and the shortest way to part them.
@@ -461,12 +516,12 @@ fn contact(a, b: [space.Vec], tolerance: f64, rounds: int) -> Contact? {
 	if !_ready(a, b, tolerance, rounds) { return none }
 	let unknown = _contact(Relation.Unknown)
 	let seed = _seed(a, b)
-	if len(seed)==4 { return _expand(a, b, seed, true, tolerance, rounds)??unknown }
+	if len(seed)==4 { return _expand(a, b, seed, tolerance, rounds)??unknown }
 	let found = _search(a, b, tolerance, 64)
 	if found.relation!=Relation.Together { return _contact(found.relation) }
-	if len(found.seed)<4 { return unknown }
-	let corners = map(found.seed, p => _Pair { at: p, a: p, b: _zero() })
-	return _expand(a, b, corners, false, tolerance, rounds)??unknown
+	let corners = _filled(a, b, found.seed, tolerance)
+	if len(corners)<4 { return unknown }
+	return _expand(a, b, corners, tolerance, rounds)??unknown
 }
 
 // ---- Faces that touch ----
@@ -673,6 +728,26 @@ test "distance and depth" {
 	assert contact(a, far, 1e-7, 128)?.relation==Relation.Apart
 	assert relation(a, [], 1e-8, 64)==none
 	assert contact(a, near, 1e-7, 0)==none
+}
+
+test "contacts always have their points" {
+	// boxes with one center: each corner that is near the origin lies on a face
+	let small = map(_box(0.0, 0.0, 0.0, 1.0), p => space.vec(p.x*0.25644113504510724, p.y, p.z*0.5))
+	let c = contact(small, map(_box(0.0, 0.0, 0.0, 1.0), p => space.vec(p.x, p.y*2.0, p.z)), 1e-6, 64)?
+	assert c.relation==Relation.Together&&_near(c.depth, 1.2564411350451072)&&_near(abs(c.normal.x), 1.0)&&c.points
+	// a corner of a turned box in the middle of a side that has several faces
+	let h = sqrt(0.5)
+	let turned = map(_box(0.0, 0.0, 0.0, 1.0), p => space.vec(p.x*h-p.z*h, p.y, p.x*h+p.z*h))
+	for x in [-0.6, -0.2, 0.1, 0.5] {
+		for y in [-0.7, 0.0, 0.3] {
+			let d = contact(map(turned, p => p+space.vec(x, y, 0.0)), _box(0.0, 0.0, 2.0*h+0.5, 1.0), 1e-7, 64)?
+			assert d.relation==Relation.Together
+			assert d.points&&_near(space.dot(d.a-d.b, d.normal), d.depth)
+		}
+	}
+	// they only touch
+	let e = contact(_box(0.0, 0.0, 0.0, 1.0), _box(2.0, 0.5, 0.0, 1.0), 1e-7, 64)?
+	assert e.relation==Relation.Together&&e.depth<=1e-7&&_near(e.normal.x, 1.0)&&e.points
 }
 
 test "triangles" {

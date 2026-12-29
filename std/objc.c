@@ -339,7 +339,7 @@ void *fdg_objc_sel(const char *s, int64_t n) {
     void *sel = __atomic_load_n(&cache[h].sel, __ATOMIC_ACQUIRE);
     if (sel && __atomic_load_n(&cache[h].at, __ATOMIC_RELAXED) == s) {
         const char *k = fdg_objc_name(sel);
-        if (memcmp(k, s, (size_t)n) == 0 && k[n] == 0) return sel;
+        if (strncmp(k, s, (size_t)n) == 0 && k[n] == 0) return sel;
     }
     char b[256], *c = n < 256 ? b : malloc((size_t)n + 1);
     memcpy(c, s, (size_t)n);
@@ -354,9 +354,10 @@ void *fdg_objc_sel(const char *s, int64_t n) {
     return 0;
 #endif
 }
-// The selector of a literal of the program, kept by its address: literals are made once and never freed, so the
-// address stands for the name (as a selector reference of clang does). An open table that only grows; a
-// reader takes no lock. A full table falls back to fdg_objc_sel.
+// The selector of a literal of the program, kept by its address (as a selector reference of clang does). The name is
+// compared too: fledge_free frees the literals of an embedded program, and a later one may have another name there.
+// An open table that only grows; a reader takes no lock. A full table falls back to fdg_objc_sel, and so does a name at
+// a reused address.
 #define FDG_OBJC_LITS 8192
 void *fdg_objc_sel_lit(const char *s, int64_t n) {
 #if FDG_OBJC
@@ -366,7 +367,10 @@ void *fdg_objc_sel_lit(const char *s, int64_t n) {
     size_t h = (size_t)(((uintptr_t)s * 0x9E3779B97F4A7C15ull) >> 51);
     for (int k = 0; k < 64; k++, h = (h + 1) & (FDG_OBJC_LITS - 1)) {
         const char *at = __atomic_load_n(&t[h].at, __ATOMIC_ACQUIRE);
-        if (at == s) return t[h].sel;
+        if (at == s) {
+            const char *name = fdg_objc_name(t[h].sel);
+            return strncmp(name, s, (size_t)n) == 0 && name[n] == 0 ? t[h].sel : fdg_objc_sel(s, n);
+        }
         if (!at) {
             void *sel = fdg_objc_sel(s, n);
             while (__atomic_exchange_n(&lock, 1, __ATOMIC_ACQUIRE)) {}
@@ -381,7 +385,7 @@ void *fdg_objc_sel_lit(const char *s, int64_t n) {
             int full = used >= FDG_OBJC_LITS / 2;
             __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
             if (full) return sel;
-            if (__atomic_load_n(&t[h].at, __ATOMIC_ACQUIRE) == s) return t[h].sel;
+            if (__atomic_load_n(&t[h].at, __ATOMIC_ACQUIRE) == s) return sel;
         }
     }
     return fdg_objc_sel(s, n);

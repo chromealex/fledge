@@ -164,9 +164,42 @@ fn is_dir(path: str) -> bool {
 	return core.kind(path)==2
 }
 
-// Whether path itself is a symbolic link (on Windows also a junction), whatever it leads to.
+// Whether the last part of path is itself a link (on Windows also a junction); exists, is_dir and info tell what it leads to.
 fn is_link(path: str) -> bool {
-	return core.link_at(path)==1
+	return core.is_link(path)>0
+}
+
+// The whole path of a file or folder that is there: from the root, without links, `.` and `..`.
+fn real(path: str) -> str! {
+	if core.real(path)!=0 {
+		fail(core.why("resolve", path))
+	}
+	return core.text()
+}
+
+// Gives the file `from` the second name `to` (a hard link); unlike rename this fails when something has that name, so of
+// two programs only one gets it.
+fn link(from: str, to: str) -> ! {
+	if core.link(from, to)!=0 {
+		fail(core.why("link "+from+" to", to))
+	}
+}
+
+// How many bytes this program can still write to the disk with this file or folder.
+fn free_space(path: str) -> long! {
+	let n = core.space(path)
+	if n<0 {
+		fail(core.why("read the free space of", path))
+	}
+	return n
+}
+
+// Waits until what was written to a file is on the disk, so that it is still there after a power cut. For a file that
+// is new or renamed do the same with its folder.
+fn sync(path: str) -> ! {
+	if core.sync(path)!=0 {
+		fail(core.why("sync", path))
+	}
 }
 
 // Makes a folder and those above it; one that is there already is fine.

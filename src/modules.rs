@@ -933,7 +933,7 @@ impl Files {
         Ok(prog)
     }
     /// `objc.sel("name")` with a literal calls `sel_lit` of std/objc/internal/core.fdg, whose C side keeps the selector by the address of
-    /// the literal, as clang's selector references do: literals are made once and never freed in every backend.
+    /// the literal, as clang's selector references do. It compares the name too: fledge_free frees literals.
     fn selector_refs(&self, p: &mut Prog) {
         let find = |p: &Prog, n: &str| {
             p.funcs.iter().position(|f| f.name.trim_start_matches('_') == n && {

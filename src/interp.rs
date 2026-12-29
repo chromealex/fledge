@@ -122,6 +122,7 @@ extern "C" {
     fn tn_ends(s: P, p: P) -> i64;
     fn tn_arr_copy(a: P, size: i64, line: i64) -> P;
     fn tn_map_copy(m: P, s: i64) -> P;
+    fn tn_map_nth_val(m: P, i: i64) -> *mut P;
     fn tn_sort_keys(a: P, size: i64, keys: P, kind: i64);
     fn tn_mark() -> P;
     fn tn_side_enter_f(s: P);
@@ -2542,8 +2543,22 @@ impl<'a> C<'a> {
                     true => self.with_fun(*b, &args[0], &args[1], &e.ty, ln),
                     false => self.builtin(*b, args, &e.ty, ln),
                 };
-                // new arrays of value structs hold copies of their own
+                // new arrays and maps of value structs hold copies of their own
                 match (b, &e.ty) {
+                    (B::Copy, Ty::Map(_, t)) if plan(self.p, t).is_some() => {
+                        let pl = plan(self.p, t).unwrap();
+                        Box::new(move |m| {
+                            let a = x(m);
+                            unsafe {
+                                for k in 0.. {
+                                    let at = tn_map_nth_val(ptr(a), k);
+                                    if at.is_null() { break; }
+                                    *at = copy_plan(&pl, *at);
+                                }
+                            }
+                            a
+                        })
+                    }
                     (B::Copy | B::Slice | B::Filter | B::Array, Ty::Arr(t)) if plan(self.p, t).is_some() => {
                         let pl = plan(self.p, t).unwrap();
                         Box::new(move |m| {

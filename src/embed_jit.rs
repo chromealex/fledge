@@ -24,6 +24,8 @@ extern "C" {
     fn tn_init_embedded();
     fn tn_embed_traps();
     fn tn_embed_set_traps(t: *const u8) -> *const u8;
+    fn tn_embed_keep_traps();
+    fn tn_embed_kept(t: *const u8) -> i32;
     fn tn_catch(f: extern "C" fn()) -> *const c_char;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
     fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -39,7 +41,13 @@ const DENIED: [extern "C" fn(); 2] = denied!(0, 1);
 extern "C" fn conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
     unsafe {
         match op as i128 == crate::ast::op::HAND {
-            true => tn_conc(op, a, b, c, d),
+            true => {
+                // not in a handler that gives another one away: its program is kept already, and `tn_traps` is not its table
+                if crate::embed::DEPTH.get() > 0 || crate::embed_co::inside() {
+                    tn_embed_keep_traps();
+                }
+                tn_conc(op, a, b, c, d)
+            }
             false => tn_panic(27, 0, crate::caps::NO_THREADS, 0),
         }
     }
@@ -51,7 +59,7 @@ extern "C" {
 }
 
 pub struct Jit {
-    _module: JITModule,
+    _code: Code,
     /// per function: the address of its entry, or 0
     entries: Vec<usize>,
     /// the table of traps, for tn_set_traps
@@ -60,6 +68,16 @@ pub struct Jit {
 // The code is made once and only read after.
 unsafe impl Send for Jit {}
 unsafe impl Sync for Jit {}
+
+/// Cranelift never frees finished code by itself: a host that compiles a script again after each edit would keep it all.
+struct Code(Option<JITModule>);
+impl Drop for Code {
+    fn drop(&mut self) {
+        if let Some(m) = self.0.take() {
+            unsafe { m.free_memory() };
+        }
+    }
+}
 
 const I: Type = types::I64;
 
@@ -125,9 +143,10 @@ impl Jit {
         }
         // C functions of the host (fledge_extern), of `link` and of the system
         b.symbol_lookup_fn(Box::new(crate::native::lookup));
-        let mut m = JITModule::new(b);
+        let mut code = Code(Some(JITModule::new(b)));
+        let m = code.0.as_mut().unwrap();
         let outside: Vec<usize> = natives.iter().map(|n| n.0).collect();
-        let c = crate::clif::compile(&mut m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize));
+        let c = crate::clif::compile(m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize));
         let mut ctx = m.make_context();
         let mut fbc = FunctionBuilderContext::new();
         let fc = m.isa().frontend_config();
@@ -217,7 +236,12 @@ impl Jit {
             entries[i] = m.get_finalized_function(e) as usize;
         }
         let traps = m.get_finalized_data(c.traps).0;
-        Ok(Jit { _module: m, entries, traps })
+        Ok(Jit { _code: code, entries, traps })
+    }
+
+    /// Whether a call has started a server: its threads run this code also after fledge_free.
+    pub(crate) fn kept(&self) -> bool {
+        unsafe { tn_embed_kept(self.traps) != 0 }
     }
 
     /// Call function `i` with `vals` (of shapes `params`) inside a call (embed::enter).

@@ -43,7 +43,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
-    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
+    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
@@ -4127,10 +4127,15 @@ impl<'a> G<'_, 'a> {
                 self.rt("tn_case", &[a[0], up]).unwrap()
             }
             B::Copy => match ty {
-                Ty::Map(k, _) => {
+                Ty::Map(k, t) => {
                     let s = self.int(key_str(k));
                     let m = self.rt("tn_map_copy", &[a[0], s]).unwrap();
                     match self.p.deletes_boxes(&args[0].ty) {
+                        // value structs of its own
+                        0 if self.p.is_value(t) => {
+                            let n = self.int(crate::own::box_size(self.p, t));
+                            self.rt("tn_map_own", &[m, n]).unwrap()
+                        }
                         0 => m,
                         b => {
                             let b = self.int(b);

@@ -7,7 +7,7 @@ use navigation
 
 const FINEST = 1024
 const UNIT = 65536 // the radius
-const _LONGEST = 16383 // points of a straight walk
+const _FINE = 64
 
 value struct _Point {
 	x, y, z: long
@@ -265,23 +265,29 @@ fn _between(s: Sphere, at, far: long) -> int {
 	return low
 }
 
-// Goes from the middle of a part to the cell whose center is nearest.
-fn _nearest(s: Sphere, direction: _Point) -> int {
-	var d = direction
+// The cell whose center is nearest to the place on the sphere in this direction.
+fn _nearest(s: Sphere, d: _Point) -> int {
 	if len(s._edges)>0 { return _through(s, d) }
-	while max(max(abs(d.x), abs(d.y)), abs(d.z))>=16777216 { d = _Point { x: d.x>>1, y: d.y>>1, z: d.z>>1 } }
 	var face = 0
 	for i in 1..len(s._faces) {
 		if _dot(s._faces[i], d)>_dot(s._faces[face], d) { face = i }
 	}
-	var at = s._starts[face]
-	var far = _dot(s._center[at], d)
+	return _nearest_from(s, s._starts[face], d)
+}
+
+// Goes there from another cell. It compares distances: on a fine sphere the rounding of the centers changes a dot product
+// more than a step does.
+fn _nearest_from(s: Sphere, start: int, d: _Point) -> int {
+	if len(s._edges)>0 { return _through(s, d) }
+	let p = _long(d)
+	var at = start
+	var far = _off(s._center[at], p)
 	while true {
 		let from = at
 		for j in s._first[from]..s._first[from+1] {
 			let v = s._to[j]
-			let x = _dot(s._center[v], d)
-			if x>far||x==far&&v<at {
+			let x = _off(s._center[v], p)
+			if x<far||x==far&&v<at {
 				at = v
 				far = x
 			}
@@ -289,6 +295,18 @@ fn _nearest(s: Sphere, direction: _Point) -> int {
 		if at==from { return at }
 	}
 	return at
+}
+
+// The same direction, UNIT*_FINE long.
+fn _long(d: _Point) -> _Point {
+	let by = max(_root(_dot(d, d)), 1)
+	return _Point { x: d.x*UNIT*_FINE/by, y: d.y*UNIT*_FINE/by, z: d.z*UNIT*_FINE/by }
+}
+
+// The square of the distance between a center and a place in units of 1/_FINE.
+fn _off(c, p: _Point) -> long {
+	let d = _Point { x: c.x*_FINE-p.x, y: c.y*_FINE-p.y, z: c.z*_FINE-p.z }
+	return _dot(d, d)
 }
 
 // The cells beside a cell: 5 or 6, on a cube 7 or 8.
@@ -495,29 +513,38 @@ struct Walk {
 	clear: bool // whether it gets to the end
 }
 
-// The walk along the shortest arc between two cells, until something blocks it. Very small cells far apart are too much
-// for one walk: it is then not clear.
+// The walk along the shortest arc between two cells, until something blocks it. Between opposite cells there is no
+// shortest arc: it is then not clear.
 fn walk(s: Sphere, a, b: int) -> Walk {
 	let w = Walk { cells: [], cost: 0, clear: false }
 	if !_open(s, a)||!_open(s, b) { return w }
 	push(w.cells, a)
-	let p = s._center[a]
-	let q = s._center[b]
-	let n = _distance(p, q)*4/s._shortest+1
-	if n>_LONGEST { return w }
-	var at = a
+	let p = _long(s._center[a])
+	let q = _long(s._center[b])
+	let middle = _Point { x: p.x+q.x, y: p.y+q.y, z: p.z+q.z }
+	if _dot(middle, middle)==0 { return w }
+	// by way of the middle, as points on one straight line would be far apart there
+	w.clear = _go(s, w, p, _long(middle))&&_go(s, w, _long(middle), q)&&w.cells[len(w.cells)-1]==b
+	return w
+}
+
+// Goes on to the end of an arc of at most a quarter of the circle; false if something blocks the way.
+fn _go(s: Sphere, w: Walk, p, q: _Point) -> bool {
+	// between two points is at most a quarter of a cell, so that none is left out
+	let n = _distance(p, q)*6/(s._shortest*_FINE)+1
+	var at = w.cells[len(w.cells)-1]
 	for i in 1..int(n)+1 {
-		let d = _Point { x: p.x*(n-i)+q.x*i, y: p.y*(n-i)+q.y*i, z: p.z*(n-i)+q.z*i }
-		let c = _nearest(s, d)
+		var d = _Point { x: p.x*(n-i)+q.x*i, y: p.y*(n-i)+q.y*i, z: p.z*(n-i)+q.z*i }
+		while max(max(abs(d.x), abs(d.y)), abs(d.z))>=16777216 { d = _Point { x: d.x>>1, y: d.y>>1, z: d.z>>1 } }
+		let c = _nearest_from(s, at, d)
 		if c==at { continue }
 		let step = _step(s, at, c)
-		if step<0 { return w }
+		if step<0 { return false }
 		w.cost += step
 		at = c
 		push(w.cells, c)
 	}
-	w.clear = at==b
-	return w
+	return true
 }
 
 // The cost of a step to a neighbour, or -1.
@@ -618,15 +645,35 @@ fn refresh(l: Levels) {
 				cost[c] = min(255, ((sum[c]+open[c]-1)/open[c]*all[c]+open[c]-1)/open[c])
 			}
 		}
-		if let links = navigation.grid(n, 1, cost) {
-			for j in 0..len(g.links) {
-				let x = g.links[j]
-				if up[x.from]==up[x.to] { continue }
-				if let k = navigation.link(links, navigation.Link { from: up[x.from], to: up[x.to], cost: x.cost, both_ways: x.both_ways, ticks: x.ticks }) { links.open[k] = g.open[j] }
-			}
-			l._coarse[i].grid = links
+		if !_linked(l._coarse[i].grid, g, up) { _renew(l._coarse[i]) }
+		let over = l._coarse[i].grid
+		var k = 0
+		for j in 0..len(g.links) {
+			let x = g.links[j]
+			if up[x.from]==up[x.to] { continue }
+			if k==len(over.links) { let _ = navigation.link(over, navigation.Link { from: up[x.from], to: up[x.to], cost: x.cost, both_ways: x.both_ways, ticks: x.ticks }) }
+			over.open[k] = g.open[j]
+			k += 1
 		}
 	}
+}
+
+// In a function of its own, so that `refresh` keeps no memory when the grid stays.
+fn _renew(s: Sphere) {
+	if let g = navigation.grid(cells(s), 1, copy(s.grid.cost)) { s.grid = g }
+}
+
+// Whether the links of a coarse grid are the first ones that the fine grid needs. If not, the fine grid is another one.
+fn _linked(over, g: navigation.Grid, up: [int]) -> bool {
+	var k = 0
+	for x in g.links {
+		if k==len(over.links) { return true }
+		if up[x.from]==up[x.to] { continue }
+		let y = over.links[k]
+		if y.from!=up[x.from]||y.to!=up[x.to]||y.cost!=x.cost||y.both_ways!=x.both_ways||y.ticks!=x.ticks { return false }
+		k += 1
+	}
+	return k==len(over.links)
 }
 
 // As `path`, but for goals far away it searches first on a coarser sphere and then only near that way, so the result may
@@ -777,4 +824,39 @@ test "ways over a cube" {
 	let short = pull(s, around, 100)
 	assert short.cost<=around.cost&&len(short.cells)<len(around.cells)
 	assert (far_path(levels(s), north, south, 100000)?).reached
+}
+
+test "a planet that gets a new grid" {
+	let s = sphere(40)?
+	let l = levels(s)
+	let a = cell_at(s, flock.vec(0.6, 0.2, 1.0))
+	let b = cell_at(s, flock.vec(0.6, 0.2, -1.0))
+	assert navigation.link(s.grid, navigation.Link { from: b, to: a, cost: 7, both_ways: false, ticks: 1 })!=none
+	refresh(l)
+	s.grid = navigation.grid(cells(s), 1, array(cells(s), 1))?
+	assert navigation.link(s.grid, navigation.Link { from: a, to: b, cost: 5, both_ways: false, ticks: 1 })!=none
+	refresh(l)
+	for i in 0..len(l._coarse) {
+		let links = l._coarse[i].grid.links
+		assert len(links)==1&&links[0].from==l._up[i][a]&&links[0].to==l._up[i][b]&&links[0].cost==5
+	}
+}
+
+test "straight walks far around" {
+	let s = sphere(16)?
+	for c in 0..cells(s) {
+		let w = walk(s, 0, c)
+		assert w.clear==(flock.length(center(s, 0)+center(s, c))>0.0)&&(!w.clear||w.cells[len(w.cells)-1]==c)
+	}
+}
+
+test "a fine sphere" {
+	let s = sphere(210)?
+	for i in 0..2000 {
+		let c = i*220
+		assert cell_at(s, center(s, c))==c
+	}
+	let a = cell_at(s, flock.vec(0.1, 0.2, 1.0))
+	let b = cell_at(s, flock.vec(1.0, 0.2, 0.1))
+	assert sight(s, a, b)&&walk(s, a, b).cost<2*UNIT
 }

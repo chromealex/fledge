@@ -126,7 +126,8 @@ fn find(f: Font, code: int) -> int {
 		if i==n||code<first { return 0 }
 		let at = m+16+n*6+i*2
 		let offset = cff.word(s, at)
-		return offset==0 ? (code+cff.word(s, m+16+n*4+i*2))&0xffff : cff.word(s, at+offset+(code-first)*2)
+		let g = offset==0 ? code : cff.word(s, at+offset+(code-first)*2)
+		return offset!=0&&g==0 ? 0 : (g+cff.word(s, m+16+n*4+i*2))&0xffff
 	}
 	let n = max(cff.place(s, m+12), 0)
 	let i = _first(min(n, len(s)/12), k => cff.place(s, m+16+k*12+4)>=code)
@@ -194,7 +195,7 @@ fn name(f: Font, which: int) -> str {
 	return ""
 }
 
-// What to add to the advance of a when b follows, from the first pair table of GPOS or from kern.
+// What to add to the advance of a when b follows, from the pair tables of GPOS or from kern.
 fn kern(f: Font, a: int, b: int) -> int {
 	if f.tables.gpos>0 { return _pair(f.data, f.tables.gpos, a, b) }
 	let s = f.data
@@ -212,27 +213,38 @@ fn _before(a: int, b: int, c: int, d: int) -> bool {
 fn _pair(s: [u8], gpos: int, a: int, b: int) -> int {
 	let list = gpos+cff.word(s, gpos+8)
 	for i in 0..cff.word(s, list) {
-		let lookup = list+cff.word(s, list+2+2*i)
-		if cff.word(s, lookup)!=2 { continue }
-		for k in 0..cff.word(s, lookup+4) {
-			let t = lookup+cff.word(s, lookup+6+2*k)
-			let c = _covered(s, t+cff.word(s, t+2), a)
-			if c<0 { continue }
-			let format = cff.word(s, t)
-			if cff.word(s, t+4)!=4||cff.word(s, t+6)!=0||format!=1&&format!=2 { return 0 } // more than an advance
-			if format==2 {
-				let first = _class(s, t+cff.word(s, t+8), a)
-				let second = _class(s, t+cff.word(s, t+10), b)
-				let wide = cff.word(s, t+14)
-				if first>=cff.word(s, t+12)||second>=wide||first>len(s)/wide { return 0 }
-				return cff.short(s, t+16+2*(first*wide+second))
-			}
-			if c>=cff.word(s, t+8) { return 0 }
-			let set = t+cff.word(s, t+10+2*c)
-			let n = cff.word(s, set)
-			let at = _first(n, j => cff.word(s, set+2+4*j)>=b)
-			if at<n&&cff.word(s, set+2+4*at)==b { return cff.short(s, set+4+4*at) }
+		let x = _looked(s, list+cff.word(s, list+2+2*i), a, b)
+		if x!=0 { return x }
+	}
+	return 0
+}
+
+// What one list of pair tables says; the first table that knows the pair counts.
+fn _looked(s: [u8], lookup: int, a: int, b: int) -> int {
+	let kind = cff.word(s, lookup)
+	if kind!=2&&kind!=9 { return 0 }
+	for k in 0..cff.word(s, lookup+4) {
+		var t = lookup+cff.word(s, lookup+6+2*k)
+		if kind==9 { // the table is further away than 16 bits reach
+			if cff.word(s, t+2)!=2 { return 0 }
+			t += cff.place(s, t+4)
 		}
+		let c = _covered(s, t+cff.word(s, t+2), a)
+		if c<0 { continue }
+		let format = cff.word(s, t)
+		if cff.word(s, t+4)!=4||cff.word(s, t+6)!=0||format!=1&&format!=2 { return 0 } // more than an advance
+		if format==2 {
+			let first = _class(s, t+cff.word(s, t+8), a)
+			let second = _class(s, t+cff.word(s, t+10), b)
+			let wide = cff.word(s, t+14)
+			if first>=cff.word(s, t+12)||second>=wide||first>len(s)/wide { return 0 }
+			return cff.short(s, t+16+2*(first*wide+second))
+		}
+		if c>=cff.word(s, t+8) { return 0 }
+		let set = t+cff.word(s, t+10+2*c)
+		let n = cff.word(s, set)
+		let at = _first(n, j => cff.word(s, set+2+4*j)>=b)
+		if at<n&&cff.word(s, set+2+4*at)==b { return cff.short(s, set+4+4*at) }
 	}
 	return 0
 }
@@ -412,10 +424,11 @@ fn _joined(f: Font, start: int, left: [int], depth: int) -> [outline.Step] {
 			d = _part(s, at+6)
 			at += 8
 		}
-		let m = sqrt(a*a+b*b)
-		let n = sqrt(c*c+d*d)
-		let to_x: fn(int, int) -> int = (p, q) => cff.whole(m*(a*f32(p)+c*f32(q)+f32(x)))
-		let to_y: fn(int, int) -> int = (p, q) => cff.whole(n*(b*f32(p)+d*f32(q)+f32(y)))
+		let scaled = flags&0x800!=0 // the move is scaled too, as on old Macs
+		let right = scaled ? f32(x)*sqrt(a*a+c*c) : f32(x)
+		let up = scaled ? f32(y)*sqrt(b*b+d*d) : f32(y)
+		let to_x: fn(int, int) -> int = (p, q) => cff.whole(floor(a*f32(p)+c*f32(q)+right+0.5))
+		let to_y: fn(int, int) -> int = (p, q) => cff.whole(floor(b*f32(p)+d*f32(q)+up+0.5))
 		for t in _outline(f, glyph, left, depth+1) {
 			let bent = t.pen==Curve
 			push(steps, outline.Step { pen: t.pen, x: to_x(t.x, t.y), y: to_y(t.x, t.y), ax: bent ? to_x(t.ax, t.ay) : 0, ay: bent ? to_y(t.ax, t.ay) : 0, bx: 0, by: 0 })
@@ -454,6 +467,40 @@ test "what is no font" {
 	assert refused
 	let bytes: [u8] = [79, 84, 84, 79]
 	assert count_in(bytes)==1&&count_in([])==0
+}
+
+// A big-endian file from numbers of 16 bits.
+fn _file(words: [int]) -> [u8] {
+	let out: [u8] = []
+	for w in words {
+		push(out, w>>8&255)
+		push(out, w&255)
+	}
+	return out
+}
+
+fn _made(data: [u8], glyf: int, loca: int, gpos: int) -> Font {
+	return Font { data: data, tables: Tables { start: 0, map: 0, glyf: glyf, loca: loca, metrics: 0, hhea: 0, head: 0, kern: 0, gpos: gpos, wide: false, count: 2, cff: cff.nothing() } }
+}
+
+test "a list of glyphs that is moved" {
+	// characters 65 to 67 have the glyphs 5, 0 and 6 of a list, plus 10
+	let data = _file([4, 0, 0, 4, 0, 0, 0, 67, 0xffff, 0, 65, 0xffff, 10, 1, 4, 0, 5, 0, 6])
+	let f = Font { data: data, tables: Tables { start: 0, map: 0, glyf: 1, loca: 0, metrics: 0, hhea: 0, head: 0, kern: 0, gpos: 0, wide: false, count: 9, cff: cff.nothing() } }
+	assert join(map([64, 65, 66, 67, 68], c => str(find(f, c))), " ")=="0 15 0 16 0"
+}
+
+test "a glyph made of a smaller one" {
+	// loca, then glyph 0, a triangle, and glyph 1, glyph 0 at half its size and moved by (10, 20)
+	let f = _made(_file([0, 14, 24, 1, 0, 0, 100, 100, 2, 0, 0x0902, 0, 100, -100, 0, 0, 100, -1, 0, 0, 0, 0, 0x000b, 0, 10, 20, 0x2000]), 6, 0, 0)
+	assert box(f, 0)?.right==100&&len(outline_of(f, 0))==4
+	assert join(map(outline_of(f, 1), p => $"{p.x},{p.y}"), " ")=="10,20 60,20 10,70 10,20"
+}
+
+test "kerning in a second list, far away in the file" {
+	// the first list knows glyph 5 but no pair of it, the table of the second is reached with 32 bits
+	let f = _made(_file([0, 1, 0, 0, 0, 10, 2, 6, 34, 2, 0, 1, 8, 1, 12, 4, 0, 1, 18, 1, 1, 5, 0, 9, 0, 1, 8, 1, 2, 0, 8, 1, 12, 4, 0, 1, 18, 1, 1, 5, 1, 7, -80]), 1, 0, 2)
+	assert kern(f, 5, 7)==-80&&kern(f, 5, 8)==0&&kern(f, 6, 7)==0
 }
 
 test "a contour that starts between its points" {

@@ -84,14 +84,15 @@ fn _no_moves[A](like: [A]) -> [A] {
 }
 
 // The best move when both sides look up to `depth` moves ahead (alpha-beta, one move deeper each time). Stops after
-// `nodes` states with the result of the last depth that was finished, or when a win is certain. None if there is no move
-// or depth is below 1.
+// `nodes` states with the result of the last depth that was finished, or when a win is certain. None if the game is over,
+// there is no move or depth is below 1.
 fn best_move[S, A](r: Rules[S, A], s: S, depth: int, nodes: long) -> Found[A]? {
 	let list = r.moves
 	let play = r.play
 	let side = r.side
+	let over = r.over
 	let moves = list(s)
-	if len(moves)==0||depth<1 { return none }
+	if len(moves)==0||depth<1||over(s)!=none { return none }
 	let found = Found { move: moves[0], score: 0, scores: _no_scores(moves[0]), line: _no_moves(moves), depth: 0, nodes: 0, cut: false }
 	let w = _Work { left: nodes, nodes: 0, out: false }
 	for d in 1..depth+1 {
@@ -201,13 +202,13 @@ fn _game[S, A](r: Rules[S, A], g: random.Pcg, start: S, length: int) -> long {
 }
 
 // The move that wins most of the games played at random from it, with more games for better moves. Good where `value`
-// knows little. A score is the part of games won, from 0 to 1000. Memory grows with `games`. None if there is no move or
-// a limit is not over 0 (`explore` may be 0).
+// knows little. A score is the part of games won, from 0 to 1000. Memory grows with `games`. None if the game is over,
+// there is no move or a limit is not over 0 (`explore` may be 0).
 fn sampled_move[S, A](r: Rules[S, A], s: S, g: random.Pcg, limits: Limits) -> Found[A]? {
 	let play = r.play
 	let over = r.over
 	let top = _node(r, s, -1)
-	if len(top.moves)==0||limits.games<1||limits.length<1||limits.scale<1||limits.explore<0 { return none }
+	if len(top.moves)==0||over(s)!=none||limits.games<1||limits.length<1||limits.scale<1||limits.explore<0 { return none }
 	let nodes = [top]
 	for i in 0..limits.games {
 		var at = 0
@@ -297,4 +298,14 @@ test "sampled_move" {
 		} else { assert false }
 	}
 	assert sampled_move(_nim(), _Heap { left: 0, side: 0 }, random.pcg(1, 2), limits)==none
+}
+
+test "no move once the game is over, also with moves left" {
+	// as free cells of a board that is won
+	let over: fn(_Heap) -> long? = s => s.left<5 ? WIN : none
+	let rules = Rules { moves: _nim_moves, play: _nim_play, side: _nim_side, over: over, value: _nim_value }
+	let limits = Limits { games: 100, length: 50, scale: 1000, explore: 1414 }
+	assert best_move(rules, _Heap { left: 4, side: 0 }, 3, 1000)==none
+	assert sampled_move(rules, _Heap { left: 4, side: 0 }, random.pcg(1, 2), limits)==none
+	if let f = sampled_move(rules, _Heap { left: 5, side: 0 }, random.pcg(1, 2), limits) { assert f.score==1000 } else { assert false }
 }

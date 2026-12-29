@@ -24,7 +24,29 @@ static int call(fledge_program *p, int64_t n, const char *want) {
     fledge_free_error(err);
     return ok;
 }
+/* Programs one after the other, with other selectors in the place of the freed ones. */
+static int selectors(int jit) {
+    char *err = 0;
+    fledge_context *c = fledge_context_new();
+    if (fledge_allow(c, "all", &err)) { printf("allow: %s\n", err); return 0; }
+    fledge_context_jit(c, jit);
+    for (int i = 0; i < 40; i++) {
+        char s[512];
+        snprintf(s, sizeof s, "use objc\nextern fn msg(o: objc.id, s: ptr) -> ptr = \"objc_msgSend\"\n"
+            "fn go(t: str) -> str {\n\treturn objc.text(objc.take(msg(objc.nsstr(t), objc.sel(\"%s\"))))\n}\n", i % 2 ? "uppercaseString" : "lowercaseString");
+        fledge_program *p = fledge_context_compile(c, s, &err);
+        if (!p) { printf("compile: %s\n", err); return 0; }
+        fledge_value v = {0}, a = fledge_str("Name");
+        const char *want = i % 2 ? "NAME" : "name";
+        if (fledge_call(p, "go", &a, 1, &v, &err)) { printf("go: %s\n", err); return 0; }
+        if (v.len != 4 || memcmp(v.s, want, 4)) { printf("selectors, jit %d, program %d: %.*s, not %s\n", jit, i, (int)v.len, v.s, want); return 0; }
+        fledge_free(p);
+    }
+    fledge_context_free(c);
+    return 1;
+}
 int main(void) {
+    if (!selectors(0) || !selectors(1)) return 1;
     char *err = 0;
     fledge_context *c = fledge_context_new();
     if (fledge_allow(c, "all", &err)) { printf("allow: %s\n", err); return 1; }

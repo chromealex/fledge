@@ -179,6 +179,8 @@ time, `fledge_interrupt` and capabilities hold as in the interpreter (each round
 nothing measurable, so `fledge_interrupt` works without `fledge_set_interruptible`; a watchdog thread sets the flag
 when the time is up). Limits of steps and the check of deep recursion need the interpreter, and
 errors of capabilities have no line: use the interpreter for code you do not trust.
+`fledge_free` frees the code as well. Free the coroutines of a program before, and do not use C function pointers, blocks
+and Objective-C classes of the program after it. A program that started a server stays in memory, and the server goes on.
 
 ## Shaders at run time
 

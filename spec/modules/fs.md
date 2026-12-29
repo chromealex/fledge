@@ -12,7 +12,11 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `fs.walk_info(dir)` | `[fs.Found]!`: the files of `walk`, each with `path` and `info`, read with the folder: faster than `info` on each path; a file whose details cannot be read (gone, a broken link) is left out |
 | `fs.files(dir)` | `fs.Files!`: the files of `walk_info` one by one, for `for f in fs.files(dir)? { }`, in little memory; `fs.files_next(w)`, `fs.files_stop(w)`, `fs.files_err(w)`; a `for` fails at an error itself |
 | `fs.exists(path)`, `fs.is_dir(path)` | bool |
-| `fs.is_link(path)` | bool: whether the path itself is a symbolic link or, on Windows, a junction; the other calls look at what it leads to |
+| `fs.is_link(path)` | bool: `path` itself is a link; everything else is about what it leads to |
+| `fs.real(path)` | `str!`: the whole path of what is there, from the root, without links, `.` and `..`; an error on WASI |
+| `fs.link(from, to)` | `!`: gives a file a second name (a hard link); an error when `to` is taken, so of two programs only one gets it; an error on Android |
+| `fs.free_space(path)` | `long!`: bytes that this program can still write to the disk with this file or folder; an error on WASI |
+| `fs.sync(path)` | `!`: waits until the file is on the disk, for data that has to survive a power cut; after a new name or `rename` also `fs.sync` of the folder |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
 | `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it (on macOS a new folder of plain files is an APFS clone, as `cp -c`); onto or into itself is an error |

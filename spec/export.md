@@ -123,6 +123,10 @@ fl_str kept = physics_version();
 physics_keep();                    // right: stays until physics_thread_end()
 ```
 
+A function that only computes (no memory, no calls of C, no recursion; numbers, value structs, arrays and texts up to 251
+bytes in, a number, bool or value struct out) is called without an arena in a release library, which takes a few
+nanoseconds. Such a call frees nothing, so results of earlier calls may live longer.
+
 A function value that C calls frees nothing itself (Fledge functions that return a number free what they make);
 what its calls keep stays with the arenas above. Calls from Fledge back into the library (a callback that calls
 an exported function) free nothing either. A large string passed to an `extern fn` stays valid for that

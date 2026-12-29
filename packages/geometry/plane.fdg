@@ -152,77 +152,197 @@ fn _distinct(points: [Vec]) -> bool {
 	return true
 }
 
-value struct _Triangle {
-	a, b, c: int
+// The rounding error of a+b, which is s.
+fn _lost(a, b, s: f64) -> f64 {
+	let c = s-a
+	return (a-(s-c))+(b-c)
 }
 
-value struct _Edge {
-	from, to, count: int
+// The upper half of the digits of x.
+fn _upper(x: f64) -> f64 {
+	let c = 134217729.0*x
+	return c-(c-x)
 }
 
-// Delaunay's triangles, three indices for each: they turn left and begin with the smallest. At most 4096 points,
-// all different. Points that nearly lie on one line or circle may leave gaps.
-fn delaunay(points: [Vec]) -> [int]? {
-	let n = len(points)
-	if n>4096||!_distinct(points) { return none }
-	if n<3 { return [] }
-	let x = min(map(points, p => p.x))
-	let y = min(map(points, p => p.y))
-	let scale = max(max(map(points, p => p.x))-x, max(map(points, p => p.y))-y)
-	let p = map(points, v => Vec { x: (v.x-x)/scale, y: (v.y-y)/scale })
-	push(p, Vec { x: -32.0, y: -32.0 })
-	push(p, Vec { x: 32.0, y: -32.0 })
-	push(p, Vec { x: 0.0, y: 32.0 })
-	var triangles = [_Triangle { a: n, b: n+1, c: n+2 }]
-	for i in 0..n {
-		let next: [_Triangle] = []
-		let edges: [_Edge] = []
-		for t in triangles {
-			if !_in_circle(p[t.a], p[t.b], p[t.c], p[i]) {
-				push(next, t)
-				continue
-			}
-			_count(edges, t.a, t.b)
-			_count(edges, t.b, t.c)
-			_count(edges, t.c, t.a)
+// Adds a*b to a sum without rounding: its parts do not overlap, the largest is last.
+fn _add_product(sum: [f64], a, b: f64) {
+	let v = a*b
+	let a1 = _upper(a)
+	let b1 = _upper(b)
+	let a2 = a-a1
+	let b2 = b-b1
+	for part in [a2*b2-(((v-a1*b1)-a2*b1)-a1*b2), v] {
+		var q = part
+		for i in 0..len(sum) {
+			let s = q+sum[i]
+			sum[i] = _lost(q, sum[i], s)
+			q = s
 		}
-		if len(edges)==0 { return none }
-		sort_by(edges, (e, f) => e.from<f.from||e.from==f.from&&e.to<f.to)
-		for e in edges {
-			if e.count!=1 { continue }
-			let side = _side(p[e.from], p[e.to], p[i])
-			if side>0.0 { push(next, _Triangle { a: e.from, b: e.to, c: i }) }
-			if side<0.0 { push(next, _Triangle { a: e.to, b: e.from, c: i }) }
-		}
-		triangles = next
+		push(sum, q)
 	}
-	let kept = map(filter(triangles, t => t.a<n&&t.b<n&&t.c<n), t => _turned(t))
-	sort_by(kept, (s, t) => s.a<t.a||s.a==t.a&&(s.b<t.b||s.b==t.b&&s.c<t.c))
-	let out: [int] = []
-	for t in kept {
-		push(out, t.a)
-		push(out, t.b)
-		push(out, t.c)
-	}
-	return out
 }
 
-// The last corner is always the largest: it came after the others.
-fn _turned(t: _Triangle) -> _Triangle {
-	if t.b<t.a { return _Triangle { a: t.b, b: t.c, c: t.a } }
+// Which way a, b, c turn, without rounding: 1 left, -1 right, 0 on one line.
+fn _exact_side(a, b, c: Vec) -> int {
+	let l = (b.x-a.x)*(c.y-a.y)
+	let r = (b.y-a.y)*(c.x-a.x)
+	var v = l-r
+	if abs(v)<=4.0e-16*(abs(l)+abs(r)) {
+		let sum: [f64] = []
+		_add_product(sum, a.x, b.y)
+		_add_product(sum, -a.y, b.x)
+		_add_product(sum, b.x, c.y)
+		_add_product(sum, -b.y, c.x)
+		_add_product(sum, c.x, a.y)
+		_add_product(sum, -c.y, a.x)
+		v = 0.0
+		for part in sum { if part!=0.0 { v = part } }
+	}
+	if v>0.0 { return 1 }
+	return v<0.0 ? -1 : 0
+}
+
+// Triangles that turn left. Edge e leads from from[e] to the next corner of its triangle e/3; twin[e] is the same edge
+// of the triangle beside it, or -1 at the rim. The rim leads from v along the edge rim[v].
+struct _Net {
+	p: [Vec]
+	from, twin, rim: [int]
+}
+
+fn _next(e: int) -> int {
+	return e%3==2 ? e-2 : e+1
+}
+
+fn _join(m: _Net, e, twin: int) {
+	m.twin[e] = twin
+	if twin>=0 { m.twin[twin] = e } else { m.rim[m.from[e]] = e }
+}
+
+// Adds the triangle of p and of the edge e at the rim, seen from outside. Gives its first edge, the one opposite to p.
+fn _attach(m: _Net, e, p: int) -> int {
+	let t = len(m.from)
+	for v in [m.from[_next(e)], m.from[e], p] {
+		push(m.from, v)
+		push(m.twin, -1)
+	}
+	_join(m, t, e)
 	return t
 }
 
-fn _count(edges: [_Edge], a, b: int) {
-	let from = min(a, b)
-	let to = max(a, b)
-	for i in 0..len(edges) {
-		if edges[i].from==from&&edges[i].to==to {
-			edges[i].count++
-			return
-		}
+// The edges from `first` on that have no triangle beside them are the rim.
+fn _close(m: _Net, first: int) {
+	for e in first..len(m.from) { if m.twin[e]<0 { _join(m, e, -1) } }
+}
+
+// The edge at the rim that ends in v.
+fn _into(m: _Net, v: int) -> int {
+	var e = _next(_next(m.rim[v]))
+	while m.twin[e]>=0 { e = _next(_next(m.twin[e])) }
+	return e
+}
+
+fn _seen(m: _Net, e, p: int) -> bool {
+	return _exact_side(m.p[m.from[e]], m.p[m.from[_next(e)]], m.p[p])<0
+}
+
+// Joins p with all edges at the rim that it sees; they are side by side around q.
+fn _reach(m: _Net, q, p: int, open: [int]) {
+	let first = len(m.from)
+	var before = _into(m, q)
+	var e = m.rim[q]
+	while _seen(m, e, p) {
+		let t = _attach(m, e, p)
+		if t>first { _join(m, t+1, t-1) }
+		push(open, t)
+		e = m.rim[m.from[t]]
 	}
-	push(edges, _Edge { from: from, to: to, count: 1 })
+	var beside = len(m.from)>first ? first+1 : -1
+	while _seen(m, before, p) {
+		e = before
+		before = _into(m, m.from[e])
+		let t = _attach(m, e, p)
+		if beside>=0 { _join(m, t+2, beside) }
+		beside = t+1
+		push(open, t)
+	}
+	_close(m, first)
+}
+
+// Turns the edges opposite to a new point until no circle around a triangle holds the corner beside it. Each turn
+// gives the new point one more edge, so it ends.
+fn _settle(m: _Net, open: [int]) {
+	while len(open)>0 {
+		let a = pop(open)
+		let b = m.twin[a]
+		if b<0 { continue }
+		let a2 = _next(_next(a))
+		let b2 = _next(_next(b))
+		let v = m.from[a]
+		let u = m.from[b]
+		let p = m.from[a2]
+		let d = m.from[b2]
+		if !_in_circle(m.p[v], m.p[u], m.p[p], m.p[d]) { continue }
+		if _exact_side(m.p[d], m.p[u], m.p[p])<=0||_exact_side(m.p[v], m.p[d], m.p[p])<=0 { continue }
+		let beside_a = m.twin[a2]
+		let beside_b = m.twin[b2]
+		m.from[a] = d
+		m.from[b] = p
+		_join(m, a, beside_b)
+		_join(m, b, beside_a)
+		_join(m, a2, b2)
+		push(open, a)
+		push(open, _next(b))
+	}
+}
+
+// Delaunay's triangles, three indices for each: they turn left and begin with the smallest. They cover the smallest
+// convex polygon around the points without a gap. At most 4096 points, all different. Where points nearly lie on one
+// line, up to rounding, the circle of a triangle may hold another point.
+fn delaunay(points: [Vec]) -> [int]? {
+	let n = len(points)
+	if n>4096||!_distinct(points) { return none }
+	let order = range(0, n)
+	sort_by(order, (i, j) => points[i].x<points[j].x||points[i].x==points[j].x&&points[i].y<points[j].y)
+	// The first points may be on one line.
+	var k = 2
+	while k<n&&_exact_side(points[order[0]], points[order[1]], points[order[k]])==0 { k++ }
+	if k>=n { return [] }
+	let m = _Net { p: points, from: [], twin: [], rim: array(n, -1) }
+	let top = order[k]
+	let left = _exact_side(points[order[0]], points[order[1]], points[top])>0
+	let open: [int] = []
+	for i in 1..k {
+		let t = len(m.from)
+		for v in [order[left ? i-1 : i], order[left ? i : i-1], top] {
+			push(m.from, v)
+			push(m.twin, -1)
+		}
+		if i>1 { _join(m, left ? t+2 : t+1, left ? t-2 : t-1) }
+	}
+	_close(m, 0)
+	// Each point is outside of the triangles so far, and the one before it is at their rim.
+	for i in k+1..n {
+		_reach(m, order[i-1], order[i], open)
+		_settle(m, open)
+	}
+	return _listed(m)
+}
+
+fn _listed(m: _Net) -> [int] {
+	let out: [int] = []
+	let first: [int] = []
+	for t in 0..len(m.from)/3 {
+		var e = 3*t
+		for f in 3*t+1..3*t+3 { if m.from[f]<m.from[e] { e = f } }
+		push(first, e)
+	}
+	sort_by(first, (e, f) => m.from[e]<m.from[f]||m.from[e]==m.from[f]&&m.from[_next(e)]<m.from[_next(f)])
+	for e in first {
+		push(out, m.from[e])
+		push(out, m.from[_next(e)])
+		push(out, m.from[_next(_next(e))])
+	}
+	return out
 }
 
 fn _in_circle(a, b, c, q: Vec) -> bool {
@@ -270,4 +390,30 @@ test "cells and triangles" {
 	let points = _points([0.0, 0.0, 4.0, 0.0, 4.0, 3.0, 0.0, 4.0, 2.0, 1.0])
 	assert join(map(delaunay(points)?, i => str(i)), " ")=="0 1 4 0 4 3 1 2 4 2 3 4"
 	assert len(delaunay(sites)?)==0
+}
+
+// Twice the area of the triangles; 0 if one of them turns right.
+fn _twice(p: [Vec], t: [int]) -> f64 {
+	var sum = 0.0
+	for i in 0..len(t)/3 {
+		let v = _side(p[t[3*i]], p[t[3*i+1]], p[t[3*i+2]])
+		if v<=0.0 { return 0.0 }
+		sum += v
+	}
+	return sum
+}
+
+test "triangles without gaps" {
+	// a square of 10 x 10 points in another order
+	let grid = map(range(0, 100), i => Vec { x: f64(i*11%100%10), y: f64(i*11%100/10) })
+	let t = delaunay(grid)?
+	assert len(t)==3*162&&_twice(grid, t)==162.0
+	// a point just inside of the rim
+	let flat = _points([0.0, 0.0, 50.0, 0.1, 100.0, 0.0, 50.0, 80.0])
+	assert join(map(delaunay(flat)?, i => str(i)), " ")=="0 1 3 0 2 1 1 2 3"
+	// 0.1, 0.2 and 0.3 times 3 are only nearly on the line of the others
+	let line = map(range(0, 30), i => Vec { x: f64(i)*0.1, y: f64(i)*0.1*3.0 })
+	push(line, Vec { x: 1.0, y: 9.0 })
+	assert len(delaunay(line)?)>=3*29
+	assert len(delaunay(_points([0.0, 0.0, 1.0, 1.0, 2.0, 2.0]))?)==0
 }

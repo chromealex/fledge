@@ -42,7 +42,10 @@ fn flatten(source: surface.Surface, c: charts.Chart, keep_side: bool) -> [Patch]
 	let p = _patch(source, c.triangles)
 	let s = p.mesh
 	s.flat = map(s.points, a => shape.Flat { x: shape.dot(c.basis.right, a), y: shape.dot(c.basis.up, a) })
-	if !c.planar&&!(_is_valid(s)&&_stretches_little(s)) {
+	if c.planar {
+		// triangles all around a point may go around it twice, also in a plane
+		if _lies_on_itself(s, 0.0001) { return _pieces(source, p) }
+	} else if !(_is_valid(s)&&_stretches_little(s)) {
 		_solve(s)
 		if !_is_valid(s) { return _pieces(source, p) }
 	}
@@ -82,7 +85,7 @@ fn _turn(a, b, c: shape.Flat) -> f32 {
 	return ((b.y-a.y)*(c.x-a.x)-(c.y-a.y)*(b.x-a.x))*0.5
 }
 
-// Whether all triangles have an area and lie the same way round, and the border does not cross itself.
+// Whether all triangles have an area and lie the same way round, and none lies on another.
 fn _is_valid(s: surface.Surface) -> bool {
 	var turned = 0
 	let n = len(s.corners)/3
@@ -92,9 +95,87 @@ fn _is_valid(s: surface.Surface) -> bool {
 		if k<0.0 { turned++ }
 	}
 	if turned!=0&&turned!=n { return false }
+	return !_lies_on_itself(s, 0.0)
+}
+
+fn _lies_on_itself(s: surface.Surface, margin: f32) -> bool {
 	let g = crossing.grid(s.flat, s.corners)
 	g.edges = copy(s.border)
-	return !crossing.tangled(g)
+	return crossing.tangled(g, margin)||_folds(s)
+}
+
+// Whether a triangle lies on another although no lines of the border cross: at an edge of three triangles, or all around
+// a point. Then it does so next to the border too. The same triangle twice does no harm.
+fn _folds(s: surface.Surface) -> bool {
+	let c = s.corners
+	let edges = filter(range(0, len(c)), e => s.opposite[e]<0||s.opposite[s.opposite[e]]!=e)
+	if len(edges)==0 { return false }
+	let points = map(edges, e => _next_to(s, s.flat, e))
+	// cells with the points in them, about one for each
+	var low = points[0]
+	var high = low
+	for p in points {
+		low = shape.Flat { x: min(low.x, p.x), y: min(low.y, p.y) }
+		high = shape.Flat { x: max(high.x, p.x), y: max(high.y, p.y) }
+	}
+	let n = min(int(sqrt(f32(len(points))))+1, 512)
+	let wide = f32(n)/max(high.x-low.x, _SMALL)
+	let tall = f32(n)/max(high.y-low.y, _SMALL)
+	let heads = array(n*n, -1)
+	let next = array(len(points), -1)
+	for i in 0..len(points) {
+		let k = _cell(points[i].x-low.x, wide, n)+_cell(points[i].y-low.y, tall, n)*n
+		next[i] = heads[k]
+		heads[k] = i
+	}
+	for t in 0..len(c)/3 {
+		let p = s.flat[c[t*3]]
+		let q = s.flat[c[t*3+1]]
+		let r = s.flat[c[t*3+2]]
+		let left = min(p.x, min(q.x, r.x))
+		let right = max(p.x, max(q.x, r.x))
+		let bottom = min(p.y, min(q.y, r.y))
+		let top = max(p.y, max(q.y, r.y))
+		if right<low.x||left>high.x||top<low.y||bottom>high.y { continue }
+		let end = _cell(right-low.x, wide, n)+1
+		for y in _cell(bottom-low.y, tall, n).._cell(top-low.y, tall, n)+1 {
+			for x in _cell(left-low.x, wide, n)..end {
+				var i = heads[y*n+x]
+				while i>=0 {
+					let u = edges[i]/3
+					if t!=u&&_holds(s, s.flat, t, points[i])&&!_same(s, t, u) { return true }
+					i = next[i]
+				}
+			}
+		}
+	}
+	return false
+}
+
+fn _cell(x, per_unit: f32, count: int) -> int {
+	return int(min(max(0.0, x*per_unit), f32(count-1)))
+}
+
+fn _same(s: surface.Surface, t, u: int) -> bool {
+	let a = s.corners[t*3..t*3+3]
+	return all(s.corners[u*3..u*3+3], i => contains(a, i))
+}
+
+// A point in a triangle close to its edge e.
+fn _next_to(s: surface.Surface, flat: [shape.Flat], e: int) -> shape.Flat {
+	let c = s.corners
+	let tip = surface.after(surface.after(e))
+	return (flat[c[e]]+flat[c[surface.after(e)]])*0.4995+flat[c[tip]]*0.001
+}
+
+fn _holds(s: surface.Surface, flat: [shape.Flat], t: int, p: shape.Flat) -> bool {
+	let a = flat[s.corners[t*3]]
+	let b = flat[s.corners[t*3+1]]
+	let c = flat[s.corners[t*3+2]]
+	let x = _side(a, b, p)
+	let y = _side(b, c, p)
+	let z = _side(c, a, p)
+	return x>0.0&&y>0.0&&z>0.0||x<0.0&&y<0.0&&z<0.0
 }
 
 // The measures of "Texture Mapping Progressive Meshes" by Sander and others.
@@ -399,7 +480,7 @@ fn _is_inner(w: _Work, e: int) -> bool {
 	return f>=0&&w.inside[f/3]
 }
 
-// Whether the triangles at the new point lie the right way round and cross no border.
+// Whether the triangles at the new point lie the right way round, cross no border and lie on no other triangle.
 fn _fits(w: _Work, tip: _Tip) -> bool {
 	let c = w.s.corners
 	for f in tip.triangles {
@@ -415,7 +496,15 @@ fn _fits(w: _Work, tip: _Tip) -> bool {
 			if _is_inner(w, e) { push(inner, w.s.opposite[e]) } else { push(border, e) }
 		}
 	}
-	return !crossing.blocked(w.grid, border, inner)
+	if crossing.blocked(w.grid, border, inner) { return false }
+	for f in tip.triangles {
+		for e in f.triangle*3..f.triangle*3+3 {
+			let p = _next_to(w.s, w.flat, e)
+			if any(w.piece, t => _holds(w.s, w.flat, t, p)) { return false }
+		}
+		if any(w.grid.edges, e => _holds(w.s, w.flat, f.triangle, _next_to(w.s, w.flat, e))) { return false }
+	}
+	return true
 }
 
 // Adds a triangle to the piece and offers those next to it.
@@ -543,4 +632,37 @@ test "half a ball keeps its angles about" {
 		let p = map(ids, i => shape.vec(m.flat[i].x, m.flat[i].y, 0.0))
 		for k in 0..3 { assert abs(_angle(p[k], p[(k+1)%3], p[(k+2)%3])-_angle(m.points[ids[k]], m.points[ids[(k+1)%3]], m.points[ids[(k+2)%3]]))<0.4 }
 	}
+}
+
+test "no triangle lies on another" {
+	// three triangles at one edge, two of them on the same side
+	let a = [shape.vec(-2.0, -1.0, -2.0), shape.vec(-3.0, 0.0, 2.0), shape.vec(2.0, -2.0, 2.0), shape.vec(2.0, -1.0, -2.0), shape.vec(0.0, 0.0, 1.0)]
+	assert !_is_covered_twice(a, [4, 1, 3, 0, 3, 1, 1, 3, 2], false)
+	// a ring of triangles whose ends meet over each other
+	let b = [shape.vec(22.0, -1.0, 10.0), shape.vec(27.0, 26.0, 5.0), shape.vec(20.0, -21.0, -8.0), shape.vec(22.0, 10.0, -17.0), shape.vec(14.0, 15.0, -26.0), shape.vec(-2.0, 29.0, -32.0), shape.vec(13.0, -12.0, -24.0), shape.vec(-3.0, 2.0, -32.0)]
+	assert !_is_covered_twice(b, [1, 4, 5, 0, 4, 1, 2, 3, 0, 7, 4, 3, 7, 5, 4, 2, 6, 3, 7, 3, 6], false)
+	// a fan in one plane that goes around its point more than once
+	let c = [shape.vec(0.0, 0.0, 0.0), shape.vec(17.9, 0.0, 0.0), shape.vec(1.5, 9.2, 0.0), shape.vec(3.9, 18.3, 0.0), shape.vec(1.3, 3.0, 0.0), shape.vec(-10.3, -2.5, 0.0), shape.vec(-3.0, -16.6, 0.0)]
+	assert !_is_covered_twice(c, [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 1], true)
+}
+
+// Whether a place on the sheet belongs to two triangles of a chart made of all triangles.
+fn _is_covered_twice(points: [shape.Vec], corners: [int], planar: bool) -> bool {
+	let s = surface.make(points, [], corners, [], true)
+	surface.join_edges(s)
+	let c = charts.Chart { triangles: range(0, len(corners)/3), basis: shape.Basis { right: shape.vec(1.0, 0.0, 0.0), up: shape.vec(0.0, 1.0, 0.0), out: shape.vec(0.0, 0.0, 1.0) }, planar: planar }
+	for p in flatten(s, c, false) {
+		let n = len(p.mesh.corners)/3
+		var low = p.mesh.flat[0]
+		var high = low
+		for q in p.mesh.flat {
+			low = shape.Flat { x: min(low.x, q.x), y: min(low.y, q.y) }
+			high = shape.Flat { x: max(high.x, q.x), y: max(high.y, q.y) }
+		}
+		for i in 0..40000 {
+			let q = shape.Flat { x: low.x+(high.x-low.x)*f32(i%200)/200.0, y: low.y+(high.y-low.y)*f32(i/200)/200.0 }
+			if len(filter(range(0, n), t => _holds(p.mesh, p.mesh.flat, t, q)))>1 { return true }
+		}
+	}
+	return false
 }

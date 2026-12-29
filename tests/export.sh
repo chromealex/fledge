@@ -3,6 +3,7 @@
 # library and check every type mapping, callbacks, errors, memory rules and threads; then the errors of FDG0019.
 # Debug libraries (`build --lib`, also with --asan): the same hosts, and stale.cpp, which keeps results too long
 # and must get FDG1031 (a release library does not check); --prefix; @c structs (cstruct.fdg, cstruct.cpp).
+# light.fdg, light.c: the short calls of functions that only compute.
 # Usage: tests/export.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
@@ -136,6 +137,20 @@ if "$fledge" build --release --lib static --prefix g2_ geo.fdg -o "$dir/pre/libg
 else
     fail "build --prefix: $(head -c 800 "$dir/log")"
 fi
+# functions that only compute: short calls in a release library, with the same results as full ones
+mkdir -p "$dir/light"
+for how in "--release --emit-c $dir/light/light.c" ""; do
+    if "$fledge" build $how --lib static light.fdg -o "$dir/light/liblight.a" > "$dir/log" 2>&1; then
+        link="$dir/light/liblight.a $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")"
+        $cc $flags -I"$dir/light" light.c $link -pthread -o "$dir/light/host" > "$dir/log" 2>&1 || fail "light: C host does not build: $(head -c 1500 "$dir/log")"
+        [ "$("$dir/light/host" 2> /dev/null | tr -d '\r')" = "light: ok" ] || fail "light ${how:-debug}: $("$dir/light/host" 2>&1 | head -c 800)"
+    else
+        fail "build light: $(head -c 800 "$dir/log")"
+    fi
+done
+# those that call themselves or C, or take memory, have no short call
+n=$(grep -c 'tn_lib_ok(); // a short call$' "$dir/light/light.c")
+[ "$n" = 8 ] || fail "light: $n functions have a short call, not 8"
 # @c structs: the order of C, shared with C++ structs as they are; the same layout in the JIT and interpreter
 want_c=$(printf '3.0 2.5 20 0.5 8 false\n313\n4.0 1.5 true 65001 9 false true')
 [ "$("$fledge" run cstruct.fdg | tr -d '\r')" = "$want_c" ] || fail "@c: fledge run: $("$fledge" run cstruct.fdg 2>&1 | head -c 400)"

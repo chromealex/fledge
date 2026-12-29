@@ -487,6 +487,7 @@ fn _before(x, y: Link) -> bool {
 // ---- Flows ----
 
 const MAX_FLOW: long = 1000000000
+const _ALL: long = 1000000000000000 // no less than a million pipes can take
 
 // capacity 0 to MAX_FLOW, cost -1,000,000 to 1,000,000 for each unit
 value struct Pipe {
@@ -502,12 +503,12 @@ struct Flow {
 
 // The largest flow from `source` to `sink`; costs do not count.
 fn max_flow(n: int, pipes: [Pipe], source, sink: int) -> Flow? {
-	return flow(n, pipes, source, sink, false, MAX_FLOW, 100000)
+	return flow(n, pipes, source, sink, false, _ALL, 100000)
 }
 
 // The cheapest among the largest flows; none if a cycle of negative cost is in reach.
 fn min_cost_flow(n: int, pipes: [Pipe], source, sink: int) -> Flow? {
-	return flow(n, pipes, source, sink, true, MAX_FLOW, 100000)
+	return flow(n, pipes, source, sink, true, _ALL, 100000)
 }
 
 struct _Arc {
@@ -519,7 +520,7 @@ struct _Arc {
 // At most `most` units, found in at most `rounds` ways through the network.
 fn flow(n: int, pipes: [Pipe], source, sink: int, cheapest: bool, most: long, rounds: int) -> Flow? {
 	if n>100000||len(pipes)>1000000||!_ok(source, n)||!_ok(sink, n)||source==sink { return none }
-	if most<0||most>MAX_FLOW||rounds<1 { return none }
+	if most<0||most>_ALL||rounds<1 { return none }
 	// Arc 2*i goes along pipe i, arc 2*i+1 back.
 	let arcs: [_Arc] = []
 	let near = map(range(0, n), v => _none())
@@ -706,5 +707,9 @@ test "flows" {
 	assert flow(4, pipes, 0, 3, true, 3, 9)?.cost==9
 	assert flow(4, pipes, 0, 3, false, 9, 1)?.stopped==true
 	assert max_flow(4, pipes, 0, 0)==none
+	// more than one pipe can take
+	let wide = [_p(0, 1, MAX_FLOW, 2), _p(0, 1, MAX_FLOW, 1), _p(0, 1, 5, 3)]
+	assert max_flow(2, wide, 0, 1)?.flow==2000000005
+	assert min_cost_flow(2, wide, 0, 1)?.cost==3000000015
 	assert min_cost_flow(3, [_p(0, 1, 1, -1), _p(1, 0, 1, -1), _p(1, 2, 1, 0)], 0, 2)==none
 }

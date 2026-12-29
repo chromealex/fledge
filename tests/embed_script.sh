@@ -63,6 +63,71 @@ case "$out" in
 "200 from the handler"*'"code":"FDG1027"'*'`spawn` and `parallel` do not run'*) ;;
 *) echo "FAIL server in machine code: $out"; bad=1 ;;
 esac
+# fledge_free gives the machine code back: a host that compiles a script again after each edit keeps its size. A server
+# that a script started goes on after fledge_free: its handler has a loop, calls the host and may fail
+cat > "$dir/code.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include "fledge.h"
+static long peak(void) { // KB
+    struct rusage r;
+    getrusage(RUSAGE_SELF, &r);
+#ifdef __APPLE__
+    return r.ru_maxrss / 1024;
+#else
+    return r.ru_maxrss;
+#endif
+}
+static const char *serve = "use http\nfn sum(n: int) -> int {\n\tvar t = 0\n\tfor i in 0..n { t += twice(i) }\n\treturn t\n}\n"
+    "fn answer(r: http.Request, word: str) -> http.Response {\n\tif r.path==\"/0\" { return http.text(200, str(2147483647+len(r.path)/2)) }\n\treturn http.text(200, $\"{word} {sum(len(r.path))}\")\n}\n"
+    "fn start(word: str) -> int {\n\tif let s = http.start(0, r => answer(r, word)) { return s.port }\n\treturn 0\n}\n";
+static fledge_value twice(void *u, const fledge_value *a, int32_t n) { return fledge_int(a[0].i * 2); }
+static const char *ask = "use http\nfn ask(port: int, i: int) -> str {\n\tif let r = http.get($\"http://127.0.0.1:{port}/{i}\") { return str(r.status)+\" \"+(r.status==200 ? r.body : \"\") }\n\treturn \"no answer\"\n}\n";
+int main(void) {
+    char *err = 0, *many = malloc(1 << 16), *at = many;
+    for (int i = 0; i < 100; i++) at += sprintf(at, "fn f%d(t: int) -> int {\n\tlet xs = map(range(0, 9), i => \"item %d \"+str(i+t))\n\tvar n = 0\n\tfor x in xs { n += len(x) }\n\treturn n\n}\n", i, i);
+    fledge_context *c = fledge_context_new();
+    if (fledge_context_jit(c, 1) || fledge_allow(c, "all", 0)) return 2;
+    fledge_context_host(c, "fn twice(x: int) -> int", twice, 0);
+    fledge_program *s = fledge_context_compile(c, serve, &err), *q = fledge_context_compile(c, ask, &err);
+    if (!s || !q) { puts(err); return 3; }
+    fledge_value word = fledge_str("still here"), port, a[2], v;
+    if (fledge_call(s, "start", &word, 1, &port, &err)) { puts(err); return 4; }
+    fledge_free(s);
+    long early = 0;
+    for (int i = 0; i < 440; i++) {
+        if (i == 40) early = peak();
+        fledge_program *p = fledge_context_compile(c, many, &err);
+        a[0] = fledge_int(i);
+        if (!p || fledge_call(p, "f7", a, 1, &v, &err)) { puts(err); return 5; }
+        fledge_free(p);
+    }
+    if (peak() - early > 6000) printf("400 programs more: %ld KB more\n", peak() - early);
+    a[0] = fledge_int(port.i);
+    { // the first request comes while no script runs
+        struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons((unsigned short)port.i), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+        char got[64] = "";
+        int f = socket(AF_INET, SOCK_STREAM, 0);
+        if (connect(f, (struct sockaddr *)&to, sizeof to) || write(f, "GET /0 HTTP/1.0\r\n\r\n", 19) != 19 || read(f, got, 12) != 12) return 7;
+        close(f);
+        printf("%s;", got + 9);
+    }
+    for (int i = 0; i < 2; i++) { // an int overflow is an error of the first answer, not the end of the host
+        a[1] = fledge_int(i * 77);
+        if (fledge_call(q, "ask", a, 2, &v, &err)) { puts(err); return 6; }
+        printf("%.*s;", (int)v.len, v.s);
+    }
+    return 0;
+}
+C
+cc -O2 -I"$root/include" "$dir/code.c" "$lib" $libs -o "$dir/code" || { echo "FAIL build code"; bad=1; }
+out=$(limit 120 "$dir/code" 2>/dev/null)
+[ "$out" = "500;500 ;200 still here 6;" ] || { echo "FAIL machine code after fledge_free: $out"; bad=1; }
 # a coroutine that waits in a transaction of sqlite keeps it when it goes on on another thread, and one that is freed
 # there gives it back
 cat > "$dir/tx.c" <<'C'

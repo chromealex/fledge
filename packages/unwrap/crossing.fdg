@@ -14,6 +14,7 @@ struct Grid {
 	_items: [_Item]
 	_way: [int] // the cells along the last line
 	_steps: int
+	_margin: f32 // see tangled
 }
 
 value struct _Item {
@@ -23,7 +24,7 @@ value struct _Item {
 const NARROW: f32 = 1.1920929e-7 // how close to its ends an edge may be touched
 
 fn grid(flat: [shape.Flat], corners: [int]) -> Grid {
-	return Grid { flat: flat, corners: corners, edges: [], _ready: false, _low: shape.Flat { x: 0.0, y: 0.0 }, _cell: 0.0, _width: 0, _height: 0, _heads: [], _items: [], _way: [], _steps: 0 }
+	return Grid { flat: flat, corners: corners, edges: [], _ready: false, _low: shape.Flat { x: 0.0, y: 0.0 }, _cell: 0.0, _width: 0, _height: 0, _heads: [], _items: [], _way: [], _steps: 0, _margin: 0.0 }
 }
 
 // Takes all edges out.
@@ -73,8 +74,16 @@ fn crosses(g: Grid, a, b: shape.Flat) -> bool {
 	return false
 }
 
-// Whether two edges of the grid cross. Edges with a common point do not.
-fn tangled(g: Grid) -> bool {
+// Whether two edges of the grid cross. Edges with a common point do not. `margin`: how close to its ends, and at how small an
+// angle (its sine), is not a crossing yet; 0.0 for the least.
+fn tangled(g: Grid, margin: f32) -> bool {
+	g._margin = margin
+	let is = _tangled(g)
+	g._margin = 0.0
+	return is
+}
+
+fn _tangled(g: Grid) -> bool {
 	if _prepare(g) { return blocked(g, g.edges, []) }
 	for i in 0..len(g.edges) {
 		for j in i+1..len(g.edges) {
@@ -118,7 +127,12 @@ fn _meet(g: Grid, e: int, f: int) -> bool {
 	let c = g.flat[k]
 	let d = g.flat[l]
 	if min(a.x, b.x)>max(c.x, d.x)||max(a.x, b.x)<min(c.x, d.x)||min(a.y, b.y)>max(c.y, d.y)||max(a.y, b.y)<min(c.y, d.y) { return false }
-	return _cross(a, b, c, d, NARROW)
+	if g._margin>0.0 {
+		let v = b-a
+		let w = d-c
+		if abs(v.x*w.y-v.y*w.x)<=g._margin*shape.flat_length(v)*shape.flat_length(w) { return false }
+	}
+	return _cross(a, b, c, d, max(NARROW, g._margin))
 }
 
 // Sorts the edges into cells. False if there are too few for that to help, or they have no width.
@@ -234,12 +248,12 @@ fn _ring(n: int) -> Grid {
 test "lines that cross, with few edges and with many" {
 	for n in [8, 60] {
 		let g = _ring(n)
-		assert !tangled(g)
+		assert !tangled(g, 0.0)
 		assert crosses(g, shape.Flat { x: 1.5, y: -1.0 }, shape.Flat { x: 1.6, y: 1.0 })
 		assert !crosses(g, shape.Flat { x: 1.5, y: 1.0 }, shape.Flat { x: 1.6, y: 2.0 })
 		g.flat[1] = shape.Flat { x: 1.0, y: 5.0 }
 		reset(g)
 		for i in 0..n { push(g.edges, 3*i) }
-		assert tangled(g)
+		assert tangled(g, 0.0)
 	}
 }

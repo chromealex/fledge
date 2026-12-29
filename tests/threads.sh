@@ -141,6 +141,31 @@ for t in threads_ptr threads_share threads_holders threads_items threads_slots; 
     out=$(python3 "$here/$t.py" "$fledge") || fail "$t: $(echo "$out" | head -20 | cut -c1-400)"
 done
 
+# the first parallel loop of a program, one whose items have a known cost: its helpers start although none were there
+# (a loop of over 2 ms once stayed on one thread: 29 Dec 2026, bench/pipeline)
+case "$(uname -s)" in
+    Darwin) threads_of() { ps -M -p "$1" | tail -n +2 | wc -l; } ;;
+    Linux) threads_of() { ls "/proc/$1/task" | wc -l; } ;;
+    *) threads_of() { echo skip; } ;;
+esac
+if [ "$(threads_of $$)" = skip ]; then echo "SKIP helpers of the first parallel loop: threads are counted on macOS and Linux only"; else
+    cat >"$dir/known.fdg" <<'END'
+use time
+fn main() {
+	let xs = array(20000000, 7)
+	var total: long = 0
+	for r in 1..3 { total += sum(map(filter(xs, x => x>r), x => x*r%1000)) }
+	print(total)
+	time.sleep(20000)
+}
+END
+    "$fledge" build --release "$dir/known.fdg" -o "$dir/known" >"$dir/log" 2>&1 || fail "build known: $(head -c 600 "$dir/log")"
+    FLEDGE_THREADS=4 "$dir/known" >"$dir/out" 2>&1 & p=$!
+    for i in $(seq 100); do n=$(threads_of $p); [ "$n" -ge 4 ] && break; sleep 0.1; done
+    [ "$n" -ge 4 ] || fail "the first parallel loop, of a known cost, ran on $n thread(s) instead of 4"
+    kill $p; wait $p 2>/dev/null
+fi
+
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"
 for mode in run "run --interpret"; do

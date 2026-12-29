@@ -1,0 +1,92 @@
+// Structs, value structs and value enums in maps that go through a mutex or a channel: each thread has its own copies
+struct Row {
+	a: long
+	b: int
+	c: long
+}
+
+struct One {
+	a: long
+}
+
+value struct Spot {
+	x: long
+	y: f64
+	z: long
+}
+
+enum Shape {
+	Dot
+	Circle(f64)
+	Box(f64, f64)
+}
+
+struct Kept {
+	rows: {int: Row}
+	ones: {str: One}
+	spots: {long: Spot}
+	shapes: {int: Shape}
+}
+
+fn fill(m: mutex[Kept], from: int) -> int {
+	for k in from..from+20 {
+		lock m as kept {
+			kept.rows[k] = Row { a: long(k), b: 7, c: 9 }
+			kept.ones[str(k)] = One { a: long(k) }
+			kept.spots[k] = Spot { x: long(k), y: 0.5, z: -1 }
+			kept.shapes[k] = k%2==0 ? Circle(f64(k)) : Box(1.0, f64(k))
+		}
+	}
+	return 0
+}
+
+// Takes the memory that the thread before gave back.
+fn waste(r: int) -> long {
+	let x = array(100_000, long(r)*1234567890123)
+	return x[7]
+}
+
+fn size(s: Shape) -> f64 {
+	return match s {
+		Dot => 0.0
+		Circle(r) => r
+		Box(_, h) => h
+	}
+}
+
+fn send_rows(c: chan[{int: Row}]) -> int {
+	let rows: {int: Row} = {}
+	for k in 0..50 { rows[k] = Row { a: long(k), b: 1, c: 2 } }
+	send(c, rows)
+	return 0
+}
+
+test "values of a map stay when the thread that made them has ended" {
+	let kept = Kept { rows: {}, ones: {}, spots: {}, shapes: {} }
+	let m = mutex(kept)
+	var wrong = 0
+	for r in 0..6 {
+		wait(spawn fill(m, r*20))
+		wait(spawn waste(r))
+		lock m as k {
+			for i in 0..(r+1)*20 {
+				if k.rows[i].a!=long(i)||k.rows[i].b!=7||k.rows[i].c!=9 { wrong++ }
+				if k.ones[str(i)].a!=long(i) { wrong++ }
+				if k.spots[i].x!=long(i)||k.spots[i].y!=0.5||k.spots[i].z!=-1 { wrong++ }
+				if size(k.shapes[i])!=f64(i) { wrong++ }
+			}
+		}
+	}
+	let c: chan[{int: Row}] = channel(1)
+	wait(spawn send_rows(c))
+	wait(spawn waste(3))
+	if let rows = receive(c) {
+		for i in 0..50 {
+			if rows[i].a!=long(i)||rows[i].c!=2 { wrong++ }
+		}
+	}
+	assert wrong==0
+}
+
+fn main() {
+}

@@ -56,6 +56,25 @@ fn corners(m: mesh.Mesh, c: Corridor, most: int, skip: f64) -> [mesh.Vec] {
 	return out
 }
 
+// The step of the way where a walk ends, or -1 if it does not get to its end or is not on the way there.
+fn _reaches(c: Corridor, w: mesh.Walk) -> int {
+	if !w.reached { return -1 }
+	let n = _walk(c)
+	for i in 0..n {
+		if c.steps[n-1-i].rect==w.steps[len(w.steps)-1].rect { return n-1-i }
+	}
+	return -1
+}
+
+// Whether the agent stands in the portal that leads to step k.
+fn _stands_in(m: mesh.Mesh, c: Corridor, k: int) -> bool {
+	let p = mesh.portals(m, c.steps[k-1].rect)[c.steps[k].portal]
+	let near = m.world.cell*mesh._NEAR
+	let line = p.side<2 ? c.place.x : c.place.z
+	let along = p.side<2 ? c.place.z : c.place.x
+	return abs(line-p.line)<=near&&along>=p.low-near&&along<=p.high+near
+}
+
 fn _apart(a, b: mesh.Vec) -> f64 {
 	return crowd.length(mesh.flat(a)-mesh.flat(b))
 }
@@ -63,7 +82,24 @@ fn _apart(a, b: mesh.Vec) -> f64 {
 // Moves the agent over the floor towards a place; it slides along walls. False if it has lost the way: then make a new
 // corridor from `place`.
 fn move(m: mesh.Mesh, c: Corridor, to: mesh.Vec) -> bool {
-	let w = mesh.walk(m, c.steps[0].rect, mesh.flat(c.place), mesh.flat(to))
+	var w = mesh.walk(m, c.steps[0].rect, mesh.flat(c.place), mesh.flat(to))
+	// In a portal, such as at a corner of a wall, the agent is in more than one rectangle: it goes on from the one that
+	// leads it farthest along the way.
+	var from = 0
+	var far = _reaches(c, w)
+	for k in 1.._walk(c) {
+		if !_stands_in(m, c, k) { break }
+		let v = mesh.walk(m, c.steps[k].rect, mesh.flat(c.place), mesh.flat(to))
+		if _reaches(c, v)>far {
+			from = k
+			far = _reaches(c, v)
+			w = v
+		}
+	}
+	if from>0 {
+		c.steps = c.steps[from..len(c.steps)]
+		c.steps[0] = _first(c.steps[0].rect)
+	}
 	let last = w.steps[len(w.steps)-1].rect
 	var at = mesh.flat(to)
 	if !w.reached {
@@ -245,6 +281,48 @@ test "walls stop it" {
 	assert move(m, c, mesh.vec(3.5, 0.0, 2.0))
 	assert c.place.x==3.5&&c.place.z==1.0
 	assert !look_ahead(m, c, c.goal, 9.0)
+}
+
+// Whether an agent that follows its corridor in steps of 0.2 comes to the goal.
+fn _arrives(m: mesh.Mesh, a, b: mesh.Vec, q: mesh.Query) -> bool {
+	if let c = corridor(m, a, b, q) {
+		for step in 0..100 {
+			let d = mesh.flat(corners(m, c, 1, 0.001)[0])-mesh.flat(c.place)
+			let p = mesh.flat(c.place)+crowd.unit(d)*min(crowd.length(d), 0.2)
+			if !move(m, c, mesh.vec(p.x, 0.0, p.y)) { return false }
+			if _apart(c.place, b)<0.01 { return true }
+		}
+	}
+	return false
+}
+
+test "around the corner of a wall" {
+	let m = mesh.of_heights(3, 2, 1.0, [0.0, 0.0, 0.0, 0.0, 0.0/0.0, 0.0], 0.5)?
+	var q = mesh.query()
+	q.margin = 0.0
+	assert _arrives(m, mesh.vec(0.5, 0.0, 1.5), mesh.vec(2.5, 0.0, 1.5), q)
+}
+
+test "small mazes" {
+	var random = 1
+	var ways = 0
+	for i in 0..1500 {
+		let heights: [f64] = []
+		for k in 0..20 {
+			random = (random*1103+12345)%1000003
+			push(heights, [0.0, 0.0, 0.0, 1.0, 2.0][random/7%5])
+		}
+		let m = mesh.of_heights(5, 4, 1.0, heights, 1.0)?
+		var q = mesh.query()
+		q.margin = [0.0, 0.2, 0.45][i%3]
+		let a = mesh.vec(0.5, heights[0], 0.5)
+		let b = mesh.vec(4.5, heights[19], 3.5)
+		if let w = mesh.path(m, a, b, q) {
+			ways += 1
+			assert _arrives(m, a, b, q)
+		}
+	}
+	assert ways>500
 }
 
 test "links and rounding" {

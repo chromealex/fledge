@@ -1,0 +1,41 @@
+// A game that changes its world a little in each frame and asks for ways: nothing of the last frame stays.
+// rounds: 2000, flat
+// package: navigation
+use flock
+use mesh
+use navigation
+use sphere
+use volume
+use volume_regions
+
+fn wall(m: mesh.Mesh, heights: [f64], i: int) {
+	heights[i*7%len(heights)] = f64(i%3)
+	mesh.changed(m, 0, 0, 31, 31)
+	mesh.refresh(m)
+}
+
+fn main() {
+	let rounds = int(args()[0])
+	var sum = 0.0
+	if let s = sphere.sphere(16) {
+		let l = sphere.levels(s)
+		let _ = navigation.link(s.grid, navigation.Link { from: 3, to: 900, cost: 5, both_ways: true, ticks: 1 })
+		for i in 0..rounds {
+			s.grid.cost[i%200] = i%7+1
+			sphere.refresh(l)
+		}
+		sum += f64(len(l._coarse))
+	}
+	let heights: [f64] = array(32*32, 0.0)
+	if let m = mesh.of_heights(32, 32, 1.0, heights, 0.5) {
+		for i in 0..rounds { wall(m, heights, i) }
+		sum += f64(len(m.rects))
+	}
+	if let v = volume.space(64, 64, 64, false) {
+		let r = volume_regions.regions(v)
+		for i in 0..rounds {
+			if let p = volume_regions.path(r, volume.cell(1, 1, 1), volume.cell(40, 14, 9), 10000, false) { sum += f64(len(p.cells)) }
+		}
+	}
+	print(sum)
+}

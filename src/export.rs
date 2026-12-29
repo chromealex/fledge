@@ -533,6 +533,152 @@ impl Gen<'_> {
     }
 }
 
+impl Gen<'_> {
+    /// The start of a wrapper that makes the whole call by itself, for a function that is `light`, and whether that is all
+    /// of the wrapper. Arrays and short texts are in memory of the wrapper; what does not fit goes on to the full call.
+    fn short(&mut self, pars: &[Par], r: &Ret, name: &str, stops: bool) -> Option<(String, bool)> {
+        let Ret::Plain(r) = r else { return None };
+        let value = |g: &Self, k: &K| match k {
+            K::Num(t) => *t != Ty::Ptr,
+            K::Bool => true,
+            K::Struct(s) => g.p.structs[*s].value,
+            _ => false,
+        };
+        if *r != K::Void && !value(self, r) {
+            return None;
+        }
+        // the runtime gets ready in the first full call
+        let mut fits: Vec<String> = if stops { vec!["tn_lib_ready".into()] } else { vec![] };
+        let (mut set, mut args) = (String::new(), vec![]);
+        for (i, x) in pars.iter().enumerate() {
+            let Par::Plain(k) = x else { return None };
+            let n = format!("fl_a{i}");
+            match k {
+                K::Arr(_) => {
+                    fits.push(format!("tn_lib_whole({n}.ptr, {n}.len)"));
+                    let _ = writeln!(set, "\t\ttn_arr s{i} = {{ (tn_len){n}.len, (tn_len){n}.len, (void *){n}.ptr }};");
+                    args.push(format!("&s{i}"));
+                }
+                K::Str => {
+                    fits.push(format!("tn_lib_brief({n}.ptr, {n}.len)"));
+                    let _ = writeln!(set, "\t\ttn_lib_text s{i};\n\t\ttn_lib_fill(&s{i}, {n}.ptr, {n}.len);");
+                    args.push(format!("(tn_str *)&s{i}"));
+                }
+                k if value(self, k) => args.push(self.cin(k, &n)),
+                _ => return None,
+            }
+        }
+        let call = format!("{name}({})", args.join(", "));
+        let run = if *r == K::Void { format!("{call};") } else { format!("{} x = {call};", self.ity(r)) };
+        let give = if *r == K::Void { "return;".to_string() } else { format!("return {};", self.cout(r, "x")) };
+        let head = if fits.is_empty() { "\t{".to_string() } else { format!("\tif (TN_LIKELY({})) {{", fits.join(" && ")) };
+        let body = if stops {
+            let none = if *r == K::Void { "return;".to_string() } else { format!("{} none;\n\t\tmemset(&none, 0, sizeof none);\n\t\treturn none;", self.cty(r)) };
+            format!("\t\ttn_lib_brief_frame b;\n\t\tb.before = tn_guard;\n\t\tif (!sigsetjmp(b.j, 0)) {{\n\t\t\ttn_guard = &b.j;\n\t\t\t{run}\n\t\t\ttn_guard = b.before;\n\t\t\ttn_lib_ok(); // a short call\n\t\t\t{give}\n\t\t}}\n\t\ttn_guard = b.before;\n\t\ttn_lib_stopped();\n\t\t{none}\n")
+        } else {
+            format!("\t\ttn_lib_ok(); // a short call\n\t\t{run}\n\t\t{give}\n")
+        };
+        Some((format!("{head}\n{set}{body}\t}}\n"), fits.is_empty()))
+    }
+}
+
+/// Whether function `i` only computes: its C (`bodies`) and that of all it calls has nothing but its own variables, memory of
+/// its parameters and the helpers below. Such a function takes no memory, holds nothing and calls nobody, so an exported one needs
+/// no frame. Some(true): it can stop with a runtime error (tn_panic), which needs a place to jump to. A name that is not
+/// known here makes the call a full one.
+pub fn light(i: usize, bodies: &HashMap<usize, &str>, by_name: &HashMap<String, usize>) -> Option<bool> {
+    const KNOWN: &[&str] = &[
+        "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "goto", "sizeof", "const", "static", "inline", "void", "float", "double", "int", "char",
+        "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "INT64_C", "UINT64_C", "INT32_C", "UINT32_C", "INT64_MIN", "INT64_MAX", "INT32_MIN", "INT32_MAX", "INFINITY", "NAN",
+        "__builtin_expect", "__builtin_expect_with_probability", "__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow", "fabs", "fabsf", "sqrt", "sqrtf", "floor", "floorf",
+        "tn_lt_f64", "tn_lt_f32", "tn_min_f64", "tn_max_f64", "tn_min_f32", "tn_max_f32", "tn_u8", "tn_i8", "tn_u16", "tn_i16", "tn_u32", "tn_u64", "tn_i128", "tn_u128", "tn_fits", "tn_fits_int", "tn_f2i", "tn_f2i32",
+        "tn_arr", "tn_str", "tn_streq", "TN_LIKELY", "TN_UNLIKELY",
+        // a text of the program: `static const struct { int32_t len; char d[6]; } s61 = ...`
+        "struct", "len", "d",
+    ];
+    let mut stops = false;
+    let mut done = std::collections::HashSet::new();
+    let mut todo = vec![(i, false)];
+    let mut open = vec![];
+    while let Some((f, left)) = todo.pop() {
+        if left {
+            open.pop();
+            continue;
+        }
+        if open.contains(&f) {
+            return None; // it calls itself, and only a frame has the limit of the stack
+        }
+        if !done.insert(f) {
+            continue;
+        }
+        open.push(f);
+        todo.push((f, true));
+        for w in c_names_in(bodies.get(&f)?.split_once('{')?.1)? {
+            if let Some(j) = by_name.get(w) {
+                todo.push((*j, false));
+            } else if w == "tn_panic" {
+                stops = true;
+            } else if !own(w) && !w.starts_with("S_") && !KNOWN.contains(&w) && !maths(w) {
+                return None;
+            }
+        }
+    }
+    Some(stops)
+}
+
+/// A function of the C library that only computes, or a fast one of std (`x_fdg_math_sin32f`).
+fn maths(w: &str) -> bool {
+    const C: &[&str] = &[
+        "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "exp2", "log", "log2", "log10", "pow", "hypot", "cbrt", "ceil", "floor", "round", "trunc", "fmod",
+        "remainder", "fabs", "sqrt",
+    ];
+    w.strip_prefix("x_").is_some_and(|m| m.starts_with("fdg_math_") || C.contains(&m) || m.strip_suffix('f').is_some_and(|m| C.contains(&m)))
+}
+
+/// A variable of cgen, one or two small letters and a number, or the type of an enum with values in place (`E12`).
+fn own(w: &str) -> bool {
+    if let Some(n) = w.strip_prefix('E') {
+        return !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit());
+    }
+    let digits = w.trim_start_matches(|c: char| c.is_ascii_lowercase());
+    (1..=2).contains(&(w.len() - digits.len())) && !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) && !w.starts_with('g')
+}
+
+/// The names in the C of a function from behind its `{` to its `}` (copies of a recursive one may follow), without those of fields and what is in quotes. None: it calls through a pointer.
+fn c_names_in(t: &str) -> Option<Vec<&str>> {
+    let b = t.as_bytes();
+    let (mut o, mut i, mut depth) = (vec![], 0, 1);
+    while i < b.len() && depth > 0 {
+        let c = b[i];
+        if c == b'"' || c == b'\'' {
+            i += 1;
+            while i < b.len() && b[i] != c {
+                i += if b[i] == b'\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else if c.is_ascii_alphanumeric() || c == b'_' {
+            let from = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                i += 1;
+            }
+            let field = from > 0 && b[from - 1] == b'.' || from > 1 && &b[from - 2..from] == b"->";
+            let called = b.get(i) == Some(&b'(');
+            if called && (field || own(&t[from..i])) {
+                return None; // through a pointer, or a lambda
+            }
+            if !c.is_ascii_digit() && !field {
+                o.push(&t[from..i]);
+            }
+        } else if c == b')' && b.get(i + 1) == Some(&b'(') && t[..i].ends_with("(*") {
+            return None;
+        } else {
+            depth += i32::from(c == b'{') - i32::from(c == b'}');
+            i += 1;
+        }
+    }
+    Some(o)
+}
+
 /// Whether a value of type `t` can hold a function value: the C function behind it may keep what it gets.
 fn holds_fn(p: &Prog, t: &Ty, seen: &mut Vec<(bool, usize)>) -> bool {
     match t {
@@ -655,71 +801,9 @@ fn c_names(p: &Prog) -> (HashMap<usize, String>, HashMap<usize, String>) {
     out
 }
 
-/// Which functions of the program can neither stop with an error nor take memory, by their C (`texts`): it calls nothing
-/// that could, and reaches nothing through a pointer. Arithmetic, conditions and structs of numbers are left.
-struct Plain<'a> {
-    bodies: HashMap<&'a str, &'a str>,
-    known: HashMap<&'a str, bool>,
-}
-impl<'a> Plain<'a> {
-    fn new(p: &Prog, names: &'a [String], texts: &'a [String]) -> Self {
-        let mut bodies = HashMap::new();
-        for d in texts.iter().flat_map(|t| t.split(crate::cgen::DEF)) {
-            let Some((head, body)) = d.split_once(") {\n") else { continue };
-            let head = &head[..head.find('(').unwrap_or(0)];
-            let name = &head[head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..];
-            bodies.insert(name, body);
-        }
-        // functions of the C library for numbers
-        let math = p.funcs.iter().zip(names).filter(|(f, _)| f.ext.as_ref().is_some_and(|x| crate::inline::libm(x) || crate::inline::pure(x)));
-        Plain { bodies, known: math.map(|(_, n)| (n.as_str(), true)).collect() }
-    }
-    fn is(&mut self, name: &'a str) -> bool {
-        if let Some(k) = self.known.get(name) {
-            return *k;
-        }
-        self.known.insert(name, false); // also for a function that calls itself
-        let ok = self.bodies.get(name).copied().is_some_and(|b| self.body(b));
-        self.known.insert(name, ok);
-        ok
-    }
-    fn body(&mut self, b: &'a str) -> bool {
-        const CALLS: [&str; 33] = [
-            "if", "while", "for", "switch", "return", "sizeof", "__builtin_expect", "__builtin_unreachable", "INT64_C", "UINT64_C", "tn_f2i", "tn_f2i32", "tn_f2u",
-            "tn_lt_f32", "tn_lt_f64", "tn_min_f32", "tn_min_f64", "tn_max_f32", "tn_max_f64", "sqrt", "sqrtf", "floor", "floorf", "ceil",
-            "ceilf", "trunc", "truncf", "fabs", "fabsf", "fmin", "fmax", "fminf", "fmaxf",
-        ];
-        if ["->", "\"", "#", "(&", " &tn", "= &"].iter().any(|w| b.contains(w)) {
-            return false;
-        }
-        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-        let (x, mut i) = (b.as_bytes(), 0);
-        while i < x.len() {
-            if !word(x[i]) {
-                i += 1;
-                continue;
-            }
-            let from = i;
-            while i < x.len() && word(x[i]) {
-                i += 1;
-            }
-            let w = &b[from..i];
-            if w.starts_with(|c: char| c.is_ascii_digit()) || CALLS.contains(&w) {
-                continue;
-            }
-            // whatever belongs to the runtime can stop, take memory or be a variable of the module
-            if w.starts_with("tn_") || w.contains("asm") || b[i..].trim_start().starts_with('(') && !self.is(w) {
-                return false;
-            }
-        }
-        true
-    }
-}
-
 /// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
-/// (cgen), `ity`: C types of the values inside (cgen), `texts`: the C of the program.
-pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str, texts: &[String]) -> (String, String) {
-    let mut plain = Plain::new(p, names, texts);
+/// (cgen), `ity`: C types of the values inside (cgen), `light`: see there.
+pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str, light: &dyn Fn(usize) -> Option<bool>) -> (String, String) {
     let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug, cn: c_names(p) };
     let pre = &lib.prefix;
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
@@ -767,18 +851,21 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             let _ = writeln!(decls, "/* {what} lives until the call after next on this thread: copy it, or call {pre}keep() to keep it until {pre}thread_end() */");
         }
         let _ = writeln!(decls, "{sig};{doc}");
-        // arithmetic only: nothing to guard, and no memory to give back
-        let number = |k: &K| matches!(k, K::Num(_) | K::Bool) || matches!(k, K::Struct(i) if p.structs[*i].value);
-        if let (Ret::Plain(k), false) = (&r, lib.debug) {
-            if number(k) && pars.iter().all(|x| matches!(x, Par::Plain(k) if number(k))) && plain.is(&names[fi]) {
-                let args: Vec<String> = pars.iter().zip(&pnames).map(|(x, n)| if let Par::Plain(k) = x { g.cin(k, n) } else { unreachable!() }).collect();
-                let call = format!("{}({})", names[fi], args.join(", "));
-                let _ = writeln!(wraps, "{api} {} {{\n\ttn_lib_ok();\n\t{} x = {call};\n\treturn {};\n}}", sigs[1], (g.ity)(&f.ret_ty), g.cout(k, "x"));
-                continue;
+        // the wrapper
+        let mut w = format!("{api} {} {{\n", sigs[1]);
+        if !lib.debug {
+            if let Some(stops) = light(fi) {
+                if let Some((short, all)) = g.short(&pars, &r, &names[fi], stops) {
+                    w.push_str(&short);
+                    if all {
+                        w.push_str("}\n");
+                        wraps.push_str(&w);
+                        continue;
+                    }
+                }
             }
         }
-        // the wrapper
-        let mut w = format!("{api} {} {{\n\ttn_lib_frame fr;\n", sigs[1]);
+        w.push_str("\ttn_lib_frame fr;\n");
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }

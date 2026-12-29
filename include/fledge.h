@@ -81,6 +81,7 @@ int32_t fledge_reload(fledge_program *p, const char *source, char **error);
 /* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009. */
 void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
+/* Free p and its machine code; free its coroutines before. A program that started a server stays in memory. */
 void fledge_free(fledge_program *p);
 void fledge_free_error(char *error);
 

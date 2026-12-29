@@ -164,13 +164,14 @@ fn _turn(m: Shape, h: int) -> Shape {
 	return Shape { y0: lo, rows: rows }
 }
 
-// What a picture writes to its page: itself and the repeated edge.
+// What a picture writes to its page: itself and the repeated edge. No rows if nothing of it can be seen.
 fn written(w, h: int, rows: [int], extrude: int, turned: bool) -> Shape {
 	let plain = len(rows)==0
 	var m = Shape { y0: 0, rows: plain ? array(max(0, h)*2, 0) : rows }
 	if plain {
 		for y in 0..h { m.rows[2*y+1] = w }
 	}
+	if _box(m).w==0 { return Shape { y0: 0, rows: [] } }
 	m = _grow(m, plain ? extrude : max(extrude, 1))
 	return turned ? _turn(m, h) : m
 }
@@ -270,7 +271,7 @@ fn _spot(p: Page, m: Shape, wide: Shape, limit: int) -> Spot {
 			push(order, r)
 		}
 	}
-	if len(order)==0 { return none }
+	if len(order)==0 { return Spot { x: 0, y: 0, found: true } } // nothing to see is anywhere
 	let top = order[0]
 	let bottom = order[len(order)-1]
 	let x_most = p.w-right
@@ -466,12 +467,12 @@ struct Fit {
 	places: [Place]
 }
 
+// A side of a page that holds v pixels. The largest one is allowed whatever its number is.
 fn _rounded(s: Settings, v: int) -> int {
 	let least = max(v, max(4, s.least_page))
-	if s.pow2==0 { return (least+3)/4*4 }
 	var p = 4
-	while p<least { p *= 2 }
-	return p
+	if s.pow2==0 { p = (least+3)/4*4 } else { while p<least { p *= 2 } }
+	return min(p, s.most_page)
 }
 
 // The smallest page for these shapes. For each width they go on a page as high as allowed, which is then cut below the lowest one.
@@ -498,10 +499,12 @@ fn _tight_fit(j: _Job, sorted: [int], beat: long) -> Fit {
 	widths = unique(widths)
 	var best = beat
 	var out = Fit { w: 0, h: 0, places: [] }
-	// A page far from a square wastes its last rows.
+	// A page far from a square wastes its last rows. But the least width that can do is tried, and wider ones until something fits.
 	let side = sqrt(f64(area))
+	var tried = false
 	for w in widths {
-		if w<least||w>least&&(f64(w)<side*0.7||f64(w)>side*1.6) { continue }
+		if w<least||w>least&&(f64(w)<side*0.7||tried&&best>=0&&f64(w)>side*1.6) { continue }
+		tried = true
 		let lower = long(w)*_rounded(s, int(min(long(s.most_page), (area+w-1)/w)))
 		if best>=0&&lower>best { continue }
 		let limit = best>=0 ? int(min(long(s.most_page), best/w)) : s.most_page
@@ -513,7 +516,6 @@ fn _tight_fit(j: _Job, sorted: [int], beat: long) -> Fit {
 			used = max(used, places[k].y+m.y0+_count(m))
 		}
 		let h = _rounded(s, used)
-		if h>s.most_page { continue }
 		let a = long(w)*h
 		if best<0||a<best||a==best&&out.w>0&&max(w, h)<max(out.w, out.h) {
 			best = a
@@ -550,7 +552,7 @@ fn _fit(j: _Job, sorted: [int], beat: long) -> Fit {
 		let out = Fit { w: size.w, h: size.h, places: places }
 		if s.pow2==0 { // multiples of 4: less height, then less width
 			for upright in [true, false] {
-				var lo = max(4, ((upright ? least_h : least_w)+3)/4*4)
+				var lo = (max(max(4, s.least_page), upright ? least_h : least_w)+3)/4*4
 				var hi = upright ? out.h : out.w
 				while lo<hi {
 					let mid = max(lo, (lo+hi)/2/4*4)
@@ -753,6 +755,37 @@ test "an empty border does not count for shapes" {
 	let low = Sprite { w: 80, h: 60, rotate: 0, first: 0, last: 120 }
 	let p = pack(Order { sprites: [low], rows: rows[0..120], names: [], groups: [], settings: _set(1, 0) })?
 	assert p.places[0].x==-19&&p.places[0].y==-9 // the edge is repeated in the first column and row
+}
+
+test "the least and the largest side of a page" {
+	let one = Order { sprites: [_square(10)], rows: [], names: [], groups: [], settings: Settings { most_page: 2048, padding: 2, extrude: 0, align: 1, least_page: 64, pow2: 0, tight: 0 } }
+	assert join(map(pack(one)?.sizes, x => str(x)), " ")=="64 64"
+	// 20 columns of a picture that is wider than a page
+	let rows: [int] = []
+	for _ in 0..10 {
+		push(rows, 0)
+		push(rows, 20)
+	}
+	let wide = Sprite { w: 140, h: 10, rotate: 0, first: 0, last: 20 }
+	let small = Order { sprites: [wide], rows: rows, names: [], groups: [], settings: Settings { most_page: 128, padding: 2, extrude: 0, align: 1, least_page: 64, pow2: 1, tight: 1 } }
+	assert join(map(pack(small)?.sizes, x => str(x)), " ")=="64 64"
+	// 100 is not a power of two; the small ones come first
+	let sides = [19, 1, 22, 1, 25, 14, 140, 10, 30, 22, 35, 44, 36, 43]
+	let many = map(range(0, 7), i => Sprite { w: sides[2*i], h: sides[2*i+1], rotate: 0, first: 0, last: i==3 ? 20 : 0 })
+	let full = Order { sprites: many, rows: rows, names: [], groups: [], settings: Settings { most_page: 100, padding: 0, extrude: 0, align: 1, least_page: 16, pow2: 1, tight: 1 } }
+	assert join(map(pack(full)?.sizes, x => str(x)), " ")=="100 100"
+}
+
+test "a picture without a pixel does not stop the shapes" {
+	let rows: [int] = []
+	for i in 0..48 {
+		push(rows, 0)
+		push(rows, i+1)
+	}
+	for _ in 0..80 { push(rows, 0) }
+	let items = [Sprite { w: 48, h: 48, rotate: 1, first: 0, last: 96 }, Sprite { w: 90, h: 40, rotate: 1, first: 96, last: 176 }, _square(16)]
+	let p = pack(Order { sprites: items, rows: rows, names: [], groups: [], settings: _set(1, 0) })?
+	assert join(map(p.sizes, x => str(x)), " ")=="56 52"
 }
 
 test "the taken part of a row" {

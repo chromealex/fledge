@@ -1,0 +1,47 @@
+// Functions that only compute: their wrappers make the call without a frame (src/export.rs, light).
+
+value struct Spot { x, y: f32 }
+
+fn _twice(x: int) -> int = x*2
+
+@export fn light_twice(x: int) -> int = _twice(x)
+
+@export fn light_moved(p: Spot, by: f32) -> Spot = Spot { x: p.x+by, y: p.y-by }
+
+@export fn light_total(a: [int]) -> long {
+	var s: long = 0
+	for x in a { s += x }
+	return s
+}
+
+@export fn light_doubled(a: [int]) {
+	for i in 0..len(a) { a[i] = a[i]*2 }
+}
+
+@export fn light_at(a: [int], i: int) -> int = a[i]
+
+@export fn light_part(a, b: int) -> int = a/b
+
+@export fn light_spaces(s: str) -> int {
+	var n = 0
+	for i in 0..len(s) { n += s[i]==' ' ? 1 : 0 }
+	return n
+}
+
+@export fn light_vowel(c: int) -> bool {
+	for i in 0..5 { if "aeiou"[i]==c { return true } }
+	return false
+}
+
+// not light: they call themselves, call C, or take memory
+
+@export fn light_sum_to(n: int) -> long = n<=0 ? 0 : n+light_sum_to(n-1)
+
+@export fn light_asked(f: fn(int) -> int, x: int) -> int = f(x)+1
+
+@export fn light_longer(a: [int]) -> int {
+	push(a, 7)
+	return len(a)
+}
+
+@export fn light_same(a: [int]) -> [int] = a

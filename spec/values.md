@@ -48,7 +48,7 @@ Two names for the same data see each other's changes; nothing else is promised. 
   thing. A parameter cannot be given new data (FDG0007); a `var` copy of it can, and that changes only the `var`.
 - An inline function shares the arrays, maps and structs that it captured with the code around it, both ways.
 - A map value, an optional and a field are names too: `m[k] = s` then `s.xs = [..]` changes `m[k].xs`.
-- A `value struct` is never shared: in an array, a field of a plain struct or a variable it is a copy of its own
+- A `value struct` is never shared: in an array, a map, a field of a plain struct or a variable it is a copy of its own
   (`let t0 = ts[0]` keeps its values when `ts[0]` changes). The plain struct that holds one is still shared, so
   `h2 = h` then a change to `h2.t.id` is seen as `h.t.id`.
 - Storing data into the place that already holds it (`xs = xs`, `a[0] = a[0]`) changes nothing.

@@ -81,6 +81,8 @@ test "utf-16" {
 	assert unicode.from_utf16(chr(0)+"a"+chr(0x65)+chr(0xE5), true)=="a日"
 	assert unicode.from_utf16(chr(0xD8)+chr(0x3D)+chr(0)+"b", true)==unicode.char(0xFFFD)+"b"
 	assert unicode.from_utf16(chr(0xDE)+chr(0), true)==unicode.char(0xFFFD)&&unicode.from_utf16("x", true)==""
+	// two bytes of UTF-16 that are also one letter of UTF-8
+	assert unicode.from_utf16(chr(0xD5)+chr(0x5C)+chr(0xAD)+chr(0x6D)+chr(0xC5)+chr(0xB4), true)=="한국어"
 }
 
 fn main() {

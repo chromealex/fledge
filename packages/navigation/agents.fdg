@@ -187,7 +187,8 @@ fn _track(g: navigation.Grid, a: Agent, left: [long], t: _Taken, l: Limits) -> T
 		for n in navigation._leaving(g, u) {
 			let v = g.edges[n].to
 			let then = s.tick+g.links[g.edges[n].link].ticks
-			if !navigation._usable(g, n)||left[v]==navigation.INFINITE||then>last||!_free(t, then, v)||!_may_step(t, s.tick, u, v) { continue }
+			if !navigation._usable(g, n)||left[v]==navigation.INFINITE||then>last||!_free(t, then, v) { continue }
+			if then==next&&!_may_step(t, s.tick, u, v) { continue } // on a longer link it meets nobody
 			_reach(w, v, then, s.cost+g.edges[n].cost, i)
 		}
 	}
@@ -363,6 +364,11 @@ test "links take time" {
 	assert _text(in_turn(g, [agents[0]], limits()))=="0 1 -1 -1 3 4 cost 25"
 	assert _text(best(g, agents, limits()))=="0 1 -1 -1 3 4 | 1 -1 -1 3 -1 -1 1 -1 -1 3 cost 40"
 	assert _text(best(g, [agents[0], Agent { start: 3, goal: 0 }], limits()))=="0 1 -1 -1 3 4 | 3 -1 -1 1 0 cost 40"
+	// one goes over the floor while the other is on the link
+	let two = navigation.grid_of(["11"])?
+	assert navigation.link(two, navigation.Link { from: 0, to: 1, cost: 30, both_ways: true, ticks: 2 })!=none
+	let swap = [Agent { start: 0, goal: 1 }, Agent { start: 1, goal: 0 }]
+	assert best(two, swap, limits())?.cost==40&&_text(in_turn(two, swap, limits()))=="0 1 | 1 -1 0 cost 40"
 	assert meeting([Track { cells: [1, 2], cost: 0 }, Track { cells: [2, 1], cost: 0 }])!=none
 	assert meeting([Track { cells: [1], cost: 0 }, Track { cells: [2, 1], cost: 0 }])?.tick==1
 }

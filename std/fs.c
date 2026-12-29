@@ -9,6 +9,9 @@
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <dirent.h>
+#ifndef __wasi__
+#include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 #ifdef __APPLE__
 #include <ftw.h>
@@ -748,6 +751,65 @@ const char *fdg_fs_read(int64_t at, int64_t n, const char *path) {
     return p;
 }
 int32_t fdg_fs_read_failed(void) { return fs_read_bad; }
+// Bytes that the program can still write next to path.
+int64_t fdg_fs_space(const char *path) {
+    tn_cap_path(path, 0);
+#ifdef _WIN32
+    struct fs_stat st;
+    if (fs_stat(path, &st)) return fs_fail();
+    char *all = malloc(strlen(path) + 4);
+    if (!all) { errno = ENOMEM; return fs_fail(); }
+    strcpy(all, path);
+    if ((st.st_mode & _S_IFMT) != _S_IFDIR) strcat(all, "/.."); // the call wants a folder
+    wchar_t *w = tn_wide(all);
+    free(all);
+    if (!w) return fs_fail();
+    ULARGE_INTEGER n;
+    int r = fs_win(GetDiskFreeSpaceExW(w, &n, 0, 0)), e = errno;
+    free(w); errno = e;
+    return r ? fs_fail() : n.QuadPart > INT64_MAX ? INT64_MAX : (int64_t)n.QuadPart;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return fs_fail();
+#else
+    struct statvfs v;
+    if (statvfs(path, &v)) return fs_fail();
+    uint64_t block = v.f_frsize ? v.f_frsize : v.f_bsize, n = v.f_bavail;
+    return block && n > INT64_MAX / block ? INT64_MAX : (int64_t)(n * block);
+#endif
+}
+
+// Writes what the system still holds of a file, or of the names in a folder, to the disk.
+int32_t fdg_fs_sync(const char *path) {
+    tn_cap_path(path, 1);
+#ifdef _WIN32
+    struct fs_stat st;
+    if (fs_stat(path, &st)) return (int32_t)fs_fail();
+    if ((st.st_mode & _S_IFMT) == _S_IFDIR) return 0; // NTFS keeps the names itself; a folder cannot be flushed
+    wchar_t *w = tn_wide(path);
+    if (!w) return (int32_t)fs_fail();
+    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
+    int r = fs_win(h != INVALID_HANDLE_VALUE);
+    if (!r) r = fs_win(FlushFileBuffers(h));
+    int e = errno;
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    free(w); errno = e;
+    return r ? (int32_t)fs_fail() : 0;
+#else
+    int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK); // a pipe does not make it wait
+    if (f < 0) return (int32_t)fs_fail();
+    int r;
+#ifdef F_FULLFSYNC // fsync on macOS leaves it in the memory of the disk; not every file system has the other
+    r = fcntl(f, F_FULLFSYNC);
+    if (r < 0)
+#endif
+    do r = fsync(f); while (r < 0 && errno == EINTR);
+    int e = errno;
+    close(f); errno = e;
+    return r < 0 ? (int32_t)fs_fail() : 0;
+#endif
+}
+
 // Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
 // through a link and cannot be removed anyway.
 int32_t fdg_fs_is_link(const char *path) {
@@ -945,6 +1007,60 @@ int32_t fdg_fs_rename(const char *from, const char *to) {
     }
     return rename(from, to) ? (int32_t)fs_fail() : 0;
 }
+// A second name for the file from; to must be free.
+int32_t fdg_fs_link(const char *from, const char *to) {
+    tn_cap_path(from, 3); // who may write to the new name may write to the file
+    tn_cap_path(to, 3);
+#ifdef _WIN32
+    wchar_t *f = tn_wide(from), *t = f ? tn_wide(to) : 0;
+    int r = t ? fs_win(CreateHardLinkW(t, f, 0)) : -1, e = errno;
+    free(f); free(t); errno = e;
+#elif defined(__wasi__)
+    int r = link(from, to);
+#else
+    int r = linkat(AT_FDCWD, from, AT_FDCWD, to, AT_SYMLINK_FOLLOW); // of a link the file that it leads to, everywhere
+#endif
+    return r ? (int32_t)fs_fail() : 0;
+}
+
+// The whole path of what is at path, without links, `.` and `..`, in fdg_fs_text().
+int32_t fdg_fs_real(const char *path) {
+    tn_cap_path(path, 0);
+    fs_len = 0;
+#ifdef _WIN32
+    HANDLE h = fs_handle(path);
+    if (h == INVALID_HANDLE_VALUE) { fs_win(0); return (int32_t)fs_fail(); }
+    DWORD most = 32768;
+    wchar_t *w = malloc(most * sizeof *w);
+    char *all = malloc(3 * most + 1);
+    int bad = !w || !all ? ENOMEM : 0;
+    if (!bad) {
+        DWORD n = GetFinalPathNameByHandleW(h, w, most, 0);
+        if (fs_win(n && n < most) || fs_win(WideCharToMultiByte(CP_UTF8, 0, w, -1, all, 3 * most + 1, 0, 0) > 0)) bad = errno;
+    }
+    CloseHandle(h);
+    if (!bad) {
+        char *p = all;
+        if (!strncmp(p, "\\\\?\\UNC\\", 8)) { p += 6; *p = '\\'; } // \\?\UNC\server\share is \\server\share
+        else if (!strncmp(p, "\\\\?\\", 4)) p += 4;
+        for (char *q = p; *q; q++) if (*q == '\\') *q = '/';
+        if (fs_add(p, strlen(p))) bad = ENOMEM;
+    }
+    free(w); free(all); errno = bad;
+    return bad ? (int32_t)fs_fail() : 0;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return (int32_t)fs_fail();
+#else
+    char *p = realpath(path, 0);
+    if (!p) return (int32_t)fs_fail();
+    int bad = fs_add(p, strlen(p));
+    free(p);
+    if (bad) { errno = ENOMEM; return (int32_t)fs_fail(); }
+    return 0;
+#endif
+}
+
 // Whether the folder from is to, or a folder above it; to need not be there yet.
 int32_t fdg_fs_inside(const char *from, const char *to) {
     tn_cap_path(from, 0);

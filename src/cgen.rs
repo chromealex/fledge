@@ -722,7 +722,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if let Some((lib, stem)) = lib {
         // the exported functions: a unit of their own, which uses the functions of the others
         let ity = |t: &Ty| c.ty(t);
-        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem, &texts);
+        let bodies = bodies(&texts);
+        let light = |i: usize| crate::export::light(i, &bodies, &by_name);
+        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem, &light);
         header = h;
         if one {
             if !p.files.is_empty() {
@@ -1034,6 +1036,18 @@ fn main() {
 /// The words of C text that can be names.
 fn idents(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.starts_with("f_"))
+}
+
+/// The C of each function in the texts of the units, where a definition is marked with DEF, its function number, DEF.
+fn bodies(texts: &[String]) -> std::collections::HashMap<usize, &str> {
+    let mut o = std::collections::HashMap::new();
+    for t in texts {
+        let mut parts = t.split(DEF).skip(1);
+        while let (Some(i), Some(body)) = (parts.next(), parts.next()) {
+            o.insert(i.parse().unwrap(), body);
+        }
+    }
+    o
 }
 
 /// Functions in source order, cut into units: each file is one, or several if it is large; small files
@@ -3990,7 +4004,8 @@ impl<'a> C<'a> {
             B::Trim => format!("tn_strip({})", a[0]),
             B::Upper | B::Lower => format!("tn_case({}, {})", a[0], (b == B::Upper) as i32),
             B::Copy => match ty {
-                Ty::Map(k, _) => match self.p.deletes_boxes(&args[0].ty) {
+                Ty::Map(k, t) => match self.p.deletes_boxes(&args[0].ty) {
+                    0 if self.p.is_value(t) => format!("tn_map_own(tn_map_copy({}, {}), {})", a[0], key_str(k), crate::own::box_size(self.p, t)),
                     0 => format!("tn_map_copy({}, {})", a[0], key_str(k)),
                     b => format!("tn_del_boxes(tn_map_copy({}, {}), {b})", a[0], key_str(k)),
                 },

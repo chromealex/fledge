@@ -105,7 +105,7 @@ fn _normal(a: Vec4) -> Vec4 {
 	var y = a.y.raw
 	var z = a.z.raw
 	var w = a.w.raw
-	var top = (x<0 ? ~x : x)|(y<0 ? ~y : y)|(z<0 ? ~z : z)|(w<0 ? ~w : w)
+	var top = (x<0 ? ~x : x)|(y<0 ? ~y : y)|(z<0 ? ~z : z)|(w<0 ? ~w : w)|1 // -1 needs a bit too
 	if x==0&&y==0&&z==0&&w==0 { return a }
 	if top>>61!=0 {
 		x /= 4
@@ -414,6 +414,7 @@ test "the smallest and largest vectors have a direction too" {
 	let one = fixed.raw32(1)
 	assert normalize(v3(one, _zero(), _zero()))==_whole(1, 0, 0)
 	assert normalize(v3(one, one, _zero()))==normalize(_whole(7, 7, 0))
+	assert normalize(v4(-one, -one, -one, -one))==v4(_n(-1, 2), _n(-1, 2), _n(-1, 2), _n(-1, 2))
 	assert normalize(_whole(0, 0, 0))==_whole(0, 0, 0)
 	let low = _n(-2147483648, 1)
 	assert normalize(v4(low, low, low, low))==v4(_n(-1, 2), _n(-1, 2), _n(-1, 2), _n(-1, 2))

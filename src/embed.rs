@@ -1454,7 +1454,13 @@ fn profile_text(p: *mut Program, out: *mut c_char, capacity: usize, scope: bool)
 pub extern "C" fn fledge_free(p: *mut Program) {
     if !p.is_null() {
         LAST_FN.set((0, 0));
-        drop(unsafe { Box::from_raw(p) });
+        let program = unsafe { Box::from_raw(p) };
+        if program.jit.as_ref().is_some_and(|j| j.kept()) {
+            // the threads of its server also read `stop` and `natives`
+            Box::leak(program);
+        } else {
+            drop(program);
+        }
         // A host can free another program from a callback. Never wait for its own call.
         if let Ok(_idle) = ONE.try_lock() {
             unsafe { tn_embed_trim() };

@@ -100,7 +100,7 @@ fn char(code: int) -> str {
 
 fn from_utf16(data: str, big: bool) -> str {
 	let high = big ? 0 : 1 // where the high byte of two is
-	let n = len(data)/2
+	let n = core.bytes(data)/2 // `len` counts code points here
 	let parts: [str] = []
 	var i = 0
 	while i<n {

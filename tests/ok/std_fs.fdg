@@ -159,6 +159,19 @@ test "lines of a file one by one" {
 	}
 }
 
+test "on the disk" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "a.txt")
+	fs.write(f, "kept")?
+	fs.sync(f)?
+	assert read_file(f)=="kept"
+	assert !fs.is_link(f)&&!fs.is_link(d)&&!fs.is_link(fs.join(d, "none"))
+	if let _ = fs.sync(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot sync ") }
+	if let _ = fs.free_space(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot read the free space of ") }
+	if let _ = fs.real(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot resolve ") }
+	fs.remove(d)?
+}
+
 test "errors" {
 	if let x = fs.list("/no/such/dir") {
 		assert false

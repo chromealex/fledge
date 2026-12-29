@@ -1,8 +1,8 @@
 # Numbers
 
 Every rule here holds in every mode (`run`, `build`, `build --release`, `run --interpret`) and with any number of
-threads; tests/semantics.sh compares them byte for byte, on macOS arm64 so far. The same is meant to hold on every
-system; CI still has to show it for Linux, Windows and x86-64. The exceptions are listed under
+threads; tests/semantics.sh compares them byte for byte, and CI runs it on Linux, macOS and Windows, on x86-64 and arm64.
+tests/semantics/simulation.fdg does it for the core of a whole game. The exceptions are listed under
 "What may differ".
 
 ## Integers

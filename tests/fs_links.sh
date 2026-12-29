@@ -33,6 +33,8 @@ fn main() {
 		var paths: [str] = []
 		for f in fs.files(at)? { push(paths, f.path) }
 		print(join(paths, ",")==join(fs.walk(at)?, ","))
+	} else if what=="is" {
+		print($"{fs.is_link(at)} {fs.is_dir(at)} {fs.real(at)?==fs.real(args()[2])?}")
 	} else if what=="rename" {
 		if let _ = fs.rename(at, args()[2]) { print("renamed") } else e { print("refused") }
 	} else if what=="copy" {
@@ -42,6 +44,30 @@ fn main() {
 	}
 }
 END
+cat > "$dir/n.fdg" <<'END'
+use fs
+
+// what WASI does not have, and hard links, which Android does not let programs make
+fn main() {
+	let d = fs.real(args()[0])?
+	let f = fs.join(d, "a b é.txt")
+	fs.write(f, "one")?
+	fs.make_dir(fs.join(d, "in"))?
+	assert fs.real(fs.join(d, "in/../a b é.txt"))?==f
+	assert fs.real(fs.join(d, "in/."))?==fs.join(d, "in")
+	let g = fs.join(d, "in/second")
+	fs.link(f, g)?
+	fs.append(g, " two")?
+	assert read_file(f)=="one two"&&!fs.is_link(g)
+	fs.write(fs.join(d, "other"), "other")?
+	if let _ = fs.link(fs.join(d, "other"), g) { assert false } else e { assert starts_with(e, "fs: cannot link ") }
+	assert read_file(g)=="one two"
+	fs.sync(d)?
+	assert fs.free_space(d)?>0&&fs.free_space(f)?>0
+	print("done")
+}
+END
+mkdir "$dir/names"; out=$("$fledge" run "$d/n.fdg" "$d/names" 2>&1 | tr -d '\r'); [ "$out" = done ] || fail "names of files: $out"
 cat > "$dir/z.fdg" <<'END'
 use zip
 
@@ -51,6 +77,7 @@ fn main() {
 END
 rename() { out=$("$fledge" run "$d/t.fdg" rename "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 copy() { out=$("$fledge" run "$d/t.fdg" copy "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
+is() { out=$("$fledge" run "$d/t.fdg" is "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 run() { out=$("$fledge" run "$d/t.fdg" "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 # a link of kind $1 at $3 to the folder $2; kind file: to the file $2
 link() {
@@ -100,6 +127,8 @@ for k in $kinds; do
         fail "cannot make a link"; continue
     fi
     link $k "$dir/top/link" "$dir/top/second" # a link to a link
+    is "$d/top/link" "$d/keep" "true true true" "$k is_link"; is "$d/top/second/" "$d/keep" "true true true" "$k is_link of a link to a link"
+    is "$d/top/link/sub" "$d/keep/sub" "false true true" "$k is_link behind a link"
     run walk "$d/top" "3
 true
 true" "$k walk"

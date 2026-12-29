@@ -6,7 +6,7 @@ use mesh
 
 value struct Triangle {
 	a, b, c: mesh.Vec // either way round
-	area: int // from 0 to 62, or -1: nobody walks there
+	area: int // from 0 to 62, or -1: no floor, but a step of it that is not over `climb` on a floor can be walked on
 }
 
 value struct Box {

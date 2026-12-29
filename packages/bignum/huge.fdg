@@ -6,6 +6,7 @@ use bignum
 const MAX_EXPONENT = 1000000000000000
 const _LOW: u64 = 100000000000000000
 const _HIGH: u64 = 1000000000000000000
+const _LARGEST: u64 = 179769313486231580 // of an f64, times 10^308; more rounds to infinity
 
 value struct Huge {
 	negative: bool
@@ -120,7 +121,7 @@ fn text(x: Huge) -> str {
 // For bars and curves; infinite above 1.8e308.
 fn approx(x: Huge) -> f64 {
 	let sign = x.negative ? -1.0 : 1.0
-	if x.exponent>308 { return sign*(1.0/0.0) }
+	if x.exponent>308||x.exponent==308&&x.digits>_LARGEST { return sign*(1.0/0.0) }
 	return x.exponent<-330 ? 0.0 : f64(text(x))
 }
 
@@ -152,9 +153,16 @@ fn plus(a, b: Huge) -> Huge? {
 	let y = swapped ? a : b
 	let d = x.exponent-y.exponent
 	if d>19 { return x }
-	if x.negative==y.negative { return _compose(x.negative, x.digits+_rounded(y.digits, _power(d)), x.exponent-17) }
+	let unit = _power(d)
+	if x.negative==y.negative {
+		// Rounds once: with 19 digits _compose does it.
+		let sum = x.digits+y.digits/unit
+		return _compose(x.negative, sum<_HIGH ? x.digits+_rounded(y.digits, unit) : sum, x.exponent-17)
+	}
 	// One more digit keeps the difference of near numbers exact.
-	return _compose(x.negative, x.digits*10-_rounded(y.digits*10, _power(d)), x.exponent-18)
+	let r = y.digits*10%unit
+	let rest = x.digits*10-y.digits*10/unit-(r>0 ? u64(1) : 0)
+	return _compose(x.negative, rest<_HIGH&&r>0&&unit-r>=r ? rest+1 : rest, x.exponent-18)
 }
 
 fn minus(a, b: Huge) -> Huge? {
@@ -271,6 +279,11 @@ test "text" {
 test "arithmetic" {
 	assert _t(plus(_p("0.1"), _p("0.2")))=="3e-1"
 	assert _t(minus(_p("1e30"), _p("1e30")))=="0"
+	// one rounding, half away from zero
+	assert _t(plus(_p("999999999999999995"), _p("9999.99999999999995")))=="1.00000000000000999e18"
+	assert _t(plus(_p("1.5"), _p("-1e18")))=="-9.99999999999999999e17"
+	assert _t(minus(_p("1e18"), _p("9.5")))=="9.99999999999999991e17"
+	assert _t(minus(_p("1e18"), _p("1e-3")))=="1e18"
 	assert _t(times(_p("1.5e200"), _p("-2e300")))=="-3e500"
 	assert _t(divided(of(1), of(3)))=="3.33333333333333333e-1"
 	assert _t(divided(of(1), of(0)))=="none"
@@ -287,4 +300,6 @@ test "whole numbers" {
 	assert bignum.text(to_big(_p("1.5e20"))??bignum.of(0))=="150000000000000000000"
 	assert text(from_big(bignum.of(1234)))=="1.234e3"
 	assert approx(_p("-2.5e3"))==-2500.0
+	assert approx(_p("1.79769313486231570e308"))==1.7976931348623157e308
+	assert approx(_p("1.8e308"))==1.0/0.0&&approx(_p("-9e308"))==-1.0/0.0
 }

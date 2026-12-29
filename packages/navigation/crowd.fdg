@@ -114,9 +114,8 @@ fn spread(agents: [Agent], i: int, near: [int], wish: Vec, distance, strength: f
 	}
 	if n==0.0 { return wish }
 	let v = wish+away/n
-	let square = dot(v, v)
-	let most = agents[i].speed*agents[i].speed
-	if square>most { return v*(most/square) }
+	let speed = length(v)
+	if speed>agents[i].speed { return v*(agents[i].speed/speed) }
 	return v
 }
 
@@ -310,6 +309,8 @@ test "neighbours and spread" {
 	let v = spread(agents, 0, near[0], vec(0.0, 0.0), 2.0, 1.0)
 	assert _near(v, -0.375, 0.375)
 	assert _near(spread(agents, 1, near[1], vec(1.0, 0.0), 2.0, 1.0), 1.0, 0.0)
+	// one behind it does not make an agent slower
+	assert _near(spread(agents, 2, [0], vec(2.0, 0.0), 2.0, 4.0), 2.0, 0.0)
 }
 
 test "two agents pass each other" {
