@@ -414,8 +414,8 @@ impl Parser {
     fn item(&mut self, p: &mut Prog) -> R<()> {
         self.attrs.clear();
         self.attributes()?;
-        if !self.attrs.is_empty() && !self.at("fn") && !self.at("struct") {
-            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn` or `struct` after the attribute, found {}", show(&self.cur().t))));
+        if !self.attrs.is_empty() && !self.at("fn") && !self.at("struct") && !self.at_value_struct() {
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct` or `value struct` after the attribute, found {}", show(&self.cur().t))));
         }
         if self.at_item_word("link") {
             let at = self.bump().sp;

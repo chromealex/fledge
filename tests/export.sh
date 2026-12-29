@@ -137,7 +137,7 @@ else
     fail "build --prefix: $(head -c 800 "$dir/log")"
 fi
 # @c structs: the order of C, shared with C++ structs as they are; the same layout in the JIT and interpreter
-want_c=$(printf '3.0 2.5 20 0.5 8 false\n313')
+want_c=$(printf '3.0 2.5 20 0.5 8 false\n313\n4.0 1.5 true 65001 9 false true')
 [ "$("$fledge" run cstruct.fdg | tr -d '\r')" = "$want_c" ] || fail "@c: fledge run: $("$fledge" run cstruct.fdg 2>&1 | head -c 400)"
 [ "$("$fledge" run --interpret cstruct.fdg | tr -d '\r')" = "$want_c" ] || fail "@c: fledge run --interpret"
 mkdir -p "$dir/c"
@@ -145,7 +145,7 @@ if "$fledge" build --release --lib static cstruct.fdg -o "$dir/c/libcstruct.a" >
     grep -q 'typedef struct Particle { bool alive; double x; int32_t id; float w; uint8_t kind; } Particle;' "$dir/c/cstruct.h" || fail "@c: header: $(grep -m1 Particle "$dir/c/cstruct.h")"
     if [ -n "$cxx" ]; then
         $cxx -std=c++11 $flags -I"$dir/c" cstruct.cpp "$dir/c/libcstruct.a" -lm -pthread -o "$dir/c/host" > "$dir/log" 2>&1 || fail "@c: C++ host does not build: $(head -c 1500 "$dir/log")"
-        want_cpp=$(printf 'push_all: 3 | 0 1.5 10 1 2\nmake: 1 1.5 9 0.25 7\npair_sum: 313')
+        want_cpp=$(printf 'push_all: 3 | 0 1.5 10 1 2\nmake: 1 1.5 9 0.25 7\npair_sum: 313\nadvance: 1 4 0 11 7 0\nadvance: 2 4 0 11 7 0\nadvance: 3 4 0 11 7 1')
         [ "$("$dir/c/host" | tr -d '\r')" = "$want_cpp" ] || fail "@c: C++ host: $("$dir/c/host" 2>&1 | tr '\n' '|')"
     fi
 else

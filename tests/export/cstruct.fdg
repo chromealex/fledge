@@ -31,6 +31,34 @@
 	return s
 }
 
+// A value struct in the order of C: longer than 64 bytes, and Fledge changes its fields where they are.
+@c value struct Spin {
+	on: bool
+	axis: vec3
+	rate: f64
+}
+
+@c value struct Body {
+	layer: u8
+	pos: vec3
+	mass: f64
+	kind: u16
+	spin: Spin
+	owner: u32
+	home: long
+	awake: bool
+}
+
+@export fn advance(bs: [Body], dt: f32) {
+	for i in 0..len(bs) {
+		bs[i].pos.y += bs[i].spin.axis.y*dt
+		bs[i].spin.rate *= 0.5
+		bs[i].spin.on = !bs[i].spin.on
+		bs[i].kind += 1
+		bs[i].awake = bs[i].home>5
+	}
+}
+
 @export fn push_all(ps: [Particle], dx: f64) -> f64 {
 	var total = 0.0
 	for i in 0..len(ps) {
@@ -54,4 +82,9 @@ fn main() {
 	let t = push_all(ps, 1.0)
 	print($"{t} {ps[1].x} {ps[1].id} {ps[1].w} {ps[1].kind} {ps[1].alive}")
 	print(pair_sum(Pair { a: 1, p: make(5), b: 300 }))
+	let spin = Spin { on: false, axis: vec3(0.0, 4.0, 0.0), rate: 3.0 }
+	let bs = array(2, Body { layer: 3, pos: vec3(1.0, 2.0, 3.0), mass: 8.0, kind: 65000, spin: spin, owner: 9, home: 6, awake: false })
+	bs[0].home = 5
+	advance(bs, 0.5)
+	print($"{bs[1].pos.y} {bs[1].spin.rate} {bs[1].spin.on} {bs[1].kind} {bs[1].owner} {bs[0].awake} {bs[1].awake}")
 }

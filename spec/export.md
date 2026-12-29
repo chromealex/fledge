@@ -285,7 +285,8 @@ struct MyParticle { bool alive; double x; int32_t id; };   // an existing type o
 total((fl_arr_Particle){ (Particle *)mine, n });
 ```
 
-Its fields are numbers, bool, ptr, enums without values and value structs (FDG0019 otherwise). Without `@c`,
+Its fields are numbers, bool, ptr, enums without values and value structs (FDG0019 otherwise). `@c value struct` is the same for a
+value struct of any size: Fledge then also changes single fields of the items of C in place, `ps[i].x += 1.0`. Without `@c`,
 Fledge orders fields largest first, which C reads the same way only through the header's struct.
 
 ## Threads

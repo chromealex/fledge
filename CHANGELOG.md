@@ -198,6 +198,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
   no longer in every function with a check.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
+- `@c value struct`: a value struct with its fields in the order of C, so arrays of structs that a C++ program already has are read and
+  changed in place, whatever their size.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).

@@ -23,6 +23,27 @@ static_assert(offsetof(MyParticle, x) == offsetof(Particle, x) && offsetof(MyPar
               "offsets");
 static_assert(sizeof(MyPair) == sizeof(Pair) && offsetof(MyPair, p) == offsetof(Pair, p) && offsetof(MyPair, b) == offsetof(Pair, b), "pair");
 
+struct MySpin {
+    bool on;
+    float axis[3];
+    double rate;
+};
+struct MyBody {
+    uint8_t layer;
+    float pos[3];
+    double mass;
+    uint16_t kind;
+    MySpin spin;
+    uint32_t owner;
+    int64_t home;
+    bool awake;
+};
+static_assert(sizeof(MySpin) == sizeof(Spin) && offsetof(MySpin, axis) == offsetof(Spin, axis) && offsetof(MySpin, rate) == offsetof(Spin, rate), "spin");
+static_assert(sizeof(MyBody) == sizeof(Body) && offsetof(MyBody, pos) == offsetof(Body, pos) && offsetof(MyBody, kind) == offsetof(Body, kind) &&
+                  offsetof(MyBody, spin) == offsetof(Body, spin) && offsetof(MyBody, owner) == offsetof(Body, owner) &&
+                  offsetof(MyBody, home) == offsetof(Body, home) && offsetof(MyBody, awake) == offsetof(Body, awake),
+              "body");
+
 static_assert(sizeof(Frame2) == 12 && alignof(Frame2) == 4 && offsetof(Frame2, frame) == 8, "frame layout");
 
 int main() {
@@ -40,5 +61,9 @@ int main() {
     static_assert(sizeof qq == sizeof q, "copy");
     __builtin_memcpy(&qq, &q, sizeof q);
     std::printf("pair_sum: %lld\n", (long long)pair_sum(qq));
+    std::vector<MyBody> bs(3);
+    for (int i = 0; i < 3; i++) bs[i] = { 1, { 0, 1.0f * i, 0 }, 2, 10, { true, { 0, 2, 0 }, 8 }, 7, 4 + i, true };
+    advance(fl_arr_Body{ reinterpret_cast<Body *>(bs.data()), (int64_t)bs.size() }, 0.5f);
+    for (const MyBody &b : bs) std::printf("advance: %g %g %d %d %u %d\n", b.pos[1], b.spin.rate, b.spin.on, b.kind, b.owner, b.awake);
     return 0;
 }

@@ -110,7 +110,7 @@ A `value struct` is a value, like a number or a vector: every variable, item and
 - `[Transform]` holds the structs one after the other, with no memory per item; changes and copies allocate
   nothing. `==` does not compare structs, as for plain ones. `value struct Pair[A, B]` is generic; each use
   must give field types a value struct may hold.
-- `value` is no keyword: only right before `struct`.
+- `value` is no keyword: only right before `struct`. `@c value struct` keeps the fields as C does (`fledge spec export`).
 
 ## How to think about it
 
