@@ -1,5 +1,5 @@
 #!/bin/bash
-# vk (spec/modules/vk.md): every struct size and field offset of std/vk.fdg against <vulkan/vulkan.h> (when it is
+# vk (spec/modules/vk.md): the memory of an arena (tests/vk/memory.fdg), which needs no driver; every struct size and field offset of std/vk.fdg against <vulkan/vulkan.h> (when it is
 # installed), then tests/vk/triangle.fdg on a real driver (MoltenVK on macOS, lavapipe on Linux CI): an offscreen
 # triangle and a compute shader written in Fledge (SPIR-V from `fledge shader`), checked pixel by pixel, with
 # `fledge run` and `fledge build --release`. Then examples/vk/swapchain.fdg: a hidden window, its swapchain, 120 frames
@@ -12,7 +12,8 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-[ -n "$CI" ] && case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit 0 ;; esac
+for m in "" --release; do "$fledge" test $m "$here/memory.fdg" > "$dir/log" 2>&1 || fail "memory $m: $(head -c 800 "$dir/log")"; done
+[ -n "$CI" ] && case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit $bad ;; esac
 
 # Linux CI (or no /dev/dri): lavapipe only; other ICDs that fail to open a device warn through the loader, which
 # the triangle test counts as a validation message

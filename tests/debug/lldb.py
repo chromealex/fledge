@@ -47,6 +47,10 @@ cmds = [
     "frame variable s",
     "kill",
 ]
+if release:
+    # -O3 may keep the line after the breakpoint only in a copy of the code that this run does not take (clang 17 on
+    # x86-64 does): the print below it is a call that every run makes
+    cmds.insert(2, "breakpoint set -f prog.fdg -l %d" % (main_line + 2))
 args = ["lldb", "-b", "-x"]
 for c in cmds:
     args += ["-o", c]

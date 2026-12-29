@@ -1,0 +1,33 @@
+// Memory of std/vk after a reset: zeroed again, also after a block of an unusual size. Needs no driver.
+use vk
+
+fn zeros(p: ptr, words: int) -> bool {
+	for i in 0..words {
+		if vk.u32_at(p, i)!=0 { return false }
+	}
+	return true
+}
+
+fn fill(p: ptr, words: int) {
+	for i in 0..words { vk.set_u32_at(p, i, 4294967295) }
+}
+
+fn clean() -> bool {
+	let m = vk.arena()
+	var ok = true
+	for round in 0..4 {
+		for size in [16, 4096, 65536, 200000, 64, 65536] {
+			let p = vk.alloc(m, size)
+			if !zeros(p, int(size/4)) { ok = false }
+			fill(p, int(size/4))
+		}
+		vk.reset(m)
+	}
+	vk.reset(m)
+	vk.drop(m)
+	return ok
+}
+
+test "zeroed after a reset" {
+	assert clean()
+}

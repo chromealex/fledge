@@ -96,6 +96,7 @@ jobs:
       - name: tests
         if: ${{ !matrix.parts }}
         timeout-minutes: 90 # macos-latest was not through after 50 on 28 Dec
+        env: { TEST_LIMIT: 1800 }
         run: bash tests/run.sh "target/${{ matrix.target }}/dist/fledge" 2>&1 | tee tests.log
       # the log as a file too: a runner that hangs while cleaning up may never upload its step logs
       - uses: actions/upload-artifact@v4

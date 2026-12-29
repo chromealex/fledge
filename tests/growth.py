@@ -417,13 +417,18 @@ fn label_width(p: Panel, i: int) -> int {
         yield cases, source(sorted(uses), f"struct Data {{\n\t{fields}\n}}\n" + HELP.get(module, ""), cases, SETUP.get(module, "") + f"let d = Data {{ {make} }}")
 
 
+# seconds for one run of one case. process.run and pipe start 16,000 programs in one run, for which
+# the virtual Macs of CI once needed over 240 s: 15 ms each, with other cases beside them
+TIME = 600
+
+
 def run(cmd):
     """the output of a program and whether it went well; in a folder of its own, also for temporary files"""
     with tempfile.TemporaryDirectory() as d:
         try:
-            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=d, env=dict(os.environ, TMPDIR=d), timeout=240)
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=d, env=dict(os.environ, TMPDIR=d), timeout=TIME)
         except subprocess.TimeoutExpired as e:
-            return (e.stdout or b"") + b" stopped after 240 s", False
+            return (e.stdout or b"") + f" stopped after {TIME} s".encode(), False
     return p.stdout, p.returncode == 0
 
 

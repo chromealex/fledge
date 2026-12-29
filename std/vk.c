@@ -108,16 +108,33 @@ void *fdg_vk_alloc(void *m, int64_t n) {
     b->used += need;
     return p;
 }
-void fdg_vk_reset(void *m) {
-    fdg_vk_blk **head = (fdg_vk_blk **)m;
+static void fdg_vk_release(fdg_vk_blk **head) {
     while (*head) {
         fdg_vk_blk *n = (*head)->next;
         free(*head);
         *head = n;
     }
 }
+// Keeps one block of the usual size for the next structs and clears only what was used of it.
+void fdg_vk_reset(void *m) {
+    fdg_vk_blk **head = (fdg_vk_blk **)m, *keep = 0;
+    for (fdg_vk_blk **at = head; *at; at = &(*at)->next) {
+        if ((*at)->size == 65536) {
+            keep = *at;
+            *at = keep->next;
+            break;
+        }
+    }
+    fdg_vk_release(head);
+    if (keep) {
+        memset((char *)(((uintptr_t)(keep + 1) + 15) & ~(uintptr_t)15), 0, keep->used);
+        keep->used = 0;
+        keep->next = 0;
+        *head = keep;
+    }
+}
 void fdg_vk_drop(void *m) {
-    fdg_vk_reset(m);
+    fdg_vk_release((fdg_vk_blk **)m);
     free(m);
 }
 

@@ -306,6 +306,7 @@ Measurements are in README.md and bench/*/README.md.
   other items may point to too is not changed in place. A struct that stands twice in `es` stops the loop before it
   starts (FDG1034).
 - Empty `parallel for` ranges stay empty even when the bounds are the largest and smallest `long`.
+- `vk.reset` keeps one block of memory and clears only the bytes that were used, instead of freeing and clearing 64 KB each time.
 - `crypto`, `objc` and `vk.open` synchronize initialization across threads. Concurrent color detection in `terminal`
   keeps the setting chosen by the program.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
