@@ -1330,7 +1330,7 @@ fn runtime_library(p: &ast::Prog, cc: &std::path::Path, time: bool) -> Result<st
     }
     let version = compiler_version(cc)?;
     let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-common", "-fPIC", "-w", "-c"].map(String::from).to_vec();
-    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    flags.extend(fledge::UNALIGNED.iter().chain(fledge::gcc_flags(&version)).map(|a| a.to_string()));
     flags.extend(fledge::ARCH.iter().map(|a| a.to_string()));
     let links: Vec<String> = native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?.into_iter().filter(|a| a != "-O3" && !p.native.cfiles.contains(a)).collect();
     let units = [format!("#define TN_UNIT_RT\n#define TN_SHARED\n{RUNTIME_C}"), if std_c.is_empty() { String::new() } else { format!("#define TN_UNIT\n#define FDG_HOME\n{RUNTIME_C}\n{std_c}") }];
@@ -1465,7 +1465,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         // the crash handler of the host (SetUnhandledExceptionFilter, __try), and needs the tables for that
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
-    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    flags.extend(fledge::UNALIGNED.iter().chain(fledge::gcc_flags(&version)).map(|a| a.to_string()));
     if native {
         // on arm64, -march=native of Apple clang leaves out features of the default CPU (AES, SHA2, SHA3, FP16):
         // -mcpu=native has them all

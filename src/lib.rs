@@ -188,6 +188,13 @@ pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-Wl,--no
 /// instructions that need 32: the assembler writes the unaligned ones (binutils 2.38). Also in build.rs.
 pub const UNALIGNED: &[&str] = if cfg!(all(windows, target_arch = "x86_64")) { &["-Wa,-muse-unaligned-vector-move"] } else { &[] };
 
+/// gcc 15 and 16 lose the value of an argument like `v > 0 ? v : 0`: when an `int` becomes an `int64_t` on the way, their pass
+/// ipa-bit-cp takes the low 32 bits for zeros (tests/gcc_bits.sh has the program). `array(4097, v)` got no memory for its
+/// items. The flag turns only that pass off; clang does not know it. Also in build.rs and at the top of ONE_FILE (cgen.rs).
+pub fn gcc_flags(version: &[u8]) -> &'static [&'static str] {
+    if String::from_utf8_lossy(version).contains("clang") { &[] } else { &["-fno-ipa-bit-cp"] }
+}
+
 /// Run the first C compiler of `cmds` that is installed.
 pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
     for c in cmds {

@@ -7,6 +7,11 @@ fn unaligned(b: &mut cc::Build) {
     }
 }
 
+/// See gcc_flags in src/lib.rs.
+fn no_bit_cp(b: &mut cc::Build) {
+    b.flag_if_supported("-fno-ipa-bit-cp");
+}
+
 fn main() {
     commit();
     println!("cargo:rerun-if-changed=src/runtime.c");
@@ -43,6 +48,7 @@ fn main() {
             // setjmp/longjmp (runtime errors) as the older wasm exceptions, which every browser runs
             b.flag("-mllvm").flag("-wasm-enable-sjlj").flag("-mllvm").flag("-wasm-use-legacy-eh=true").flag("-w");
         }
+        no_bit_cp(&mut b);
         b
     };
     let mut b = new();
