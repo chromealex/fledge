@@ -1,0 +1,157 @@
+== jit: ('crash', 0, 'SELFCHECK failed')
+== vm: exit 0 error None line None, 701 bytes
+0
+other
+2.5
+0
+2
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+1
+1
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+2
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+5
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+10
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+17
+0.0
+hello world3.25
+123456789.125
+0
+0
+  pad  
+46
+0.5
+-16
+q"uotea;q"uoteb;q"uotec;q"uoted;q"uotee;q"uotef;q"uoteg;q"uoteh;q"uotei;q"uotej;q"uotek;q"uotel;q"uotem;q"uoten;q"uoteo;q"uotep
+other
+false
+121
+37,38,39,24,25,26,27
+0.875,1.7653883,3.7577822,4.7551994,6.7539024,7.7531233,9.752604
+-1 3166797339 -1 0.0 0.0
+33 3166804649 33 34.0 34.0
+9500341667
+2398726701,1179666,4294901759
+3519,5065
+11492261528
+39
+596
+123456789.125
+
+== tree: exit 0 error None line None, 701 bytes
+0
+other
+2.5
+0
+2
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+1
+1
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+2
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+5
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+10
+0.0
+hello world3.25
+123456789.125
+0
+0
+other
+2.5
+0
+17
+0.0
+hello world3.25
+123456789.125
+0
+0
+  pad  
+46
+0.5
+-16
+q"uotea;q"uoteb;q"uotec;q"uoted;q"uotee;q"uotef;q"uoteg;q"uoteh;q"uotei;q"uotej;q"uotek;q"uotel;q"uotem;q"uoten;q"uoteo;q"uotep
+other
+false
+121
+37,38,39,24,25,26,27
+0.875,1.7653883,3.7577822,4.7551994,6.7539024,7.7531233,9.752604
+-1 3166797339 -1 0.0 0.0
+33 3166804649 33 34.0 34.0
+9500341667
+2398726701,1179666,4294901759
+3519,5065
+11492261528
+39
+596
+123456789.125
+
+== fast: ('crash', 0, 'SELFCHECK failed')
+== release: ('crash', 0, 'SELFCHECK failed')
+== noasm: ('crash', 0, 'SELFCHECK failed')
+== meta: ('crash', 0, 'SELFCHECK failed')

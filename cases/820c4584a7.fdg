@@ -1,0 +1,473 @@
+use collections
+use csv
+use html
+use jobs
+use math
+use random
+use time
+use unicode
+use url
+use vector
+use websocket
+struct S0 {
+	f0: bool
+}
+struct S1 {
+	f0: long
+}
+enum E0 { V0x0(f64) }
+enum E1 { V1x0, V1x1(f64, S0) }
+enum K0 { K0v0, K0v1 }
+fn walk_text(i: int) -> str { return "value "+str(i) }
+struct WalkV {
+	n: int
+	s: str
+}
+fn walk_key_str(i: int) -> str { return "key "+str(i) }
+fn walk_key_int(i: int) -> int { return i*7919-100 }
+fn walk_id_str(k: str) -> int { return int(split(k, " ")[1]) }
+fn walk_id_int(k: int) -> int { return (k+100)/7919 }
+fn walk_num_int(v: int) -> int { return v }
+fn walk_num_str(v: str) -> int { return len(v)*7+int(split(v, " ")[1])%1000 }
+fn walk_num_arr(v: [int]) -> int { return len(v)*7+v[0]+v[len(v)-1] }
+fn walk_num_rec(v: WalkV) -> int { return v.n+len(v.s) }
+struct WalkB_str_int {
+	m: {str: int}
+	o: {str: int}
+}
+fn walk_new_str_int(i: int) -> int { return i }
+fn walk_fill_str_int(n: int, back: bool) -> {str: int} {
+	let m: {str: int} = {}
+	for i in 0..n {
+		let j = match back { true => n-1-i, false => i }
+		m[walk_key_str(j)] = walk_new_str_int(j)
+	}
+	return m
+}
+fn walk_sum_str_int(m: {str: int}) -> int {
+	var s = len(m)
+	for k in keys(m) { s = (s*31+walk_id_str(k)*7+walk_num_int(m[k]))%1000003 }
+	return s
+}
+fn touch26(a: {str: int}, k: str, c: int) {
+	var s = 1
+	let all: [int] = []
+	a[k] = walk_new_str_int(c+s%50)
+}
+fn touch29(a: {str: int}, k: str, c: int) {
+	var s = 1
+	let all: [int] = []
+	if has(a, k) {
+		s = (s*31+walk_num_int(a[k]))%1000003
+	}
+	remove(a, walk_key_str(c*5%16))
+}
+struct RepSub {
+	n: int
+	name: str
+	tags: [str]
+}
+struct RepAll {
+	a: RepSub
+	b: RepSub
+	o: RepSub?
+	items: [RepSub]
+	more: [RepSub]
+	names: [str]
+	at: {str: RepSub}
+	t: {int: str}
+}
+fn rep_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn rep_sub(i: int) -> RepSub {
+	return RepSub { n: i, name: rep_text(i), tags: [rep_text(i+1)] }
+}
+fn rep_bad(x: RepSub) -> int {
+	if x.name == rep_text(x.n) && len(x.tags) > 0 && x.tags[0] == rep_text(x.n+1) { return 0 }
+	return 1
+}
+fn rep_bads(l: [RepSub]) -> int {
+	var n = 0
+	for x in l { n += rep_bad(x) }
+	return n
+}
+fn rep_texts(l: [str]) -> int {
+	var n = 0
+	for x in l { if !starts_with(x, "text number") || !ends_with(x, "long enough") { n++ } }
+	return n
+}
+fn rep_map(m: {int: str}) -> int {
+	var n = 0
+	for k in keys(m) { if m[k] != rep_text(k) { n++ } }
+	return n
+}
+fn rep_ats(m: {str: RepSub}) -> int {
+	var n = 0
+	for k in keys(m) { if k != rep_text(m[k].n) { n++ } else { n += rep_bad(m[k]) } }
+	return n
+}
+fn rep_look(w: RepAll) -> int {
+	var n = rep_bad(w.a)+rep_bad(w.b)+rep_bads(w.items)+rep_bads(w.more)+rep_texts(w.names)+rep_map(w.t)+rep_ats(w.at)
+	if let x = w.o { n += rep_bad(x) }
+	return n
+}
+fn rep_all() -> RepAll {
+	return RepAll { a: rep_sub(1), b: rep_sub(2), o: none, items: [rep_sub(3), rep_sub(4), rep_sub(5)], more: [rep_sub(6)], names: [rep_text(1), rep_text(2)], at: {}, t: {} }
+}
+struct MnHold {
+	s: str
+	l: [str]
+}
+fn mn_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+fn mn_text(n: int, k: int) -> str {
+	var s = ""
+	for i in 0..n { s += chr(mn_byte(i, k)) }
+	return s
+}
+fn mn_bad(s: str, n: int, k: int) -> int {
+	if len(s) != n { return 1 }
+	var i = 0
+	while i < n {
+		if s[i] != mn_byte(i, k) { return 1 }
+		i += mn_step(i, n)
+	}
+	return 0
+}
+fn mn_step(i: int, n: int) -> int {
+	if n > 20000 && i > 5000 && i < n-5000 { return 97 }
+	return 1
+}
+fn mn168(q: int) -> int {
+	var bad = q-q
+	let hold = map(range(0, 63), i => MnHold { s: "", l: [] })
+	let all: [str] = []
+	let ids: [int] = []
+	for r in 0..2 {
+		var now: [str] = []
+		for i in 0..62 {
+			let s = mn_text(5000+i%5, r*100+i)
+			push(now, s)
+			if i%1 == 0 {
+				push(all, s)
+				push(ids, r*100+i)
+			}
+			hold[i].s = s
+		}
+		for i in 0..62 { bad += mn_bad(now[i], 5000+i%5, r*100+i) }
+	}
+	let waste = map(range(0, 60), i => mn_text(i*80, i))
+	for i in 0..62 { bad += mn_bad(hold[i].s, 5000+i%5, 1*100+i) }
+	for i in 0..len(all) { bad += mn_bad(all[i], 5000+ids[i]%100%5, ids[i]) }
+	return bad+len(waste)-60
+}
+struct KeepSub {
+	name: str
+	tags: [str]
+}
+struct KeepItem {
+	n: int
+	now: int
+	last: str
+	log: [str]
+	opt: str?
+	at: {str: str}
+	sub: KeepSub
+}
+struct KeepRun {
+	f: fn(KeepItem) -> bool
+}
+fn keep_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn keep_waste(r: int) -> int {
+	let a = map(range(0, 20), i => keep_text(i*7+r))
+	return len(a)
+}
+fn keep_sub(i: int) -> KeepSub {
+	return KeepSub { name: keep_text(i), tags: [keep_text(i+1)] }
+}
+fn keep_item(i: int) -> KeepItem {
+	return KeepItem { n: i, now: 0, last: "", log: [], opt: none, at: {}, sub: KeepSub { name: "", tags: [] } }
+}
+fn keep_each(all: [KeepItem], f: fn(KeepItem) -> bool) -> int {
+	var n = 0
+	for p in all { if f(p) { n++ } }
+	return n
+}
+fn keep201mark(p: KeepItem) -> bool {
+	p.last = keep_text(p.n+p.now)
+	p.sub.name = keep_text(p.n+p.now)
+	p.at["k"] = keep_text(p.n+p.now)
+	return p.n < 99
+}
+fn keep201(times: int) -> int {
+	let all = map(range(0, 29), i => keep_item(i*37%29))
+	var n = 0
+	var r = 0
+	while r < 2 {
+		for p in all { p.now = r }
+		n += len(map(all, keep201mark))
+		if r == 0 { break }
+		n += keep_waste(r)
+		r++
+	}
+	n += keep_waste(1)
+	var ok = 0
+	for p in all { if p.last == keep_text(p.n+0) && p.sub.name == keep_text(p.n+0) && p.at["k"] == keep_text(p.n+0) { ok++ } }
+	if n < 0 { return n }
+	return ok
+}
+fn conn_echo(ws: websocket.Socket) {
+	while true {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, m+m) {} else { return }
+		} else { return }
+	}
+}
+fn conn_say(ws: websocket.Socket, n: int) -> int {
+	for i in 0..n {
+		if let _ = websocket.send(ws, "m"+str(i%10)) {} else { return i }
+	}
+	return n
+}
+fn conn_hear(ws: websocket.Socket, n: int) -> int {
+	var got = 0
+	for i in 0..n {
+		if let m = websocket.receive(ws) { got += len(m) } else { return got }
+	}
+	return got
+}
+fn conn210run() -> ! {
+	let server = websocket.start(0, ws => conn_echo(ws))?
+	let local_url = "ws://127.0.0.1:"+str(server.port)+"/"
+	websocket.stop(server)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = "1e3" + "c"
+fn fn0(q0x0: S1, q0x1: bool, q0x2: [str]) -> f64 {
+	var v1: [str] = [C0, str(min(long(34), long(100))), C0]
+	return g_at([(-2.75)], min(8, 9), 123456789.125)
+}
+fn fn1(q1x0: int, q1x1, q1x2: [int]) -> int! {
+	for x2 in C0 {
+		let mv6 = vector.translation(vec3(max((f32(7.75) * f32(0.0)), f32((1e10))), 1.0, -2.0)) * vector.scaling(vec3(2.0))
+		let pv7 = vector.transform_point(mv6, vec3(1.0, max((f32(7.75) * f32(0.0)), f32((1e10))), 0.5))
+		print($"{pv7.x} {pv7.y} {pv7.z}")
+		let qv8 = vector.quat_axis_angle(normalize(vec3(0.0, 1.0, max((f32(7.75) * f32(0.0)), f32((1e10))))), max((f32(7.75) * f32(0.0)), f32((1e10))))
+		let rv9 = vector.rotate(qv8, vec3(1.0, 0.0, 0.0))
+		print($"{rv9.x} {rv9.y} {rv9.z} {length(rv9)}")
+	}
+	let m18 = match (q1x0) {
+		-1 => C0
+		_ => "hello world"
+	}
+	print(replace(C0[min(0, len(C0))..], "a", m18[min(3, len(m18))..]))
+	let v19: [S0] = copy([S0 { f0: false }, S0 { f0: false }])
+	var v20 = C0
+	v20 += C0
+	if (g_first[int]([]) == none) {
+		fail(v20)
+	}
+	return q1x0
+}
+fn fn3(q3x0: f64, q3x1: [str], q3x2: long) -> int {
+	if false {
+		let v68: E0 = V0x0(q3x0)
+	}
+	return (~[18][((9) % max(len([18]), 1) + max(len([18]), 1)) % max(len([18]), 1)])
+}
+fn fn4() -> str? {
+	let v69: S0 = S0 { f0: true }
+	return g_first([C0])
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(4) + long(n))
+}
+fn main() {
+	var v84: [str] = [join(array(3, C0), "")]
+	for i85 in (-2)..0 {
+		var w86 = 0
+		print((int("0") + (15 - i85)))
+		var v99 = {i85: 13, len(unique(v84)): 1, i85: max(i85, i85)}
+		if (!(100.25 != 1e16)) {
+			v84 = [C0, g_last([C0, C0, C0], C0), "line\nbreak"]
+			print(html.render("{{b}}", {"a": $", {1e16}, {((-307066581479) / (492230480394 | long(1)))}{C0}}}"}) ?? "bad template")
+		} else {
+			let wa108 = array(9, 4)
+			var w109 = i85
+			unchecked {
+				w109 *= -2147483647
+				w109++
+			}
+			let s111: [u32] = [0, 0]
+			unchecked { s111[0] = w109 }
+			unchecked { s111[0] += 250 }
+			print(s111[0])
+			print(wa108[s111[0]%5])
+			print(w109)
+			match (fn1((fn1(2, [i85, 7, i85], [0, w109]) ?? 1), unique(range(2, 8)), copy([i85, w109, w109]))) {
+				ok(o112) => {
+					v99[(w109 + o112)] = ((find(C0, C0) - 12) * len(unique([w109])))
+				}
+				err(e113) => print(e113)
+			}
+		}
+	}
+	for x117 in C0 {
+		var v118: [str] = filter(v84, x119 => all(array(3, x117), x120 => false))
+	}
+	let fv163: fn(f64) -> int = a164 => 2
+	let task165 = spawn rec(((-51)) % 40, long(1))
+	print(wait(task165))
+	let m167 = match (C0) {
+		"%d%s" => C0
+		_ => C0
+	}
+	var v166 = m167
+	v84 = unique(unique(v84))
+	var mn168t = 0
+	let mn168c: chan[int] = channel(1)
+	for i in 0..1 { jobs.after(0.001, () => send(mn168c, mn168(i))) }
+	for i in 0..1 { mn168t += receive(mn168c) ?? 0 }
+	print(mn168t)
+	if mn168t != 0 {
+		print("SELFCHECK failed")
+	}
+	var w169 = 0
+	if let rows = csv.parse("a\"b,c") {
+		for row in rows {
+			print(join(row, "|"))
+		}
+		print(csv.write(rows))
+	} else e {
+		print(e)
+	}
+	var w194 = 0
+	while w194 < 6 && (g_first([10, 956, (-630)]) != none) {
+		w194 += 1
+		v84 = array(3, g_at([C0, v166, "a"], 15, v166))
+	}
+	v84 = v84
+	var keep201t = 0
+	for i in 0..4 {
+		let junk = keep_text(i)
+		keep201t += wait(spawn keep201(i))
+	}
+	print(keep201t)
+	if keep201t != 116 {
+		print("SELFCHECK failed")
+	}
+	let m203 = match (95) {
+		4 => "{x}"
+		'a' | 'b' => C0
+		1 => v166
+		_ => v166
+	}
+	let m204 = match (V1x1(1e15, S0 { f0: false })) {
+		V1x0 => "}"
+		V1x1(p205, p206) => v166
+	}
+	var v202: {str: str} = {v166: m203, m204: C0}
+	if let _ = conn210run() {} else e {
+		print(e)
+	}
+	let wa211 = array(6, 3)
+	var w212 = g_int((-759))
+	unchecked {
+		w212 += 2147483600
+		w212++
+	}
+	print(len(wa211[min(w212>>28, 6)..]))
+	print(w212)
+	print(ends_with(chr(97 + ((16) % 26 + 26) % 26), v166))
+	print((g_check((K0.K0v0 == K0.K0v1), (g_first([v166, C0]) ?? C0)) ?? "a.b.c"))
+	print(time.format((long(-28)) % long(253402300799000), "%f %z"))
+	print(time.duration((long(-28)) % long(100000000000)))
+	print(time.parse("1970-01-01 00:00:00", "%Y-%m-%d %H:%M:%S") ?? long(-1))
+	print(time.make(3135, 5, 10, 21, 0, 0))
+	print(rec(8, long(1)))
+	print(w212)
+	print(v166)
+}

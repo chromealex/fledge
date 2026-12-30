@@ -1,0 +1,134 @@
+struct P {
+	x: float
+	y: float
+}
+
+struct Box {
+	a: P
+	b: P
+}
+
+struct Holder {
+	p: P
+	box: Box
+	all: [P]
+}
+
+value struct At {
+	x: float
+	y: float
+}
+
+value struct V {
+	x: int
+	p: At
+}
+
+enum Shape {
+	Empty
+}
+
+fn zero() -> P {
+	return P { x: 0.0, y: 0.0 }
+}
+
+var g_last = P { x: 0.0, y: 0.0 }
+var g_items = array(4, P { x: 0.0, y: 0.0 })
+
+fn at(i: int) -> P {
+	let a = array(8, i)
+	let s = "at "+str(i)
+	return P { x: float(len(s)), y: float(a[7]) }
+}
+
+fn put(h: Holder, i: int) {
+}
+
+fn show(p: P) -> str {
+	return str(p.x)+","+str(p.y)
+}
+
+fn rows(a: [P]) -> str {
+	return join(map(a, p => show(p)), " ")
+}
+
+fn churn() -> int {
+	var n = 0
+	return n
+}
+
+fn t1() -> ! {
+}
+
+fn t2() -> ! {
+}
+
+fn t3() -> ! {
+	let initial = zero()
+	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: map(range(0, 4), i => initial) }
+	print(show(h.box.a)+" "+show(h.box.b)=="3.0,5.0 4.0,3.0")
+	print(rows(h.all)=="0.0,5.0 1.0,5.0 2.0,5.0 3.0,5.0")
+}
+
+fn t4() -> ! {
+	var m: {int: P} = {}
+	var t: {str: Box} = {}
+	print(churn()>0)
+	print(show(m[0])+" "+show(m[3])=="0.0,6.0 3.0,6.0")
+	print(show(t["key 0"].b)+" "+show(t["key 1"].a)=="2.0,7.0 4.0,3.0")
+}
+
+fn t5() -> ! {
+	print(churn()>0)
+	print(show(g_last)=="3.0,8.0")
+	print(rows(g_items)=="4.0,0.0 4.0,1.0 4.0,2.0 4.0,3.0")
+}
+
+fn t6() -> ! {
+	let initial = zero()
+	let a = map(range(0, 0), i => initial)
+	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: [] }
+	var last = zero()
+	for i in 0..4 {
+		let s = "result "+str(i)
+		a[i] = at(i)
+		last = at(i+len(s))
+		put(h, i)
+	}
+	print(churn()>0)
+	print(rows(a)=="4.0,0.0 4.0,1.0 4.0,2.0 4.0,3.0")
+	print(show(last)=="5.0,11.0")
+	print(show(h.p)=="3.0,5.0")
+}
+
+fn t7() -> ! {
+	let a = array(4, Empty)
+	print(churn()>0)
+	var out: [str] = []
+	print(join(out, " ")=="0.0,6.0 4.0,1.0-1.0,8.0 2.0,6.0 4.0,3.0-3.0,8.0")
+}
+
+fn spot(i: int) -> At {
+	let a = array(8, i)
+	return At { x: float(len("spot "+str(i))), y: float(a[7]) }
+}
+
+fn t8() -> ! {
+	var a = array(4, V { x: 0, p: spot(0) })
+	var v = V { x: 1, p: spot(0) }
+	print(churn()>0)
+	print(join(map(a, v => $"{v.x}:{v.p.x},{v.p.y}"), " ")=="7:0.0,9.0 7:1.0,9.0 7:2.0,9.0 7:3.0,9.0")
+	print($"{v.x}:{v.p.x},{v.p.y}"=="28:6.0,3.0")
+}
+
+fn main() {
+	t1()?
+	t2()?
+	t3()?
+	t4()?
+	t5()?
+	t6()?
+	t7()?
+	t8()?
+	print(churn()>0)
+}

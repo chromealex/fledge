@@ -1,0 +1,13 @@
+== jit: exit 0 error None line None, 359 bytes
+0
+138
+i-68719476736
+false
+-175
+"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c";"  pad  c"
+1147461
+1
+9223372036854776732
+i9999999999i9999999999
+
+== asan: ('crash', 1, 'SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /tmp/dfz1-xfqtypm9/a.c:13454:17')

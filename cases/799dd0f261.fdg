@@ -1,0 +1,241 @@
+use config
+use csv
+use http
+use jobs
+use json
+use math
+use unicode
+use url
+struct S0 {
+	f0: f64
+	f1: int
+	f2: f32
+	f3: int
+}
+struct S1 {
+	f0: f64
+}
+struct S2 {
+	f0: bool
+	f1: int
+	f2: [str]
+}
+enum E0 { V0x0(int), V0x1(bool), V0x2(S0, f64), V0x3(S0) }
+enum E1 { V1x0(f64, bool), V1x1(bool), V1x2(int) }
+enum K0 { K0v0, K0v1 }
+struct Held {
+	f: fn() -> str
+	n: [int]
+}
+fn hand24make(cap25: S2, cap26: {str: int}, cap27: [f64]) -> task[str] {
+	let hand24f0: fn() -> str = () => json.write(cap26)+"/"+json.write(cap27)
+	let hand24f1: fn() -> str = () => hand24f0()+str(len(hand24f0()))+json.write(cap26)+"/"+json.write(cap27)+"/"+json.write(cap25)
+	return spawn hand24f1()
+}
+struct LendBox {
+	toks: [str]
+	n: int
+}
+struct LendDeep {
+	box: LendBox
+	at: {str: [str]}
+}
+enum LendKind { full([str]), empty }
+fn lend_box(a: [str]) -> LendBox {
+	return LendBox { toks: a, n: 0 }
+}
+fn lend_pick(a: [[str]], i: int) -> [str] {
+	return a[i]
+}
+fn lend_call(f: fn(int), r: int) {
+	f(r)
+}
+fn lend40f0(o: LendBox, r: int) {
+	push(o.toks, "t6."+str(r))
+}
+fn hold_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+fn hold_big(i: int, n: int) -> [str] { return map(range(0, n), j => hold_text(i+j)) }
+fn hold_same(b: [str]) -> [str] { return b }
+struct HoldRec {
+	n: int
+	a: [str]
+}
+enum HoldEnum {
+	Nothing
+	One([str])
+}
+struct HoldBox {
+	r: HoldRec
+	all: [[str]]
+}
+fn hold_wrap(b: [str]) -> [[str]] { return [b] }
+fn hold_sum(b: [str]) -> long {
+	var t: long = 0
+	for j in 0..len(b) {
+		let p = split(b[j], " ")
+		if len(p) != 7 || b[j] != hold_text(int(p[2])) { return long(-1000000000) }
+		t += long(int(p[2]))*(j%97+1)
+	}
+	return t
+}
+fn hold_sums(b: [[str]]) -> long {
+	var t: long = 0
+	for j in 0..len(b) { t += hold_sum(b[j])*(j+1) }
+	return t
+}
+fn hold_enum(e: HoldEnum) -> long {
+	return match e {
+		Nothing => long(0)
+		One(a) => hold_sum(a)
+	}
+}
+fn hold99(i: int) -> int {
+	let r1: [[str]] = array(3, [])
+	let r2: [[[str]]] = array(5, [])
+	let r3 = map(range(0, 4), i => HoldRec { n: i, a: [] })
+	let r4: [HoldEnum] = array(3, Nothing)
+	let r5: [[[[str]]]] = array(4, [])
+	let r6: {int: [str]} = {}
+	for i in 0..3 { r6[i] = [] }
+	let r7 = map(range(0, 2), i => HoldBox { r: HoldRec { n: i, a: [] }, all: [] })
+	var s = 0
+	for k in 0..20 {
+		parallel {
+			let b = hold_big(k*10+333, 5)
+			let c = hold_big(k*10+333+1, 5)
+		}
+		let o0 = [c]
+		r6[(k+3)%3] = c
+		r3[(k+4)%4] = HoldRec { n: k, a: b }
+		r2[(k+4)%5] = o0
+		if k%2 == 1 { r1[(k+1)%3] = b }
+		r5[(k+1)%4] = [[b], [c]]
+		r1[(k+1)%3] = b
+		let junk = hold_big(k*7, 40)
+		s += len(junk)
+	}
+	let last = hold_big(i, 300)
+	var t: long = 0
+	for j in 0..3 { t += (hold_sum(r1[j])+hold_enum(r4[j])+hold_sum(r6[j]))*(j+1) }
+	for j in 0..5 { t += hold_sums(r2[j])*(j+1) }
+	for j in 0..4 {
+		t += hold_sum(r3[j].a)*(j+1)
+		for x in r5[j] { t += hold_sums(x)*(j+1) }
+	}
+	for j in 0..2 { t += (hold_sum(r7[j].r.a)+hold_sums(r7[j].all))*(j+1) }
+	return match t == ((long(0)<<30) | long(437460)) && len(last) == 300 && s == 800 { true => 0, false => 1 }
+}
+fn conn_body(n: int) -> str {
+	let a: [str] = array(n, "0123456789")
+	return join(a, "")
+}
+fn conn_read(s: http.Stream, most: int) -> int {
+	var n = 0
+	http.close(s)
+	return n
+}
+fn conn100run() -> ! {
+	let server = http.start(0, r => http.text(200, conn_body(60000)))?
+	let local_url = "http://127.0.0.1:"+str(server.port)+"/"
+	for i in 0..3 {
+		let s = http.open(http.request("GET", local_url))?
+		var ts: [task[int]] = []
+		for _ in 0..4 { push(ts, spawn conn_read(s, 1000000)) }
+		var n = 0
+		for t in ts { n += wait(t) }
+		print(n)
+		http.close(s)
+	}
+	http.stop(server)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+const C0 = 10 * 6 + 13
+const C1 = (-0.0) * 2.0
+const C2 = " " + "c"
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(3) + long(n))
+}
+fn main() {
+	var v67 = str(K0.K0v1)
+	var w68 = 0
+	print(f32((3037000499 + hash(find(C2, C2)))))
+	var w94 = 0
+	var hold99t = 0
+	let hold99c: chan[int] = channel(1)
+	for i in 0..1 { jobs.after(0.001, () => send(hold99c, hold99(i))) }
+	for i in 0..1 { hold99t += receive(hold99c) ?? 0 }
+	print(hold99t)
+	if hold99t != 0 {
+		print("SELFCHECK failed")
+	}
+	if let _ = conn100run() {} else e {
+		print(e)
+	}
+	if let v = config.parse_toml("x = [1, 2]\ny = 0x1F") {
+		print(json.write(v))
+	} else e {
+		print(e)
+	}
+	v67 += "emoji 😀"
+	print(((max(C1, C1) * C1 + f64(C0)) - C1))
+	print((floor(max((f32(3.0) + f32(0.5)), f32(0.1))) * (f32(C0) - f32((1e10)))))
+	for i103 in long((-2))..long(3) {
+		let fv104: fn(f64, str) -> bool = (a105, a106) => ((u64(i103) >> 505) == (u64(2) + u64(57)))
+		var v107 = [(-int(0.000123)), C0]
+	}
+	var v108: f32 = floor(f32((100.0)))
+	print((f32(0.0) - ((v108 - f32(-1.5)) / v108)))
+	print(rec(18, long(1)))
+	print(v108)
+	print(v67)
+}

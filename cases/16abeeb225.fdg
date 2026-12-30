@@ -1,0 +1,40 @@
+enum E1 { V1x0(bool) }
+fn conn_echo(ws: websocket.Socket) {
+}
+fn conn47run() -> ! {
+	let server = websocket.start(0, ws => conn_echo(ws))?
+	let local_url = "ws://127.0.0.1:"+str(server.port)+"/"
+	for i in 0..1 {
+		let cut = websocket.connect(local_url)?
+		let next = websocket.connect(local_url)?
+		print(websocket.is_open(next))
+		websocket.close(next)
+	}
+	websocket.stop(server)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+// A shared fill evaluates the argument exactly once, including at length zero.
+const C0 = 1e-7 * 2.0
+const C1 = 31 * 8 + 78
+const C2 = "x,y,,z" + "c"
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(6) + long(n))
+}
+fn main() {
+	var w17 = 0
+	var v45 = {$", {(-137567038439)}}}{false}": C2, C2: C2, C2: C2}
+	let v46 = C1
+	if let _ = conn47run() {} else e {
+		print(e)
+	}
+	var old64: E1 = V1x0(true)
+	var n65 = 0
+	let c69 = map(range(0, 30), x => "c"+str(x*n65))
+	print(len(join(c69, ""))+n65)
+	print(rec(15, long(1)))
+	print(v46)
+}

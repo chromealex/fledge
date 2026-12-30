@@ -1,0 +1,9 @@
+== jit: exit 0 error None line None, 44 bytes
+748152911142912
+true
+-1e-07
+3
+1761467
+1e+16
+
+== asan: ('crash', 1, 'SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /tmp/dfz0-9n7eah3t/a.c:14132:17')

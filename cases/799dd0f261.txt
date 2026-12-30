@@ -1,0 +1,15 @@
+== jit: exit 0 error None line None, 98 bytes
+-3.9022407e+18
+0
+0
+0
+0
+{"x":[1,2],"y":31}
+73.0
+-30000000000.0
+-1.015
+3777349768
+100.0
+K0v1emoji 😀
+
+== asan: ('crash', 1, 'SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /tmp/dfz2-mv6e_abu/a.c:13708:17')

@@ -1,0 +1,4 @@
+== jit: exit 101 error FDG1015 line 47, 7 bytes
+1e+300
+
+== asan: ('crash', 1, 'SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /tmp/dfz0-duuepg5o/a.c:14855:17')

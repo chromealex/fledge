@@ -1,0 +1,149 @@
+use encoding
+use html
+use http
+use json
+use math
+use random
+use regex
+use unicode
+struct S0 {
+	f0: bool
+	f1: f64
+	f2: f32
+}
+struct S1 {
+	f0: bool
+	f1: S0
+	f2: str
+	f3: long
+}
+enum E0 { V0x0(bool), V0x1(S0, int), V0x2 }
+enum K0 { K0v0, K0v1 }
+struct Hold54 {
+	kept: E0
+	note: str
+}
+struct Dold54 {
+	box: Hold54
+}
+struct FillRec {
+	n: int
+	name: str
+	tags: [str]
+}
+fn fill_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+fn fill_str(i: int) -> str { return fill_text(i) }
+fn fill_rec(i: int) -> FillRec { return FillRec { n: i, name: fill_text(i), tags: [fill_text(i+1)] } }
+fn fill_list(i: int) -> [str] { return [fill_text(i), fill_text(i+1)] }
+fn fill_id_rec(x: FillRec) -> int { return match x.name == fill_text(x.n) && len(x.tags) == 1 && x.tags[0] == fill_text(x.n+1) { true => x.n, false => -1000000 } }
+struct FillBox_rec {
+	v: [FillRec]
+	rows: [[FillRec]]
+}
+fn fill_new_rec(n: int, e: int) -> [FillRec] { return map(range(0, n), i => fill_rec(i+e)) }
+fn fill_put_rec(b: [FillRec], j: int, e: int) { b[j] = fill_rec(e) }
+fn fill_push_rec(b: [FillRec], e: int) { push(b, fill_rec(e)) }
+fn fill_ins_rec(b: [FillRec], e: int) { insert(b, 0, fill_rec(e)) }
+fn fill_all_rec(b: [FillRec], e: int) {
+	for j in 0..len(b) { b[j] = fill_rec(j+e) }
+}
+fn fill_sum_rec(b: [FillRec]) -> long {
+	var t: long = 0
+	for j in 0..len(b) { t += long(fill_id_rec(b[j]))*(j%97+1) }
+	return t
+}
+fn fill114(k: int) -> int {
+	let a: {int: [FillRec]} = {}
+	for i in 0..2 { a[i] = [] }
+	for o in 0..2 {
+		for i in 0..12 {
+			let r = o*12+i
+			let b: [FillRec] = map(range(0, 300), i => fill_rec(i+r*10+884))
+			parallel for j in 0..len(b) { b[j] = fill_rec(j+r*10+742) }
+			parallel {
+				let p115a = fill_rec(r*1+162)
+				let p115b = fill_rec(r*1+162+1)
+			}
+			b[2%len(b)] = p115a
+			push(b, p115b)
+			if r%3 == 1 { a[r%2] = b }
+			let more = map(range(0, 20), i => fill_text(i*7+r))
+		}
+	}
+	let waste = map(range(0, 300), i => fill_text(i+k))
+	var t: long = 0
+	for s in 0..2 { t += fill_sum_rec(a[s])*(s+1) }
+	return match t == ((long(47348838)<<0)) && len(waste) == 300 { true => 0, false => 1 }
+}
+fn fill114serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(fill114(1))))?
+	var t = 0
+	for i in 0..3 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(5) + long(n))
+}
+fn main() {
+	for i47 in 1..5 {
+		var v48 = [S0 { f0: false, f1: min((-2.75), 1e16), f2: f32(1e30) }, S0 { f0: (u64(0) < u64(-1)), f1: math.log10(1e10), f2: f32(-1.5) }]
+	}
+	let m50 = match ("héllo") {
+		"a" => "hello world"
+		_ => "{x}"
+	}
+	var v49: S1 = S1 { f0: true, f1: S0 { f0: false, f1: 2.0e-3, f2: f32((1.0)) }, f2: m50, f3: sum([(-419), (-403), 5][min(2, len([(-419), (-403), 5]))..], x51 => x51) }
+	var v52: S1 = S1 { f0: true, f1: S0 { f0: false, f1: 0.0, f2: f32((2.5)) }, f2: "%d%s", f3: (min(long(-23), 847523893055) + long(-86)) }
+	var v99: {int: str} = {(~7): (g_first(["q\"uote", "UPPER lower", "{"]) ?? "Zz"), 1: "abcabcabc", 0: "{x}"}
+	let m110 = match (V0x1(S0 { f0: false, f1: 1.0, f2: f32(-0.0) }, 14)) {
+		V0x0(p111) => "back\\slash"
+		V0x1(p112, p113) => "a.b.c"
+		V0x2 => "hello world"
+	}
+	print(join(unicode.chars(m110), "|"))
+	print(join(map(unicode.codes(m110), x => str(x)), ","))
+	print(unicode.width(m110))
+	var fill114t = 0
+	if let got = fill114serve() { fill114t = got }
+	print(fill114t)
+	if fill114t != 0 {
+		print("SELFCHECK failed")
+	}
+	var v116 = json.write([11, 16])
+	let v117: [str] = split($@" {f32(f64(100.25))}", "ab")
+	let wa136 = array(3, 0)
+	let w137 = unchecked(((g_int(0))&7)+1)
+	print(len(wa136[min(w137, 3)..]))
+	print(w137)
+	let v154 = min([w137, w137, w137])
+	let v157 = false
+	print(rec(18, long(1)))
+	print(v157)
+	print(v154)
+	print(w137)
+	print(v116)
+}

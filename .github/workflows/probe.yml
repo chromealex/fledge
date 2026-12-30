@@ -1,0 +1,41 @@
+# Findings of the random programs once more on the candidate, with the full messages. Never for main.
+name: probe of findings
+on:
+  push:
+    branches: [claude/fuzz-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a2bc2ca2dee66ea44c20d84a81585a68d71c45bd
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang
+      - run: cargo build --release
+      - name: probe
+        shell: bash
+        run: |
+          set +e
+          F=$PWD/target/release/fledge; gcc --version | head -1; clang --version | head -1; lscpu | grep -E "Model name|Flags" | cut -c1-80
+          mkdir w; cd w
+          for f in ../probe/cases/*.fdg; do
+            n=$(basename $f .fdg); echo "=== $n"; cp $f p.fdg
+            timeout 60 $F run p.fdg > jit.out 2> jit.err; echo "jit rc $?"; head -c 300 jit.err
+            $F build --release p.fdg -o rel > b.txt 2>&1; echo "build rc $?"; head -c 300 b.txt
+            timeout 60 ./rel > rel.out 2> rel.err; echo "release rc $?"; diff jit.out rel.out | head -8 | cut -c1-200
+            $F build --release --contracts=all --emit-c a.c p.fdg -o bx > /dev/null 2>&1 || continue
+            for san in address,undefined thread; do
+              clang -O1 -g -fwrapv -fno-math-errno -ffp-contract=off -w -fsanitize=$san -fno-sanitize-recover=all -fno-omit-frame-pointer a.c -o ba -lm -pthread -lz -lsodium 2> cc.txt || head -3 cc.txt
+              ASAN_OPTIONS=detect_leaks=0:use_sigaltstack=0:detect_stack_use_after_return=0 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 TSAN_OPTIONS=halt_on_error=1:abort_on_error=0 timeout 120 ./ba > ba.out 2> ba.err; echo "$san rc $?"
+              grep -A12 -m1 -E "runtime error|WARNING: Thread|ERROR: " ba.err | cut -c1-220
+              l=$(grep -m1 -oE "a\.c:[0-9]+" ba.err | cut -d: -f2); [ -n "$l" ] && sed -n "$((l-3)),$((l+1))p" a.c | cut -c1-240
+            done
+          done
+          true

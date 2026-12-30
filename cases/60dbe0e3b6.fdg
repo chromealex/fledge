@@ -1,0 +1,79 @@
+struct S0 {
+	f0, f1: f64
+	f2: f32
+	f3: bool
+}
+struct S1 {
+	f0: [int]
+	f1, f2: S0
+	f3: int
+}
+enum K0 { K0v0 }
+fn mn_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+struct EdPos {
+	x: int
+	y: int
+	z: int
+}
+struct edge165W {
+	a: [EdPos]
+	l: [[EdPos]]
+	m: {int: EdPos}
+}
+fn edge165bad(a: [EdPos], n: int, k: int) -> int {
+	if len(a) != n { return 1 }
+	var bad = 0
+	return bad
+}
+fn edge165(q: int) -> int {
+	let w = edge165W { a: [], l: [], m: {} }
+	var bad = q-q
+	let waste = map(range(0, 900), i => [i, i])
+	for r in 0..len(w.l) { bad += edge165bad(w.l[r], 340, r) }
+	return bad+len(waste)-900
+}
+fn edge165serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(edge165(1))))?
+	var t = 0
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+// A shared fill evaluates the argument exactly once, including at length zero.
+const C0 = 4294967296 * 3
+const C1 = 6.02e23 * 2.0
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(4) + long(n))
+}
+fn main() {
+	var v103: {str: int} = {str(K0.K0v0): 292, "abc": 2}
+	var w135 = 0
+	v103 = {"q\"uote": 20, "-17": ((0 - 255) & 7)}
+	var w163 = 0
+	print(join(unicode.chars(replace($", {str(15)}}}", "ab", "{x}")), "|"))
+	print(join(map(unicode.codes(replace($", {str(15)}}}", "ab", "{x}")), x => str(x)), ","))
+	print(unicode.width(replace($", {str(15)}}}", "ab", "{x}")))
+	v103 = {"tab\there": 689}
+	print(join(regex.split("\\d{2,3}", ("UPPER lower" + "tab\there")), "|"))
+	let v164: S1 = S1 { f0: copy(array(2, 7)), f1: S0 { f0: C1, f1: C1, f2: f32((1e10)), f3: false }, f2: S0 { f0: C1, f1: (-1.5), f2: f32((-0.0)), f3: true }, f3: (6 / (0 | 1)) }
+	var edge165t = 0
+	if let got = edge165serve() { edge165t = got }
+	print(edge165t)
+	let v166 = 1
+	var acc167: [str] = []
+	var mk168: {str: str} = {}
+	print(len(acc167) + len(mk168))
+	print(join(map(acc167, x => str(x)), "|"))
+	let mv181 = vector.translation(vec3(f32(1e10), 1.0, -2.0)) * vector.scaling(vec3(2.0))
+	let pv182 = vector.transform_point(mv181, vec3(1.0, f32(1e10), 0.5))
+	print($"{pv182.x} {pv182.y} {pv182.z}")
+	let qv183 = vector.quat_axis_angle(normalize(vec3(0.0, 1.0, f32(1e10))), f32(1e10))
+	let rv184 = vector.rotate(qv183, vec3(1.0, 0.0, 0.0))
+	print($"{rv184.x} {rv184.y} {rv184.z} {length(rv184)}")
+	print(rec(20, long(1)))
+	print(v166)
+}

@@ -1,0 +1,44 @@
+struct Route {
+	run: fn(int) -> int
+}
+
+struct Self {
+	var_name: str
+	go: [fn(int) -> int]
+}
+
+fn myself() -> Self {
+	let s = Self { var_name: "me", go: [] }
+	return s
+}
+
+
+fn crossed(n: int) -> int {
+	let a: [fn(int) -> int] = []
+	let f = a[0]
+	return f(n)
+}
+
+
+fn table() -> [Route] {
+	let routes: [Route] = []
+	push(routes, Route { run: n => if_done(n, routes) })
+	return routes
+}
+
+fn if_done(n: int, routes: [Route]) -> int {
+	return routes[0].run(n+1)
+}
+
+
+
+
+
+fn main() {
+	print(table()[0].run(0)==7)
+	let me = myself().go[0]
+	print(wait(spawn me(5))==2)
+	let x: fn() -> int = () => crossed(6)
+	print(wait(spawn x())==0)
+	print("ok")
+}

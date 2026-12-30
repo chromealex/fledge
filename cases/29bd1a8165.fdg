@@ -1,0 +1,96 @@
+use csv
+use encoding
+use http
+use math
+use regex
+use url
+use zip
+struct S0 {
+	f0: f32
+}
+struct S2 {
+	f0: S0
+}
+enum E0 { V0x0 }
+enum K0 { K0v0 }
+fn conn_body(n: int) -> str {
+	let a: [str] = array(n, "0123456789")
+	return join(a, "")
+}
+fn conn_read(s: http.Stream, most: int) -> int {
+	var n = 0
+	http.close(s)
+	return n
+}
+fn conn37run() -> ! {
+	let server = http.start(0, r => http.text(200, conn_body(5000)))?
+	let local_url = "http://127.0.0.1:"+str(server.port)+"/"
+	for i in 0..3 {
+		let s = http.open(http.request("GET", local_url))?
+		var ts: [task[int]] = []
+		for _ in 0..4 { push(ts, spawn conn_read(s, 1000000)) }
+		var n = 0
+		for t in ts { n += wait(t) }
+		print(n)
+		http.close(s)
+		let cut = http.open(http.request("GET", local_url))?
+		var us: [task[int]] = []
+		for k in 0..4 { push(us, spawn conn_read(cut, 1+k*7)) }
+		let next = http.open(http.request("GET", local_url))?
+		for t in us { wait(t) }
+		http.close(cut)
+		print(conn_read(next, 1000000))
+	}
+	http.stop(server)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	return x
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+const C0 = -13 * 0 + 49
+const C1 = 8 * 6 + 33
+const C2 = 4294967296 * 3
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(7) + long(n))
+}
+fn main() {
+	var v22 = S2 { f0: S0 { f0: f32((7.75)) } }
+	var w33 = 0
+	var v36 = "1e3"
+	print(((g_check(false, " ") ?? v36) + join([v36, "abcabcabc"], "")))
+	print(g_at([(v36 + $"{{{f32(0.1)}"), url.encode(v36)], C1, v36))
+	if let _ = conn37run() {} else e {
+		print(e)
+	}
+	print((-1.5))
+	var v43: [str] = filter(array(1, v36), x44 => contains(x44, $@"x:{f32((0.0))}}}{f32((3.0))}}}"))
+	if (K0.K0v0 != K0.K0v0) {
+		return
+	}
+	sort_by(v43, x45 => replace(v36, "ab", v36))
+	print(join(map(v43, x => str(x)), " "))
+	let m47 = match (v36) {
+		"a-b-c" => C0
+		"abcabcabc" => C0
+		"a" => C0
+		_ => C0
+	}
+	let v46 = (m47 - find([C1, C0], [C1, C0][((C0) % max(len([C1, C0]), 1) + max(len([C1, C0]), 1)) % max(len([C1, C0]), 1)]))
+	if len(v43) > 1 {
+		let r69 = remove(v43, 1)
+	}
+	print(rec(5, long(1)))
+	print(v46)
+	print(v36)
+}

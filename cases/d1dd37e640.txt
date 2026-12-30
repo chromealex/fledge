@@ -1,0 +1,14 @@
+== jit: exit 0 error None line None, 66 bytes
+a|.|b|.|c
+97,46,98,46,99
+5
+0
+2
+1
+20742416381836
+false
+1
+1
+[11,16]
+
+== asan: ('crash', 1, 'SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /tmp/dfz2-pnl2imvj/a.c:13845:17')

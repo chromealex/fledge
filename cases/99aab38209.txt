@@ -1,0 +1,32 @@
+== jit: ('crash', 101, 'SELFCHECK failed')
+== vm: exit 101 error FDG1017 line 203, 54 bytes
+0
+-65798
+0
+
+790
+1
+other
+bad template
+6.02e+23
+{false
+
+
+== tree: exit 101 error FDG1017 line 203, 54 bytes
+0
+-65798
+0
+
+790
+1
+other
+bad template
+6.02e+23
+{false
+
+
+== fast: ('crash', 101, 'SELFCHECK failed')
+== release: ('crash', 101, 'SELFCHECK failed')
+== noasm: ('crash', 101, 'SELFCHECK failed')
+== meta: ('crash', 101, 'SELFCHECK failed')
+== tsan: ('crash', 101, 'SELFCHECK failed')

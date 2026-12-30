@@ -1,0 +1,387 @@
+use crypto
+use lib
+use regex
+struct S0 {
+	f0: int
+	f1, f2: int
+	f3: long
+}
+enum E0 { V0x0(S0, bool), V0x1 }
+enum E1 { V1x0(S0, bool), V1x1(f64, int), V1x2, V1x3(str) }
+enum K0 { K0v0, K0v1 }
+struct TxHold {
+	s: str
+	l: [str]
+}
+enum TxE {
+	No
+	One(str)
+}
+fn tx_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+fn tx_add(n: int, k: int) -> str {
+	var s = ""
+	for i in 0..n { s += chr(tx_byte(i, k)) }
+	return s
+}
+fn tx_join(n: int, k: int) -> str { return join(map(range(0, n), i => chr(tx_byte(i, k))), "") }
+fn tx_after(n: int, k: int) -> str {
+	var s = tx_add(5000, k)
+	s = tx_add(n, k)
+	return s
+}
+fn tx_cut(n: int, k: int) -> str {
+	var s = tx_add(n+3000, k)
+	s = s[0..n]
+	return s
+}
+fn tx_chan(n: int, k: int) -> str {
+	let c: chan[str] = channel(1)
+	send(c, tx_add(n, k))
+	return receive(c)??""
+}
+fn tx_same(s: str) -> str { return s }
+fn tx_read(p: str) -> str {
+	let d = read_file(p)
+	return d
+}
+fn tx_bad(s: str, n: int, k: int) -> int {
+	if len(s) != n { return 1 }
+	for i in 0..n { if s[i] != tx_byte(i, k) { return 1 } }
+	return 0
+}
+fn tx47(k: int) -> int {
+	let sizes = [173]
+	let v4: [TxHold] = []
+	let v5 = map(range(0, 8), i => TxHold { s: "", l: [] })
+	let v3: [TxHold] = []
+	var bad = k-k
+	for r in 0..8 {
+		let n = sizes[r%len(sizes)]
+		let d = tx_after(n, r)
+		push(v4, TxHold { s: "", l: ["x", d] })
+		v5[r].s = d
+		push(v3, TxHold { s: d, l: [] })
+		if tx_bad(d, n, r) > 0 { bad++ }
+		let junk = map(range(0, 20), i => tx_add(i*11, r))
+	}
+	let waste = map(range(0, 300), i => tx_add(i%90, i))
+	for r in 0..8 { bad += tx_bad(v4[r].l[1], sizes[r%len(sizes)], r) }
+	for r in 0..8 { bad += tx_bad(v5[r].s, sizes[r%len(sizes)], r) }
+	for r in 0..8 { bad += tx_bad(v3[r].s, sizes[r%len(sizes)], r) }
+	return bad+len(waste)-300
+}
+fn tx47job(out: [int]) {
+	for i in 0..3 { out[0] += tx47(i) }
+}
+fn walk_text(i: int) -> str { return "value "+str(i) }
+struct WalkV {
+	n: int
+	s: str
+}
+fn walk_key_str(i: int) -> str { return "key "+str(i) }
+fn walk_key_int(i: int) -> int { return i*7919-100 }
+fn walk_id_str(k: str) -> int { return int(split(k, " ")[1]) }
+fn walk_id_int(k: int) -> int { return (k+100)/7919 }
+fn walk_num_int(v: int) -> int { return v }
+fn walk_num_str(v: str) -> int { return len(v)*7+int(split(v, " ")[1])%1000 }
+fn walk_num_arr(v: [int]) -> int { return len(v)*7+v[0]+v[len(v)-1] }
+fn walk_num_rec(v: WalkV) -> int { return v.n+len(v.s) }
+struct WalkB_str_int {
+	m: {str: int}
+	o: {str: int}
+}
+fn walk_new_str_int(i: int) -> int { return i }
+fn walk_fill_str_int(n: int, back: bool) -> {str: int} {
+	let m: {str: int} = {}
+	for i in 0..n {
+		let j = match back { true => n-1-i, false => i }
+		m[walk_key_str(j)] = walk_new_str_int(j)
+	}
+	return m
+}
+fn walk_sum_str_int(m: {str: int}) -> int {
+	var s = len(m)
+	for k in keys(m) { s = (s*31+walk_id_str(k)*7+walk_num_int(m[k]))%1000003 }
+	return s
+}
+fn walk64(i: int) -> int {
+	var m = walk_fill_str_int(60, true)
+	var o = walk_fill_str_int(60, true)
+	var s = i
+	var c = 0
+	let all: [int] = []
+	for k65 in keys(m) {
+		c += 1
+		if has(m, k65) {
+			m[k65] = m[k65]*2%1000
+			s = (s*31+walk_num_int(m[k65]))%1000003
+		}
+		if len(m) < 70 {
+			for j69 in keys(m) {
+				m = copy(m)
+				if has(m, j69) {
+					s = (s*31+walk_num_int(m[j69]))%1000003
+				}
+				if has(m, k65) {
+					m[k65] += c
+					s = (s*31+walk_num_int(m[k65]))%1000003
+				}
+				if has(m, j69) {
+					s = (s*31+walk_num_int(m[j69]))%1000003
+				}
+			}
+		}
+		if has(m, k65) {
+			s = (s*31+walk_num_int(m[k65]))%1000003
+		}
+		if has(m, k65) {
+			m[k65] = m[k65]*2%1000
+			s = (s*31+walk_num_int(m[k65]))%1000003
+		}
+	}
+	push(all, walk_sum_str_int(copy(m)))
+	for k78 in keys(o) {
+		c += 1
+		if len(o) < 300 {
+			for j80 in 0..1 {
+				o[walk_key_str(1000+c*1+j80)] = (c+j80)
+			}
+		}
+		if has(o, k78) {
+			let v81 = o[k78]
+			remove(o, k78)
+			o[k78] = v81
+			s = (s*31+walk_num_int(o[k78]))%1000003
+		}
+	}
+	push(all, walk_sum_str_int(copy(o)))
+	for k83 in keys(m) {
+		c += 1
+		m = walk_fill_str_int(60, true)
+		if has(m, k83) {
+			s = (s*31+walk_num_int(m[k83]))%1000003
+		}
+		m = copy(m)
+		if has(m, k83) {
+			s = (s*31+walk_num_int(m[k83]))%1000003
+		}
+		if has(m, k83) {
+			let v88 = m[k83]
+			remove(m, k83)
+			m[k83] = v88
+			s = (s*31+walk_num_int(m[k83]))%1000003
+		}
+	}
+	var t = (s*31+walk_sum_str_int(m))%1000003
+	t = (t*31+walk_sum_str_int(o))%1000003
+	for x in all {
+		t = (t*31+x)%1000003
+	}
+	let right = [806144, 225370]
+	return match t == right[i] { true => 0, false => 1 }
+}
+fn tab_call(f: fn(int) -> int, x: int) -> int {
+	return f(x)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn fn1(q1x0: int, q1x1: long) {
+	print(max(f32((2.5)), f32((0.25))))
+	let v16: u64 = (u64(0) - u64(1))
+	let wa28 = array(2, 3)
+	let w29 = unchecked((q1x0)*(q1x0)+1)
+	print(len(wa28[min(w29|0, 2)..]))
+	print(w29)
+	print(f32((0.0)))
+	print(("hello world" + "3.25"))
+	let v32 = sqrt(f32((7.75)))
+}
+fn fn2(q2x0: S0, q2x1: int) {
+	var tx47t = 0
+	let tx47out = [0]
+	let tx47g = graph()
+	job(tx47g, () => tx47job(tx47out))
+	run(tx47g)
+	tx47t = tx47out[0]
+	print(tx47t)
+	if tx47t != 0 {
+		print("SELFCHECK failed")
+	}
+}
+fn fn4() -> int? {
+	if is_long("a.b.c") {
+		var v63: {str: str} = {"{x}": "{x}", "nul\0in"[..min(1, len("nul\0in"))]: "\r\n"}
+	} else {
+		var walk64t = 0
+		let walk64ts = map(range(0, 2), i => spawn walk64(i))
+		for t in walk64ts { walk64t += wait(t) }
+		print(walk64t)
+		if walk64t != 0 {
+			print("SELFCHECK failed")
+		}
+		match (K0.K0v1) {
+			K0v0 => print("K0v0")
+			_ => print("other")
+		}
+	}
+	var v93: {str: str} = {"back\\slash": @"C:\dir", @"x{y}": "tab\there"}
+	return g_first([min(17, len(split("1e3", " "))), ((-330) << 30), (-g_last([11, 0], 13))])
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(1) + long(n))
+}
+fn main() {
+	var v123 = sum([123456789.125])
+	if false {
+		return
+	}
+	var v124 = u64(596)
+	for i134 in 0..5 {
+		let v135: [long] = []
+		v124 |= v124
+		var v136 = (g_first([(g_first(["emoji 😀"]) ?? "tab\there"), "a.b.c"]) ?? @"C:\dir")
+	}
+	for i165 in (-1)..5 {
+		let v166 = join(filter(map([123456789.125, v123], x167 => "line\nbreak"), x168 => false), "")
+		if (fn4() != none) {
+			let fv169: fn(int) -> int = a170 => i165
+			var v171 = V0x0(S0 { f0: i165, f1: i165, f2: i165, f3: 828027737107 }, (v123 != v123))
+			fn1(i165, (long(-73) + 3037000499))
+			print(v123)
+		} else if false {
+			var v172 = S0 { f0: (-214), f1: (i165 + S0 { f0: i165, f1: (-927), f2: i165, f3: long(72) }.f1), f2: i165, f3: long(89) }
+		} else {
+			let v173: [int] = filter(map(map(copy([19, 17, i165]), x174 => v166), x175 => i165), x176 => (v166 >= v166))
+		}
+		fn2(S0 { f0: i165, f1: i165, f2: i165, f3: 2147483648 }, i165)
+	}
+	print("0")
+	var v184 = (13 * (sum(unique([20]), x185 => 10) % ((-long(7.0)) | long(1))))
+	let task186 = spawn rec((9) % 40, long(1))
+	print(join(map([(604 % ((-629) | 1))], x187 => "  pad  "), ","))
+	print(wait(task186))
+	print(f32(0.5))
+	let out188 = array(16, "")
+	var tot189: long = 0
+	parallel for i190 in 0..16 {
+		out188[i190] = ("q\"uote" + lower(chr(97 + ((i190) % 26 + 26) % 26)))
+		tot189 += long(find(("%d%s" + "back\\slash"), "1e3"))
+	}
+	print(tot189)
+	print(join(out188, ";"))
+	match (K0.K0v1) {
+		K0v0 => print("K0v0")
+		_ => print("other")
+	}
+	print(((v184 * v184) <= v184))
+	match (g_first[int]([])) {
+		some(o206) => {
+			let fv207: fn(int) -> str = a208 => $"{u64(4294967296)}}}"
+		}
+		none => {}
+	}
+	print(rec(15, long(1)))
+	let ln = 7
+	let lo: [u32] = array(ln, 0)
+	let lf: [float] = array(ln, 0.0)
+	for i in 0..ln {
+		lib.kern(uvec3(i, 0, 0), lib.P { n: ln, k: 75016, s: 0.25 }, lo, lf)
+	}
+	print(join(map(lo, x => str(x)), ","))
+	print(join(map(lf, x => str(x)), ","))
+	var lr = lib.Rec { s0: -32768, s1: 3166797339, s2: -32768, s3: vec4(0.0) }
+	for i in 0..2 {
+		lr = lib.bump(lr, i * 34)
+		print(lib.show(lr))
+	}
+	let lrs: [lib.Rec] = [lr, lib.bump(lr, 1), lib.Rec { s0: -32768, s1: 3166797339, s2: -32768, s3: vec4(0.0) }]
+	print(lib.total(lrs))
+	let lu: [u32] = [3838618157, 18, 4294967295]
+	let li: [i16] = [-6613, -1]
+	lib.grow(lu, li)
+	print(join(map(lu, x => str(x)), ","))
+	print(join(map(li, x => str(x)), ","))
+	print(sum(lu) + long(lu[0]) + long(lu[0]))
+	print(v184)
+	print(v124)
+	print(v123)
+}
+//// FILE lib.fdg
+struct P {
+	n: int
+	k: u32
+	s: float
+}
+struct Rec {
+	s0: i16
+	s1: u32
+	s2: i16
+	s3: vec4
+}
+@compute(1)
+fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {
+	let i = int(id.x)
+	if i >= p.n {
+		return
+	}
+	let v = vec4(float(i), p.s, 1.5, -0.25) * 0.5
+	out[i] = (p.k ^ u32(i) + u32(21)) % u32(1000)
+	fl[i] = dot(v, vec4(1.0)) + length(v.xy) + floor(v.x)
+}
+fn bump(r: Rec, x: int) -> Rec {
+	r.s0 = (r.s0 + x) % 32767
+	r.s1 = (r.s1 + x * 215) % 4294967296
+	r.s2 = (r.s2 + x) % 32767
+	r.s3 = r.s3 + vec4(float(x))
+	r.s3.y = r.s3.x * 2.0
+	return r
+}
+fn show(r: Rec) -> str {
+	return $"{r.s0} {r.s1} {r.s2} {r.s3.x} {r.s3.w}"
+}
+fn total(rs: [Rec]) -> long {
+	var t: long = 0
+	for r in rs {
+		t += long(r.s0)
+		t += long(r.s1)
+		t += long(r.s2)
+	}
+	return t
+}
+fn grow(xs: [u32], ys: [i16]) {
+	for i in 0..len(xs) {
+		xs[i] = xs[i] * 65537 % 4294967296
+		ys[i % len(ys)] = (ys[i % len(ys)] + 5066) % 32768
+	}
+}

@@ -1,0 +1,21 @@
+== jit: exit 0 error None line None, 46 bytes
+false
+true
+true
+true
+true
+true
+true
+true
+done
+
+== tree: exit 0 error None line None, 46 bytes
+false
+true
+true
+true
+true
+true
+true
+true
+done

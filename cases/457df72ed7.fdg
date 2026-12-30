@@ -1,0 +1,256 @@
+use encoding
+use fs
+use html
+use http
+use math
+use time
+use unicode
+struct S0 {
+	f0: int
+}
+struct S1 {
+	f0: bool
+	f1: int
+	f2: [int]
+}
+struct S2 {
+	f0: bool
+	f1, f2: S0
+}
+enum E0 { V0x0(int) }
+enum E1 { V1x0(S0, int), V1x1(f64, S0), V1x2, V1x3(bool, int) }
+enum K0 { K0v0, K0v1, K0v2 }
+struct EdPos {
+	x: int
+	y: int
+	z: int
+}
+struct EdBox {
+	n: int
+	s: str
+}
+struct edge61W {
+	a: [u8]
+	l: [[u8]]
+	m: {int: u8}
+}
+fn edge61push(n: int, k: int) -> [u8] {
+	let a: [u8] = []
+	for i in 0..n { push(a, (i*7+k)&255) }
+	return a
+}
+fn edge61map(n: int, k: int) -> {int: u8} {
+	let m: {int: u8} = {}
+	for i in 0..n { m[i] = (i*7+k)&255 }
+	return m
+}
+struct TxHold {
+	s: str
+	l: [str]
+}
+enum TxE {
+	No
+	One(str)
+}
+fn tx_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+fn tx_add(n: int, k: int) -> str {
+	var s = ""
+	for i in 0..n { s += chr(tx_byte(i, k)) }
+	return s
+}
+fn tx_join(n: int, k: int) -> str { return join(map(range(0, n), i => chr(tx_byte(i, k))), "") }
+fn tx_after(n: int, k: int) -> str {
+	var s = tx_add(5000, k)
+	s = tx_add(n, k)
+	return s
+}
+fn tx_cut(n: int, k: int) -> str {
+	var s = tx_add(n+3000, k)
+	s = s[0..n]
+	return s
+}
+fn tx_chan(n: int, k: int) -> str {
+	let c: chan[str] = channel(1)
+	send(c, tx_add(n, k))
+	return receive(c)??""
+}
+fn tx_same(s: str) -> str { return s }
+fn tx_read(p: str) -> str {
+	let d = read_file(p)
+	return d
+}
+fn tx_bad(s: str, n: int, k: int) -> int {
+	if len(s) != n { return 1 }
+	for i in 0..n { if s[i] != tx_byte(i, k) { return 1 } }
+	return 0
+}
+fn tx160(k: int) -> int {
+	let sizes = [996, 2041, 8197]
+	let dir = fs.temp_dir()??""
+	for r in 0..40 { write_file(dir+"/"+str(r), tx_add(sizes[r%len(sizes)], r)) }
+	let m2: {str: int} = {}
+	let v3: [TxHold] = []
+	var bad = k-k
+	for r in 0..40 {
+		let n = sizes[r%len(sizes)]
+		let d = tx_read(dir+"/"+str(r))
+		if n > 40 { m2[d] = r }
+		push(v3, TxHold { s: d, l: [] })
+		if tx_bad(d, n, r) > 0 { bad++ }
+	}
+	let waste = map(range(0, 300), i => tx_add(i%90, i))
+	for s in keys(m2) { bad += tx_bad(s, sizes[m2[s]%len(sizes)], m2[s]) }
+	for r in 0..40 { bad += tx_bad(v3[r].s, sizes[r%len(sizes)], r) }
+	bad += tx_gone(dir)??0
+	return bad+len(waste)-300
+}
+fn tx_gone(dir: str) -> int! {
+	fs.remove(dir)?
+	return 0
+}
+fn conn_body(n: int) -> str {
+	let a: [str] = array(n, "0123456789")
+	return join(a, "")
+}
+fn conn_read(s: http.Stream, most: int) -> int {
+	var n = 0
+	http.close(s)
+	return n
+}
+fn conn207run() -> ! {
+	let server = http.start(0, r => http.text(200, conn_body(1)))?
+	let local_url = "http://127.0.0.1:"+str(server.port)+"/"
+	for i in 0..4 {
+		let s = http.open(http.request("GET", local_url))?
+		var ts: [task[int]] = []
+		for _ in 0..3 { push(ts, spawn conn_read(s, 1000000)) }
+		var n = 0
+		for t in ts { n += wait(t) }
+		print(n)
+		http.close(s)
+		let cut = http.open(http.request("GET", local_url))?
+		var us: [task[int]] = []
+		for k in 0..3 { push(us, spawn conn_read(cut, 1+k*5)) }
+		http.close(cut)
+		let next = http.open(http.request("GET", local_url))?
+		for t in us { wait(t) }
+		http.close(cut)
+		print(conn_read(next, 1000000))
+	}
+	http.stop(server)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+const C0 = 1e-7 * 2.0
+const C1 = 36 * 4 + 86
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(1) + long(n))
+}
+fn main() {
+	let v107 = encoding.base64_url("{x}")
+	var acc108: [str] = []
+	var mk109: {str: str} = {}
+	print(len(acc108) + len(mk109))
+	print(join(map(acc108, x => str(x)), "|"))
+	print(("ü" <= str(K0.K0v1)))
+	mk109[(v107 + v107)] = $@"{(C0 + (-0.0))}}}{(C0 > C0)}!"
+	reverse(acc108)
+	print(join(map(acc108, x => str(x)), " "))
+	print(f32((0.5)))
+	var v159: f32 = (f32((100.0)) - sqrt(f32(1e10)))
+	var tx160t = 0
+	parallel {
+		let tx160x = tx160(0)
+		let tx160y = tx160(1)
+	}
+	tx160t = tx160x+tx160y
+	print(tx160t)
+	if tx160t != 0 {
+		print("SELFCHECK failed")
+	}
+	print(v107)
+	var v161 = [S0 { f0: 256 }, S0 { f0: C1 }, S0 { f0: S0 { f0: (-844) }.f0 }]
+	v161 = copy(v161)
+	let v162 = (!false)
+	let out200 = array(20, 0.0)
+	var tot201: long = 0
+	parallel for i202 in 0..20 {
+		out200[i202] = (C0 * (sqrt(C0) - (-0.0)) + (C0 * (-2.75) + f64(u64(7931699840867279859))))
+		tot201 += long(i202)
+	}
+	print(tot201)
+	print(join(map(out200, x => str(x)), ";"))
+	if (g_first([(-764), C1, C1]) == none) {
+		print(v107)
+		v159 *= (v159 - (v159 * v159))
+	}
+	if (K0.K0v0 != K0.K0v0) {
+		return
+	}
+	mk109 = mk109
+	let out203 = array(6, 0.0)
+	var tot204: long = 0
+	parallel for i205 in 0..6 {
+		out203[i205] = (0.000123 + (floor(C0) * C0 + C0))
+		tot204 += long(i205)
+	}
+	print(tot204)
+	print(join(map(out203, x => str(x)), ";"))
+	let v206: [S0] = [S0 { f0: C1 }]
+	if let _ = conn207run() {} else e {
+		print(e)
+	}
+	print(rec(26, long(1)))
+	print(v162)
+	print(v159)
+	print(v107)
+}

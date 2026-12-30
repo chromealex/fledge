@@ -1,0 +1,100 @@
+use fs
+use http
+use math
+use regex
+struct S0 {
+	f0: bool
+	f1: bool
+	f2: f64
+}
+enum E0 { V0x0, V0x1 }
+enum E1 { V1x0(int, f64), V1x1(S0, str), V1x2(S0), V1x3(bool, S0) }
+enum K0 { K0v0, K0v1 }
+fn tx_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+fn tx_add(n: int, k: int) -> str {
+	var s = ""
+	for i in 0..n { s += chr(tx_byte(i, k)) }
+	return s
+}
+fn tx_join(n: int, k: int) -> str { return join(map(range(0, n), i => chr(tx_byte(i, k))), "") }
+fn tx_same(s: str) -> str { return s }
+fn tx_bad(s: str, n: int, k: int) -> int {
+	if len(s) != n { return 1 }
+	for i in 0..n { if s[i] != tx_byte(i, k) { return 1 } }
+	return 0
+}
+fn tx36(k: int) -> int {
+	let sizes = [1405]
+	let dir = fs.temp_dir()??""
+	for r in 0..8 { write_file(dir+"/"+str(r), tx_add(sizes[r%len(sizes)], r)) }
+	let v2 = array(8, "")
+	let m1: {int: str} = {}
+	var bad = k-k
+	let waste = map(range(0, 300), i => tx_add(i%90, i))
+	for r in 0..8 { bad += tx_bad(v2[r], sizes[r%len(sizes)], r) }
+	for r in 0..8 { bad += tx_bad(m1[r], sizes[r%len(sizes)], r) }
+	bad += tx_gone(dir)??0
+	return bad+len(waste)-300
+}
+fn tx_gone(dir: str) -> int! {
+	fs.remove(dir)?
+	return 0
+}
+fn tx36serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(tx36(1))))?
+	var t = 0
+	for i in 0..3 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_first[T](a: [T]) -> T? {
+	return a[0]
+}
+fn fn2(q2x0: [int]) {
+	let m18 = match (13) {
+		'a' | 'b' => 0
+		0 => 14
+		-2 => 630
+		2 => 7
+		_ => 13
+	}
+	let v17 = (g_first([8, m18]) == none)
+	var v19 = $"é{sqrt(abs(f32((0.1))))}, {3.14159}, {(f32(2.5) + f32(-1.5))}}}"
+	var v27 = copy(copy([964462807951])[min(1, len(copy([964462807951])))..])
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(2) + long(n))
+}
+fn main() {
+	let m29 = match (V0x1) {
+		V0x0 => "\r\n"
+		V0x1 => "%d%s"
+	}
+	let v28 = {m29: floor(4503599627370497.0), "3.25": ((7.0 * 0.0 + (-2.75)) - 1.0), replace(@"\d+", ",", "q\"uote"): 0.3}
+	var v35: S0 = S0 { f0: false, f1: false, f2: ((-6.02e23) / min(1e16, 0.000123)) }
+	v35 = v35
+	print(1e300)
+	var tx36t = 0
+	if let got = tx36serve() { tx36t = got }
+	print(tx36t)
+	v35 = S0 { f0: (10 >= unchecked(int(" 42 "))), f1: true, f2: (g_at([(-1.5), 0.5], 15, 0.3) / 0.3) }
+	fn2(filter(array(3, 14), x52 => true))
+	var w53 = 0
+	print(14)
+	var acc66: [str] = []
+	var mk67: {str: str} = {}
+	print(len(acc66) + len(mk67))
+	print(join(map(acc66, x => str(x)), "|"))
+	print(rec(10, long(1)))
+}

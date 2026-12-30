@@ -1,0 +1,8 @@
+== jit: exit 1 error None line None, 205 bytes
+{"ok":false,"file":"/tmp/dfz1-8g__yf20/p.fdg","errors":[{"code":"FDG0030","message":"always out of range: the index is 0 to 3 here, but `a` has length 0 (line 89)","at":"94:3-7","source":"a[i] = at(i)"}]}
+
+== fast: ('build failed', b'{"ok":false,"file":"/tmp/dfz1-8g__yf20/p.fdg","errors":[{"code":"FDG0030","message":"always out of range: the index is 0 to 3 here, but `a` has length 0 (line 89)","at":"94:3-7","source":"a[i] = at(i)"}]}\n')
+== release: ('build failed', b'{"ok":false,"file":"/tmp/dfz1-8g__yf20/p.fdg","errors":[{"code":"FDG0030","message":"always out of range: the index is 0 to 3 here, but `a` has length 0 (line 89)","at":"94:3-7","source":"a[i] = at(i)"}]}\n')
+== noasm: ('build failed', b'{"ok":false,"file":"/tmp/dfz1-8g__yf20/p.fdg","errors":[{"code":"FDG0030","message":"always out of range: the index is 0 to 3 here, but `a` has length 0 (line 89)","at":"94:3-7","source":"a[i] = at(i)"}]}\n')
+== meta: exit 1 error None line None, 210 bytes
+{"ok":false,"file":"/tmp/dfz1-8g__yf20/meta/p.fdg","errors":[{"code":"FDG0030","message":"always out of range: the index is 0 to 3 here, but `a` has length 0 (line 90)","at":"95:3-7","source":"a[i] = at(i)"}]}
