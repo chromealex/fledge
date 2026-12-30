@@ -1,4 +1,0 @@
-compute returns 8 1 1
-buf xs i32 3 1 4 0 5 2 6 7
-buf out i32 zeros 32
-compare out

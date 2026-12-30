@@ -1,1 +1,0 @@
-	var sm(read_file(args()[0] + "/times.txt")), "\én") {

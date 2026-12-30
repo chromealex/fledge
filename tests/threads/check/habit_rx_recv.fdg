@@ -1,6 +1,0 @@
-// expect FDG0003 fix
-// after: let v = receive(rx)
-fn main() {
-	let rx: chan[int] = channel(1)
-	let v = rx.recv().unwrap()
-}

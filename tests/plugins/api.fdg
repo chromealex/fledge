@@ -1,5 +1,0 @@
-interface Transform {
-	fn apply(s: Self, x: long) -> long!
-	fn score(s: Self, x: f64, n: int) -> f64!
-	fn count(s: Self) -> int!
-}

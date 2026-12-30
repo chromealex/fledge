@@ -1,0 +1,17 @@
+# Which versions of gcc lose the value of `f(v > 0 ? v : 0)` in ipa-bit-cp. Only on this branch, never in main.
+name: gcc-probe
+on: push
+permissions: { contents: read }
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { v: [9, 10, 11, 12, 13, 14, 15, 16] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm -v "$PWD/probe:/p" gcc:${{ matrix.v }} sh -c '
+            gcc --version | head -1; cd /tmp
+            for f in "-O1" "-O2" "-O3" "-O2 -fno-ipa-bit-cp" "-O3 -fno-ipa-bit-cp"; do
+              gcc $f /p/min.c -o min && echo "min $f: $(./min | tr "\n" " ")"
+              gcc $f -w -fwrapv -fno-math-errno -ffp-contract=off /p/heap.c -o heap -lm -lpthread -ldl && echo "heap $f: $(./heap 2>&1 | tr "\n" " ")"
+            done; true'

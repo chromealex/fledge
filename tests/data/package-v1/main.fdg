@@ -1,5 +1,0 @@
-use scales
-
-fn main() {
-	print(scales.total(20))
-}

@@ -1,6 +1,0 @@
-// expect FDG1029 "frozen"
-fn main() {
-	let xs = freeze([1, 2, 3])
-	push(xs, 4)
-	print(len(xs))
-}

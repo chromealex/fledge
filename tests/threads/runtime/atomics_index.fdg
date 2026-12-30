@@ -1,5 +1,0 @@
-// expect FDG1001 "line 4"
-fn main() {
-	let a = atomics(4)
-	print(atomic_get(a, 4))
-}

@@ -1,9 +1,0 @@
-// Logs 200,000 messages with a field to a file (a quarter left out by the level); prints the number of lines.
-
-let path = args[0]+"/text.log"
-write_file(path, "")
-log.to_file(path)?
-for i in 0..200000 {
-	if i%4==0 { log.debug($"skipped {i}") } else { log.with(log.Info, "request done", {"n": str(i)}) }
-}
-print(count(fs.lines(path)?, _ => true))

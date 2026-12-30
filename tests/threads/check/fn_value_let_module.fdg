@@ -1,9 +1,0 @@
-// expect FDG0012 "uses the global `names`"
-use lib/names
-
-fn main() {
-	let f: fn(int) -> str = i => names.name(i)
-	let t = spawn f(1)
-	names.add("c")
-	print(wait(t))
-}

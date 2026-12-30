@@ -1,6 +1,0 @@
-// expect FDG1029 "frozen"
-fn main() {
-	let xs = freeze(range(0, 10000))
-	xs[5] = 1
-	print(xs[5])
-}

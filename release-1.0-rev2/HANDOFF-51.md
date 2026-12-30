@@ -1,3 +1,0 @@
-# Rev2 handoff 51 — structured helper ownership increment
-
-Propagate logical parent task ID alongside session ID into structured group helpers, save/restore TLS when helping another group. Spawn children from helpers inherit parent retirement via existing task mutex registry lookup. No fixed caps. This closes the missing parent propagation path for groups descended from a registered task, not a full reference-counted session ownership implementation. Root groups without parent, legacy pool, registry reclamation and concurrent retirement verification remain pending. Tests deferred. All work on rev2.

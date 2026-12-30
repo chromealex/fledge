@@ -1,6 +1,0 @@
-// for ../fn_value_let_module.fdg
-let names = ["a", "b"]
-
-fn name(i: int) -> str { return names[i] }
-
-fn add(s: str) { push(names, s) }

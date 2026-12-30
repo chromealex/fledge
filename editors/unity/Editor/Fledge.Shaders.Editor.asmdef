@@ -1,5 +1,0 @@
-{
-  "name": "Fledge.Shaders.Editor",
-  "includePlatforms": ["Editor"],
-  "autoReferenced": true
-}

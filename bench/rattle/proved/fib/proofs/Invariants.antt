@@ -1,4 +1,0 @@
-from Prim.Native.Nat use ℕ
-
-abbrev pub fib-size : ℕ → ℕ
-fib-size n = n

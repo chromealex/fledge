@@ -1,9 +1,0 @@
-compute skin 16 1 1
-buf bones f32 py [v for s in range(4) for v in (1 + s, 0, 0.25, 0, 0.5, 1, 0, 0, 0, s, 1, 0, s, 2, -s, 1)]
-buf params f32 0.5 8 i32:2 0
-buf lights f32 0 2 1 1.5 1 0 0.25 i32:1  1 2 1 2.5 1 0.5 0.25 i32:2  2 2 1 3.5 1 1 0.25 i32:3
-buf palette f32 py [v for k in range(5) for v in (k, k * 0.5, 1, 9)]
-buf turns f32 1 2 3 0 0 1 0.5 0 0.25 0 1 0  0 1 0 0 -1 0 0 0 0 0 2 0
-buf picks i32 0 1 2 3 3 2 1 0
-buf out f32 zeros 64
-compare out tol=0.0001

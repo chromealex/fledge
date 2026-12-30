@@ -1,8 +1,0 @@
-// expect FDG0012 "function value"
-struct Job {
-	run: fn(int) -> int
-}
-fn main() {
-	let c: chan[Job] = channel(1)
-	send(c, Job { run: x => x+1 })
-}

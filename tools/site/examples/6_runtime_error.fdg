@@ -1,9 +1,0 @@
-// A runtime error: JSON with the code and the line
-fn main() {
-	let xs = [1, 2, 3]
-	var total = 0
-	for i in 0..4 {
-		total += xs[i]
-	}
-	print(total)
-}

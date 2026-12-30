@@ -1,5 +1,0 @@
-fn main() {
-	let words = split("the quick brown fox jumps over the lazy dog", " ")
-	reverse(words)
-	print(join(words, " "))
-}

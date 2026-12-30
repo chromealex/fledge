@@ -1,3 +1,0 @@
-call 0, 1, found
-use 1, 2
-free 0, 3

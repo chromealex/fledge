@@ -1,3 +1,0 @@
-fn gcd(a, b: long) -> long = b==0 ? abs(a) : gcd(b, a%b)
-
-print(gcd(1071, 1029))

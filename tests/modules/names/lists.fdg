@@ -1,3 +1,0 @@
-struct Column[T] { data: [T] }
-
-fn row[T](c: Column[T], i: int) -> int = i<len(c.data) ? i : -1

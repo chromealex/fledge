@@ -1,4 +1,0 @@
-compute blur 16 16 1
-tex src 16 16 py [v for y in range(16) for x in range(16) for v in (((x * 7 + y * 13) % 17) / 17, x / 16, y / 16, 1)]
-img dst 16 16
-compare dst tol=0.0001

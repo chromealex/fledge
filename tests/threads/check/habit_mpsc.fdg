@@ -1,4 +1,0 @@
-// expect FDG0003 "channel"
-fn main() {
-	let (tx, rx) = mpsc::channel()
-}

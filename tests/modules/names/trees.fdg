@@ -1,3 +1,0 @@
-struct Wood { at: vec3 }
-
-fn row(w: Wood) -> vec3 = w.at

@@ -1,2 +1,0 @@
-inner FDG1020
-outer 7

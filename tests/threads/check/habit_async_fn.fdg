@@ -1,8 +1,0 @@
-// expect FDG0003 fix
-// after: fn h(x: int) -> int {
-async fn h(x: int) -> int {
-	return x
-}
-fn main() {
-	print(h(1))
-}

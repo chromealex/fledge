@@ -1,7 +1,0 @@
-{
-  "name": "fledge-test-host",
-  "publisher": "fledge-lang",
-  "version": "0.0.1",
-  "description": "Empty: VS Code wants an extension under development to run test/suite.js, and the one under test is installed from its .vsix",
-  "engines": { "vscode": "^1.82.0" }
-}

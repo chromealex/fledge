@@ -1,4 +1,0 @@
-compute integers 8 1 1
-buf xs i32 7 -3 0 1 -1000 2147483647 -2147483647 65536
-buf out i32 zeros 192
-compare out

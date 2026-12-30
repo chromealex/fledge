@@ -1,6 +1,0 @@
-// 50 million dice of 1 to 100 from a seeded generator; prints ten times their mean.
-
-random.seed(42)
-var sum: long = 0
-for 50_000_000 { sum += random.int(1, 100) }
-print((sum+2_500_000)/5_000_000)

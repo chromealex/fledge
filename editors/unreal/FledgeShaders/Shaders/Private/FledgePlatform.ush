@@ -1,2 +1,0 @@
-// UE shader platform definitions shared by generated compute shaders.
-#include "/Engine/Public/Platform.ush"

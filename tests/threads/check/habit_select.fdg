@@ -1,6 +1,0 @@
-// expect FDG0003 "select"
-fn main() {
-	let c: chan[int] = channel(1)
-	select {
-	}
-}

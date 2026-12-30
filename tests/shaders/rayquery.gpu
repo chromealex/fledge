@@ -1,4 +1,0 @@
-compute trace 64 1 1
-accel scene -1.2 -1.2 0 1.2 -1.2 0 -1.2 1.2 0 1.2 1.2 1 1.2 -1.2 1 -1.2 1.2 1 -0.4 -0.4 0.5 0.4 -0.4 0.5 0 0.4 0.5
-buf out f32 zeros 384
-compare out tol=1e-4

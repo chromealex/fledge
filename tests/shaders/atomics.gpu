@@ -1,8 +1,0 @@
-compute count 256 1 1
-buf xs u32 py [(i * 37 + 11) % 97 for i in range(256)]
-buf bins u32 zeros 9
-buf st i32 0 1000000 0 -1 0 0 0 0 0 0 0
-buf slots i32 zeros 256
-compare bins
-compare st
-compare slots

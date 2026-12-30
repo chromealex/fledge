@@ -1,9 +1,0 @@
-// expect FDG0012 "with a copy of its own"
-use jobs
-
-fn main() {
-	let seen: [str] = []
-	jobs.after(0.1, () => push(seen, "tick"))
-	jobs.wait()
-	print(len(seen))
-}

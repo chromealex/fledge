@@ -1,5 +1,0 @@
-fn ack(m, n: long) -> long = m==0 ? n+1 : n==0 ? ack(m-1, 1) : ack(m-1, ack(m, n-1))
-
-for m in 0..4 {
-	for n in 0..5 { print($"A({m}, {n}) = {ack(m, n)}") }
-}

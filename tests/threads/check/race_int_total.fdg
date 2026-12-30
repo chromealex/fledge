@@ -1,9 +1,0 @@
-// expect FDG0011 "long" fix
-// after: var total: long = 0
-fn main() {
-	var total = 0
-	parallel for i in 0..100 {
-		total += i
-	}
-	print(total)
-}

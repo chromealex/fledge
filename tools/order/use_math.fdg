@@ -1,4 +1,0 @@
-use math
-
-print(math.sin(0.5)+math.sqrt(2.0))
-print(math.clamp(5, 0, 3))

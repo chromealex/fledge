@@ -1,6 +1,0 @@
-// Base64 of 32 MB and back; prints the length of the text and whether the bytes came back.
-
-let data = read_file(args[0]+"/data.bin")
-let text = encoding.base64(data)
-print(len(text))
-print(encoding.from_base64(text)?==data)

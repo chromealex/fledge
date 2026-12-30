@@ -1,6 +1,0 @@
-"{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"processId\": null, \"rootUri\": null, \"capabilities\": {}}}"
-"{\"jsonrpc\": \"2.0\", \"method\": \"initialized\", \"params\": {}}"
-"{\"jsonrpc\": \"2.0\", \"method\": \"textDocument/didOpen\", \"params\": {\"textDocument\": {\"uri\": \"file:///nowhere/a.fdg\", \"languageId\": \"fledge\", \"version\": 1, \"text\": \"fn main() {\\n\\tlet x = 1\\n\\tprint(x\\u20acx.)\\n}\\n\"}}}"
-"{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"textDocument/completion\", \"params\": {\"textDocument\": {\"uri\": \"file:///nowhere/a.fdg\"}, \"position\": {\"line\": 2, \"character\": 11}}}"
-"{\"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"shutdown\"}"
-"{\"jsonrpc\": \"2.0\", \"method\": \"exit\"}"
