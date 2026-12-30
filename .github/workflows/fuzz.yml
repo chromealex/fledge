@@ -1,0 +1,70 @@
+# Random programs on the frozen commit of 1.0, in parts that fit into the time limit of a job. Only on the branches
+# claude/fuzz-linux and claude/fuzz-mac, never for main: they hold no other workflow, so that a push starts only this.
+name: fuzz of the frozen commit
+on:
+  push:
+    branches: [claude/fuzz-linux, claude/fuzz-mac]
+permissions:
+  contents: read
+env:
+  FROZEN: efa24f3bc60cb99429a5f27bc40b7ca32548b19e
+jobs:
+  # tools/difffuzz/campaign.sh: programs in every mode, each 4th with ASan and UBSan, those with threads with TSan;
+  # besides them the front end, the decoders, `fledge lsp` and edits of running programs, half an hour each in turn
+  programs:
+    name: programs ${{ matrix.part }}
+    runs-on: ${{ github.ref_name == 'claude/fuzz-mac' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.ref_name == 'claude/fuzz-mac' && '[1,2,3,4]' || '[1,2,3,4,5,6,7,8]') }}
+    steps: &steps
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FROZEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: C compiler and libraries
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang; else brew install libsodium; fi
+      - run: cargo build --release
+      - name: random programs
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          JOB: ${{ github.job }}
+        run: |
+          target/release/fledge --version
+          mkdir -p out
+          sleep $((PART * 60)) # the seeds come from the clock, 1000 for each second: no two parts may share them
+          rc=0
+          if [ "$JOB" = race ]; then
+            for i in 1 2 3; do
+              python3 tools/difffuzz/racefuzz.py --hours 5 --seed "$((PART * 10 + i))$(date +%s)" --out "out/race$i" --fledge target/release/fledge > "out/race$i.log" 2>&1 &
+            done
+            for p in $(jobs -p); do wait "$p" || rc=1; done
+          else
+            bash tools/difffuzz/campaign.sh 5 out || rc=$?
+          fi
+          python3 tools/difffuzz/report.py out | tee out/report.txt
+          tail -n 5 out/*.log
+          cat out/alarms 2> /dev/null || true
+          found=$(find out -path '*findings/*' -type f | sort | sed -n 1,100p)
+          echo "findings, files: $(printf '%s' "$found" | grep -c . || true)"; echo "$found"
+          rm -f out/fledge out/fledge-asan
+          [ "$rc" = 0 ] && [ -z "$found" ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ github.job }}-${{ runner.os }}-${{ matrix.part }}
+          path: out
+  # tools/difffuzz/racefuzz.py: data races that `fledge check` accepts
+  race:
+    name: race ${{ matrix.part }}
+    runs-on: ${{ github.ref_name == 'claude/fuzz-mac' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.ref_name == 'claude/fuzz-mac' && '[1]' || '[1,2]') }}
+    steps: *steps
