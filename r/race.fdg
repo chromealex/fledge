@@ -1,0 +1,40 @@
+struct M {
+	id: int
+	name: str
+	data: [int]
+}
+fn first(n: int) -> int {
+	var w = 0
+	for i in 0..n { w = (w*31+i)%1000003 }
+	let f = freeze([w, 2, 3])
+	return f[1]
+}
+fn maps(rounds: int) -> int {
+	var s = 0
+	for r in 0..rounds {
+		let m: {int: int} = {}
+		for i in 0..40 { m[i] = i+r }
+		s += len(m)
+	}
+	return s
+}
+fn sends(rounds: int) -> int {
+	let c: chan[M] = channel(4)
+	var s = 0
+	for r in 0..rounds {
+		for i in 0..4 { send(c, M { id: i, name: $"name {r} {i}", data: [i, r, i+r] }) }
+		for i in 0..4 {
+			if let m = receive(c) {
+				if m.id==i && m.data[2]==i+r && m.name==$"name {r} {i}" { s += 1 }
+			}
+		}
+	}
+	return s
+}
+fn main() {
+	let n = int(args()[0])
+	let t = spawn first(n)
+	let a = maps(400)
+	let b = sends(400)
+	print(a, b, wait(t))
+}

@@ -1,4 +1,4 @@
-# Items that go back into their arrays, random programs, and a compiler to download. Never for main.
+# The first freeze while another thread works: as it is, with a wider window, and repaired. Never for main.
 name: probe of reported results
 on:
   push:
@@ -6,23 +6,19 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
-    strategy: { fail-fast: false, matrix: { os: [macos-latest, ubuntu-latest] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { ref: ad2df51be47b1ef88b18269d415333041c2d2d7d, path: f }
-      - uses: actions/checkout@v4
-        with: { path: probe }
-      - uses: dtolnay/rust-toolchain@stable
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang
-      - shell: bash
-        run: cd f && cargo build --release 2>&1 | tail -1; mkdir -p ../bin/new; cp target/release/fledge target/release/libfledge.a ../bin/new/
-      - uses: actions/upload-artifact@v4
-        with: { name: "compiler-${{ matrix.os }}", path: bin/new, retention-days: 3 }
       - shell: bash
         run: |
-          python3 probe/t/backfuzz.py w 30000 10000 20 $PWD/bin/new/fledge
-          python3 probe/t/holdfuzz.py w2 10000 60000 20 $PWD/bin/new/fledge
+          set +e
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y clang > /dev/null 2>&1
+          for v in now wide fixed; do clang -O2 -w r/$v.c -o $v -lm -lpthread -ldl || echo "no build $v"; done
+          clang -O1 -g -w -fsanitize=address r/wide.c -o widea -lm -lpthread -ldl
+          clang -O1 -g -w -fsanitize=address r/fixed.c -o fixeda -lm -lpthread -ldl
+          for v in wide fixed widea fixeda; do echo "RACE $v"; for i in $(seq 300); do ./$v $((i*700)) 2>&1 | grep -E "^\{|SUMMARY|^[0-9]" | head -1 | cut -c1-140; done | sort | uniq -c | sort -rn | head -6 | sed 's/^/RACE  /'; done
+          echo "RACE now, 400 seconds at a time on 4 processors, with load"
+          for k in 1 2 3 4 5 6 7 8; do ( end=$((SECONDS+400)); i=0; while [ $SECONDS -lt $end ]; do i=$((i+1)); ./now $(((i*37+k*911)%60000)); done > now$k.txt 2>&1 ) & done; wait
+          cat now?.txt | sort | uniq -c | sort -rn | head -6 | cut -c1-200 | sed 's/^/RACE  /'
