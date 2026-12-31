@@ -1,4 +1,4 @@
-# A compiler to download. Never for main.
+# Random shader expressions with large numbers: the CPU against Metal and Vulkan. Never for main.
 name: probe of reported results
 on:
   push:
@@ -6,13 +6,30 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 40
+  shaders:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest], part: [1, 2] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 870eff57a88f11a744a7b490f9da47010072ac05 }
+        with: { ref: d91917cf3a34c7074be402a80086195dc6bea947, path: f }
+      - uses: actions/checkout@v4
+        with: { path: probe }
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release 2>&1 | tail -1
-      - uses: actions/upload-artifact@v4
-        with: { name: compiler-215, path: "target/release/fledge\ntarget/release/libfledge.a", retention-days: 3 }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang libvulkan-dev mesa-vulkan-drivers
+      - shell: bash
+        run: cd f && cargo build --release 2>&1 | tail -1; mkdir -p ../bin/new; cp target/release/fledge target/release/libfledge.a ../bin/new/
+      - if: runner.os == 'macOS' && matrix.part == 1
+        uses: actions/upload-artifact@v4
+        with: { name: compiler-macos, path: bin/new, retention-days: 3 }
+      - shell: bash
+        run: |
+          H=$PWD/f/tests/shaders
+          if [ "$RUNNER_OS" = Linux ]; then
+            cc -O2 $H/host/vkrun.c -lvulkan -o runner; l=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1); export VK_DRIVER_FILES=$l VK_ICD_FILENAMES=$l
+          else
+            clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o runner; ./runner --device
+          fi
+          python3 probe/t/shfuzz.py 40 1 $PWD/runner $H/gpu.py $PWD/bin/new/fledge
+          python3 probe/t/shfuzz.py 1200 $((${{ matrix.part }}*10000)) $PWD/runner $H/gpu.py $PWD/bin/new/fledge
