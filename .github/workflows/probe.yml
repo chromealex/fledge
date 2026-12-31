@@ -23,7 +23,7 @@ jobs:
         run: |
           set +e
           mkdir bin; cd f
-          for v in new:3eb024db3e38fc5d28f3a73b3a2ea40fab424f85 dec24:ded7db5a47a5d7df341828cf8fb7279ba2779472 dec19:6c2629e36a09f653fafe8add365e9a420aeb7ece p195:9734bb6038ff6db4559284b1f7705b6f5191ba41 p196:fda4a67371eb85866cf5d2d1333e2097f0f5b6c7 p197:5db95d9699df04be782dd2c404370c94705b240e p198:4e7d737401b81c3c937841fd191e7d3b7933f00f; do
+          for v in new:3eb024db3e38fc5d28f3a73b3a2ea40fab424f85 all:affcb8c401aebc20759a8a7f6928752daecddc82; do
             c=${v#*:}; git cat-file -e $c || git fetch -q origin $c; git checkout -q -f $c || continue
             rustup show active-toolchain > /dev/null; cargo build --release > b.txt 2>&1 || { echo "no build ${v%%:*}"; tail -5 b.txt; continue; }
             mkdir ../bin/${v%%:*}; cp target/release/fledge target/release/libfledge.a ../bin/${v%%:*}/; echo "built ${v%%:*} $(../bin/${v%%:*}/fledge --version)"
@@ -40,7 +40,7 @@ jobs:
             clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o metalrun; ./metalrun --device
           fi
           for s in probe/s/*.fdg; do n=$(basename $s .fdg); echo "=== $n"
-            for v in new dec24 dec19 p195 p196 p197 p198; do F=$PWD/bin/$v/fledge; [ -x $F ] || continue
+            for v in new all; do F=$PWD/bin/$v/fledge; [ -x $F ] || continue
               rm -rf w; mkdir w; $F check $s > w/check 2>&1 || { echo "$v check: $(head -c 260 w/check)"; continue; }
               $F run $s > w/jit 2>&1; $F run --interpret $s > w/int 2>&1; $F build --release $s -o w/rel > w/b 2>&1 && w/rel > w/relout 2>&1; $F build $s -o w/fast > w/b 2>&1 && w/fast > w/fastout 2>&1
               echo "$v run: $(tr '\n' ' ' < w/jit | head -c 330)"
@@ -53,10 +53,18 @@ jobs:
         shell: bash
         run: |
           set +e
-          cd f; for v in p195 p196 p197; do same=0; other=0; bad=0
+          cd f; for v in all; do same=0; other=0; bad=0
             for s in $(grep -rlE "^@(compute|vertex|fragment)" --include=*.fdg examples packages bench tests/shaders std); do
-              for t in msl wgsl; do
+              for t in msl wgsl hlsl spirv; do
                 ../bin/new/fledge shader $s --target $t -o ../a.$t > /dev/null 2>&1; a=$?; ../bin/$v/fledge shader $s --target $t -o ../b.$t > /dev/null 2>&1; b=$?
                 if [ $a != 0 ] || [ $b != 0 ]; then bad=$((bad+1)); elif cmp -s ../a.$t ../b.$t; then same=$((same+1)); else other=$((other+1)); echo "$v $t differs: $s: $(diff ../a.$t ../b.$t | head -4 | tr '\n' ' ' | cut -c1-260)"; fi
               done; done; echo "$v same $same other $other not written $bad"; done
           true
+      - name: tests of the parts that changed
+        shell: bash
+        run: |
+          cd f; git checkout -q -f affcb8c401aebc20759a8a7f6928752daecddc82; bad=0; F=$PWD/../bin/all/fledge
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y spirv-tools glslang-tools > /dev/null; fi
+          for t in interfaces value_structs shaders; do bash tests/$t.sh $F > ../t.txt 2>&1 && echo "test $t ok: $(tail -1 ../t.txt)" || { bad=1; echo "test $t FAILED"; tail -40 ../t.txt; }; done
+          for m in "" --interpret; do for s in vector_names; do $F run $m tests/ok/$s.fdg > ../t.txt 2>&1 && echo "test $s $m ok" || { bad=1; echo "test $s FAILED"; tail -5 ../t.txt; }; done; done
+          exit $bad

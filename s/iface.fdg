@@ -1,0 +1,18 @@
+struct Box {
+	k: int
+}
+
+interface Holder {
+	fn fill(s: Self, a: int, b: int)
+}
+
+impl Holder for Box {
+	fn fill(s: Box, a: int) {
+		s.k = a
+	}
+}
+
+fn main() {
+	let b = Box { k: 1 }
+	fill(b, 2, 3)
+}
