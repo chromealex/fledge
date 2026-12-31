@@ -1,0 +1,67 @@
+// numbers without a type in GPU code: large ones are a long, negative ones next to a u32 have its bits
+// not in GLSL ES: numbers
+// not in WGSL: 64-bit integers
+// not in shader model 5: 64-bit integers
+@compute(1)
+fn numbers(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [long]) {
+	let i = int(id.x)
+	let at = i*34
+	let k = xs[i]
+	let u = us[i]
+	let q: long = k
+	// the shift of a negative number keeps its sign, whatever the type of the amount
+	out[at] = long(-100>>u)
+	out[at+1] = long(-1>>u32(1))
+	out[at+2] = long(8000000000>>u)
+	out[at+3] = (q>>u)+(q<<u)
+	// an int next to a large number becomes a long with its sign
+	out[at+4] = max(9000000000+k, q)
+	out[at+5] = min(9000000000|k, 5&k)
+	out[at+6] = min(q, 9000000000*k)
+	out[at+7] = max(q, 9000000000<<k)
+	// each step wraps at 64 bits
+	out[at+8] = max(q, (-4611686018427387904)<<49)
+	out[at+9] = max((-4611686018427387904)*2147483647, q)
+	out[at+10] = select(q, 1, 9000000000>8000000000)
+	out[at+11] = select(q, 1, k<3000000000)
+	out[at+12] = select(q, 1, (-4611686018427387904>>109)>(-4611686018427387904))
+	out[at+13] = long(min(9000000000, k))
+	// a u32: the bits of -100 and -5
+	out[at+14] = long(-100/(u|1))
+	out[at+15] = long(max(u, -5))
+	out[at+16] = select(q, 1, u<-5)
+	out[at+17] = long(u*2654435761+(-7))
+	out[at+18] = abs(9000000000*k)
+	out[at+19] = long(k<<u)
+	// an int next to a u32 is one
+	out[at+20] = long(k^u)
+	out[at+21] = q+(k|u)
+	out[at+22] = select(q, 1, k>u)
+	out[at+23] = select(q, 1, k==u32(k))
+	out[at+24] = long(k/(u|1))
+	out[at+25] = long((1<<u)^k)
+	// abs of the smallest long is itself
+	out[at+26] = abs(q<<63)
+	out[at+27] = abs((k|1)<<63)-1
+	// an int expression is done before it becomes a u32
+	out[at+28] = long(u+(k>>1))
+	out[at+29] = long(u*(k%4)-abs(k))
+	out[at+30] = long(u-(k<<(u|32)))
+	out[at+31] = long(u&(k/2))
+	// the lanes of a uvec too
+	let v = uvec4(u, -1, ~40, k)
+	out[at+32] = long(v.y>>4)+long(v.z>>1)
+	out[at+33] = long(v.w>>1)+long(uvec2(-7/2, 0-3).x>>2)
+}
+
+fn main() {
+	let xs = [7, -3, 0, 1, -1000, 2147483647, -2147483647, 40]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967292, 65535, 9]
+	let out: [long] = array(272, 0)
+	for i in 0..8 {
+		numbers(uvec3(u32(i), 0, 0), xs, us, out)
+	}
+	for x in out {
+		print(x)
+	}
+}

@@ -1,0 +1,5 @@
+compute probed 4 1 1
+buf us u32 0 77 9 4294967295 1 77 9 4294967295
+buf bs u32 4294967196 2147483748
+buf out u32 zeros 40
+compare out tol=0

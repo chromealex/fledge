@@ -1,0 +1,24 @@
+@compute(1)
+fn probed(@builtin(global_invocation_id) id: uvec3, us: [u32], bs: [u32], out: [u32]) {
+	let i = int(id.x)
+	let at = i*10
+	let u = us[i]
+	let big: u32 = 4294967196
+	out[at] = big/(u|1)
+	out[at+1] = bs[0]/(u|1)
+	out[at+2] = bs[0]/us[i+4]
+	out[at+3] = u32(4294967200)/(u|1)
+	out[at+4] = u32(4294967295)/(u|1)
+	out[at+5] = u32(3000000000)/(u|1)
+	out[at+6] = bs[1]/(u|1)
+	out[at+7] = big%(u|1)
+	out[at+8] = bs[0]%(u|1)
+	out[at+9] = u32(100)/(u|1)
+}
+fn main() {
+	let us: [u32] = [0, 77, 9, 4294967295, 1, 77, 9, 4294967295]
+	let bs: [u32] = [4294967196, 2147483748]
+	let out: [u32] = array(40, 0)
+	for i in 0..4 { probed(uvec3(u32(i), 0, 0), us, bs, out) }
+	for x in out { print(x) }
+}
