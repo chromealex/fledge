@@ -23,16 +23,9 @@ jobs:
           for v in old:ad3a217e266eb336691d44e3a92d7656ce5f5be6 new:f95d2917d016804b87ba7f0887977e070e08a266; do git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1; mkdir -p ../bin/${v%%:*}; cp target/release/fledge target/release/libfledge.a ../bin/${v%%:*}/; done
       - shell: bash
         run: |
-          set +e; sudo find /usr/bin /usr/local/bin -name 'clang*' -delete; hash -r; command -v clang; cd probe
-          for v in old new; do F=$PWD/../bin/$v/fledge
-            sed 's/^fn main() {$/fn main() {/' t.fdg > u.fdg; echo "SIGN $v test --release: $($F test --release u.fdg 2>&1 | tail -c 400)"
-            $F build --release z/z6.fdg -o x > /dev/null && echo "SIGN $v z6: $(./x | tr '\n' ' ')"
-            bash z/cmp.sh $F $v 30; done; true
-      - shell: bash
-        run: |
-          set +e; O="-O3 -fwrapv -fno-math-errno -ffp-contract=off -w -S"; same=0; other=0; none=0
-          for s in $(find f/bench f/examples -name '*.fdg'); do rm -f old.c new.c; for v in old new; do bin/$v/fledge build --release --emit-c $v.c $s -o x > /dev/null 2>&1; done
-            [ -s old.c ] && [ -s new.c ] || { none=$((none+1)); continue; }
-            cmp -s old.c new.c && { same=$((same+1)); continue; }
-            gcc $O old.c -o old.s; gcc $O new.c -o new.s; a=$(wc -l < old.s); d=$(diff old.s new.s | grep -c '^[<>]'); echo "CODE $s: C differs, machine code $d of $a lines"; other=$((other+1)); done
-          echo "CODE same C $same, other C $other, not built alone $none"; true
+          set +e; cd f; mkdir t; P="bench/ecs/ecs.fdg bench/ecs/ecs_shared.fdg bench/points/points.fdg bench/public/plb2/fdg/matmul.fdg bench/public/awfy/fdg/mandelbrot.fdg bench/public/awfy/fdg/cd.fdg bench/public/clbg/fdg/spectralnorm-simd.fdg bench/public/clbg/fdg/mandelbrot-simd.fdg bench/public/clbg/fdg/mandelbrot.fdg bench/f32/matmul32.fdg bench/modules/vector/vec.fdg bench/interfaces/dispatch.fdg bench/jobs/ecs.fdg"
+          for cc in clang gcc; do [ $cc = gcc ] && sudo find /usr/bin /usr/local/bin -name 'clang*' -delete; hash -r
+            for v in old new; do ../bin/$v/fledge build --release ../probe/z/zmain.fdg -o t/z > /dev/null 2>&1; echo "TIME $cc $v test of zeros: $(./t/z 2>&1 | head -c 200)"; done
+            for s in $P; do n=$(basename $s .fdg); for v in old new; do ../bin/$v/fledge build --release $s -o t/$v > t/log 2>&1 || echo "TIME $s $v no build $(head -c 200 t/log)"; done
+              a=""; case $s in *clbg*spectral*) a=1500;; *clbg*mandel*) a=2500;; *awfy*mandel*) a="1 500";; *awfy*cd*) a="1 100";; esac
+              python3 ../probe/z/times.py "$cc $s" t/old t/new $a; done; done; true
