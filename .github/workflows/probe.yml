@@ -7,17 +7,9 @@ permissions:
   contents: read
 jobs:
   hand:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: swift h/hand.swift
-  text:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: affcb8c401aebc20759a8a7f6928752daecddc82 }
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release 2>&1 | tail -1; for n in hidden numbers signs; do target/release/fledge shader tests/shaders/$n.fdg --target msl -o $n.metal; echo "=== $n"; cat $n.metal; done
