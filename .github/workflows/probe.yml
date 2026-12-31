@@ -9,7 +9,7 @@ jobs:
   probe:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
         with: { ref: 17d49171f916b414080c185d4812ef2c1589f0c2, fetch-depth: 0, path: f }
@@ -23,25 +23,8 @@ jobs:
         run: |
           cd f; for v in old:affcb8c401aebc20759a8a7f6928752daecddc82 new:17d49171f916b414080c185d4812ef2c1589f0c2; do
             git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1; mkdir -p ../bin/${v%%:*}; cp target/release/fledge target/release/libfledge.a ../bin/${v%%:*}/; done
-      - name: programs
-        shell: bash
-        run: |
-          set +e
-          for s in loopstr loopstr2 orig held_buffers; do for v in old new; do F=$PWD/bin/$v/fledge; p=probe/t/$s.fdg
-            $F run --interpret $p > vm 2>&1; FLEDGE_TREE=1 $F run --interpret $p > tree 2>&1; $F run $p > jit 2>&1; $F build $p -o x > b 2>&1 && ./x > fast 2>&1; $F build --release $p -o x > b 2>&1 && ./x > release 2>&1; FLEDGE_NO_ASM=1 ./x > noasm 2>&1
-            echo "MODES $s $v: $(for m in vm tree jit fast release noasm; do echo "$m $(cksum < $m | cut -d' ' -f1) "; done | tr '\n' ' ')"; [ $s = orig ] || echo "MODES   vm: $(head -c 200 vm | tr '\n' '|')  jit: $(head -c 300 jit | tr '\n' '|')"; done; done; true
       - name: random programs
         shell: bash
         run: |
-          python3 probe/t/holdfuzz.py w 6000 1 12 $PWD/bin/new/fledge $PWD/bin/old/fledge
-          for n in 1 2 3; do :; done
-      - name: tests of memory
-        shell: bash
-        run: |
-          set +e; cd f; F=$PWD/../bin/new/fledge; for t in growth movefuzz; do bash tests/$t.sh $F > ../t.txt 2>&1 && echo "TEST $t ok: $(tail -1 ../t.txt)" || { echo "TEST $t FAILED"; tail -15 ../t.txt | sed 's/^/TEST /'; }; done; true
-      - name: what grows more
-        shell: bash
-        run: |
-          set +e; for s in f/tests/memory/*.fdg; do for v in old new; do bin/$v/fledge build --release $s -o x > /dev/null 2>&1 || continue
-            if [ "$RUNNER_OS" = Linux ]; then /usr/bin/time -f %M ./x > /dev/null 2> m; k=$(tail -1 m); else /usr/bin/time -l ./x > /dev/null 2> m; k=$(( $(awk '/maximum resident/{print $1}' m) / 1024 )); fi; echo $k > k.$v; done
-            a=$(cat k.old); b=$(cat k.new); [ "$b" -gt $((a*13/10+2000)) ] && echo "GROWS $s $a $b KB"; done; echo "GROWS done"; true
+          python3 probe/t/holdfuzz.py w 40000 10000 20 $PWD/bin/new/fledge
+          python3 probe/t/holdfuzz.py w 5000 100 10 $PWD/bin/new/fledge $PWD/bin/old/fledge

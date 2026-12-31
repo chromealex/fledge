@@ -12,7 +12,7 @@ fn sames(a: [int]) -> [int] = a
 fn sum(a: [int]) -> int { var s = len(a) ; for x in a { s = (s*31+x)%1000003 } return s }
 fn dig(a: str) -> int { var s = len(a) ; for x in a { s = (s*31+x)%1000003 } return s }
 fn digs(a: [str]) -> int { var s = len(a) ; for x in a { s = (s*31+dig(x))%1000003 } return s }
-fn digm(a: {str: int}) -> int { var s = len(a) ; for k, x in a { s = (s*31+dig(k)+x)%1000003 } return s }
+fn digm(a: {str: int}) -> int { var s = len(a) ; for k in keys(a) { s = (s*31+dig(k)+a[k])%1000003 } return s }
 '''.replace(" ; ", "\n\t").replace("{ var s", "{\n\tvar s").replace(" } return s }", " }\n\treturn s\n}").replace("{ return k%2==0 ? a : b }", "{\n\treturn k%2==0 ? a : b\n}")
 class G:
     def __init__(s, seed):
@@ -20,6 +20,8 @@ class G:
         s.S = ["v", "u"]; s.A = ["r"]; s.N = ["h"]; s.M = ["m"]; s.I = []; s.T = []; s.E = []; s.O = []
         s.few = s.r.random() < .5
         s.kinds = s.r.sample(range(16), s.r.randint(2, 6)) if s.few else list(range(16))
+        # mostly: what the inner loop replaces is of one or two kinds, so that its rounds may free it
+        if s.r.random() < .6: s.kinds = s.r.choice([[0, 2, 15], [0, 2, 3, 15], [1, 2, 3, 15], [2, 6, 15], [2, 3, 11, 15], [2, 4, 11], [5, 2, 15], [0, 2, 8], [2, 14], [3, 9], [4, 11, 15], [7, 15, 2], [13, 2, 15]])
         s.funs = s.r.random() < .3
     def new(s, p): s.n += 1; return f"{p}{s.n}"
     def i(s): return s.r.choice(s.I + [str(s.r.randint(0, 9))])
@@ -68,7 +70,9 @@ class G:
             if r.random() < .3: s.hold(u); s.store(u)
         if r.random() < .3: s.store(u)
         s.show(u, marks)
-        if d == 1 or r.random() < .5: s.o += [f"{u}if len(v)>90 {{ v = \"z\" }}", f"{u}if len(u)>90 {{ u = \"y\" }}", f"{u}if len(h)>9 {{ h = [\"h\"] }}"]
+        if d == 1 or r.random() < .5: s.o += [f"{u}if len(v)>90 {{ v = \"z\" }}", f"{u}if len(u)>90 {{ u = \"y\" }}"]
+        # a store into h would count texts among what the loop frees, so only where it can grow
+        if 12 in s.kinds and (d == 1 or r.random() < .5): s.o.append(f"{u}if len(h)>9 {{ h = [\"h\"] }}")
         s.o.append(t + "}")
         del s.S[marks[0]:], s.A[marks[1]:], s.T[marks[2]:], s.O[marks[3]:], s.E[marks[4]:], s.I[ni:]
     def text(s):
