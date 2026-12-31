@@ -172,6 +172,12 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
 - Left for 1.1 from the same day: the later commits of #197. With large numbers in shaders main gives the right values on Metal in all
   forms tried; but WGSL refuses a comparison of two constants such as `NONE>5` with NONE = 4294967295 (FDG0023), which it took before.
   And #199 to #204, #206, #208 to #211 and #213: loops that free more. They only save memory.
+- Known race, for 1.1 (repaired on claude/first-freeze): while one thread runs the first `freeze` of a program, a large map or array that
+  another thread grows can be taken for a frozen one, and the program stops with FDG1029. ThreadSanitizer found it in a random program.
+  It was seen only with a pause of 100 ms put between the two stores of tn_fz_reserve (Linux); 865,000 runs without it were right.
+  Way around: call `freeze([0])` once before the threads start.
+- 31 Dec, random programs on 6a4d8c4d (CI run 52981517513, Linux): about 59 core-hours of programs in all modes, 15 of races, 4 hours of
+  http and websocket. New are only that race and a panic of `fledge check` on a wrong program (src/check/iface.rs:317, for 1.1).
 - Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
   the stack, src/shader/lower.rs:1037 panics in `fledge lsp` (#189 repairs it), and expressions with
   some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
