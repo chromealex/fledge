@@ -1,4 +1,4 @@
-# The sign of 0.0 - (double)0 with several C compilers. Never for main.
+# The sign of zero in release builds with gcc, before and after the workaround. Never for main.
 name: probe of reported results
 on:
   push:
@@ -7,12 +7,17 @@ permissions:
   contents: read
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-22.04, ubuntu-24.04-arm, windows-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-24.04-arm] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with: { ref: 41bfb795d7407739939a053bf7f28fde0f3db5e8, fetch-depth: 0, path: f }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev
       - shell: bash
         run: |
-          for c in gcc gcc-9 gcc-10 gcc-11 gcc-12 gcc-13 gcc-14 gcc-15 clang; do command -v $c > /dev/null || continue
-            for o in -O0 -O2 -O3 "-O2 -frounding-math"; do $c $o z/zero.c -o zz && echo "ZERO $c $($c -dumpfullversion 2>/dev/null || $c -dumpversion) $o: $(./zz)"; done; done; true
+          set +e; cd f; cp tests/ok/fuzz.fdg ../t.fdg
+          for v in old:ad3a217e266eb336691d44e3a92d7656ce5f5be6 new:41bfb795d7407739939a053bf7f28fde0f3db5e8; do git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1
+            for m in "" --release; do echo "SIGN ${v%%:*} $m: $(target/release/fledge test $m ../t.fdg 2>&1 | tail -c 600)"; done; done
+          ls -d bench/*/ | head -40 | tr '\n' ' '; true
