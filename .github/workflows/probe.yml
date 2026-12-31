@@ -7,40 +7,27 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a2bc2ca2dee66ea44c20d84a81585a68d71c45bd
+          ref: 3eb024db3e38fc5d28f3a73b3a2ea40fab424f85
       - uses: actions/checkout@v4
         with:
           path: probe
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang
       - run: cargo build --release
       - name: probe
         shell: bash
         run: |
           set +e
-          F=$PWD/target/release/fledge; gcc --version | head -1; mkdir w; cd w
-          cat > m.c <<'C'
-          #include <math.h>
-          #include <stdio.h>
-          int main(void) { volatile float v = 5e9f; volatile float q = 1e10f;
-            printf("folded  %.9g %.9g %.9g %.9g\n", sinf(5e9f), cosf(5e9f), sinf(1e10f), cosf(1e10f));
-            printf("called  %.9g %.9g %.9g %.9g\n", sinf(v), cosf(v), sinf(q), cosf(q)); return 0; }
-          C
-          gcc -O2 m.c -o m -lm && ./m
-          for n in 60dbe0e3b6 820c4584a7 8b24152c51; do
-            cp ../probe/cases/$n.fdg p.fdg; echo "=== $n"
-            $F run p.fdg > jit.out 2>/dev/null
-            $F build --release p.fdg -o rel > /dev/null; ./rel > rel.out 2>/dev/null; echo "release: $(diff jit.out rel.out | grep -c '^>') other lines"
-            $F build --release --emit-c a.c p.fdg -o bx > /dev/null
-            for cc in gcc clang; do for o in -O1 -O2 -O3; do for b in "" -fno-builtin "-fno-builtin-sinf -fno-builtin-cosf"; do
-              $cc $o -g -fwrapv -fno-math-errno -ffp-contract=off -w $b a.c -o c1 -lm -pthread -lz -lsodium 2> cc.txt || head -3 cc.txt
-              ./c1 > c1.out 2>/dev/null; echo "$cc $o [$b]: $(diff jit.out c1.out | grep '^>' | sort -u | head -2)"
-            done; done; done
-            grep -n "sinf\|cosf\|sincosf" a.c | head -8
+          F=$PWD/target/release/fledge; mkdir w; cd w; cp ../probe/cases/tree.fdg p.fdg
+          one() { local t=$SECONDS; perl -e 'alarm 900; exec @ARGV' "$@" > out 2> err; echo "rc $? $((SECONDS - t)) s $(head -c 200 err)"; }
+          for i in 1 2 3; do
+            echo "== jit"; one $F run p.fdg; echo "== vm"; one $F run --interpret p.fdg
+            export FLEDGE_TREE=1; echo "== tree"; one $F run --interpret p.fdg; unset FLEDGE_TREE
           done
-          true
