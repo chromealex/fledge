@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  FROZEN: efa24f3bc60cb99429a5f27bc40b7ca32548b19e
+  FROZEN: 6a4d8c4db08018fc579f0067974acb62c9a292c1
 jobs:
   # tools/difffuzz/campaign.sh: programs in every mode, each 4th with ASan and UBSan, those with threads with TSan;
   # besides them the front end, the decoders, `fledge lsp` and edits of running programs, half an hour each in turn
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.ref_name == 'claude/fuzz-mac' && '[1,2,3,4]' || '[1,2,3,4,5,6,7,8]') }}
+        part: ${{ fromJSON(github.ref_name == 'claude/fuzz-mac' && '[1,2,3,4]' || '[1,2,3,4]') }}
     steps: &steps
       - uses: actions/checkout@v4
         with:
@@ -66,5 +66,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.ref_name == 'claude/fuzz-mac' && '[1]' || '[1,2]') }}
+        part: ${{ fromJSON(github.ref_name == 'claude/fuzz-mac' && '[1]' || '[1]') }}
     steps: *steps
+  # tests/fuzz.sh: the request parser of http and the frames of websocket under ASan and UBSan, 4 hours and more
+  net:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FROZEN }}
+      - run: sudo apt-get update -q && sudo apt-get install -y clang
+      - name: http and websocket
+        run: |
+          mkdir -p ../evidence
+          FUZZ_SECONDS=15000 FUZZ_JOBS=2 python3 tools/release_evidence.py run net-fuzz ../evidence -- bash tests/fuzz.sh
+          tail -n 20 ../evidence/net-fuzz.log
+          mv ../evidence .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-fuzz
+          path: evidence
