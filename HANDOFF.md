@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (30 Dec 2026)
+# Fledge 1.0: handoff (31 Dec 2026)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is left until the tag, what needs a decision,
 the known limits, the owner's decisions, the rules, and how to resume. Older states of this file are in git
@@ -79,7 +79,7 @@ CHANGELOG.md has the changes that users see.
 
 | When | What |
 |---|---|
-| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on. The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
+| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on. Since 31 Dec only a wrong answer or damaged memory in a correct program, seen by whoever repairs it, goes in. The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
 | 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal, tests/soak.py, tests/threads.sh at 128 threads |
 | 2 to 3 Jan | The evidence (`tools/release_evidence.py check`) and the readiness report; lost benchmark rows with their reasons |
 | 3 to 5 Jan | The owner's written yes, the release commit, the tag v1.0.0 and its release run |
@@ -162,8 +162,18 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
 - 30 Dec, repaired before the second freeze (3eb024db, #191, #192, #194): gcc 15 and 16 lose an argument in the pass ipa-bit-cp and
   the heap was damaged; loops freed the text keys of a replaced map that `keys(m)` still held; `v.yx = v` gave wrong lanes in release
   and in the interpreter; two compiler crashes on wrong GPU programs.
+- 31 Dec, repaired after the second freeze (#205, #214). The freeze is now 6a4d8c4d; its code is that of ad2df51b, on which the checks ran:
+  - Wrong results or freed memory in correct programs: a loop inside a loop freed a text that a variable of the outer one still held;
+    an item that a loop stores back into its array (#207); after any `delete`, two maps could share one table (#212); `spawn` of a
+    built-in such as `send` is an error now (FDG0012); `0.0-float(n)` gave -0.0 for n = 0 with gcc 12 to 15 in release.
+  - Shaders: #195, #196, #197 (up to 6988d8d7) and #198; and the panic of src/check/iface.rs:309 is gone.
+  - Random programs that hold replaced values, or put items back into arrays, found the first ones: 118 of 5,000 and 1,162 of 4,000 were
+    wrong before, none of 20,000 and 60,000 after, on Linux and macOS.
+- Left for 1.1 from the same day: the later commits of #197. With large numbers in shaders main gives the right values on Metal in all
+  forms tried; but WGSL refuses a comparison of two constants such as `NONE>5` with NONE = 4294967295 (FDG0023), which it took before.
+  And #199 to #204, #206, #208 to #211 and #213: loops that free more. They only save memory.
 - Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
-  the stack, src/check/iface.rs:309 and src/shader/lower.rs:1037 panic in `fledge lsp` (#189 repairs the last one), and expressions with
+  the stack, src/shader/lower.rs:1037 panics in `fledge lsp` (#189 repairs it), and expressions with
   some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
   2^24 on (#193).
 - Random programs on Linux and macOS (CI, efa24f3b), what they still report: clang's UBSan stops at each http and websocket handler, "call through
