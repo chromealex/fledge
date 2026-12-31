@@ -1,0 +1,68 @@
+// numbers that 32 bits do not hold, and what only looks like a conversion
+// not in GLSL ES: far
+// not in WGSL: 64-bit integers
+// not in shader model 5: 64-bit integers
+const LIMIT = 9000000000
+const PART = 3000000000
+
+fn size(big: bool) -> int {
+	if big {
+		return 64
+	}
+	return 16
+}
+
+fn far_size(big: bool) -> long {
+	if big {
+		return 9000000000
+	}
+	return -5
+}
+
+@compute(1)
+fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int], out: [u32], sums: [long], fs: [float]) {
+	let i = int(id.x)
+	let at = i*10
+	let k = xs[i]
+	let u = us[i]
+	out[at] = u32(k<LIMIT)+u32(k<PART)*2+u32(k>-LIMIT)*4
+	let far = 9000000000
+	out[at+1] = u32(k<far)+u32(u<far)*2+u32(u<LIMIT)*4
+	var more = 9000000000
+	more -= 8999999990
+	out[at+2] = u32(k<more)
+	out[at+3] = size(false)-1
+	out[at+4] = size(k>0)+size(true)*u
+	let q: long = qs[i]
+	out[at+5] = u>>q
+	out[at+6] = u+u32(k>>q)
+	out[at+7] = u>>(LIMIT&5)
+	sums[at] = k+LIMIT
+	sums[at+1] = k+PART
+	sums[at+2] = min(k, PART)
+	sums[at+3] = max(k, 3000000000)
+	sums[at+4] = min(k, LIMIT)
+	sums[at+5] = far_size(true)
+	sums[at+6] = far_size(false)
+	sums[at+7] = u>>q
+	sums[at+8] = -LIMIT
+	sums[at+9] = max(k, -LIMIT)+(k-LIMIT)
+	fs[at] = float(LIMIT)
+	fs[at+1] = float(-3000000000)
+	fs[at+2] = float(PART)+float(k)
+	let v = vec2(9000000000, 1.0)
+	fs[at+3] = v.x*v.y
+}
+
+fn main() {
+	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
+	let qs = [0, 1, 3, 31, 32, 35, 2, 7]
+	let out: [u32] = array(80, 0)
+	let sums: [long] = array(80, 0)
+	let fs: [float] = array(80, 0.0)
+	for i in 0..8 { far(uvec3(u32(i), 0, 0), xs, us, qs, out, sums, fs) }
+	for x in out { print(x) }
+	for x in sums { print(x) }
+	for x in fs { print(x) }
+}

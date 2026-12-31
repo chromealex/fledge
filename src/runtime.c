@@ -5772,7 +5772,9 @@ TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int3
     tn_use(a);
     p = tn_map_put_rs(m, k, s, a && a->f > TN_FREES_ON ? a : 0);
     tn_unuse(a);
-    if (a && e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, b);
+    // after a `delete` the growth has given the old table back already (tn_del_map_grow)
+    int given = __atomic_load_n(&tn_del_grows.map, __ATOMIC_RELAXED) != 0;
+    if (a && e && e != m->e && !given && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, b);
     return p;
 }
 TN void tn_map_del(tn_map *m, int64_t k, int64_t s);

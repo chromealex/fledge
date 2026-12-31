@@ -612,7 +612,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), within: within(f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), within: within(p, f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
     set_later(&f.body, &mut w.set);
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
@@ -721,7 +721,9 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
                 }
             }
             if let (None, Target::Loop(n)) = (site.call, t) {
-                if !w.keeps_as_is(site.value, keep[n]) {
+                // an item that goes back into its own array (`within`) stays the same value, however old that array is
+                let back = site.push.is_none() && w.within.contains_key(&site.stmt) && shallow_copy(site.value).is_none();
+                if !back && !w.keeps_as_is(site.value, keep[n]) {
                     // A shallow copy owns its outer array only. Its rows
                     // already live in the enclosing arena or an older one.
                     // So do the older parts of a literal (`mixed`).
@@ -766,7 +768,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
     let older = Older::new(f);
     let mut lent = Lent::default();
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
-    let within = within(f);
+    let within = within(p, f);
     let tops: HashSet<usize> = born_lets(p, values, f).into_iter().map(|(v, ..)| v).collect();
     let good = sites.iter().all(|(s, place, whole, value, key, boxed)| {
         // the data of such a b is the caller's: what goes into it must be fit for the caller's arena
@@ -1456,7 +1458,7 @@ impl Seconds {
             }
             foreign.extend(puts.foreign);
             let (mut rows, mut again) = (vec![], vec![]);
-            for (s, row) in within(f) {
+            for (s, row) in within(p, f) {
                 match &unsafe { &*s }.k {
                     SK::Assign(l, op, r) if refilled(l, *op, r).is_some() => again.push((format!("{:?}", l.ty), row)),
                     _ => rows.push(row),
@@ -1977,7 +1979,8 @@ fn same_place(a: &Expr, b: &Expr) -> bool {
 /// The stores of a function that put items of an array into the same array: `w.items = filter(w.items, f)`,
 /// `w.items[n] = w.items[i]`, also through `let x = w.items[i]` or `for x in w.items`; with the type of the item. The item is as old as the array says, so it may stay there whatever arena the array is in: a function
 /// that stores into the data of its parameters may do so. It may have two places then (`Seconds::refills`).
-fn within(f: &Func) -> HashMap<*const Stmt, String> {
+/// Nothing may put another array there in between (`moved_on`): `let x = t.items[0]`, `t.items = w.items`, `t.items[1] = x`.
+fn within(p: &Prog, f: &Func) -> HashMap<*const Stmt, String> {
     fn lets<'a>(b: &'a [Stmt], out: &mut HashMap<usize, Option<(&'a Expr, bool)>>) {
         for s in b {
             let of = match &s.k {
@@ -2026,7 +2029,9 @@ fn within(f: &Func) -> HashMap<*const Stmt, String> {
     };
     for (s, l, r) in all {
         if let Some(t) = refilled(l, None, r) {
-            out.insert(s as *const Stmt, t);
+            if !moved_on(p, l, exprs(s).into_iter().map(|x| x.0), &[]) {
+                out.insert(s as *const Stmt, t);
+            }
             continue;
         }
         let EK::Index(a, _) = &l.k else { continue };
@@ -2039,11 +2044,77 @@ fn within(f: &Func) -> HashMap<*const Stmt, String> {
             Some(_) => None,
             None => from(r),
         };
-        if source.is_some_and(|x| same_place(a, unsafe { &*x })) && stays(a) {
+        let on = || {
+            let own = exprs(s).into_iter().map(|x| x.0);
+            let Some(v) = var(r) else { return moved_on(p, a, own, &[]) };
+            // from the `let`, `let x = t.items[pick(t)]`, to the store, which is in one of the statements after it, or the whole loop
+            let Some((after, each)) = since(&f.body, v) else { return true };
+            let Some(n) = after.iter().position(|x| inside(x, s)) else { return true };
+            if !each && std::ptr::eq(&after[n], s) { moved_on(p, a, own, &after[..n]) } else { moved_on(p, a, own, if each { after } else { &after[..=n] }) }
+        };
+        if source.is_some_and(|x| same_place(a, unsafe { &*x })) && stays(a) && !on() {
             out.insert(s as *const Stmt, format!("{:?}", r.ty));
         }
     }
     out
+}
+
+/// The `let` of variable v and the statements after it in its block, or the body of the `for v in`, and whether it is that
+fn since(b: &[Stmt], v: usize) -> Option<(&[Stmt], bool)> {
+    b.iter().enumerate().find_map(|(i, s)| match &s.k {
+        SK::Let(.., x) if *x == v => Some((&b[i..], false)),
+        SK::Each(.., b, x) if *x == v => Some((&b[..], true)),
+        _ => blocks(s).into_iter().find_map(|b| since(b, v)),
+    })
+}
+fn inside(s: &Stmt, x: &Stmt) -> bool {
+    std::ptr::eq(s, x) || blocks(s).into_iter().flatten().any(|s| inside(s, x))
+}
+/// May these expressions, or the statements `b`, put another array at the place `a`, `w.rows[i].items`? A store, a `pop`, a
+/// `sort` of any value whose type is one of those on the way there may, also in a function that they call. The variable at
+/// the start stays the same (`within`).
+fn moved_on<'a>(p: &'a Prog, a: &'a Expr, e: impl Iterator<Item = &'a Expr>, b: &'a [Stmt]) -> bool {
+    struct Way<'a> {
+        p: &'a Prog,
+        types: Vec<&'a Ty>,
+        seen: HashSet<usize>,
+    }
+    impl<'a> Way<'a> {
+        fn block(&mut self, b: &'a [Stmt]) -> bool {
+            b.iter().any(|s| {
+                matches!(&s.k, SK::Conc(_))
+                    || matches!(&s.k, SK::Assign(l, ..) if !matches!(l.k, EK::Var(..)) && self.types.contains(&&l.ty))
+                    || exprs(s).into_iter().any(|(e, _)| self.expr(e))
+                    || blocks(s).into_iter().any(|b| self.block(b))
+            })
+        }
+        fn expr(&mut self, e: &'a Expr) -> bool {
+            let changes = match &e.k {
+                EK::Call(_, _, _, Callee::User(g)) | EK::Func(g) | EK::Closure(g, _) => {
+                    let p = self.p;
+                    self.seen.insert(*g) && p.funcs.get(*g).is_none_or(|g| g.ext.is_some() || self.block(&g.body))
+                }
+                EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove | B::Insert | B::Sort | B::SortBy | B::Reverse | B::Delete)) => match &a[0].ty {
+                    Ty::Arr(t) | Ty::Map(_, t) => self.types.contains(&&**t),
+                    _ => true,
+                },
+                EK::Call(_, _, _, Callee::Builtin(B::Conc)) | EK::CallFn(..) => true,
+                EK::Call(_, _, _, c) => !matches!(c, Callee::Builtin(_)),
+                _ => false,
+            };
+            let mut v = vec![];
+            parts(e, &mut |x| v.push(x));
+            // a match in an expression: `parts` gives the expressions of its statements, but not the stores
+            changes || matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| self.block(&a.body))) || v.into_iter().any(|x| self.expr(x))
+        }
+    }
+    let mut way = Way { p, types: vec![], seen: HashSet::new() };
+    let mut at = a;
+    while let EK::Field(x, ..) | EK::Index(x, _) = &at.k {
+        way.types.push(&at.ty);
+        at = x;
+    }
+    !way.types.is_empty() && (e.into_iter().any(|e| way.expr(e)) || way.block(b))
 }
 
 /// Kinds of shapes, as in tn_drop_v of src/runtime.c

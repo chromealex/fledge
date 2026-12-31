@@ -1,0 +1,64 @@
+// numbers from 2^31 on next to a u32: a literal, a constant, a let or a var
+const NONE = 4294967295
+const PRIME = 3000000019
+
+@compute(1)
+fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u32]) {
+	let i = int(id.x)
+	let at = i*24
+	let k = xs[i]
+	let u = us[i]
+	if u==NONE {
+		out[at] = 1
+	}
+	out[at+1] = u%PRIME
+	out[at+2] = u/PRIME+(u^NONE)
+	out[at+3] = u|PRIME
+	out[at+4] = u32(u<PRIME)+u32(PRIME<=u)*2
+	var z = u
+	z ^= NONE
+	z %= PRIME
+	out[at+5] = z
+	var n: u32 = 0
+	for a in PRIME-2..PRIME {
+		n += u32(a)
+	}
+	for a in u..PRIME {
+		n += a
+		break
+	}
+	out[at+6] = n
+	out[at+7] = u+PRIME/2-(PRIME>>3)
+	let big = 3000000000
+	out[at+8] = (u^big)+u/big
+	out[at+9] = u32(u>big)+(big>>1)
+	var more = 3000000000
+	more += 5
+	out[at+10] = (u^more)+(more>>2)
+	out[at+11] = u+3000000000/7
+	out[at+12] = u32(u==4294967295-1)
+	out[at+13] = u>>(big&5)
+	out[at+14] = (u<<(NONE&3))+u32(NONE)
+	out[at+15] = NONE
+	out[at+16] = 4000000000^k
+	out[at+17] = u+(PRIME^k)
+	out[at+18] = u+PRIME/(k|1)
+	out[at+19] = u^(PRIME%((k>>1)|1))
+	out[at+20] = u+max(PRIME, 5)
+	let v = uvec2(NONE, u)
+	out[at+21] = v.x-v.y
+	let h = k*PRIME
+	out[at+22] = u^h
+	if i>=0 {
+		let big = 7
+		out[at+23] = u^big
+	}
+}
+
+fn main() {
+	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
+	let out: [u32] = array(192, 0)
+	for i in 0..8 { large(uvec3(u32(i), 0, 0), xs, us, out) }
+	for x in out { print(x) }
+}

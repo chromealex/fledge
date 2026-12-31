@@ -2226,7 +2226,8 @@ impl E<'_> {
             EK::Int(v) => {
                 if matches!(e.ty, Ty::Long) {
                     // the bits of a negative number: WGSL has no `-1u`
-                    format!("{}u", if m { *v } else { *v as u32 as i128 })
+                    // (32 bits do not hold a larger one: naga refuses it, and nothing cuts it in silence)
+                    format!("{}u", if m || *v > u32::MAX as i128 || *v < i32::MIN as i128 { *v } else { *v as u32 as i128 })
                 } else if matches!(e.ty, Ty::U64) {
                     format!("{}{}", if m { *v } else { *v as u64 as i128 }, if m { "UL" } else { "lu" })
                 } else if matches!(e.ty, Ty::I128) {
@@ -2672,16 +2673,16 @@ impl E<'_> {
         };
         let (v, over) = match &e.k {
             EK::Int(v) => (*v, false),
-            EK::Call(_, _, a, _) if a.len() == 1 && matches!(a[0].k, EK::Bool(_)) => (matches!(a[0].k, EK::Bool(true)) as i128, false),
+            EK::Call(_, _, a, c) if a.len() == 1 && matches!(a[0].k, EK::Bool(_)) => {
+                if !self.converts(c) {
+                    return None;
+                }
+                (matches!(a[0].k, EK::Bool(true)) as i128, false)
+            }
             // long(1.5)
             EK::Call(_, _, a, c) if matches!(a[..], [Expr { k: EK::Float(_), .. }]) => {
                 let EK::Float(v) = a[0].k else { return None };
-                let cast = match c {
-                    Callee::Builtin(b) => matches!(b, B::Int | B::Long),
-                    Callee::User(j) => ["shader_u32", "shader_i64", "shader_cvt_"].iter().any(|x| self.p.funcs[*j].name.starts_with(x)),
-                    _ => false,
-                };
-                if !cast || !(0.0..2147483648.0).contains(&v) {
+                if !self.converts(c) || !(0.0..2147483648.0).contains(&v) {
                     return None;
                 }
                 (v as i128, false)
@@ -2724,6 +2725,14 @@ impl E<'_> {
     }
 
     /// `whole` of a call of `f`.
+    /// Is this a conversion of a number, and no function of the program?
+    fn converts(&self, c: &Callee) -> bool {
+        match c {
+            Callee::Builtin(b) => matches!(b, B::Int | B::Long),
+            Callee::User(j) => ["shader_u32", "shader_i64", "shader_cvt_"].iter().any(|x| self.p.funcs[*j].name.starts_with(x)),
+            _ => false,
+        }
+    }
     fn whole_fn(&self, f: &str, args: &[Expr]) -> Option<(i128, bool)> {
         if let ("select", [a, b, Expr { k: EK::Bool(c), .. }]) = (f, args) {
             return self.whole(if *c { b } else { a });

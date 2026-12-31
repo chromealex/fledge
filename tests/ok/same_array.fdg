@@ -1,0 +1,128 @@
+// An item that a loop stores into the array that it is in stays the same value, also when the loop does not know which
+// array that is.
+struct Unit { id: int, name: str, path: [int] }
+struct World { units: [Unit], dead: [Unit], rows: [[int]], other: [[int]] }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i*2] }
+fn world() -> World = World { units: map(range(0, 4), k => unit(k)), dead: map(range(5, 9), k => unit(k)), rows: [[1], [2], [3]], other: [[4], [5], [6]] }
+fn waste(i: int) -> int = len(map(range(0, 40), k => [k, i]))
+
+test "an item in two places of one array" {
+	let w = world()
+	for i in 0..6 {
+		let n = waste(i)
+		let a = i%2==0 ? w.units : w.dead
+		a[0] = a[1]
+		a[0].id += n
+		a[0].name = $"now {i}"
+		push(a[0].path, i)
+		assert a[1].id==a[0].id&&a[1].name==a[0].name&&len(a[1].path)==len(a[0].path)
+	}
+	assert w.units[1].id==121&&w.dead[1].id==126
+}
+
+test "through a name" {
+	let w = world()
+	for i in 0..6 {
+		let n = waste(i)
+		let a = i%2==0 ? w.units : w.dead
+		let x = a[1]
+		a[2] = x
+		x.id += n
+		assert a[2].id==a[1].id
+		for y in a { if y.id==3||y.id==8 { a[0] = y } }
+		a[0].id += 1000
+		assert a[3].id==a[0].id
+	}
+	assert join(map(w.units, u => str(u.id)), " ")=="3003 121 121 3003"
+	assert join(map(w.dead, u => str(u.id)), " ")=="3008 126 126 3008"
+}
+
+test "arrays of arrays, and a swap" {
+	let w = world()
+	for i in 0..7 {
+		let n = waste(i)
+		let g = i%2==0 ? w.rows : w.other
+		let x = g[0]
+		g[0] = g[1]
+		g[1] = x
+		push(x, n+i)
+		assert len(g[1])==len(x)
+		g[2] = g[0]
+		push(g[2], 7)
+		assert len(g[0])==len(g[2])
+	}
+	assert join(map(w.rows, r => str(len(r))), " ")=="5 5 5"
+	assert join(map(w.other, r => str(len(r))), " ")=="4 4 4"
+}
+
+// The place is the same, but the array there is another one by then: the item moves to where that one is.
+struct Item { id: int, name: str, tags: [int] }
+struct Buf { front: [Item], back: [Item] }
+struct Game { buf: Buf, rows: [[Item]], sum: int }
+fn item(i: int) -> Item = Item { id: i, name: $"item {i}", tags: [i, i*3] }
+fn see(g: Game, i: int) {
+	let junk = map(range(0, 40), k => [i, k+i, k])
+	g.sum = (g.sum+len(junk)+junk[3][1])%1000003
+	for x in g.buf.back { g.sum = (g.sum*3+x.id+len(x.name)+x.tags[1])%1000003 }
+	for r in g.rows { for x in r { g.sum = (g.sum*3+x.id+len(x.name)+x.tags[1])%1000003 } }
+}
+// it calls itself, so it does not stand in the loop
+fn put(b: Buf, g: Game, more: int) {
+	if more>0 {
+		put(b, g, more-1)
+		return
+	}
+	let x = b.front[0]
+	b.front = g.buf.back
+	b.front[1] = x
+}
+fn next(b: Buf, g: Game) -> int {
+	b.front = g.buf.back
+	return 1
+}
+
+test "another array at the same place" {
+	let g = Game { buf: Buf { front: [item(100), item(101)], back: [item(102), item(103)] }, rows: [[item(1), item(2)], [item(3), item(4)]], sum: 0 }
+	for i in 0..40 {
+		see(g, i)
+		let a = Buf { front: [item(i), item(i+1)], back: g.buf.back }
+		let x = a.front[0]
+		a.front = a.back
+		a.front[1] = x
+	}
+	assert g.sum==569099
+	for i in 0..40 {
+		see(g, i)
+		let b = Buf { front: [item(i), item(i+1)], back: [] }
+		put(b, g, 1)
+		see(g, i)
+		let c = Buf { front: [item(i), item(i+7)], back: [] }
+		for x in c.front {
+			c.front = g.buf.back
+			c.front[i%2] = x
+		}
+	}
+	assert g.sum==393186
+	for i in 0..40 {
+		see(g, i)
+		let b = Buf { front: [item(i), item(i+1)], back: [] }
+		b.front[next(b, g)] = b.front[0]
+		let r = [[item(i)], [item(i+1)]]
+		let x = r[0][0]
+		r[0] = g.rows[i%2]
+		r[0][1] = x
+	}
+	assert g.sum==47732
+	for i in 0..40 {
+		see(g, i)
+		let c = Buf { front: [item(i), item(i+7)], back: [] }
+		let y = c.front[next(c, g)]
+		c.front[0] = y
+	}
+	assert g.sum==60074
+}
+
+fn main() {
+	print("ok")
+}

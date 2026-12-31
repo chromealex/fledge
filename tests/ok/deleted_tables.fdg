@@ -1,0 +1,62 @@
+// After a `delete`, growth takes blocks that were given back. The table that a map has outgrown goes back once, also when a
+// loop replaces the map: else two maps get the same one.
+struct Unit { id: int, name: str }
+struct World { a: {int: int}, b: {int: int}, names: {str: str}, units: {int: Unit} }
+fn world() -> World = World { a: {}, b: {}, names: {}, units: {} }
+fn list(m: {int: int}) -> str = join(map(keys(m), k => $"{k}={m[k]}"), " ")
+fn put(m: {int: int}, k: int) { m[k] = k }
+// the loop stores itself
+fn in_loop() -> bool {
+	let w = world()
+	var good = true
+	for i in 0..6 {
+		w.a = {}
+		w.b = {}
+		w.b[7] = i
+		for k in 0..5 { w.a[k] = k }
+		good = good&&list(w.a)=="0=0 1=1 2=2 3=3 4=4"&&list(w.b)==$"7={i}"
+	}
+	return good
+}
+// a function does
+fn in_function() -> bool {
+	let w = world()
+	var good = true
+	for i in 0..6 {
+		w.a = {}
+		w.b = {}
+		put(w.b, 7)
+		for k in 0..5 { put(w.a, k) }
+		good = good&&list(w.a)=="0=0 1=1 2=2 3=3 4=4"&&list(w.b)=="7=7"
+	}
+	return good
+}
+// texts as keys, and structs as values
+fn others() -> bool {
+	let w = world()
+	var good = true
+	for i in 0..8 {
+		w.names = {}
+		w.units = {}
+		w.units[i] = Unit { id: i, name: $"unit {i}" }
+		for k in 0..i+3 { w.names[$"k{k}"] = $"v{k+i}" }
+		good = good&&len(w.names)==i+3&&w.names["k0"]==$"v{i}"&&w.names[$"k{i+2}"]==$"v{i+i+2}"
+		good = good&&len(w.units)==1&&w.units[i].name==$"unit {i}"
+	}
+	return good
+}
+fn main() {
+	let t = [1]
+	delete t
+	assert in_loop()
+	assert in_function()
+	assert others()
+	print("ok")
+}
+test "maps that a loop replaces after a delete" {
+	let t = [1]
+	delete t
+	assert in_loop()
+	assert in_function()
+	assert others()
+}
