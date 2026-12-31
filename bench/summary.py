@@ -91,9 +91,9 @@ CHANGED = "2026-12-19 13:00"
 OLD = "* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again."
 STALE = "Earlier Fledge build for {n} parallel programs. See the dates in each table."
 # notes under the charts of the website (bench/summary.json) until the final run; README.md says the same above its charts
-PRELIMINARY = "Preliminary: measured while other programs were running; everything is measured again before 1.0."
+PRELIMINARY = "Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."
 CLOCK = ("The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and "
-         "the timer followed it. The final run uses another clock.")
+         "the timer followed it. The next full run uses another clock.")
 # the languages of bench/compile.py
 COMPILE = ["fledge", "c", "cpp", "rust", "zig", "go", "swift", "csharp", "java", "kotlin", "zig-fast", "csharp-aot"]
 # bench/parallel builds its Zig programs with ReleaseFast
@@ -1104,7 +1104,7 @@ def when():
     d = final()
     if d:
         return f"Measured on {d['date']} at commit {d['commit']} on a quiet {d['machine']}."
-    return "**All numbers here are preliminary.** These measurements used an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0."
+    return "**All numbers here are preliminary.** They were measured from 18 to 24 December 2026 with builds of Fledge before 1.0, not with 1.0 itself, on an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. A full run on a quiet machine is planned after 1.0."
 
 
 def main_readme(data):

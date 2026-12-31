@@ -35,7 +35,8 @@ Where the work is done:
 - 29 and 30 Dec: the owner wants as much as possible in 1.0 («Давай максимально все в 1.0») and the tag still on 3 to 5 January. So
   #133 and #175 brought more than fifty pull requests into main, each with its own commits, after full CI, all tests on the Mac and random
   programs on both. They are merge commits: if the random tests after the freeze find a fault in one of them, revert that part alone.
-- For 1.1 (the owner, 30 Dec): #149, the package box3d, and #151, vector types found by a second round of checking. With them wait #160
+- For 1.1 (the owner, 30 Dec): #151, vector types found by a second round of checking. #149, the package box3d, was meant for 1.1 too, but
+  was merged on 30 Dec before the freeze and stays. With #151 wait #160
   (arrays on the stack), #177 (long texts in loops), #180 (memory of box3d), #182 (a parallel `map`) and #185 (replacing
   many maps takes time with the square of their number), which change what is freed, when, or how it is found.
 - Issues 72, 90, 97, 111, 119, 127, 147 and 169 are limits or small wishes for 1.1; the docs name the limits.
@@ -153,6 +154,26 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
   same C with clang. For 1.1: either clang for MinGW in `CCS` (src/lib.rs), where the runtime, the C of the modules and the program
   must all come from the same kind of compiler, as the two keep thread variables in different places; or the block of thread
   variables that macOS has (TN_TLB) for Windows. Both change the runtime, so neither went in on the day of the freeze.
+- Windows x64, found on the frozen commit: `math.tan(-96.85841)` ends in another digit in release, as gcc computes the constant and the C
+  library of Windows gives another last bit; spec/modules/math.md allows that between systems, but not between modes. For 1.1: no
+  constant folding of these functions, or say it in the spec. And `link "z"` looks for z.dll, libz-1.dll and z1.dll, not zlib1.dll (src/native.rs).
+- The same on Linux with clang: `sin` and `cos` of a constant f32 (vector.quat_axis_angle(..., 1e10)) end in another digit in release. With
+  -fno-builtin the difference is gone; the gcc of ubuntu-latest does not have it.
+- 30 Dec, repaired before the second freeze (3eb024db, #191, #192, #194): gcc 15 and 16 lose an argument in the pass ipa-bit-cp and
+  the heap was damaged; loops freed the text keys of a replaced map that `keys(m)` still held; `v.yx = v` gave wrong lanes in release
+  and in the interpreter; two compiler crashes on wrong GPU programs.
+- Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
+  the stack, src/check/iface.rs:309 and src/shader/lower.rs:1037 panic in `fledge lsp` (#189 repairs the last one), and expressions with
+  some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
+  2^24 on (#193).
+- Random programs on Linux and macOS (CI, efa24f3b), what they still report: clang's UBSan stops at each http and websocket handler, "call through
+  pointer to incorrect function type" (H_CALL, w_call_handler): the types differ only in what the pointers point to. For 1.1 give them one type; until
+  then add -fno-sanitize=function. "SELFCHECK failed" when skip equals stop is a fault of tools/difffuzz/gen.py. Changed copies of
+  tests/ok/memory_model.fdg may answer differently each time. Not looked into: a program that ends with a stack overflow
+  (FDG1009) crashes when it is built with ThreadSanitizer.
+- The interpreter copies a vector or matrix for each argument of a function (776530b8, `Copies::expr` in src/values.rs), which was needed
+  for right results: `transform` of bench/modules/vector takes about 1.4 times as long on the Mac, 1.6 on Windows; other modes are
+  as before. For 1.1: no copy when the function neither changes nor keeps the parameter.
 - lldb-dap hangs when the program that it debugs lies on an external disk: run tests/debug.sh with TMPDIR on the system disk.
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),

@@ -100,7 +100,7 @@ def build():
     tree.mkdir(exist_ok=True)
     for name in ("Cargo.toml", "Cargo.lock", "SPEC.md", "build.rs"):
         shutil.copy(name, tree)
-    for name in ("src", "std", "vendor", "spec", "editors"):
+    for name in ("src", "std", "vendor", "spec", "editors", "tools/build_id"):
         shutil.copytree(name, tree / name, dirs_exist_ok=True)
     for row in ("json", "csv"):
         (tree / f"std/{row}.fdg").write_text(module(row))

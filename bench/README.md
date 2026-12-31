@@ -109,8 +109,9 @@ one program, its fastest program supplies both time and memory.
 
 ## How good the numbers are now
 
-**All numbers here are preliminary**: most were measured on 18 December 2026 while other programs were running, and all are
-measured again before 1.0.
+**All numbers here are preliminary**: they were measured from 18 to 24 December 2026, most of them on 18 December, with builds of
+Fledge before 1.0 and with clang 17.0.0, while other programs were running. Changes since then, also in 1.0, are not in them. A full
+run on a quiet machine is planned after 1.0.
 
 ### The clock of macOS
 
