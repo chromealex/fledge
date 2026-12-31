@@ -18,6 +18,29 @@ fn maps(rounds: int) -> int {
 	}
 	return s
 }
+fn grows(rounds: int) -> int {
+	var s = 0
+	for r in 0..rounds {
+		let m: {int: int} = {}
+		let a: [int] = []
+		for i in 0..3000 {
+			m[i] = i+r
+			push(a, i+r)
+		}
+		s += len(m)+len(a)+m[2999]-a[2999]
+	}
+	return s
+}
+fn texts(rounds: int) -> int {
+	let c: chan[[str]] = channel(1)
+	var s = 0
+	for r in 0..rounds {
+		let a = map(range(0, 700), i => $"t{r} {i}")
+		send(c, a)
+		if let b = receive(c) { s += b[699]==$"t{r} 699" ? 1 : 0 }
+	}
+	return s
+}
 fn sends(rounds: int) -> int {
 	let c: chan[M] = channel(4)
 	var s = 0
@@ -34,7 +57,9 @@ fn sends(rounds: int) -> int {
 fn main() {
 	let n = int(args()[0])
 	let t = spawn first(n)
-	let a = maps(int(args()[1]))
-	let b = sends(int(args()[1]))
-	print(a, b, wait(t))
+	let a = maps(400)
+	let b = sends(400)
+	let g = grows(int(args()[1])/50)
+	let x = texts(int(args()[1])/200)
+	print(a, b, g, x, wait(t))
 }

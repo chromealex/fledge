@@ -19,4 +19,6 @@ jobs:
           clang -O1 -g -w -fsanitize=address r/wide.c -o widea -lm -lpthread -ldl
           clang -O1 -g -w -fsanitize=address r/fixed.c -o fixeda -lm -lpthread -ldl
           for v in wide fixed widea fixeda; do echo "RACE $v"; for i in $(seq 20); do ./$v 1000 40000 > out.txt 2>&1; echo "rc $? $(grep -v window out.txt | grep -E '^\{|SUMMARY|^[0-9]' | head -1 | cut -c1-200)"; done | sort | uniq -c | sort -rn | head -6 | sed 's/^/RACE  /'; grep window out.txt | sed 's/^/RACE   /'; done
-          ./wide 1000 40000 2>&1 | head -20 | sed 's/^/RACE full /' | cut -c1-300
+          echo "RACE now, 420 seconds on 8 copies"
+          for k in 1 2 3 4 5 6 7 8; do ( end=$((SECONDS+420)); i=0; while [ $SECONDS -lt $end ]; do i=$((i+1)); ./now $(((i*37+k*911)%60000)) 2000; done > now$k.txt 2>&1 ) & done; wait
+          cat now?.txt | sort | uniq -c | sort -rn | head -6 | cut -c1-240 | sed 's/^/RACE  /'
