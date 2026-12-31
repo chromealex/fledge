@@ -12,12 +12,12 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 41bfb795d7407739939a053bf7f28fde0f3db5e8, fetch-depth: 0, path: f }
+        with: { ref: 0958b1e2db931885bd746962703c0526cfe119b4, fetch-depth: 0, path: f }
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev
       - shell: bash
         run: |
           set +e; cd f; cp tests/ok/fuzz.fdg ../t.fdg
-          for v in old:ad3a217e266eb336691d44e3a92d7656ce5f5be6 new:41bfb795d7407739939a053bf7f28fde0f3db5e8; do git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1
+          for v in old:ad3a217e266eb336691d44e3a92d7656ce5f5be6 new:0958b1e2db931885bd746962703c0526cfe119b4; do git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1
             for m in "" --release; do echo "SIGN ${v%%:*} $m: $(target/release/fledge test $m ../t.fdg 2>&1 | tail -c 600)"; done; done
           ls -d bench/*/ | head -40 | tr '\n' ' '; true
