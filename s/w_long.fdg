@@ -1,6 +1,6 @@
 // not in WGSL
 @compute(1)
-fn step(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [i64]) {
+fn probed(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [i64]) {
 	let i = int(id.x)
 	let x: long = xs[i]
 	out[i*3] = x
@@ -11,6 +11,6 @@ fn main() {
 	let xs = [7, -7, -1, -1000]
 	let us: [u32] = [0, 1, 5, 3000000000]
 	let out: [i64] = array(12, 0)
-	for i in 0..4 { step(uvec3(u32(i), 0, 0), xs, us, out) }
+	for i in 0..4 { probed(uvec3(u32(i), 0, 0), xs, us, out) }
 	for x in out { print(x) }
 }

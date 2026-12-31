@@ -1,4 +1,4 @@
-compute step 4 1 1
+compute probed 4 1 1
 buf xs i32 1 5 -3 10
 buf out i32 zeros 8
 compare out tol=0

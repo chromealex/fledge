@@ -1,0 +1,16 @@
+fn grown(k: int) -> int {
+	var k = k+1
+	k *= 2
+	return k
+}
+@compute(1)
+fn probed(@builtin(global_invocation_id) id: uvec3, xs: [int], out: [int]) {
+	let i = int(id.x)
+	out[i] = grown(xs[i])
+}
+fn main() {
+	let xs = [1, 5, -3, 10]
+	let out: [int] = array(4, 0)
+	for i in 0..4 { probed(uvec3(u32(i), 0, 0), xs, out) }
+	for x in out { print(x) }
+}

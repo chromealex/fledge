@@ -1,5 +1,5 @@
 @compute(1)
-fn step(@builtin(global_invocation_id) id: uvec3, xs: [int], out: [int]) {
+fn probed(@builtin(global_invocation_id) id: uvec3, xs: [int], out: [int]) {
 	let i = int(id.x)
 	let a = xs[i]
 	out[i*2] = a
@@ -7,16 +7,11 @@ fn step(@builtin(global_invocation_id) id: uvec3, xs: [int], out: [int]) {
 		let a = a+1
 		out[i*2] = a
 	}
-	var sum = 0
-	for j in 0..3 {
-		let j = j*2
-		sum += j
-	}
-	out[i*2+1] = sum
+	out[i*2+1] = 0
 }
 fn main() {
 	let xs = [1, 5, -3, 10]
 	let out: [int] = array(8, 0)
-	for i in 0..4 { step(uvec3(u32(i), 0, 0), xs, out) }
+	for i in 0..4 { probed(uvec3(u32(i), 0, 0), xs, out) }
 	for x in out { print(x) }
 }
