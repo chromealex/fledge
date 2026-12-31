@@ -1,4 +1,4 @@
-# The first freeze while another thread works: as it is, with a wider window, and repaired. Never for main.
+# A compiler to download. Never for main.
 name: probe of reported results
 on:
   push:
@@ -6,19 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
-  race:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - shell: bash
-        run: |
-          set +e
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y clang > /dev/null 2>&1
-          for v in now wide fixed; do clang -O2 -w r/$v.c -o $v -lm -lpthread -ldl || echo "no build $v"; done
-          clang -O1 -g -w -fsanitize=address r/wide.c -o widea -lm -lpthread -ldl
-          clang -O1 -g -w -fsanitize=address r/fixed.c -o fixeda -lm -lpthread -ldl
-          for v in wide fixed widea fixeda; do echo "RACE $v"; for i in $(seq 20); do ./$v 1000 40000 > out.txt 2>&1; echo "rc $? $(grep -v window out.txt | grep -E '^\{|SUMMARY|^[0-9]' | head -1 | cut -c1-200)"; done | sort | uniq -c | sort -rn | head -6 | sed 's/^/RACE  /'; grep window out.txt | sed 's/^/RACE   /'; done
-          echo "RACE now, 420 seconds on 8 copies"
-          for k in 1 2 3 4 5 6 7 8; do ( end=$((SECONDS+420)); i=0; while [ $SECONDS -lt $end ]; do i=$((i+1)); ./now $(((i*37+k*911)%60000)) 2000; done > now$k.txt 2>&1 ) & done; wait
-          cat now?.txt | sort | uniq -c | sort -rn | head -6 | cut -c1-240 | sed 's/^/RACE  /'
+        with: { ref: 870eff57a88f11a744a7b490f9da47010072ac05 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release 2>&1 | tail -1
+      - uses: actions/upload-artifact@v4
+        with: { name: compiler-215, path: "target/release/fledge\ntarget/release/libfledge.a", retention-days: 3 }
