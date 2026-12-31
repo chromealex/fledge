@@ -1,0 +1,19 @@
+value struct Body {
+	pos: vec3
+	n: int
+}
+fn main() {
+	let ps = [vec3(1.0), vec3(2.0)]
+	for p in ps { p.x = 7.0 }
+	print($"field {ps[0].x} {ps[1].x}")
+	for p in ps { p = vec3(9.0) }
+	print($"whole {ps[0].x}")
+	for p in ps { ps[0].x = 77.0 ; print($"read {p.x}") }
+	let qs = [vec3(1.0)]
+	for p in qs {
+		var q = p
+		q.x = 5.0
+		print($"copy {q.x} {p.x}")
+	}
+	print($"after {qs[0].x}")
+}

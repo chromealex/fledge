@@ -1,0 +1,18 @@
+struct Item {
+	bits: u32
+	k: int
+}
+@compute(1)
+fn step(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u32]) {
+	let i = int(id.x)
+	let k = xs[i]
+	let u = us[i]
+	out[i] = u+abs(k)
+}
+fn main() {
+	let xs = [7, -7, -1, -1000]
+	let us: [u32] = [0, 1, 5, 3000000000]
+	let out: [u32] = array(4, 0)
+	for i in 0..4 { step(uvec3(u32(i), 0, 0), xs, us, out) }
+	for x in out { print(x) }
+}

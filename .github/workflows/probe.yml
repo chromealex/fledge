@@ -1,0 +1,61 @@
+# Short programs for the wrong results that #195 to #198 report, on the frozen code, older code and the four branches. Never for main.
+name: probe of reported results
+on:
+  push:
+    branches: [claude/probe-results]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 3eb024db3e38fc5d28f3a73b3a2ea40fab424f85, fetch-depth: 0, path: f }
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang libvulkan-dev mesa-vulkan-drivers
+      - name: builds
+        shell: bash
+        run: |
+          set +e
+          mkdir bin; cd f
+          for v in new:3eb024db3e38fc5d28f3a73b3a2ea40fab424f85 dec24:ded7db5a47a5d7df341828cf8fb7279ba2779472 dec19:6c2629e36a09f653fafe8add365e9a420aeb7ece p195:9734bb6038ff6db4559284b1f7705b6f5191ba41 p196:fda4a67371eb85866cf5d2d1333e2097f0f5b6c7 p197:5db95d9699df04be782dd2c404370c94705b240e p198:4e7d737401b81c3c937841fd191e7d3b7933f00f; do
+            c=${v#*:}; git cat-file -e $c || git fetch -q origin $c; git checkout -q -f $c || continue
+            rustup show active-toolchain > /dev/null; cargo build --release > b.txt 2>&1 || { echo "no build ${v%%:*}"; tail -5 b.txt; continue; }
+            mkdir ../bin/${v%%:*}; cp target/release/fledge target/release/libfledge.a ../bin/${v%%:*}/; echo "built ${v%%:*} $(../bin/${v%%:*}/fledge --version)"
+          done; true
+      - name: results
+        shell: bash
+        run: |
+          set +e
+          H=$PWD/f/tests/shaders; git -C f checkout -q -f 3eb024db3e38fc5d28f3a73b3a2ea40fab424f85
+          if [ "$RUNNER_OS" = Linux ]; then
+            cc -O2 $H/host/vkrun.c -lvulkan -o run1; l=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1); export VK_DRIVER_FILES=$l VK_ICD_FILENAMES=$l
+          else
+            clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o run1; ./run1 --device
+          fi
+          for s in probe/s/*.fdg; do n=$(basename $s .fdg); echo "=== $n"
+            for v in new dec24 dec19 p195 p196 p197 p198; do F=$PWD/bin/$v/fledge; [ -x $F ] || continue
+              rm -rf w; mkdir w; $F check $s > w/check 2>&1 || { echo "$v check: $(head -c 260 w/check)"; continue; }
+              $F run $s > w/jit 2>&1; $F run --interpret $s > w/int 2>&1; $F build --release $s -o w/rel > w/b 2>&1 && w/rel > w/relout 2>&1; $F build $s -o w/fast > w/b 2>&1 && w/fast > w/fastout 2>&1
+              echo "$v run: $(tr '\n' ' ' < w/jit | head -c 330)"
+              for m in int relout fastout; do cmp -s w/jit w/$m || echo "$v $m: $(tr '\n' ' ' < w/$m | head -c 330)"; done
+              [ -f ${s%.fdg}.gpu ] && { python3 $H/gpu.py $F $PWD/run1 $s w > w/gpu 2>&1; echo "$v gpu rc $?: $(tr '\n' ' ' < w/gpu | head -c 420)"; }
+            done
+          done
+          true
+      - name: how often in the programs of the repository
+        shell: bash
+        run: |
+          set +e
+          cd f; for v in p195 p196 p197; do same=0; other=0; bad=0
+            for s in $(grep -rlE "^@(compute|vertex|fragment)" --include=*.fdg examples packages bench tests/shaders std); do
+              for t in msl wgsl; do
+                ../bin/new/fledge shader $s --target $t -o ../a.$t > /dev/null 2>&1; a=$?; ../bin/$v/fledge shader $s --target $t -o ../b.$t > /dev/null 2>&1; b=$?
+                if [ $a != 0 ] || [ $b != 0 ]; then bad=$((bad+1)); elif cmp -s ../a.$t ../b.$t; then same=$((same+1)); else other=$((other+1)); echo "$v $t differs: $s: $(diff ../a.$t ../b.$t | head -4 | tr '\n' ' ' | cut -c1-260)"; fi
+              done; done; echo "$v same $same other $other not written $bad"; done
+          true

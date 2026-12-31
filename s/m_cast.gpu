@@ -1,0 +1,5 @@
+compute step 4 1 1
+buf xs i32 7 -7 -1 -1000
+buf us u32 0 1 5 3000000000
+buf out u32 zeros 4
+compare out tol=0
