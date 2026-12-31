@@ -1,0 +1,59 @@
+// whole constants that wrap, shifts by a constant outside of 0..31 and `-` of a u32: the same on every target as on the CPU
+const TOP = 1<<31
+const FAR = 35
+
+// a struct that no variable holds
+struct Made {
+	n: int
+	m: u32
+}
+
+@compute(1)
+fn wraps(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], marks: [int], out: [int]) {
+	let i = int(id.x)
+	let at = i*20
+	let k = xs[i]
+	let u = us[i]
+	out[at] = 1<<31
+	out[at+1] = ((1<<31)+1)^((abs(-1)<<31)>>1)^((max(1, 0)<<31)>>2)
+	out[at+2] = k&TOP
+	out[at+3] = k<<40
+	out[at+4] = (k>>32)^(k<<ivec2(3, 40).y)
+	out[at+5] = (k>>-1)^(k>>u)
+	out[at+6] = k<<FAR
+	out[at+7] = 1<<33
+	let all: u32 = -1
+	out[at+8] = bitcast_int(all^u)
+	out[at+9] = bitcast_int(-u)
+	out[at+10] = bitcast_int((-uvec2(u, all)).y)
+	var v = k
+	v <<= 33
+	out[at+11] = v
+	var w = ivec3(k)
+	w[i%3] <<= 34
+	out[at+12] = w.x^(w.y&w.z)
+	out[at+13] = bitcast_int(u32(-7)>>FAR)
+	us[i] = ~us[i]&-8
+	out[at+14] = bitcast_int(us[i])
+	us[i] = 1<<31
+	out[at+15] = bitcast_int(us[i])
+	atomic_add(marks[i], 3)
+	marks[i] <<= FAR
+	out[at+16] = marks[i]
+	out[at+17] = bitcast_int(u<<(i*9))
+	out[at+18] = bitcast_int(u>>(k&63))
+	out[at+19] = bitcast_int(Made { n: k, m: max(u, u32(-3)) }.m)^Made { n: i, m: u }.n
+}
+
+fn main() {
+	let xs = [7, -3, 0, 1, -1000, 2147483647, -2147483647, 65536]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967292, 65535, 9]
+	let marks: [int] = array(8, 0)
+	let out: [int] = array(160, 0)
+	for i in 0..8 {
+		wraps(uvec3(u32(i), 0, 0), xs, us, marks, out)
+	}
+	for x in out {
+		print(x)
+	}
+}

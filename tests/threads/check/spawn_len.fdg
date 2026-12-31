@@ -1,0 +1,5 @@
+// expect FDG0012 "`spawn` of the built-in `len`; put the call into a function of yours" only
+fn main() {
+	let a = atomics(4)
+	print(wait(spawn len(a)))
+}

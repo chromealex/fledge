@@ -1,0 +1,7 @@
+compute numbers 8 1 1
+buf xs i32 7 -3 0 1 -1000 2147483647 -2147483647 40
+buf us u32 0 1 4294967295 2147483648 77 4294967292 65535 9
+buf out i64 zeros 272
+compare out tol=0
+# The virtual GPU of GitHub's Intel Macs gives 0 for abs of the smallest long, also in MSL written by hand; Apple GPUs do not
+virtual abs(q<<63) abs(q<<62)

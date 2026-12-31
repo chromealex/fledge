@@ -1,0 +1,6 @@
+// expect FDG0012 "`spawn` of the built-in `send`; put the call into a function of yours" only
+fn main() {
+	let c: chan[int] = channel(2)
+	spawn send(c, 3)
+	print(receive(c)??0)
+}

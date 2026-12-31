@@ -18,6 +18,7 @@ bad 'impl Shape for C {\n}\n' FDG0016 '`impl Shape for C` lacks fn area(s: C) ->
 bad 'impl Shape for C {\n\tfn area(c: C) -> int {\n\t\treturn 1\n\t}\n}\n' FDG0016 '`area` of `impl Shape for C` must be fn area(s: C) -> f64, as in the interface'
 bad "$area"'impl Shape for P {\n\tfn area(p: P) -> f64 {\n\t\treturn 1.0\n\t}\n\tfn size(p: P) -> int {\n\t\treturn 1\n\t}\n}\n' FDG0016 '`size` is not a function of Shape; write it outside the impl'
 bad 'impl Shap for C {\n\tfn area(c: C) -> f64 {\n\t\treturn 1.0\n\t}\n}\n' FDG0005 'unknown interface `Shap`; did you mean `Shape`?'
+bad 'interface Holder {\n\tfn fill(s: Self, a: long, b: long)\n}\nimpl Holder for P {\n\tfn fill(s: P, a: long) {\n\t\ts.x = a\n\t}\n}\nfn main() {\n\tfill(P { x: 1 }, 2, 3)\n}\n' FDG0016 '`fill` of `impl Holder for P` must be fn fill('
 bad "$area$area" FDG0004 '`Shape` is already implemented for C'
 bad "$area"'fn main() {\n\tprint(area(P { x: 1 }))\n}\n' FDG0016 'P does not implement Shape, so `area` cannot take it; add `impl Shape for P { ... }`'
 bad "$area"'fn main() {\n\tlet s: Shape = P { x: 1 }\n}\n' FDG0006 '`s` must be Shape, found P'

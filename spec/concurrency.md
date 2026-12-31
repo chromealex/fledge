@@ -235,6 +235,8 @@ fn main() {
 - When `main` or a test ends, it waits for its tasks that are still running; errors of tasks nobody waited for
   are reported then. `exit(code)` in a task ends the program.
 - `spawn f(x)` alone as a statement is fine for a function that returns nothing; otherwise keep the task.
+- A built-in of this page (`send`, `receive`, `close`, `wait`, `atomic_add`, ...) cannot be spawned: put the call into a
+  function and spawn that.
 
 ### Cooperative cancellation
 

@@ -1,0 +1,117 @@
+// A vector is a value: the variable of a loop and the names of a pattern have a copy of their own, in
+// all modes.
+enum Shape {
+	Ball(vec3, float),
+	Box(mat2),
+	Empty,
+}
+
+value struct Body {
+	pos: vec3
+	speed: vec2
+}
+
+struct Unit {
+	pos: vec3
+	goal: vec3?
+}
+
+fn found(k: int) -> vec3? {
+	if k>0 { return vec3(float(k)) }
+	return none
+}
+
+fn touch(ps: [vec3]) {
+	for i in 0..len(ps) { ps[i].x = 60.0+float(i) }
+}
+
+fn far(ps: [vec3]) -> float {
+	var most: f32 = 0.0
+	for p in ps {
+		p.x *= 2.0
+		p.zy = p.xy
+		most = max(most, p.x+p.z)
+	}
+	return most
+}
+
+fn moved(b: Body?) -> float {
+	if let q = b {
+		q.pos.x += 100.0
+		return q.pos.x
+	}
+	return 0.0
+}
+
+fn main() {
+	let ps = [vec3(1.0, 2.0, 3.0), vec3(4.0, 5.0, 6.0)]
+	for p in ps {
+		p.x = 7.0
+		print($"{p.x} {p.y}")
+	}
+	for p in ps {
+		p = vec3(9.0)
+		print(p.y)
+	}
+	print(far(ps))
+	print($"{ps[0].x} {ps[0].y} {ps[0].z} {ps[1].x}")
+	// a struct is shared: its vector changes for all
+	let us = [Unit { pos: ps[0], goal: none }]
+	for u in us {
+		u.pos.x = 5.0
+		u.goal = ps[1]
+	}
+	print($"{us[0].pos.x} {ps[0].x}")
+	if let g = us[0].goal {
+		g.y = 50.0
+		print($"{g.x} {g.y}")
+	}
+	if let g = us[0].goal { print($"{g.y} {ps[1].y}") }
+	let e = Ball(ps[0], 1.0)
+	match e {
+		Ball(at, r) => {
+			at.x += r+10.0
+			print(at.x)
+		}
+		Box(_) => print("box")
+		Empty => print("empty")
+	}
+	match e {
+		Ball(at, _) => print(at.x)
+		_ => print("none")
+	}
+	let bs = [Body { pos: ps[0], speed: vec2(1.0) }]
+	for b in bs {
+		let n = match e {
+			Ball(at, _) => at.x+3.0
+			_ => 0.0
+		}
+		b.pos.x = n
+		b.speed.x += 1.0
+		print($"{b.pos.x} {b.speed.x}")
+	}
+	print($"{bs[0].pos.x} {bs[0].speed.x}")
+	// the block changes the array and only reads the variable
+	let qs = [vec3(1.0), vec3(2.0), vec3(3.0)]
+	for q in qs {
+		qs[0].x = 70.0
+		qs[1] = vec3(80.0)
+		print($"{q.x} {q.y}")
+	}
+	for q in qs {
+		touch(qs)
+		let later: fn() -> f32 = () => q.x
+		pop(qs)
+		push(qs, vec3(9.0))
+		print($"{q.x} {later()}")
+	}
+	let ms = [mat2(1.0), mat2(2.0)]
+	for m in ms {
+		ms[0][1].y = 5.0
+		ms[1] = mat2(6.0)
+		print(m[1].y)
+	}
+	let some: Body? = bs[0]
+	print(moved(some))
+	print(moved(some))
+}

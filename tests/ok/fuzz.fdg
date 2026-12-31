@@ -113,6 +113,18 @@ test "min and max with a constant zero keep the sign of the zero they give" {
 	assert min(0.0, sqrt(half_zero(-2.0)))==0.0&&max(-0.0, sqrt(half_zero(-2.0)))==0.0
 }
 
+test "zero minus an int that is zero is no negative zero" {
+	let n = int(half_zero(0.0))
+	assert str(0.0-float(n))=="0.0"&&str(f32(0.0)-f32(n))=="0.0"&&str((1.0-1.0)-float(n))=="0.0"
+	assert str(0.0-float(n+0))=="0.0"&&str(-float(n))=="-0.0"&&str(float(0)-float(n*2))=="0.0"
+	assert str(0.0+-float(n))=="0.0"&&str(-float(n)+0.0)=="0.0"&&str(f32(0.0)+-f32(n))=="0.0"&&str(float(n)*-1.0+0.0)=="0.0"
+	assert str(-(0.0-float(n)))=="-0.0"&&str(0.0-abs(float(n)))=="0.0"&&str(-0.0-float(n))=="-0.0"
+	let m = int(half_zero(0.5))
+	assert str((float(n)-float(n))-float(m))=="0.0"&&str((float(n)-float(n))+-float(m))=="0.0"&&str((f32(n)-f32(n))-f32(m))=="0.0"
+	assert str(0.0/2.0-float(n))=="0.0"&&str(-float(n)- -float(0.0))=="0.0"&&str(0.0*float(n)-float(m))=="0.0"
+	assert 1.0/(0.0-float(n))>0.0&&0.0-float(n+3)==-3.0
+}
+
 struct Packed {
 	n: u32
 }

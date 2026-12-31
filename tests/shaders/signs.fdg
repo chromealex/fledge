@@ -1,0 +1,71 @@
+// an int next to a u32: its expression is done first, then it is a u32 with the same bits
+struct Item {
+	bits: u32
+	k: int
+}
+
+fn half(k: int) -> u32 = k>>1
+
+@compute(1)
+fn signs(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], items: [Item], out: [u32]) {
+	let i = int(id.x)
+	let at = i*20
+	let k = xs[i]
+	let u = us[i]
+	out[at] = u+(k>>1)
+	out[at+1] = u-k/2
+	out[at+2] = u*(k%4)
+	out[at+3] = u+abs(k|1)
+	out[at+4] = u+max(k, 3)-min(k, -3)
+	out[at+5] = (u&(k>>3))+half(k)
+	out[at+6] = (k^u)>>1
+	out[at+7] = (u|k)%10
+	out[at+8] = k/(u|1)
+	out[at+9] = u32(k<u)+u32(k==u32(k))*2
+	let made = Item { bits: k>>2, k: k }
+	out[at+10] = made.bits
+	items[i] = Item { bits: k, k: i }
+	out[at+11] = items[i].bits/3
+	items[i].bits += k>>1
+	out[at+12] = items[i].bits
+	var m: u32 = k>>4
+	m ^= k
+	out[at+13] = m>>1
+	out[at+14] = u+(-(k>>1))
+	out[at+15] = u+(k*8+1)
+	var v = uvec2(u, u)
+	v[i&1] = k>>1
+	out[at+16] = v[i&1]>>1
+	v[i&1] ^= k
+	out[at+17] = v[i&1]>>1
+	var n: u32 = 0
+	for j in (k&3)-2..u32(2) {
+		n += j+1
+	}
+	out[at+18] = n
+	n = 0
+	for j in u32(1)..(k&7)-3 {
+		if j<9 {
+			n += j
+		} else {
+			break
+		}
+	}
+	out[at+19] = n
+}
+
+fn main() {
+	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967292, 65535, 9]
+	let items: [Item] = []
+	for i in 0..8 {
+		push(items, Item { bits: 0, k: 0 })
+	}
+	let out: [u32] = array(160, 0)
+	for i in 0..8 {
+		signs(uvec3(u32(i), 0, 0), xs, us, items, out)
+	}
+	for x in out {
+		print(x)
+	}
+}

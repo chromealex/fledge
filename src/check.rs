@@ -1691,6 +1691,20 @@ impl<'a> Checker<'a> {
     }
     /// `place` changes part of a value struct: the variable that holds it must be a `var` (spec/values.md).
     fn value_root(&mut self, place: &Expr) {
+        // a vector or matrix that no variable, item or field holds: `made().x = 1.0`
+        let vector = |c: &Self, t: &Ty| matches!(t, Ty::Struct(i) if c.structs.get(*i).is_some_and(|s| s.2 || crate::values::is_vector(&s.0)));
+        let mut at = place;
+        while let EK::Field(x, ..) = &at.k {
+            if !vector(self, &x.ty) {
+                break;
+            }
+            at = x;
+        }
+        if vector(self, &at.ty) && !matches!(at.k, EK::Var(..) | EK::Index(..) | EK::Field(..) | EK::Known) {
+            let what = self.name(&at.ty);
+            self.err("FDG0007", place.sp, format!("{what} here is a value that is not stored anywhere, so changing it changes nothing; store it in a `var` first"));
+            return;
+        }
         let mut e = place;
         let mut through = false;
         while let EK::Field(x, ..) = &e.k {
@@ -1723,8 +1737,7 @@ impl<'a> Checker<'a> {
                     self.errs.push(d);
                 }
             }
-            EK::Index(..) | EK::Field(..) | EK::Known => {}
-            _ => self.err("FDG0007", place.sp, format!("{what} here is a value that is not stored anywhere, so changing it changes nothing; store it in a `var` first")),
+            _ => {}
         }
     }
 
@@ -2440,7 +2453,7 @@ impl<'a> Checker<'a> {
                 self.expr(e, None);
                 // `t.pos.x = 1.0` for a vector field, made a call by shader/lower.rs
                 if let EK::Call(n, _, a, _) = &e.k {
-                    if ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) && matches!(a[0].k, EK::Field(..)) {
+                    if ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) && !matches!(a[0].k, EK::Var(..)) {
                         self.has |= has::STORE;
                         let x = a[0].clone();
                         self.value_root(&x);

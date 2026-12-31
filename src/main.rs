@@ -669,7 +669,18 @@ fn main() {
             };
             let code = result.unwrap_or_else(|e| match e.strip_prefix("FDG0023: ") {
                 Some(m) => fail("FDG0023", m.to_string()),
-                None => fail("FDG0000", e),
+                None => {
+                    // naga refuses an index that is always out of range: say it as `check` does
+                    let errs = if e.starts_with("internal error") { files.certain(&prog) } else { vec![] };
+                    if !errs.is_empty() {
+                        println!("{}", diag::report(&files, &errs));
+                        exit(1)
+                    }
+                    match fledge::shader::bad_index(&e) {
+                        Some(m) => fail("FDG0030", m),
+                        None => fail("FDG0000", e),
+                    }
+                }
             });
             tick("shader", t0);
             match out {

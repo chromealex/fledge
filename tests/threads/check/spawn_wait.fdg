@@ -1,0 +1,7 @@
+// expect FDG0012 "`spawn` of the built-in `wait`; put the call into a function of yours"
+fn f() -> int { return 1 }
+fn main() {
+	let t = spawn f()
+	let u = spawn wait(t)
+	print(wait(u))
+}

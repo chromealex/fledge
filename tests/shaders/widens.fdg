@@ -1,0 +1,84 @@
+// an int and a u32 where a long goes: in variables, calls, results, fields and buffers;
+// a shift of a long uses 6 bits of the amount
+// not in GLSL ES: widens
+// not in WGSL: 64-bit integers
+// not in shader model 5: 64-bit integers
+struct Entry {
+	n: long
+	k: int
+	j: int
+}
+
+fn twice(x: long) -> long = x*2
+
+fn as_long(x: int) -> long = x
+
+fn of_u32(x: u32) -> long = x
+
+@compute(1)
+fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entries: [Entry], sums: [long], out: [long], big: [u64]) {
+	let least: long = -9223372036854775808
+	let i = int(id.x)
+	let at = i*20
+	let k = xs[i]
+	let u = us[i]
+	let a: long = k
+	let b: long = u
+	var c = long(5)
+	c = k
+	out[at] = a*3
+	out[at+1] = b+1
+	out[at+2] = c
+	out[at+3] = twice(k)
+	out[at+4] = twice(u)
+	out[at+5] = as_long(k)+of_u32(u)
+	out[at+6] = min(a, k-1)
+	out[at+7] = -a
+	let made = Entry { n: k, k: i, j: 0 }
+	out[at+8] = made.n
+	entries[i] = Entry { n: u, k: k, j: 1 }
+	out[at+9] = entries[i].n
+	entries[i].n = -7
+	out[at+10] = entries[i].n+k
+	entries[i].n += k
+	out[at+11] = entries[i].n
+	sums[i] += k
+	sums[i] += u
+	out[at+12] = sums[i]
+	out[at+13] = (a<<65)+select(a, b, k>0)+(k<<u)
+	out[at+14] = (a>>-1)-(-least>>1)
+	out[at+15] = least-min(a, 0)+(a<<(k&127))
+	// each step of an int expression that becomes a long is one of 64 bits, and wraps as one
+	out[at+16] = (-(i*0+long(3)))<<((ivec2(3, 64).y>>1)/(min(i&0, -1)|1))
+	let far: long = max(k, 255)<<int(u>>1)
+	out[at+17] = far>>1
+	let square: long = (k<<33)*(k<<33)+(k<<62)
+	out[at+18] = square
+	out[at+19] = Entry { n: k<<40, k: 0, j: 0 }.n+int(u64(4294967295))+(int(u32(1)-3)<<3)+int(vec2(float(long(9)), long(7.5)).y)+int(uvec2(long(7), u64(-3)).y)
+	big[i*4] = u64(k)<<3
+	big[i*4] >>= 3
+	big[i*4+1] = u64(u)+k
+	big[i*4+2] = u64(a)
+	big[i*4+3] = select(u64(u), 5, k>0)
+}
+
+fn main() {
+	let xs = [7, -3, 0, 1, -1000, 2147483647, -2147483647, 65536]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967292, 65535, 9]
+	let entries: [Entry] = []
+	for i in 0..8 {
+		push(entries, Entry { n: 0, k: 0, j: 0 })
+	}
+	let sums: [long] = array(8, 0)
+	let out: [long] = array(160, 0)
+	let big: [u64] = array(32, u64(0))
+	for i in 0..8 {
+		widens(uvec3(u32(i), 0, 0), xs, us, entries, sums, out, big)
+	}
+	for x in out {
+		print(x)
+	}
+	for x in big {
+		print(x)
+	}
+}

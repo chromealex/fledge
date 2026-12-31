@@ -336,7 +336,7 @@ pub fn copies(p: &mut Prog) {
     for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
         let bv = if f.name.contains('[') { &all } else { &bv };
         if bv.contains(&true) {
-            Copies { bv }.block(&mut f.body);
+            Copies { bv, names: None }.block(&mut f.body);
         }
     }
 }
@@ -349,8 +349,13 @@ pub fn vector_copies(p: &Prog) -> Option<Prog> {
     if !bv.contains(&true) {
         return None;
     }
-    let mut p = p.clone();
-    let c = Copies { bv: &bv };
+    let (mut p, from) = (p.clone(), p);
+    let all: Vec<bool> = p.structs.iter().map(|s| s.by_value || is_vector(&s.name)).collect();
+    let quiet = |b: &[Stmt]| {
+        let mut called = vec![];
+        computes(b, &from, &mut called) && !called.iter().any(|f| from.funcs[*f].changes())
+    };
+    let c = Copies { bv: &bv, names: Some((&all, &quiet)) };
     for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
         c.block(&mut f.body);
     }
@@ -359,10 +364,56 @@ pub fn vector_copies(p: &Prog) -> Option<Prog> {
 
 struct Copies<'a> {
     bv: &'a [bool],
+    /// for the variables of `for x in xs` and of patterns: all structs that are values, and whether a block changes
+    /// nothing but its variables
+    names: Option<(&'a [bool], &'a dyn Fn(&[Stmt]) -> bool)>,
 }
 impl Copies<'_> {
     fn is(&self, t: &Ty) -> bool {
         matches!(t, Ty::Struct(i) if self.bv[*i])
+    }
+    /// `for p in ps { p.x = 1.0 }`, and the names of a pattern: such a variable stands for the item itself, so one
+    /// that the block changes gets a copy at its start. So does the item of an array when the block may change the array.
+    fn name(&self, id: usize, each: bool, b: &mut Vec<Stmt>) {
+        fn root(e: &Expr) -> &Expr {
+            if let EK::Field(x, ..) = &e.k { root(x) } else { e }
+        }
+        let Some((all, quiet)) = self.names else { return };
+        let mut var: Option<Expr> = None;
+        let busy = each && !quiet(b);
+        crate::conc::walk(b, &mut |e| {
+            if busy && matches!(e.k, EK::Var(_, i) if i == id) {
+                var = Some(e.clone());
+            }
+            if let EK::Call(n, _, a, _) = &e.k {
+                if in_place(n) && matches!(root(&a[0]).k, EK::Var(_, i) if i == id) {
+                    var = Some(root(&a[0]).clone());
+                }
+            }
+        }, &mut |_| {});
+        fn assigned(b: &[Stmt], id: usize, var: &mut Option<Expr>) {
+            for s in b {
+                if let SK::Assign(l, ..) = &s.k {
+                    if matches!(l.k, EK::Field(..)) && matches!(root(l).k, EK::Var(_, i) if i == id) {
+                        *var = Some(root(l).clone());
+                    }
+                }
+                exprs(s).into_iter().for_each(|(e, _)| arms(e, id, var));
+                blocks(s).into_iter().for_each(|b| assigned(b, id, var));
+            }
+        }
+        fn arms(e: &Expr, id: usize, var: &mut Option<Expr>) {
+            if let EK::Match(m) = &e.k {
+                m.arms.iter().for_each(|a| assigned(&a.body, id, var));
+            }
+            parts(e, &mut |x| arms(x, id, var));
+        }
+        assigned(b, id, &mut var);
+        let Some(v) = var.filter(|v| matches!(v.ty, Ty::Struct(i) if all[i])) else { return };
+        let mut own = v.clone();
+        Copies { bv: all, names: None }.own(&mut own);
+        let sp = v.sp;
+        b.insert(0, Stmt { k: SK::Assign(v, None, own), sp });
     }
     fn block(&self, b: &mut [Stmt]) {
         for s in b {
@@ -382,9 +433,14 @@ impl Copies<'_> {
                 self.block(a);
                 self.block(b);
             }
-            SK::While(c, b) | SK::Each(_, _, c, b, _) => {
+            SK::While(c, b) => {
                 self.expr(c);
                 self.block(b);
+            }
+            SK::Each(_, _, c, b, id) => {
+                self.expr(c);
+                self.block(b);
+                self.name(*id, true, b);
             }
             SK::For(_, _, a, b, body, _) => {
                 self.expr(a);
@@ -411,6 +467,9 @@ impl Copies<'_> {
         self.expr(&mut m.on);
         for a in &mut m.arms {
             self.block(&mut a.body);
+            for (_, id) in a.binds.clone() {
+                self.name(id, false, &mut a.body);
+            }
             if let Some(v) = &mut a.value {
                 self.expr(v); // the match as a whole is copied where it is stored
             }

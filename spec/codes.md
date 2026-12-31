@@ -492,7 +492,8 @@ fledge fix: no
 
 ## FDG0023 shader feature the target lacks
 
-WGSL, GLSL ES, `hlsl50/30` lack ray queries, mesh shaders, texture tables, 64-bit ints. Use `msl`, `spirv`, `hlsl` or a smaller type.
+WGSL, GLSL ES, `hlsl50/30` lack ray queries, mesh shaders, texture tables, 64-bit ints. Use `msl`, `spirv`, `hlsl` or a smaller type. All but
+`msl` refuse a constant without a finite value: `1.0/0.0`, `sqrt(-1.0)`.
 
 ```wrong
 @compute(64)

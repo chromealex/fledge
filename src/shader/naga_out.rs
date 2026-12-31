@@ -7,9 +7,24 @@ fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String>
     module_with(wgsl, |_| ())
 }
 
+/// WGSL refuses a constant that is infinite, not a number or outside of the range of a function: `1.0/0.0`, `sqrt(-1.0)`.
+/// That is a mistake of the program or a value that only MSL has, not one of the compiler.
+fn refused(wgsl: &str, message: &str, at: Option<usize>) -> Option<String> {
+    let known = ["overflowed", "out of valid range", "is infinite", "is NaN", "is greater than `high`", "cannot represent the abstract value", "division by zero"];
+    let message = known.iter().any(|k| message.contains(k)).then_some(message)?;
+    let at = at.filter(|&i| wgsl.is_char_boundary(i))?;
+    let line = wgsl[..at].rsplit('\n').next()?.len();
+    let line = wgsl[at - line..].lines().next()?.trim();
+    let name = wgsl[..at].rfind("\nfn ").and_then(|i| wgsl[i + 4..].split('(').next()).unwrap_or("a constant");
+    let tip = if message.contains("by zero") { "" } else { "; use a finite value in the range, such as 3.4e38 for infinity, or --target msl" };
+    Some(format!("FDG0023: `{name}`: a constant in `{line}` has no value in WGSL, from which SPIR-V, HLSL and GLSL are made too ({message}){tip}"))
+}
+
 /// The module of the WGSL after `change`
 fn module_with(wgsl: &str, change: impl FnOnce(&mut naga::Module)) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
-    let mut m = naga::front::wgsl::parse_str(wgsl).map_err(|e| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
+    let mut m = naga::front::wgsl::parse_str(wgsl).map_err(|e| {
+        refused(wgsl, e.message(), e.location(wgsl).map(|l| l.offset as usize)).unwrap_or_else(|| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))
+    })?;
     change(&mut m);
     let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP
             | naga::valid::Capabilities::SHADER_INT64
@@ -23,7 +38,11 @@ fn module_with(wgsl: &str, change: impl FnOnce(&mut naga::Module)) -> Result<(na
     v.subgroup_operations(naga::valid::SubgroupOperationSet::all());
     let info = v
         .validate(&m)
-        .map_err(|e| format!("internal error: the WGSL written does not validate:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
+        .map_err(|e| {
+            let text = e.emit_to_string(wgsl);
+            let refused = text.contains("Division by zero").then(|| refused(wgsl, "division by zero", e.location(wgsl).map(|l| l.offset as usize))).flatten();
+            refused.unwrap_or_else(|| format!("internal error: the WGSL written does not validate:\n{text}\n{wgsl}"))
+        })?;
     Ok((m, info))
 }
 

@@ -315,7 +315,7 @@ impl Target {
 
 /// A single entry for hosts that always load SPIR-V under the name main.
 pub fn spirv_main(p: &Prog, entry: &str) -> Result<Vec<u8>, String> {
-    naga_out::spirv(&emit::selected(p, Target::Wgsl, Some(entry))?, true)
+    naga_out::spirv(&emit::selected(p, Target::Spirv, Some(entry))?, true)
 }
 
 /// Shader code of the checked program `p` for `t`: text, or the bytes of SPIR-V. `entry`: only this entry
@@ -328,6 +328,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             let (w, made) = emit::coded(p, Target::Glsl(v), None)?;
             let slots = made.iter().flat_map(|e| &e.resources).filter_map(|r| Some((r.code.clone(), r.slot?))).collect();
             lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
+            one_lane(&w, "GLSL ES")?;
             let structs = emit::struct_map(p, true);
             let mut es = vec![];
             let all: Vec<_> = emit::entries(p, &structs, true).into_iter().flatten().collect();
@@ -352,7 +353,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             naga_out::validate(&w)?;
             Ok(w.into_bytes())
         }
-        Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Wgsl, entry)?, false),
+        Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Spirv, entry)?, false),
         Target::Hlsl => {
             let w = emit::selected(p, Target::Hlsl, entry)?;
             if w.contains(emit::WGSL_ADDR) {
@@ -365,6 +366,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             let (w, made) = emit::coded(p, t, entry)?;
             let name = if sm == 50 { "HLSL of shader model 5.0 (Direct3D 11)" } else { "HLSL of shader model 3.0 (Direct3D 9)" };
             lacks(&w, name, "--target hlsl")?;
+            one_lane(&w, name)?;
             if naga_out::wide(&w) {
                 return Err(format!("FDG0023: {name} has no 64-bit integers (long, u64); use --target hlsl"));
             }
@@ -489,6 +491,25 @@ pub fn resources(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, Str
 
 fn no_addresses(name: &str) -> String {
     format!("FDG0023: {name} has no buffer addresses (load_u32 and load_float of a buffer_address); use --target msl or spirv, or put the arrays into one buffer and keep offsets into it")
+}
+/// What to say when naga refuses an index that `check` lets pass, as in `atomic_add(xs[-1], 1)`.
+pub fn bad_index(e: &str) -> Option<String> {
+    if !["via a negative index", "Accessing index ", " is out of bounds for expression"].iter().any(|x| e.contains(x)) {
+        return None;
+    }
+    // the line of the WGSL, in naga's picture of it: `6 │     cs_out[4] = 1;`
+    let line = e.lines().filter_map(|l| l.split_once('│')).find(|(n, _)| n.trim().parse::<u32>().is_ok())?.1;
+    Some(format!("an index in `{}` is always out of range, and WGSL, from which SPIR-V, HLSL and GLSL are made too, has no such code, also where it never runs", line.trim().trim_start_matches("╭ ").trim_end_matches(';')))
+}
+/// FDG0023 if a shader of the WGSL `w` loads and stores one image of a format that the target `name` can only do one of with.
+fn one_lane(w: &str, name: &str) -> Result<(), String> {
+    for x in w.split("texture_storage_2d<").skip(1) {
+        let f = x.split_once(", read_write>").map_or("", |x| x.0);
+        if !f.contains(['>', '\n']) && !matches!(f, "" | "r32float" | "r32uint" | "r32sint") {
+            return Err(format!("FDG0023: {name} loads and stores one image only with the formats r32float, r32uint and r32sint, and this one is {f}; load from one image and store to another, or use --target msl, spirv or hlsl"));
+        }
+    }
+    Ok(())
 }
 /// FDG0023 if the WGSL `w` written for the target `name` uses what that target lacks: ray queries, mesh shaders.
 fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {

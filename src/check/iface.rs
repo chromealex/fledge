@@ -306,7 +306,11 @@ impl<'a> Checker<'a> {
         }
         let rest = |c: &mut Self, args: &mut [Expr], ps: &[Ty]| {
             for k in 1..args.len() {
-                c.want(&mut args[k], &ps[k], &format!("argument {} of `{n}`", k + 1));
+                match ps.get(k) {
+                    Some(t) => c.want(&mut args[k], t, &format!("argument {} of `{n}`", k + 1)),
+                    // the function of the impl has too few, which is an error at the impl
+                    None => c.expr(&mut args[k], None),
+                };
             }
         };
         if has_err(&t) {

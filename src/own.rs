@@ -1093,6 +1093,14 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     if want.is_empty() {
         return;
     }
+    // a str variable leaves its buffer in the same lists (`tn_untext`), and `let old = v` or a `for x in v` still has it
+    for site in &w.sites {
+        if let (Some((l, _)), Some(Target::Loop(t) | Target::OuterOr(t))) = (site.place, k.stores.get(&site.stmt)) {
+            if matches!(l.k, EK::Var(..)) && *p.place(l) == Ty::Str {
+                frees.entry(*t).or_default().insert(format!("{:?}", Ty::Str));
+            }
+        }
+    }
     fn walk<'a>(b: &'a [Stmt], f: &'a Func, at: &mut Vec<Holder<'a>>, see: &mut dyn FnMut(*const Stmt, &[Holder])) {
         let n = at.len();
         for s in b {

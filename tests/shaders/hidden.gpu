@@ -1,0 +1,9 @@
+compute hidden 8 1 1
+buf xs i32 1 2 3 4 5 6 7 0
+buf vs f32 py [x for i in range(8) for x in (i, 8 - i, i * 0.5 + 1, 0)]
+buf ms f32 py [x for f in range(8) for x in (1, f, 0, 0, f, 1, 0.5, 0, 0.25, 0, f, 0)]
+buf out f32 zeros 80
+compare out
+# The virtual GPU of GitHub's Intel Macs also changes column 1 when a variable index writes another column of a matrix that
+# comes from a buffer, also in MSL written by hand; Apple GPUs do not
+virtual m[k%3] m[1]

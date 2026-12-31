@@ -295,6 +295,10 @@ fn mk(k: EK, sp: Span) -> Expr {
     };
     Expr { k, sp, ty: Ty::Err, paren: false, height, rg: ANY }
 }
+/// `int(shader_low_63_u32(x))`: the amount of a shift that has its low bits only already.
+fn low_63(e: &Expr) -> bool {
+    matches!(&e.k, EK::Call(n, _, a, _) if n == "int" && matches!(&a[0].k, EK::Call(n, ..) if n.starts_with("shader_low_")))
+}
 fn take(e: &mut Expr) -> Expr {
     std::mem::replace(e, mk(EK::Bool(false), e.sp))
 }
@@ -735,6 +739,21 @@ impl Lower<'_> {
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
+    /// `xs[0][3]` of a vec3 is always wrong. For a variable the checker says it (src/bounds.rs), with more to go by.
+    fn lane_there(&mut self, a: &Expr, i: &Expr, t: &G) {
+        let k = match &i.k {
+            EK::Int(k) => *k,
+            EK::Neg(x) => match x.k {
+                EK::Int(k) => -k,
+                _ => return,
+            },
+            _ => return,
+        };
+        let n = t.lanes() as i128;
+        if matches!(t, G::V(_, 2..) | G::M(_)) && !(0..n).contains(&k) && !matches!(a.k, EK::Var(..)) {
+            self.err("FDG0030", i.sp, format!("always out of range: the index is {k} here, but the {} has {n} {}, 0 to {}", if matches!(t, G::M(_)) { "matrix" } else { "vector" }, if matches!(t, G::M(_)) { "columns" } else { "lanes" }, n - 1));
+        }
+    }
     /// `e` of type `have` where a `want` goes: a float literal where an f16 goes is rounded as the GPU keeps it;
     /// an f32 for an f16, or the other way round, is an error (FDG0006). Gives the type `e` has then.
     fn fit_half(&mut self, e: &mut Expr, have: &G, want: &G) -> G {
@@ -781,6 +800,19 @@ impl Lower<'_> {
     /// `e` goes into a variable, a parameter or a result of type u32: on the CPU that is a long kept below 2^32. An int may be
     /// negative (a GPU keeps its bits), and the value of CPU code any long, such as a sum with a u32 field.
     fn keep_u32(&mut self, e: &mut Expr, have: &G, want: &G) {
+        // an i64 of GPU code is an i128 on the CPU: an int expression that becomes one wraps too, and a u32 one is done
+        // before it does
+        if self.gpu && *want == G::V(S::L, 1) && !is_int(e) && !matches!(e.k, EK::Var(..)) {
+            match have {
+                G::V(S::I, 1) => self.wrap_wide(e),
+                G::V(S::U, 1) => {
+                    let x = take(e);
+                    *e = self.call("shader_cvt_i64_u32".into(), x.sp, vec![x]);
+                }
+                _ => {}
+            }
+            return;
+        }
         if *want != U1 || matches!(e.k, EK::Int(v) if (0..=u32::MAX as i128).contains(&v)) {
             return;
         }
@@ -791,6 +823,49 @@ impl Lower<'_> {
         };
         let x = take(e);
         *e = self.call(helper.into(), x.sp, vec![x]);
+    }
+    /// Makes a literal of GPU code, or a choice of some, a long.
+    fn long_lit(&mut self, e: &mut Expr) {
+        let x = take(e);
+        *e = self.call("shader_cvt_i64_i64".into(), x.sp, vec![x]);
+    }
+    /// A negative literal next to a u32 of GPU code has the bits of one on the CPU too: `-100/u`.
+    fn u32_lit(&mut self, e: &mut Expr) {
+        if is_int(e) && !chosen(e, &|e| matches!(e.k, EK::Int(v) if v >= 0)) {
+            let x = take(e);
+            *e = self.call("shader_cvt_u32_int".into(), x.sp, vec![x]);
+        }
+    }
+    /// The checker does an int expression that becomes a long in the long type, each step of it (`Checker::widen`): so
+    /// each step wraps.
+    fn wrap_wide(&mut self, e: &mut Expr) {
+        let sp = e.sp;
+        let wraps = match &mut e.k {
+            EK::Bin(op, a, b) if !op.is_cmp() && !matches!(op, Op::And | Op::Or) => {
+                self.wrap_wide(a);
+                if !matches!(op, Op::Shl | Op::Shr) {
+                    self.wrap_wide(b);
+                }
+                matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Shl)
+            }
+            EK::Neg(a) if !is_int(a) => {
+                self.wrap_wide(a);
+                true
+            }
+            EK::Inv(a) => {
+                self.wrap_wide(a);
+                false
+            }
+            EK::Call(n, _, a, _) if matches!(n.as_str(), "min" | "max" | "abs") => {
+                a.iter_mut().for_each(|x| self.wrap_wide(x));
+                n == "abs"
+            }
+            _ => false,
+        };
+        if wraps && !is_int(e) {
+            let x = take(e);
+            *e = self.call("shader_i64".into(), sp, vec![x]);
+        }
     }
     /// Something a GPU cannot do, in a function that runs there.
     fn no_gpu(&mut self, sp: Span, what: &str) {
@@ -1119,7 +1194,8 @@ impl Lower<'_> {
     /// Copies a vector, matrix, or in GPU code a struct, that is read from a variable, field or item, since
     /// these are values on a GPU but shared on the CPU.
     fn copy(&mut self, e: &mut Expr, t: &G) {
-        if is_place(e) && (t.is_value() || (self.gpu && matches!(t, G::St(_)))) {
+        // a struct that is not known, or has a mistake in it, is an error of the checker, at its place
+        if is_place(e) && (t.is_value() || (self.gpu && matches!(t, G::St(n) if self.structs.contains_key(n)))) {
             let x = take(e);
             *e = self.call(super::prelude::copy_name(t), x.sp, vec![x]);
         }
@@ -1304,6 +1380,8 @@ impl Lower<'_> {
                         if let Some(o) = *op {
                             let cur = self.call(format!("shader_at_{}", bt.name()), base.sp, vec![(*base).clone(), (*i).clone()]);
                             v = self.bin(o, cur, it.clone(), v, tv, s.sp).0;
+                        } else {
+                            self.keep_u32(&mut v, &tv, &it);
                         }
                         let c = self.call(format!("shader_put_{}", bt.name()), s.sp, vec![*base, *i, v]);
                         s.k = SK::Expr(c);
@@ -1325,6 +1403,10 @@ impl Lower<'_> {
             SK::For(n, _, a, b, body, _) => {
                 let (ta, tb) = (self.ex(a), self.ex(b));
                 let t = if ta == U1 || tb == U1 { U1 } else if ta == I1 || tb == I1 { I1 } else { G::Other };
+                if self.gpu && t == U1 {
+                    self.keep_u32(a, &ta, &t);
+                    self.keep_u32(b, &tb, &t);
+                }
                 self.scopes.push(HashMap::from([(n.clone(), t)]));
                 self.block(body);
                 self.scopes.pop();
@@ -1437,6 +1519,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.lane_there(a, i, &t);
                 match t {
                     G::Buf(t) | G::Arr(t, _) => Place::Plain(self.read(*t)),
                     t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
@@ -1507,10 +1590,43 @@ impl Lower<'_> {
             }
             _ => (ta, tb),
         };
+        // GPU code: 9000000000 is a long, and next to an int so is the result. Up to 2^32 it can be the bits of an int
+        // (`k*2654435761` of a hash), but not where its value counts: `k<3000000000`
+        let shift = matches!(op, Op::Shl | Op::Shr);
+        let long = |l: &mut Self, e: &mut Expr, t: G, other: &G| {
+            let out = |v: i128| match other {
+                G::V(S::U, 1) => !(i32::MIN as i128..=u32::MAX as i128).contains(&v),
+                G::V(S::I | S::L, 1) => v < i32::MIN as i128 || v > if op.is_cmp() { i32::MAX as i128 } else { u32::MAX as i128 },
+                _ => false,
+            };
+            if !l.gpu || t != I1 || !lit(e) || chosen(e, &|e| matches!(e.k, EK::Int(v) if !out(v))) {
+                return t;
+            }
+            l.long_lit(e);
+            G::V(S::L, 1)
+        };
+        let ta = long(self, &mut a, ta, if shift { &I1 } else { &tb });
+        let tb = if shift { tb } else { long(self, &mut b, tb, &ta) };
+        // -1>>u is the shift of an int
+        let minus = shift && lit(&a) && !chosen(&a, &|e| matches!(e.k, EK::Int(v) if v >= 0));
+        // an int next to a u32 is one, so the bits of a negative int count: not in + - * &, where the result is cut. The
+        // whole int expression is done before it is one: in `u+(k>>1)` the shift is that of an int
+        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
+        if self.gpu && !shift {
+            for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
+                if (t, other) == (&I1, &U1) {
+                    if lit(e) {
+                        self.u32_lit(e);
+                    } else if !cut || by_sign(e) {
+                        self.keep_u32(e, t, other);
+                    }
+                }
+            }
+        }
         // an integer literal takes the integer kind of the other side
         let (ta, tb) = match (&ta, &tb) {
             (G::V(k @ (S::U | S::L | S::Q), _), G::V(S::I, 1)) if lit(&b) => (ta.clone(), G::V(*k, 1)),
-            (G::V(S::I, 1), G::V(k @ (S::U | S::L | S::Q), _)) if lit(&a) => (G::V(*k, 1), tb.clone()),
+            (G::V(S::I, 1), G::V(k @ (S::U | S::L | S::Q), _)) if lit(&a) && !(minus && *k != S::L) => (G::V(*k, 1), tb.clone()),
             _ => (ta, tb),
         };
         // in GPU code an int or u32 next to a 64-bit integer becomes one; the amount of a shift stays
@@ -1529,7 +1645,11 @@ impl Lower<'_> {
             }
             // the shift of an int stays one, so its sign too, whatever the kind of the amount
             (G::V(S::I, 1), G::V(S::U, 1)) if matches!(op, Op::Shl | Op::Shr) => {
-                let x = take(&mut b);
+                // int(x) of the CPU stops where a u32 is too large for an int. 6 bits: the int may become a long
+                let mut x = take(&mut b);
+                if !is_int(&x) {
+                    x = self.call("shader_low_63_u32".into(), x.sp, vec![x]);
+                }
                 b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
                 (ta, I1)
             }
@@ -1552,11 +1672,22 @@ impl Lower<'_> {
                 B1
             } else if ta == G::Other || tb == G::Other {
                 G::Other
-            } else if ta == U1 || tb == U1 {
+            } else if !shift && (ta == U1 || tb == U1) {
                 U1
             } else {
                 ta.clone()
             };
+            // a u32 is a long on the CPU and an i64 an i128: a shift uses only as many bits of the amount as the GPU does
+            // (6 bits for an int: it may become a long, `let a: long = k<<n`)
+            if self.gpu && matches!(op, Op::Shl | Op::Shr) && matches!(ta, G::V(S::U | S::L | S::I, 1)) && tb.is_scalar() && !low_63(&b) {
+                let bits = if ta == U1 { 31 } else { 63 };
+                if let EK::Int(v) = &mut b.k {
+                    *v &= bits;
+                } else {
+                    let x = take(&mut b);
+                    b = self.call(format!("shader_low_{bits}_{}", tb.name()), x.sp, vec![x]);
+                }
+            }
             let item = t == U1 && (self.is_item(&a) || self.is_item(&b));
             let e = mk(EK::Bin(op, Box::new(a), Box::new(b)), sp);
             if item {
@@ -1642,6 +1773,9 @@ impl Lower<'_> {
                 } else if t == U1 {
                     let x = take(e);
                     *e = self.call("shader_u32".into(), sp, vec![x]);
+                } else if self.gpu && t == G::V(S::L, 1) && !is_int(a) {
+                    let x = take(e);
+                    *e = self.call("shader_i64".into(), sp, vec![x]);
                 }
                 t
             }
@@ -1673,6 +1807,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.lane_there(a, i, &t);
                 self.index_ty = ti;
                 match t {
                     G::Arr(t, _) if self.gpu && *t == G::Tex => {
@@ -1774,8 +1909,12 @@ impl Lower<'_> {
                         _ => t,
                     };
                     self.copy(&mut x.val, &t);
-                    // an i64 field is a long on the CPU
-                    if self.gpu && t == G::V(S::L, 1) && fields.iter().any(|f| f.0 == x.name && f.1 == t) {
+                    if self.gpu && t == I1 && fields.iter().any(|f| f.0 == x.name && f.1 == U1) {
+                        self.keep_u32(&mut x.val, &t, &U1);
+                    }
+                    // an i64 field is a long on the CPU; an int or u32 becomes one first
+                    if self.gpu && matches!(t, G::V(S::L | S::I | S::U, 1)) && fields.iter().any(|f| f.0 == x.name && f.1 == G::V(S::L, 1)) {
+                        self.keep_u32(&mut x.val, &t, &G::V(S::L, 1));
                         let v = take(&mut x.val);
                         x.val = self.call("shader_wr_i64".into(), v.sp, vec![v]);
                     }
@@ -2143,7 +2282,10 @@ impl Lower<'_> {
                     }
                     let mut args = args;
                     for (t, a) in ts.iter_mut().zip(args.iter_mut()) {
-                        if is_int(a) && *s == S::U {
+                        if *s == S::U && *t == I1 && (is_int(a) || self.gpu) {
+                            if self.gpu {
+                                self.keep_u32(a, t, &U1); // uvec2(u, -1): the bits, as in `let all: u32 = -1`
+                            }
                             *t = U1;
                         }
                         // half3(0.5, 1.0, 0.0): f16 literals
@@ -2234,13 +2376,33 @@ impl Lower<'_> {
             return r;
         }
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
+            let mut args = args;
+            if self.gpu && matches!(name.as_str(), "min" | "max") && ts.iter().all(|t| matches!(t, G::V(S::I | S::U | S::L, 1))) {
+                for (a, t) in args.iter_mut().zip(ts.iter_mut()) {
+                    if *t == I1 && is_int(a) && !chosen(a, &|e| matches!(e.k, EK::Int(v) if (i32::MIN as i128..=u32::MAX as i128).contains(&v))) {
+                        self.long_lit(a);
+                        *t = G::V(S::L, 1);
+                    }
+                }
+            }
             // 64-bit integers: Fledge's own min, max and abs, also in GPU code
-            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_)) || t.kind().is_some_and(S::wide)) {
+            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_)) || t.kind().is_some_and(S::wide) && !(name == "select" && self.gpu)) {
                 // not shader types, as max(array): Fledge's built-in, or the checker reports it
+                let mut args = args;
+                if self.gpu && ts.iter().all(|t| matches!(t, G::V(S::L | S::I | S::U, 1))) {
+                    for (a, t) in args.iter_mut().zip(&ts) {
+                        self.keep_u32(a, t, &G::V(S::L, 1));
+                    }
+                }
                 if let EK::Call(_, _, a, _) = &mut e.k {
                     *a = args;
                 }
                 let wide = ts.iter().find(|t| t.kind().is_some_and(S::wide));
+                // abs of the smallest long is itself
+                if self.gpu && name == "abs" && ts == [G::V(S::L, 1)] {
+                    let x = take(e);
+                    *e = self.call("shader_i64".into(), sp, vec![x]);
+                }
                 return if ts.iter().all(|t| t.is_scalar()) && !ts.is_empty() { wide.unwrap_or(&ts[0]).clone() } else { G::Other };
             }
             if args.len() != n {
@@ -2262,6 +2424,9 @@ impl Lower<'_> {
             for (t, a) in ts.iter().zip(args.iter_mut()) {
                 if *t == H1 && is_float(a) {
                     self.fit_half(a, &F1, &H1);
+                }
+                if self.gpu && *t == U1 {
+                    self.u32_lit(a);
                 }
             }
             // Fledge's own built-ins do these
@@ -2407,6 +2572,10 @@ impl Lower<'_> {
                 if !matches!(ts[0], G::V(S::F | S::I | S::U | S::H, _)) || !matches!(ts[1], G::V(S::I | S::U, 1)) {
                     return fail(self, format!("{name}(value, lane): a number or vector, and the lane as an int or u32"));
                 }
+                if matches!(args[1].k, EK::Int(..0)) {
+                    self.err("FDG0030", args[1].sp, format!("always out of range: {name} takes the lane of an invocation, and lanes start at 0"));
+                    return Some(ts[0].clone());
+                }
                 if lit(1) {
                     ts[1] = U1;
                 }
@@ -2540,6 +2709,12 @@ impl Lower<'_> {
             },
             Fk::Select => {
                 let c = ts[2].clone();
+                // a literal next to a 64-bit integer is one
+                for (i, j) in [(0, 1), (1, 0)] {
+                    if is_int(&args[i]) && ts[j].kind().is_some_and(S::wide) {
+                        ts[i] = ts[j].clone();
+                    }
+                }
                 if ts[0] != ts[1] || !matches!(ts[0], G::V(..)) || c.kind() != Some(S::B) || (c.lanes() != 1 && c.lanes() != ts[0].lanes()) {
                     return fail(self, "select(if_false, if_true, condition): two values of one type, and a bool or a bvec of their size".into());
                 }
@@ -2573,6 +2748,17 @@ fn chosen(e: &Expr, f: &dyn Fn(&Expr) -> bool) -> bool {
     match &e.k {
         EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(|v| chosen(v, f))),
         _ => f(e),
+    }
+}
+/// Whether an int expression gives other bits when a u32 does its steps.
+fn by_sign(e: &Expr) -> bool {
+    match &e.k {
+        EK::Bin(Op::Shl, a, n) => by_sign(a) || !matches!(n.k, EK::Int(0..=31)),
+        EK::Bin(op, a, b) => matches!(op, Op::Shr | Op::Div | Op::Rem) || by_sign(a) || by_sign(b),
+        EK::Neg(x) | EK::Inv(x) => by_sign(x),
+        EK::Call(n, ..) => matches!(n.as_str(), "abs" | "min" | "max"),
+        EK::Match(m) => m.arms.iter().any(|a| a.value.as_ref().is_some_and(by_sign)),
+        _ => false,
     }
 }
 fn is_int(e: &Expr) -> bool {

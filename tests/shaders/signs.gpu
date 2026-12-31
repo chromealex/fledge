@@ -1,0 +1,9 @@
+compute signs 8 1 1
+buf xs i32 7 -7 0 -1 -1000 268435455 -268435455 65536
+buf us u32 0 1 4294967295 2147483648 77 4294967292 65535 9
+buf items i32 zeros 16
+buf out u32 zeros 160
+compare out tol=0
+# The virtual GPU of GitHub's Intel Macs adds 1 to 3 to 7 and 1 to 8 to 57 in such a loop, also in MSL written by hand;
+# Apple GPUs do not
+virtual j<9 j<3

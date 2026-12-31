@@ -653,6 +653,13 @@ out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long:
 case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
 "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
 case $out in *'"FDG0023"'*) ;; *) fail "wgsl of a long: not FDG0023: $out" ;; esac
+# a constant that is infinite, no number or divides by zero has no value in WGSL: an error that shows it, not an internal one
+for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
+    printf 'const NONE = 0\n\n@compute(64)\nfn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {\n\tout[0] = %s\n}\n' "$x" >"$dir/l.fdg"
+    out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of $x: $out"
+    case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
+    "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
+done
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
@@ -662,6 +669,42 @@ for t in wgsl:WGSL glsl:"GLSL ES"; do
 done
 out=$("$fledge" shader "$here/half.fdg" --target glsl --entry shade 2>&1)
 case $out in *'"FDG0023"'*"f16"*) ;; *) fail "glsl of an f16 buffer: $out" ;; esac
+# one image that is loaded and stored: GLSL ES and shader model 5 have it for 3 formats
+printf '@compute(1)\nfn cs(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) c: image2d) {\n\tstore(c, ivec2(id.xy), load(c, ivec2(id.xy))*2.0)\n}\n\nfn main() {}\n' >"$dir/both.fdg"
+for t in glsl hlsl50; do
+    out=$("$fledge" shader "$dir/both.fdg" --target $t)
+    case $out in *'"FDG0023"'*"rgba16float"*) ;; *) fail "$t loads and stores an rgba16float: $out" ;; esac
+done
+# always out of range: the same error as from check, no internal one
+wrong() {
+    printf 'const BIG = 2\n\n@compute(%s)\nfn cs(xs: [int], vs: [vec3], ms: [mat3]) {\n\t%s\n}\n\nfn main() {}\n' "$1" "$2" >"$dir/wrong.fdg"
+    out=$("$fledge" shader "$dir/wrong.fdg" --target spirv -o "$dir/wrong.spv")
+    case $out in *"\"$3\""*"$4"*) ;; *) fail "$2: $out" ;; esac
+    out=$("$fledge" check "$dir/wrong.fdg")
+    case $out in *"\"$3\""*"$4"*) ;; *) fail "check: $2: $out" ;; esac
+}
+wrong 1 'xs[0] = xs[-1]' FDG0030 "the index is -1 here"
+wrong 1 'vs[0].x = vs[0][3]' FDG0030 "the vector has 3 lanes, 0 to 2"
+wrong 1 'vs[0][-1] = 1.0' FDG0030 "the vector has 3 lanes, 0 to 2"
+wrong 1 'ms[0][4] = vs[0]' FDG0030 "the matrix has 3 columns, 0 to 2"
+wrong 1 'xs[0] = subgroup_broadcast(xs[1], -1)' FDG0030 "lanes start at 0"
+wrong 100000 'xs[0] = 1' FDG0015 "a workgroup of 100000"
+# where check does not look
+printf '@compute(1)\nfn cs(xs: [int]) {\n\tif atomic_exchange(xs[-1], 1)==0 {\n\t\txs[0] = 1\n\t}\n}\n\nfn main() {}\n' >"$dir/wrong.fdg"
+out=$("$fledge" shader "$dir/wrong.fdg" --target hlsl)
+case $out in *'"FDG0030"'*"always out of range"*) ;; *) fail "atomic_exchange(xs[-1], 1): $out" ;; esac
+# a conversion whose value nobody takes: `int(x);` declares an x in C++
+printf '@compute(1)\nfn cs(xs: [float], n: int) {\n\tfloat(n)\n\txs[0] = float(n)\n}\n\nfn main() {}\n' >"$dir/cast.fdg"
+out=$("$fledge" shader "$dir/cast.fdg" --target msl)
+[[ $out == *"(void)float(n);"* ]] || fail "a conversion as a statement: $out"
+# a mistake in a struct of a shader: an error, no panic
+printf 'struct Found {\n\tif x>1 {\n\tat: ivec3\n}\n\nfn f(a: Found) -> Found {\n\treturn a\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet a = f(Found { at: ivec3(1) })\n\tout[0] = a.at.x\n}\n' >"$dir/half.fdg"
+out=$("$fledge" check "$dir/half.fdg" 2>&1)
+case $out in *panicked*) fail "check of half a struct: $out" ;; *'"FDG0002"'*) ;; *) fail "check of half a struct: $out" ;; esac
+# a struct that does not exist
+printf 'fn search(k: int) -> Found {\n\tvar f = Found { at: k }\n\treturn f\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet f = search(1)\n\tout[0] = 1\n}\n\nfn main() {}\n' >"$dir/none.fdg"
+out=$("$fledge" check "$dir/none.fdg" 2>&1)
+case $out in *panicked* | *'"at":"1:1"'*) fail "check of an unknown struct: $out" ;; *'"FDG0005"'*'`Found`'*) ;; *) fail "check of an unknown struct: $out" ;; esac
 expect FDG0006 "f16" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [f16], xs: [float]) {

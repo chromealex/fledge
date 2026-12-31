@@ -212,6 +212,10 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
         }
     }
     match parts[0] {
+        "low" => {
+            let t = G::builtin(parts[2]).unwrap();
+            format!("{} {{\n    return a & {}\n}}", sig(std::slice::from_ref(&t), &t), parts[1])
+        }
         "u32" => "fn shader_u32(a: long) -> long { return a & 4294967295 }".into(),
         "cvt" => {
             let (to, from) = (G::builtin(parts[1]).unwrap(), G::builtin(parts[2]).unwrap());
@@ -308,6 +312,8 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
                         more.push(format!("shader_neg_{}", v.name()));
                         format!("shader_neg_{}(a.{})", v.name(), L[i])
                     }
+                    // a u32 is a long on the CPU
+                    G::V(S::U, _) => format!("-a.{} & 4294967295", L[i]),
                     _ => format!("-a.{}", L[i]),
                 })
                 .collect();

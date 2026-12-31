@@ -372,8 +372,8 @@ A node that is in an array or map when the whole array or map is replaced stays 
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
   in the rounds of the inner loop, unless the round of the outer loop has something around the inner one that may hold
   such a value: a variable or the array of a `for x in` whose type is or contains a type that is freed, or a function
-  value. Then they are freed at the next round of the outer loop, and until then memory grows with the rounds of the
-  inner one. A loop in a function of its own frees them in each of its rounds.
+  value. When the inner loop also sets a `str` variable from outside both, a variable that holds a text counts too. Then
+  they are freed at the next round of the outer loop, and until then memory grows with the rounds of the inner one. A loop in a function of its own frees them in each of its rounds.
 - A function that gets data of the type that it returns (`fn smooth(a: [int]) -> [int]`) may return what it got. A loop that
   stores its value into older data then frees nothing per round. Copy the value into an array of the round and store
   that (`let b = array(0, 0)`, `for x in smooth(a) { push(b, x) }`), or let the function change an array in place.

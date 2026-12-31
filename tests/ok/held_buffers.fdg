@@ -1,0 +1,171 @@
+// A str variable that an inner loop changes leaves its buffer behind. What the round of the outer loop still holds of it keeps its text.
+struct Tag { name: str, n: int }
+struct Log { text: str, rows: [int], names: [str], by: {str: int} }
+enum Ev { Nothing, Say(str) }
+fn want(n: int) -> str {
+	var s = "v"
+	for i in 0..n { s += "." }
+	return s
+}
+fn same(s: str) -> str = s
+// a let, and the loop goes through it
+fn a_let() {
+	var v = want(2)
+	var r: [int] = []
+	var n = 2
+	for a in 0..4 {
+		let old = v
+		let was = n
+		for x in old {
+			v = v
+			r = [a, x]
+			v = v+"."
+			n += 1
+			assert old==want(was)&&v==want(n)
+		}
+		assert old==want(was)&&r[0]==a
+	}
+}
+// the loop goes through the variable itself
+fn itself() {
+	var v = want(2)
+	var r: [int] = []
+	var n = 2
+	for a in 0..4 {
+		var i = 0
+		let was = n
+		for x in v {
+			assert x==(i==0 ? 118 : 46)
+			i += 1
+			v = same(v)
+			r = [a, x]
+			v = v+"."
+			n += 1
+		}
+		assert i==was+1&&v==want(n)&&len(r)==2
+	}
+}
+// no `v = v`: the buffer grows more than once
+fn longer() {
+	var v = "v"
+	var r: [int] = []
+	var n = 0
+	for a in 0..5 {
+		let old = v
+		let was = n
+		for x in 0..90 {
+			r = [a, x]
+			v += "."
+			n += 1
+		}
+		assert old==want(was)&&v==want(n)&&r[1]==89
+	}
+}
+// in an array, a struct, a map, an enum and an option
+fn in_others() {
+	var v = "v"
+	var r: [int] = []
+	var n = 0
+	for a in 0..5 {
+		let list = [v, "x"]
+		let tag = Tag { name: v, n: n }
+		let by: {str: str} = { "k": v }
+		let ev = Say(v)
+		let opt: str? = v
+		let was = n
+		for x in 0..20 {
+			v = v
+			r = [a, x]
+			v += "."
+			n += 1
+		}
+		assert list[0]==want(was)&&tag.name==want(was)&&by["k"]==want(was)&&r[0]==a
+		match ev {
+			Say(s) => { assert s==want(was) }
+			_ => { assert false }
+		}
+		if let s = opt { assert s==want(was) }
+	}
+}
+// a pattern, an if and a while around the loop
+fn around() {
+	var v = "v"
+	var r: [int] = []
+	var n = 0
+	var a = 0
+	while a<5 {
+		a += 1
+		let was = n
+		match Say(v) {
+			Say(s) => {
+				if a>1 {
+					for x in 0..20 {
+						v = same(v)
+						r = [a, x]
+						v += "."
+						n += 1
+					}
+				}
+				assert s==want(was)
+			}
+			_ => { assert false }
+		}
+		assert v==want(n)&&(a<2||r[0]==a)
+	}
+}
+// two variables, and one more loop inside
+fn two() {
+	var v = "v"
+	var u = "v"
+	var r: [int] = []
+	var n = 0
+	for a in 0..4 {
+		let old = v
+		let last = u
+		let was = n
+		for b in 0..3 {
+			let mid = v
+			let at = n
+			for x in 0..12 {
+				u = v
+				r = [a, x]
+				v = v+"."
+				n += 1
+			}
+			assert mid==want(at)&&r[1]==11
+		}
+		assert old==want(was)&&last==want(was==0 ? 0 : was-1)&&u==want(n-1)
+	}
+}
+// texts, items and entries of older data
+fn in_fields() {
+	let g = Log { text: "v", rows: [], names: ["v"], by: {} }
+	var n = 0
+	for a in 0..5 {
+		let old = g.text
+		let first = g.names[0]
+		let made = "m"+str(a)
+		g.names[0] = made
+		let was = n
+		for x in 0..20 {
+			g.text = g.text+"."
+			g.rows = [a, x]
+			g.names[0] = $"i{x}"
+			g.by[made+str(x)] = x
+			push(g.names, made)
+			n += 1
+		}
+		assert old==want(was)&&made==$"m{a}"&&first==(a==0 ? "v" : "i19")&&g.names[len(g.names)-1]==made
+		assert g.by[$"m{a}7"]==7&&len(g.by)==(a+1)*20&&g.text==want(n)
+	}
+}
+fn main() {
+	a_let()
+	itself()
+	longer()
+	in_others()
+	around()
+	two()
+	in_fields()
+	print("held buffers ok")
+}

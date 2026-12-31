@@ -86,6 +86,14 @@ impl Checker<'_> {
                     self.err("FDG0012", a[1].sp, "`spawn` of a built-in that takes an inline function; put the call into a function of yours");
                     return Ty::Err;
                 }
+                // these become calls of the runtime, which no task can start (src/conc.rs)
+                if let EK::Call(f, _, v, Callee::Builtin(b)) = &a[1].k {
+                    if *b == B::Conc || *b == B::Len && v.first().is_some_and(|x| matches!(x.ty, Ty::Handle(..))) {
+                        let m = format!("`spawn` of the built-in `{f}`; put the call into a function of yours and spawn that");
+                        self.err("FDG0012", a[1].sp, m);
+                        return Ty::Err;
+                    }
+                }
                 if has_err(&a[1].ty) {
                     return Ty::Err;
                 }
