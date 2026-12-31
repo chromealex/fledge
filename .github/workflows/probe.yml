@@ -1,4 +1,4 @@
-# Which division of a u32 goes wrong on the GPU of the macOS runners. Never for main.
+# Whether three wrong numbers on the virtual GPU of Intel guests come from Fledge or from that GPU. Never for main.
 name: probe of reported results
 on:
   push:
@@ -6,25 +6,18 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
-    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15] } }
+  hand:
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-latest] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with: { ref: affcb8c401aebc20759a8a7f6928752daecddc82, path: f }
+      - run: swift h/hand.swift
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
       - uses: actions/checkout@v4
-        with: { path: probe }
+        with: { ref: affcb8c401aebc20759a8a7f6928752daecddc82 }
       - uses: dtolnay/rust-toolchain@stable
-      - run: cd f && cargo build --release 2>&1 | tail -2
-      - name: results
-        shell: bash
-        run: |
-          set +e
-          H=$PWD/f/tests/shaders; F=$PWD/f/target/release/fledge
-          clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o metalrun; ./metalrun --device
-          for n in udiv numbers; do mkdir -p w; echo "=== $n"; $F shader probe/d/$n.fdg --target msl -o w/$n.metal; grep -n "/\|%" w/$n.metal | head -24
-            python3 $H/gpu.py $F $PWD/metalrun $PWD/probe/d/$n.fdg w; done
-          sed 's/tol=0/tol=0/' probe/d/udiv.gpu > /dev/null; $F run probe/d/udiv.fdg | tr '\n' ' '
-          grep -n "fastMath\|mathMode\|languageVersion\|optimiz" $H/host/metalrun.m
-          true
+      - run: cargo build --release 2>&1 | tail -1; for n in hidden numbers signs; do target/release/fledge shader tests/shaders/$n.fdg --target msl -o $n.metal; echo "=== $n"; cat $n.metal; done
