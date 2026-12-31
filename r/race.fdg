@@ -34,7 +34,7 @@ fn sends(rounds: int) -> int {
 fn main() {
 	let n = int(args()[0])
 	let t = spawn first(n)
-	let a = maps(400)
-	let b = sends(400)
+	let a = maps(int(args()[1]))
+	let b = sends(int(args()[1]))
 	print(a, b, wait(t))
 }
