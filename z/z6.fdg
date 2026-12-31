@@ -1,0 +1,18 @@
+fn sub(x: f64, y: f64) -> f64 { return x - y }
+
+fn main() {
+	let n = len(args())
+	let m = len(args())
+	print((f64(n) - f64(n)) - f64(m))
+	print(0.0 * f64(n) - f64(m))
+	print((f64(n) - f64(n)) + (-f64(m)))
+	print((f32(n) - f32(n)) - f32(m))
+	print(float(n) * 0.0 - float(m))
+	print(sub(0.0, f64(n)))
+	print(sub(0.0 * f64(n), f64(m)))
+	print(abs(0.0) - f64(n))
+	print(floor(0.0) - f64(n))
+	print(sqrt(0.0) - f64(n))
+	print(min(0.0, 1.0) - f64(n))
+	print(0.0 / 2.0 - f64(n))
+}

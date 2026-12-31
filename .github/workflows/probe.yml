@@ -1,4 +1,4 @@
-# The sign of zero in release builds with gcc, before and after the workaround. Never for main.
+# The sign of zero in release builds with gcc, before and after the workaround, and the machine code of our programs. Never for main.
 name: probe of reported results
 on:
   push:
@@ -9,15 +9,30 @@ jobs:
   probe:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-24.04-arm] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 0958b1e2db931885bd746962703c0526cfe119b4, fetch-depth: 0, path: f }
+        with: { ref: f95d2917d016804b87ba7f0887977e070e08a266, fetch-depth: 0, path: f }
+      - uses: actions/checkout@v4
+        with: { path: probe }
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev
       - shell: bash
         run: |
-          set +e; cd f; cp tests/ok/fuzz.fdg ../t.fdg
-          for v in old:ad3a217e266eb336691d44e3a92d7656ce5f5be6 new:0958b1e2db931885bd746962703c0526cfe119b4; do git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1
-            for m in "" --release; do echo "SIGN ${v%%:*} $m: $(target/release/fledge test $m ../t.fdg 2>&1 | tail -c 600)"; done; done
-          ls -d bench/*/ | head -40 | tr '\n' ' '; true
+          cd f; cp tests/ok/fuzz.fdg ../probe/t.fdg
+          for v in old:ad3a217e266eb336691d44e3a92d7656ce5f5be6 new:f95d2917d016804b87ba7f0887977e070e08a266; do git checkout -q -f ${v#*:}; cargo build --release 2>&1 | tail -1; mkdir -p ../bin/${v%%:*}; cp target/release/fledge target/release/libfledge.a ../bin/${v%%:*}/; done
+      - shell: bash
+        run: |
+          set +e; sudo find /usr/bin /usr/local/bin -name 'clang*' -delete; hash -r; command -v clang; cd probe
+          for v in old new; do F=$PWD/../bin/$v/fledge
+            sed 's/^fn main() {$/fn main() {/' t.fdg > u.fdg; echo "SIGN $v test --release: $($F test --release u.fdg 2>&1 | tail -c 400)"
+            $F build --release z/z6.fdg -o x > /dev/null && echo "SIGN $v z6: $(./x | tr '\n' ' ')"
+            bash z/cmp.sh $F $v 30; done; true
+      - shell: bash
+        run: |
+          set +e; O="-O3 -fwrapv -fno-math-errno -ffp-contract=off -w -S"; same=0; other=0; none=0
+          for s in $(find f/bench f/examples -name '*.fdg'); do rm -f old.c new.c; for v in old new; do bin/$v/fledge build --release --emit-c $v.c $s -o x > /dev/null 2>&1; done
+            [ -s old.c ] && [ -s new.c ] || { none=$((none+1)); continue; }
+            cmp -s old.c new.c && { same=$((same+1)); continue; }
+            gcc $O old.c -o old.s; gcc $O new.c -o new.s; a=$(wc -l < old.s); d=$(diff old.s new.s | grep -c '^[<>]'); echo "CODE $s: C differs, machine code $d of $a lines"; other=$((other+1)); done
+          echo "CODE same C $same, other C $other, not built alone $none"; true
