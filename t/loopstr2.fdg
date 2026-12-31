@@ -1,0 +1,14 @@
+fn main() {
+	var v = "abc"
+	var r: [int] = []
+	for a in 0..2 {
+		let old = v
+		for x in old {
+			v = v
+			r = [a, x]
+			v = v+str(x)
+		}
+		print($"{len(old)} {old}")
+		print(v)
+	}
+}

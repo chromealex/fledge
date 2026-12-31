@@ -1,0 +1,502 @@
+use encoding
+use jobs
+use json
+use random
+use shapes
+struct S0 {
+	f0: int
+}
+struct S1 {
+	f0: int
+	f1: str
+}
+enum E0 { V0x0, V0x1(f64, bool), V0x2(int), V0x3(f64) }
+enum K0 { K0v0 }
+fn hold_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+fn hold_big(i: int, n: int) -> [str] { return map(range(0, n), j => hold_text(i+j)) }
+fn hold_same(b: [str]) -> [str] { return b }
+struct HoldRec {
+	n: int
+	a: [str]
+}
+enum HoldEnum {
+	Nothing
+	One([str])
+}
+struct HoldBox {
+	r: HoldRec
+	all: [[str]]
+}
+fn hold_wrap(b: [str]) -> [[str]] { return [b] }
+fn hold_sum(b: [str]) -> long {
+	var t: long = 0
+	for j in 0..len(b) {
+		let p = split(b[j], " ")
+		if len(p) != 7 || b[j] != hold_text(int(p[2])) { return long(-1000000000) }
+		t += long(int(p[2]))*(j%97+1)
+	}
+	return t
+}
+fn hold_sums(b: [[str]]) -> long {
+	var t: long = 0
+	for j in 0..len(b) { t += hold_sum(b[j])*(j+1) }
+	return t
+}
+fn hold_enum(e: HoldEnum) -> long {
+	return match e {
+		Nothing => long(0)
+		One(a) => hold_sum(a)
+	}
+}
+fn hold54(i: int) -> int {
+	let r1: [[str]] = array(3, [])
+	let r2: [[[str]]] = array(5, [])
+	let r3 = map(range(0, 4), i => HoldRec { n: i, a: [] })
+	let r4: [HoldEnum] = array(3, Nothing)
+	let r5: [[[[str]]]] = array(4, [])
+	let r6: {int: [str]} = {}
+	for i in 0..3 { r6[i] = [] }
+	let r7 = map(range(0, 2), i => HoldBox { r: HoldRec { n: i, a: [] }, all: [] })
+	let q: [[str]] = []
+	for i in 0..20 { push(q, hold_big(i*7+465, 2)) }
+	var s = 0
+	for k in 0..20 {
+		parallel {
+			let b = hold_big(k*1+465, 2)
+			let c = hold_big(k*1+465+1, 2)
+		}
+		push(b, hold_text(k*1+465))
+		let o0 = hold_wrap(b)
+		let o1 = hold_wrap(c)
+		r2[(k+1)%5] = [b, c]
+		let junk = hold_big(k*7, 40)
+		s += len(junk)
+	}
+	let last = hold_big(i, 300)
+	var t: long = 0
+	for j in 0..3 { t += (hold_sum(r1[j])+hold_enum(r4[j])+hold_sum(r6[j]))*(j+1) }
+	for j in 0..5 { t += hold_sums(r2[j])*(j+1) }
+	for j in 0..4 {
+		t += hold_sum(r3[j].a)*(j+1)
+		for x in r5[j] { t += hold_sums(x)*(j+1) }
+	}
+	for j in 0..2 { t += (hold_sum(r7[j].r.a)+hold_sums(r7[j].all))*(j+1) }
+	return match t == ((long(0)<<30) | long(86940)) && len(last) == 300 && s == 800 { true => 0, false => 1 }
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = "UPPER lower" + "c"
+const C1 = 37 * 7 + 60
+const C2 = "a-b-c" + "c"
+fn fn0(q0x0: bool, q0x1: f64) -> S0 {
+	print((-('0' * find([C1, C1, 65535], C1))))
+	for x1 in C0 {
+		let fv2: fn(f64, int) -> int = (a3, a4) => int(a3)
+		print(abs(6.02e23))
+		for i5 in (-1)..1 {
+			let fv6: fn(f64) -> str = a7 => C0
+			if q0x0 {
+				return S0 { f0: (~i5) }
+			}
+			print(unchecked((long(g_last([find([20], 16)], (C1 << C1))) + x1)))
+		}
+	}
+	let m9 = match (C0) {
+		"abc" => 3
+		"nul\0in" => C1
+		"3.25" => C1
+		" " => 900
+		_ => C1
+	}
+	let own8 = array(3, m9)
+	return S0 { f0: (own8[0] - C1) }
+}
+fn fn1(q1x0: long) {
+	var v10: [long] = array(4, (C1 * q1x0))
+	v10 = v10[min(1, len(v10))..]
+	for i11 in long(1)..long(6) {
+		if let y12 = g_first([C0, str(K0.K0v0)]) {
+			v10 = map([y12, y12, "a"], x13 => i11)
+			if true {
+				continue
+			}
+			let m14 = match ($"x:{1e10}, {y12}}}") {
+				"UPPER lower" => S1 { f0: C1, f1: "x,y,,z" }.f0
+				"ü" => C1
+				"tab\there" => 0
+				_ => C1
+			}
+			print(m14)
+		} else {
+			var v15 = C0
+		}
+	}
+	match (K0.K0v0) {
+		K0v0 => print("K0v0")
+	}
+	let m17 = match (V0x3(1.0)) {
+		V0x0 => "nul\0in"
+		V0x1(p18, p19) => C0
+		V0x2(p20) => "aaaa"
+		V0x3(p21) => C2
+	}
+	if let y16 = g_first([m17, C0]) {
+		let v22: [str] = map([C1], x23 => "3.25")
+	} else {
+		print(C0)
+	}
+	v10 = v10[min(1, len(v10))..]
+}
+fn fn2(q2x0: [int]) -> f64 {
+	if false {
+		return abs(4503599627370497.0)
+	}
+	return f64((u64(1) * (u64(0) - u64(5490672634330630353))))
+}
+fn fn3(q3x0: bool, q3x1: long, q3x2: [str]) -> str {
+	if (!q3x0) {
+		print(($"a={C2}x:{q3x0}a={f32(1.0)}" + (C2 + g_top(["a.b.c", "0", C0]))))
+	} else {
+		let fv24: fn(int, str) -> f64 = (a25, a26) => (-2.75)
+	}
+	let v27: [S0] = copy(filter(copy([S0 { f0: 7 }, S0 { f0: C1 }, S0 { f0: C1 }]), x28 => q3x0)[min(0, len(filter(copy([S0 { f0: 7 }, S0 { f0: C1 }, S0 { f0: C1 }]), x28 => q3x0)))..])
+	for i29 in long(2)..long(4) {
+		print(i29)
+		let v30 = S1 { f0: 0, f1: C0 }.f1
+		var v31 = (floor((2.5 + 2.5)) * 6.02e23 + max(0.0, 2.0e-3))
+		unchecked {
+			var v32: [long] = []
+		}
+	}
+	if all(range(-3, 5), x33 => q3x0) {
+		for x34 in v27 {
+			if q3x0 {
+				return C2
+			}
+			let v35 = g_at(q3x2, '~', C2)
+			let m37 = match (C2) {
+				"Zz" => C1
+				"{" => C1
+				_ => C1
+			}
+			var v36 = m37
+			print((((f32((-1.5)) + f32(-0.0)) * f32((7.75))) / f32(f64(((0.5 - 0.1) * (100.25 / (-1.5)))))))
+		}
+		print(f32((0.5)))
+	}
+	for i38 in 0..min(len(q3x2), 6) {
+		fn1(q3x1)
+		random.seed(long(869))
+		let rr39 = copy(map([0.0, 2.5, 0.5], x40 => 10))
+		random.shuffle(rr39)
+		print(join(map(rr39, x => str(x)), ","))
+		print(random.int(-1, 78))
+		print(random.f64())
+		print(random.bits())
+		if let v = json.parse("{\"a\":1,\"a\":2}") {
+			print(json.write(v))
+			print(json.write(json.at(json.get(v, "a"), 0)))
+		} else e {
+			print(e)
+		}
+		match (K0.K0v0) {
+			K0v0 => print("K0v0")
+		}
+		let m42 = match (V0x2(i38)) {
+			V0x0 => 2
+			V0x1(p43, p44) => i38
+			V0x2(p45) => 651
+			V0x3(p46) => C1
+		}
+		var v41 = m42
+	}
+	let b47 = encoding.base64($@", {q3x1}{{{q3x0}!")
+	print(b47)
+	print((encoding.from_base64(b47) ?? "?") == $@", {q3x1}{{{q3x0}!")
+	print(encoding.from_base64_url($@", {q3x1}{{{q3x0}!") ?? "bad")
+	print(encoding.hex(encoding.f64_be((3.14159 / 1e-310))))
+	print(encoding.is_utf8($@", {q3x1}{{{q3x0}!"))
+	return $", {long((C1 * 749))}"
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(5) + long(n))
+}
+fn main() {
+	if false {
+		return
+	}
+	let m49 = match (find(C2, ",")) {
+		5 => upper(C0)
+		_ => "{"
+	}
+	var v48 = m49
+	unchecked {
+		v48 = str(K0.K0v0)
+		print((-892))
+		if false {
+			return
+		}
+		let v50: [long] = [((-9223372036854775807) % (long(100.25) | long(1))), long(31), (long(C1) + (C1 >> len(C2)))]
+	}
+	print(sum(array(0, max([C1]))))
+	let fv51: fn(f64, int) -> int = (a52, a53) => a53
+	var hold54t = 0
+	let hold54c: chan[int] = channel(2)
+	for i in 0..2 { jobs.after(0.001, () => send(hold54c, hold54(i))) }
+	for i in 0..2 { hold54t += receive(hold54c) ?? 0 }
+	print(hold54t)
+	if hold54t != 0 {
+		print("SELFCHECK failed")
+	}
+	print(f64("1.5"))
+	print(fn3(is_int(v48), (175793673486 * (327602452222 ^ 16)), filter(["héllo", C0][min(1, len(["héllo", C0]))..], x55 => false)))
+	var v56: [int] = copy(filter(array(0, C1), x57 => (K0.K0v0 != K0.K0v0)))
+	var v58 = (f32((0.0)) * f32(C1))
+	let ch59: chan[int] = channel(3)
+	spawn produce(ch59, 12, 2)
+	var t61: long = 0
+	for x60 in ch59 {
+		t61 = t61 * long(31) + long(x60)
+	}
+	print(t61)
+	for x62 in C2 {
+		for x63 in v48 {
+			if false {
+				v58 += v58
+			} else {
+				v48 = g_cut(v48)
+			}
+			let v64 = [S0 { f0: x62 }, S0 { f0: x63 }]
+			v56 = range(1, 1)
+			v48 = g_cut(v48 + str(x63))
+		}
+		if let y65 = g_first[int]([]) {
+			let v66 = C1
+			let v67 = E0.V0x0
+			var v56 = {x62: v48}
+		} else {
+			let wa69 = array(8, 7)
+			var w70 = g_int((C1 | 0))
+			unchecked {
+				w70 += -2147483647
+				w70++
+			}
+			if w70 >= 0 && w70 < 8 {
+				print(wa69[unchecked(w70+g_int(2147483647))])
+			}
+			print(w70)
+		}
+	}
+	let task73 = spawn rec((C1) % 40, long(1))
+	print(wait(task73))
+	var w74 = 0
+	while w74 < 2 && true {
+		w74 += 1
+		print(3.14159)
+	}
+	if true {
+		v48 += v48
+	} else if false {
+		let v75 = f32(429479835265)
+		for i76 in (-2)..4 {
+			if true {
+				if true {
+					return
+				}
+				var v77 = V0x0
+			} else if ((K0.K0v0 != K0.K0v0) || true) {
+				var v78 = {6: str(K0.K0v0), i76: C0}
+				var v79 = [(-1021096073657)]
+				var v80 = (i76 + i76)
+			} else if false {
+				if len(v56) > 0 {
+					let p81 = pop(v56)
+					print(p81)
+				}
+				let v82 = {7: min([127, C1])}
+				print(($@"{{{long(-89)}a={1e300}" + C0))
+			} else {
+				print(long(-26))
+			}
+			if false {
+				print((max(min(v75, (v75 * v75)), v58) * f32(int((1e-310 + 0.1)))))
+				v48 = g_cut($@"x:{i76}!")
+				let v83 = 1e10
+			} else if false {
+				let v84 = 1e10
+				v58 *= (f32(f64(v84)) / v75)
+			}
+		}
+		let task85 = spawn rec(((v48 + "z")[((C1) % max(len(v48) + 1, 1) + max(len(v48) + 1, 1)) % max(len(v48) + 1, 1)]) % 40, long(1))
+		print(wait(task85))
+	}
+	let wa86 = array(3, 8)
+	var w87 = g_int(C1)
+	unchecked {
+		w87 *= 46341
+		w87--
+	}
+	if w87 < len(wa86) && w87 > -3 {
+		print(wa86[w87])
+	}
+	print(w87)
+	var v90: S1 = S1 { f0: w87, f1: $"{{{v58}" }
+	let v91 = S1 { f0: 12, f1: C0 }
+	print(rec(16, long(1)))
+	let ln = 2
+	let lo: [u32] = array(ln, 0)
+	let lf: [float] = array(ln, 0.0)
+	for i in 0..ln {
+		shapes.kern(uvec3(i, 0, 0), shapes.P { n: ln, k: 81371, s: 1.5 }, lo, lf)
+	}
+	print(join(map(lo, x => str(x)), ","))
+	print(join(map(lf, x => str(x)), ","))
+	var lr = shapes.Rec { s0: -39, s1: vec4(1.0), s2: 100.25, s3: -128, s4: 0.5, s5: 0 }
+	for i in 0..6 {
+		lr = shapes.bump(lr, i * 33)
+		print(shapes.show(lr))
+	}
+	let lrs: [shapes.Rec] = [lr, shapes.bump(lr, 3), shapes.Rec { s0: -39, s1: vec4(1.0), s2: 100.25, s3: -128, s4: 0.5, s5: 0 }]
+	print(shapes.total(lrs))
+	let lu: [u32] = [1681403224, 20, 4294967295]
+	let li: [i16] = [5504, -1]
+	shapes.grow(lu, li)
+	print(join(map(lu, x => str(x)), ","))
+	print(join(map(li, x => str(x)), ","))
+	print(sum(lu) + long(lu[0]) + long(lu[0]))
+	print(w87)
+	print(v58)
+	print(v48)
+}
+//// FILE shapes.fdg
+struct P {
+	n: int
+	k: u32
+	s: float
+}
+struct Rec {
+	s0: i8
+	s1: vec4
+	s2: float
+	s3: i8
+	s4: float
+	s5: u8
+}
+@compute(1)
+fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {
+	let i = int(id.x)
+	if i >= p.n {
+		return
+	}
+	let v = vec4(float(i), p.s, 1.5, -0.25) * 2.0
+	out[i] = (p.k * u32(i) + u32(20)) % u32(1000)
+	fl[i] = dot(v, vec4(-2.0)) + length(v.xy) + sqrt(v.x)
+}
+fn bump(r: Rec, x: int) -> Rec {
+	r.s0 = (r.s0 + x) % 127
+	r.s1 = r.s1 + vec4(float(x))
+	r.s1.x = r.s1.x * 2.0
+	r.s2 = r.s2 * 0.5 + float(x)
+	r.s3 = (r.s3 + x) % 127
+	r.s4 = r.s4 * 0.5 + float(x)
+	r.s5 = (r.s5 + x * 4) % 256
+	return r
+}
+fn show(r: Rec) -> str {
+	return $"{r.s0} {r.s1.x} {r.s1.w} {r.s2} {r.s3} {r.s4} {r.s5}"
+}
+fn total(rs: [Rec]) -> long {
+	var t: long = 0
+	for r in rs {
+		t += long(r.s0)
+		t += long(r.s3)
+		t += long(r.s5)
+	}
+	return t
+}
+fn grow(xs: [u32], ys: [i16]) {
+	for i in 0..len(xs) {
+		xs[i] = xs[i] * 65537 % 4294967296
+		ys[i % len(ys)] = (ys[i % len(ys)] + 5084) % 32768
+	}
+}

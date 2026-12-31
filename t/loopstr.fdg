@@ -1,0 +1,12 @@
+fn main() {
+	var v = "abc"
+	var r: [int] = []
+	for a in 0..3 {
+		for x in v {
+			v = v
+			r = [a, x]
+			v = v+str(x)
+		}
+		print(v)
+	}
+}
