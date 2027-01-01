@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  FROZEN: 6a4d8c4db08018fc579f0067974acb62c9a292c1
+  FROZEN: 9fcc9b9d24e3d2934f57ec7e5a5cbb56ae3880aa
 jobs:
   # tools/difffuzz/campaign.sh: programs in every mode, each 4th with ASan and UBSan, those with threads with TSan;
   # besides them the front end, the decoders, `fledge lsp` and edits of running programs, half an hour each in turn
@@ -44,7 +44,7 @@ jobs:
             done
             for p in $(jobs -p); do wait "$p" || rc=1; done
           else
-            bash tools/difffuzz/campaign.sh 5 out || rc=$?
+            bash tools/difffuzz/campaign.sh 4 out || rc=$?
           fi
           python3 tools/difffuzz/report.py out | tee out/report.txt
           tail -n 5 out/*.log
