@@ -918,8 +918,12 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
 
 // Frozen values (freeze, spec/concurrency.md) lie in one range of addresses reserved once, read-only after they
 // are made; a write there stops with FDG1029 (see tn_segv_info), and copies for other threads give the address.
-TN_VAR char *tn_fz_lo, *tn_fz_hi;
-static inline int tn_frozen(const void *p) { return (const char *)p >= tn_fz_lo && (const char *)p < tn_fz_hi; }
+// Until the first freeze the lower end is above every address: another thread that asks while tn_fz_reserve sets the two sees
+// no value as frozen that is not. Who has a frozen value got it after both were set.
+TN_VAR char *tn_fz_lo TN_INIT((char *)UINTPTR_MAX), *tn_fz_hi;
+static inline int tn_frozen(const void *p) {
+    return (const char *)p >= __atomic_load_n(&tn_fz_lo, __ATOMIC_RELAXED) && (const char *)p < __atomic_load_n(&tn_fz_hi, __ATOMIC_RELAXED);
+}
 __attribute__((noreturn, noinline, cold)) static void tn_frozen_fault(void) {
     TN_IN_PART();
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1029\",\"message\":\"a frozen value was changed: a value made by freeze() can only be read; change a copy: copy(x)\",\"line\":0}");
@@ -8692,7 +8696,7 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
     else {
 #ifndef __wasi__
         pthread_once(&tn_fz_once, tn_fz_reserve);
-        if (!tn_fz_lo) tn_panic(10, 0, 0, 0);
+        if (!tn_fz_hi) tn_panic(10, 0, 0, 0);
 #endif
         // an error (the value is too deep, no memory) must give the lock free, and then goes on to who catches it
         sigjmp_buf j, *before = tn_guard;

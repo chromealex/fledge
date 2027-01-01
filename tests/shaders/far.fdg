@@ -4,6 +4,12 @@
 // not in shader model 5: 64-bit integers
 const LIMIT = 9000000000
 const PART = 3000000000
+const LAST = 4294967295
+const GB = 1024*1024*1024
+const TWICE = PART*2
+const DAY = 86400000000/1000
+const EDGE: long = 9000000000
+const FEW: long = 5
 
 fn size(big: bool) -> int {
 	if big {
@@ -22,7 +28,7 @@ fn far_size(big: bool) -> long {
 @compute(1)
 fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int], out: [u32], sums: [long], fs: [float]) {
 	let i = int(id.x)
-	let at = i*10
+	let at = i*35
 	let k = xs[i]
 	let u = us[i]
 	out[at] = u32(k<LIMIT)+u32(k<PART)*2+u32(k>-LIMIT)*4
@@ -47,21 +53,72 @@ fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int]
 	sums[at+7] = u>>q
 	sums[at+8] = -LIMIT
 	sums[at+9] = max(k, -LIMIT)+(k-LIMIT)
+	sums[at+10] = k*PART
+	sums[at+11] = k*PART/7+5-q
+	sums[at+12] = PART*1000
+	sums[at+13] = k%PART
+	sums[at+14] = max(PART, -3)
+	sums[at+15] = min(k, EDGE)
+	sums[at+16] = ~PART
+	sums[at+17] = k+TWICE
+	sums[at+18] = long(k-PART)
+	sums[at+19] = u*LIMIT
+	sums[at+25] = ((k&LAST)>>1)*3-(PART>>(k&15))
+	sums[at+26] = q+GB*3
+	sums[at+27] = q-GB*k
+	sums[at+28] = q/(GB*4)+(GB<<(u&7))
+	sums[at+29] = -(DAY*k)+min(k, FEW)
+	// a computed constant is a long next to one, also below other operators
+	sums[at+30] = q+((GB<<(u&3))|1)
+	sums[at+31] = (GB<<(u&3))>>1
+	sums[at+32] = q+~(GB*k)
+	sums[at+33] = q+min(GB*k, 5)
+	// a real u32 wraps, and only then becomes a long
+	sums[at+34] = ((u&65280)>>8)-5
+	out[at+8] = u32(k<TWICE)+u32(EDGE>5)*2+u32(k<PART-1)*4
+	var n = 0
+	for a in LIMIT-LIMIT..PART {
+		n += 1
+		if a>5 { break }
+	}
+	out[at+9] = u32(n)
+	out[at+11] = u32(u<LAST+1)
+	out[at+10] = u32(EDGE>5)+u32(EDGE-LIMIT==0)
+	sums[at+20] = k*4+PART
+	sums[at+21] = LIMIT+k*1000-i*1000
+	sums[at+22] = abs(q-LIMIT)/(DAY*100)
+	sums[at+23] = u&~PART
+	let twice = PART*2
+	sums[at+24] = ((k&LAST)>>1)+twice
 	fs[at] = float(LIMIT)
 	fs[at+1] = float(-3000000000)
 	fs[at+2] = float(PART)+float(k)
-	let v = vec2(9000000000, 1.0)
-	fs[at+3] = v.x*v.y
+	fs[at+3] = float(PART*PART)
+	// numbers beyond 32 bits next to an int: the value counts here, not its low bits
+	fs[at+4] = float(k+PART*2)
+	fs[at+5] = float(int((PART*2+k)/1000))
+	fs[at+6] = float(u32(PART*2+k<i)+u32(-LAST-k<0)*2)
 }
 
 fn main() {
 	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
 	let qs = [0, 1, 3, 31, 32, 35, 2, 7]
-	let out: [u32] = array(80, 0)
-	let sums: [long] = array(80, 0)
-	let fs: [float] = array(80, 0.0)
+	let out: [u32] = array(280, 0)
+	let sums: [long] = array(280, 0)
+	let fs: [float] = array(280, 0.0)
 	for i in 0..8 { far(uvec3(u32(i), 0, 0), xs, us, qs, out, sums, fs) }
+	let gb: long = 1073741824
+	for i in 0..8 {
+		let at = i*35
+		let q = long(qs[i])
+		let k = long(xs[i])
+		let u = long(us[i])
+		let g = gb*(1<<int(u%4))
+		assert sums[at+30]==q+g+1&&sums[at+31]==g/2&&sums[at+32]==q-gb*k-1&&sums[at+33]==q+min(gb*k, long(5))
+		assert sums[at+34]==(u/256%256+4294967291)%4294967296
+		assert fs[at+4]==float(k+6000000000)&&fs[at+5]==float((k+6000000000)/1000)&&fs[at+6]==2.0
+	}
 	for x in out { print(x) }
 	for x in sums { print(x) }
 	for x in fs { print(x) }

@@ -2227,7 +2227,9 @@ impl E<'_> {
                 if matches!(e.ty, Ty::Long) {
                     // the bits of a negative number: WGSL has no `-1u`
                     // (32 bits do not hold a larger one: naga refuses it, and nothing cuts it in silence)
-                    format!("{}u", if m || *v > u32::MAX as i128 || *v < i32::MIN as i128 { *v } else { *v as u32 as i128 })
+                    // MSL takes a larger one for a number of 64 bits, so `NONE*2>>1` would keep the bits above: cut here
+                    let far = *v > u32::MAX as i128 || *v < i32::MIN as i128;
+                    format!("{}u", if m == far { *v as u32 as i128 } else { *v })
                 } else if matches!(e.ty, Ty::U64) {
                     format!("{}{}", if m { *v } else { *v as u64 as i128 }, if m { "UL" } else { "lu" })
                 } else if matches!(e.ty, Ty::I128) {
@@ -2238,6 +2240,9 @@ impl E<'_> {
                     } else {
                         s
                     }
+                } else if m && *v == i32::MIN as i128 {
+                    // 2147483648 alone is a long of MSL
+                    format!("({} - 1)", v + 1)
                 } else if *v < 0 {
                     format!("({v})")
                 } else {
@@ -2288,6 +2293,13 @@ impl E<'_> {
                 // to WGSL a number shifted by a constant has no type, so more than 32 bits: 5<<ivec2(30, 1).x
                 if !m && matches!(op, Op::Shl | Op::Shr) && ga == G::V(S::I, 1) && self.whole(ea).is_some() && self.whole(eb).is_none() && fixed(self.p, eb) {
                     a = format!("i32({})", strip(&a));
+                }
+                // an i64 wraps. To MSL an overflow of a long is undefined: Metal takes the sign of `i64(u)*C` for known and
+                // makes a shift without the sign of a later `h>>13`. A ulong wraps
+                let (long, shl) = (G::V(S::L, 1), *op == Op::Shl);
+                if m && (shl && ga == long || matches!(op, Op::Add | Op::Sub | Op::Mul) && (ga == long || gb == long)) {
+                    let b = if shl { b } else { format!("ulong({})", strip(&b)) };
+                    return format!("long(ulong({}) {} {b})", strip(&a), lower::op_sym(*op));
                 }
                 let b = if !m && matches!(op, Op::Shl | Op::Shr) { self.count(&ga, eb, &b) } else { b };
                 // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the program
@@ -2657,6 +2669,9 @@ impl E<'_> {
     fn neg(&self, g: &G, x: &str) -> String {
         match g {
             G::V(S::U | S::Q, _) if !self.msl() => format!("({}() - {x})", self.g(g)),
+            G::V(S::L, 1) if self.msl() => format!("long(-ulong({}))", strip(x)),
+            // `--21u` is no expression of MSL
+            _ if x.starts_with('-') => format!("(-({x}))"),
             _ => format!("(-{x})"),
         }
     }
@@ -2724,7 +2739,6 @@ impl E<'_> {
         Some((wrap(v), over || wrap(v) != v))
     }
 
-    /// `whole` of a call of `f`.
     /// Is this a conversion of a number, and no function of the program?
     fn converts(&self, c: &Callee) -> bool {
         match c {
@@ -2733,6 +2747,7 @@ impl E<'_> {
             _ => false,
         }
     }
+    /// `whole` of a call of `f`.
     fn whole_fn(&self, f: &str, args: &[Expr]) -> Option<(i128, bool)> {
         if let ("select", [a, b, Expr { k: EK::Bool(c), .. }]) = (f, args) {
             return self.whole(if *c { b } else { a });

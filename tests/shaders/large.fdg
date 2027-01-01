@@ -1,11 +1,22 @@
 // numbers from 2^31 on next to a u32: a literal, a constant, a let or a var
 const NONE = 4294967295
 const PRIME = 3000000019
+const SIZE = 8*8
+const LOW = -7*3
+const MASK = ~0xFF000000
+
+// of an int: all steps are those of a u32
+fn hash(x: int) -> u32 {
+	var h = x*0x9E3779B9
+	h ^= h>>15
+	h *= 0x85EBCA6B
+	return h^(h>>13)
+}
 
 @compute(1)
 fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u32]) {
 	let i = int(id.x)
-	let at = i*24
+	let at = i*47
 	let k = xs[i]
 	let u = us[i]
 	if u==NONE {
@@ -44,11 +55,36 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 	out[at+17] = u+(PRIME^k)
 	out[at+18] = u+PRIME/(k|1)
 	out[at+19] = u^(PRIME%((k>>1)|1))
-	out[at+20] = u+max(PRIME, 5)
+	out[at+20] = u+max(PRIME, 5)+clamp(PRIME, 1, NONE)-min(u, PRIME)
 	let v = uvec2(NONE, u)
 	out[at+21] = v.x-v.y
 	let h = k*PRIME
 	out[at+22] = u^h
+	out[at+24] = NONE+1
+	out[at+25] = (NONE*2)^(NONE<<4)
+	out[at+26] = (k&NONE)+(k^PRIME)+~NONE
+	out[at+27] = select(0, NONE, u>PRIME)+select(u, 7, k<0)
+	out[at+28] = u>>4294967295
+	out[at+29] = u32(k>>4294967295)-NONE
+	out[at+30] = (u&~PRIME)+(NONE-1)
+	out[at+31] = u32(NONE>5)+u32(PRIME==NONE)*2+u32(NONE+1>NONE)*4
+	out[at+32] = hash(k)
+	out[at+33] = u^(k*PRIME>>15)
+	out[at+34] = u+(NONE+1)-(PRIME*2)
+	out[at+35] = abs(k)*PRIME>>3
+	out[at+36] = PRIME>>k
+	out[at+37] = NONE<<k
+	out[at+38] = k*3266489917+xs[(i+3)%8]*668265263
+	out[at+39] = min(u, SIZE)+max(SIZE-1, u)*3+(u&MASK)
+	// beyond 32 bits only the low ones count, also before a shift and in min
+	out[at+40] = (NONE<<4)+(k&u)>>15
+	out[at+41] = u*(NONE<<15)>>3
+	out[at+42] = min(u, (NONE<<(k&15))+(PRIME+NONE))
+	out[at+43] = max((k>>1)^u%255, k|u|3000000000*-5)
+	out[at+44] = ~u+-LOW
+	// the smallest int is one in Metal too
+	out[at+45] = u32(max(k, -2147483648)>>3)
+	out[at+46] = u32(float(-2147483648<<1)==0.0)
 	if i>=0 {
 		let big = 7
 		out[at+23] = u^big
@@ -58,7 +94,7 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 fn main() {
 	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
-	let out: [u32] = array(192, 0)
+	let out: [u32] = array(376, 0)
 	for i in 0..8 { large(uvec3(u32(i), 0, 0), xs, us, out) }
 	for x in out { print(x) }
 }

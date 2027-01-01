@@ -1,0 +1,30 @@
+// A long of GPU code wraps, and what follows sees the sign that it has then: Metal took the sign of `long(u)*C` for known.
+// not in GLSL ES: longs
+// not in WGSL: 64-bit integers
+// not in shader model 5: 64-bit integers
+const BIG = 6000000038
+
+@compute(1)
+fn longs(@builtin(global_invocation_id) id: uvec3, us: [u32], ls: [long], out: [long]) {
+	let i = int(id.x)
+	let at = i*6
+	let w = ls[i]
+	var h = long(us[i])*BIG
+	h ^= h>>13
+	out[at] = h
+	var g = long(us[i])+9223372036854775000
+	g ^= g>>7
+	out[at+1] = g
+	out[at+2] = (long(us[i])*BIG+w)>>5
+	out[at+3] = (long(us[i])<<32)>>9
+	out[at+4] = (-w)>>3
+	out[at+5] = long(u32(w+1>w))+(w-long(us[i]))/3
+}
+
+fn main() {
+	let us: [u32] = [1, 2147483648, 3000000019, 4294967295]
+	let ls: [long] = [long(5), long(9223372036854775807), long(-9223372036854775807), long(-4294967296)]
+	let out: [long] = array(24, long(0))
+	for i in 0..4 { longs(uvec3(u32(i), 0, 0), us, ls, out) }
+	for x in out { print(x) }
+}

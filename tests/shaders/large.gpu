@@ -1,5 +1,5 @@
 compute large 8 1 1
 buf xs i32 7 -7 0 -1 -1000 268435455 -268435455 65536
 buf us u32 0 1 4294967295 2147483648 77 4294967294 3000000019 9
-buf out u32 zeros 192
+buf out u32 zeros 376
 compare out tol=0
