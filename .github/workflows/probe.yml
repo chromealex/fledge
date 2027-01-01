@@ -1,4 +1,4 @@
-# A large program in release builds on Windows: the freeze of 1.0, a way around, and the repair. Never for main.
+# Small programs compiled in a process that holds much memory, and a large program in release builds on Windows. Never for main.
 name: probe of reported results
 on:
   push:
@@ -6,29 +6,51 @@ on:
 permissions:
   contents: read
 jobs:
+  far:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 9fcc9b9d24e3d2934f57ec7e5a5cbb56ae3880aa, path: f }
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang
+      - run: |
+          cd f; if [ "$RUNNER_OS" = Windows ]; then t=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-pc-windows-gnu; rustup toolchain install "$t" --profile minimal; export RUSTUP_TOOLCHAIN=$t; fi
+          cargo build --release 2>&1 | tail -1
+      - name: a host with much memory compiles small scripts
+        run: |
+          set +e; L=f/target/release/libfledge.a; W="-lm -lpthread -ldl"; [ "$RUNNER_OS" = Windows ] && W="-lm -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32"
+          gcc -O2 -I f/include probe/t/far.c $L $W -o far || exit 1
+          for g in 0 1 3 8 24; do ok=0; bad=0; for s in $(seq 1 60); do ./far $g $s > o 2>&1; rc=$?; if [ $rc = 0 ]; then ok=$((ok+1)); else bad=$((bad+1)); [ $bad -lt 4 ] && { echo "rc $rc"; tail -4 o | cut -c1-300; }; fi; done; echo "#### $g GB: $ok right, $bad stopped"; done; exit 0
+      - name: hot reload
+        run: |
+          set +e; python probe/t/hot.py $PWD/f/target/release/fledge 0.1 6; python probe/t/hot.py $PWD/f/target/release/fledge 4 10; exit 0
   large:
     strategy: { fail-fast: false, matrix: { include: [ { who: old, ref: 9fcc9b9d24e3d2934f57ec7e5a5cbb56ae3880aa }, { who: new, ref: eb04ada7eec4493b0c53b8c99e2d454f522bdc87 } ] } }
     runs-on: windows-latest
     timeout-minutes: 120
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.ref }}" }
       - uses: dtolnay/rust-toolchain@stable
-      - shell: bash
-        run: |
+      - run: |
           t=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-pc-windows-gnu
           rustup toolchain install "$t" --profile minimal
-          RUSTUP_TOOLCHAIN=$t cargo build --release 2>&1 | tail -2
-      - shell: bash
-        run: |
-          f=$PWD/target/release/fledge; python bench/scale/gen.py 100k /c/p | tail -1
-          one() { echo "== $1"; /usr/bin/time -f "%e s" "$f" build --release /c/p/main.fdg -o /c/p/$1.exe 2>&1 | tail -3 | cut -c1-500; [ -f /c/p/$1.exe ] && { /c/p/$1.exe | md5sum; ls -l /c/p/$1.exe; }; }
+          RUSTUP_TOOLCHAIN=$t cargo build --release 2>&1 | tail -1
+      - run: |
+          set +e; f=$PWD/target/release/fledge; python bench/scale/gen.py 100k /c/p | tail -1
+          one() { echo "#### $1"; "$f" build --release /c/p/main.fdg -o /c/p/$1.exe 2>&1 | tail -3 | cut -c1-500; [ -f /c/p/$1.exe ] && { /c/p/$1.exe | tr -d '\r' | md5sum; }; }
           one default
-          ls "$LOCALAPPDATA/fledge" | grep -c '\.o$'; echo "$LOCALAPPDATA"
+          echo "$(ls "$LOCALAPPDATA/fledge" | grep -c '\.o$') objects in $LOCALAPPDATA"
           export FLEDGE_CACHE='C:\f'; one short
-          ls /c/f | grep -c '\.o$'
           export FLEDGE_CACHE=off; one off
-          "$f" run /c/p/main.fdg | md5sum
+          echo "#### run"; "$f" run /c/p/main.fdg | tr -d '\r' | md5sum; exit 0
       - if: matrix.who == 'new'
-        shell: bash
-        run: mkdir -p ~/bin; command -v python3 || { printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3; export PATH=~/bin:$PATH; }; bash tests/many_parts.sh
+        run: |
+          mkdir -p ~/bin; command -v python3 || { printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3; export PATH=~/bin:$PATH; }; bash tests/many_parts.sh
