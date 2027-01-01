@@ -289,7 +289,7 @@ pub fn build_exe(p: &ast::Prog, dir: &Path, out: &str, t: &Target, keep: Option<
     let mut objs = objects(&units, runtime, &tool, dir, &[])?;
     objs.extend(cfiles(p, &tool, dir, "x")?);
     let mut cmd = std::process::Command::new(&tool.cc);
-    cmd.args(&tool.flags).args(&objs).args(libs(p, t)).args(["-O3", "-o", out]);
+    cmd.args(&tool.flags).args(crate::object_args(&objs, dir)?).args(libs(p, t)).args(["-O3", "-o", out]);
     if t.os == Os::Android {
         cmd.arg("-pie");
     }

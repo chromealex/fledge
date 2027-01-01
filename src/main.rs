@@ -1306,7 +1306,7 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         // for a small program. Debuggers and profilers get them from a build with -g.
         libs.push("-Wl,-x".into());
     }
-    let r = std::process::Command::new(&o.cc).args(fledge::ARCH).args(&o.objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
+    let r = std::process::Command::new(&o.cc).args(fledge::ARCH).args(object_args(&o.objs, dir)?).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !r.status.success() {
         return Err(format!("{} failed: {}", o.cc.display(), String::from_utf8_lossy(&r.stderr)));
     }
@@ -1759,7 +1759,7 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
             let name = out.file_name().unwrap().to_string_lossy();
             cmd.arg("-shared").arg(format!("-Wl,--version-script={}", list.display())).arg(format!("-Wl,-soname,{name}"));
         }
-        cmd.args(&objs).arg("-o").arg(&out).args(&libs);
+        cmd.args(object_args(&objs, dir)?).arg("-o").arg(&out).args(&libs);
         if !win {
             cmd.arg("-pthread");
         }
@@ -1769,14 +1769,14 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
         // the optional archive of standard module dependencies into the result.
         let ar = which("llvm-ar").ok_or("llvm-ar is not installed (MSYS2 CLANGARM64)")?;
         let archive = dir.join("static.a");
-        run(std::process::Command::new(ar).arg("qcsL").arg(&archive).args(&objs))?;
+        run(std::process::Command::new(ar).arg("qcsL").arg(&archive).args(object_args(&objs, dir)?))?;
         std::fs::copy(&archive, &out).map_err(|e| e.to_string())?;
     } else {
         // one object in which only the exported names are global: the runtime of two Fledge libraries, or a
         // function of the host, cannot clash with it
         let all = dir.join(format!("{stem}.o"));
         let mut cmd = std::process::Command::new(&o.cc);
-        cmd.args(&o.cflags).args(["-r", "-nostdlib"]).args(&objs).arg("-o").arg(&all);
+        cmd.args(&o.cflags).args(["-r", "-nostdlib"]).args(object_args(&objs, dir)?).arg("-o").arg(&all);
         if cfg!(target_os = "linux") && cross.is_none() {
             cmd.arg("-no-pie"); // gcc of distributions that make PIE by default would pass -pie, which -r refuses
         }
@@ -1847,6 +1847,21 @@ fn compiler_version(cc: &std::path::Path) -> Result<Vec<u8>, String> {
     let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
     let _ = std::fs::write(&tmp, &v).and_then(|_| std::fs::rename(&tmp, &file));
     Ok(v)
+}
+
+/// Object files as arguments of a compiler or archiver. A command line of Windows has at most 32767 characters, which a
+/// program of some hundred parts exceeds (os error 206): there a long list goes into a file, which gcc, clang and ar read
+/// for `@FILE`, and gcc hands it on to the linker in the same way.
+fn object_args(objs: &[std::path::PathBuf], dir: &std::path::Path) -> Result<Vec<String>, String> {
+    let names: Vec<String> = objs.iter().map(|o| o.to_string_lossy().into_owned()).collect();
+    if !cfg!(windows) || names.iter().map(|n| n.len() + 3).sum::<usize>() < 16000 {
+        return Ok(names);
+    }
+    // a backslash is an escape there
+    let text: String = names.iter().map(|n| format!("\"{}\"\n", n.replace('\\', "/"))).collect();
+    let list = dir.join("objects.txt");
+    std::fs::write(&list, text).map_err(|e| format!("cannot write {}: {e}", list.display()))?;
+    Ok(vec![format!("@{}", list.to_string_lossy().replace('\\', "/"))])
 }
 
 /// A program in PATH.
