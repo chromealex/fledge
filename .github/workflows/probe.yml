@@ -1,4 +1,4 @@
-# Random shader expressions with large numbers: the CPU against Metal and Vulkan. Never for main.
+# A large program in release builds on Windows: the freeze of 1.0, a way around, and the repair. Never for main.
 name: probe of reported results
 on:
   push:
@@ -6,31 +6,29 @@ on:
 permissions:
   contents: read
 jobs:
-  shaders:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest], part: [1, 2, 3, 4] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 170
+  large:
+    strategy: { fail-fast: false, matrix: { include: [ { who: old, ref: 9fcc9b9d24e3d2934f57ec7e5a5cbb56ae3880aa }, { who: new, ref: eb04ada7eec4493b0c53b8c99e2d454f522bdc87 } ] } }
+    runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 72119ec257be5f3ca1b29554ccf007e30dfbb1e7, path: f }
-      - uses: actions/checkout@v4
-        with: { path: probe }
+        with: { ref: "${{ matrix.ref }}" }
       - uses: dtolnay/rust-toolchain@stable
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang libvulkan-dev mesa-vulkan-drivers
-      - shell: bash
-        run: cd f && cargo build --release 2>&1 | tail -1; mkdir -p ../bin/new; cp target/release/fledge target/release/libfledge.a ../bin/new/
-      - if: runner.os == 'macOS' && matrix.part == 1
-        uses: actions/upload-artifact@v4
-        with: { name: compiler-macos, path: bin/new, retention-days: 3 }
       - shell: bash
         run: |
-          H=$PWD/f/tests/shaders
-          if [ "$RUNNER_OS" = Linux ]; then
-            cc -O2 $H/host/vkrun.c -lvulkan -o vkrun; l=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1); export VK_DRIVER_FILES=$l VK_ICD_FILENAMES=$l
-          else
-            clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o metalrun; ./metalrun --device
-          fi
-          RUN=$([ "$RUNNER_OS" = Linux ] && echo vkrun || echo metalrun)
-          python3 probe/t/shfuzz.py 40 1 $PWD/$RUN $H/gpu.py $PWD/bin/new/fledge
-          python3 probe/t/shfuzz.py 1200 $((${{ matrix.part }}*10000+50000)) $PWD/$RUN $H/gpu.py $PWD/bin/new/fledge
+          t=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-pc-windows-gnu
+          rustup toolchain install "$t" --profile minimal
+          RUSTUP_TOOLCHAIN=$t cargo build --release 2>&1 | tail -2
+      - shell: bash
+        run: |
+          f=$PWD/target/release/fledge; python bench/scale/gen.py 100k /c/p | tail -1
+          one() { echo "== $1"; /usr/bin/time -f "%e s" "$f" build --release /c/p/main.fdg -o /c/p/$1.exe 2>&1 | tail -3 | cut -c1-500; [ -f /c/p/$1.exe ] && { /c/p/$1.exe | md5sum; ls -l /c/p/$1.exe; }; }
+          one default
+          ls "$LOCALAPPDATA/fledge" | grep -c '\.o$'; echo "$LOCALAPPDATA"
+          export FLEDGE_CACHE='C:\f'; one short
+          ls /c/f | grep -c '\.o$'
+          export FLEDGE_CACHE=off; one off
+          "$f" run /c/p/main.fdg | md5sum
+      - if: matrix.who == 'new'
+        shell: bash
+        run: mkdir -p ~/bin; command -v python3 || { printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3; export PATH=~/bin:$PATH; }; bash tests/many_parts.sh
