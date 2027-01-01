@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 48a17ee857fecf515518b72384bc27f23d7954ca, path: f }
+        with: { ref: 94f490259765173baf7bf099f9afb36313a4f144, path: f }
       - uses: actions/checkout@v4
         with: { path: probe }
       - uses: dtolnay/rust-toolchain@stable
@@ -32,4 +32,4 @@ jobs:
             clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o runner; ./runner --device
           fi
           python3 probe/t/shfuzz.py 40 1 $PWD/runner $H/gpu.py $PWD/bin/new/fledge
-          python3 probe/t/shfuzz.py 1200 $((${{ matrix.part }}*10000)) $PWD/runner $H/gpu.py $PWD/bin/new/fledge
+          python3 probe/t/shfuzz.py 1200 $((${{ matrix.part }}*10000+50000)) $PWD/runner $H/gpu.py $PWD/bin/new/fledge
