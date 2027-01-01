@@ -1,0 +1,33 @@
+
+## ecs
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; min of 5 runs.
+
+### ecs: run time, seconds
+
+<!-- chart: ecs-run-time unit=" s" title="ecs: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.4" -->
+| | fledge --release | fledge | fledge --release, struct | c | c, no fma | rust |
+|---|---:|---:|---:|---:|---:|---:|
+| 100k entities x 1000 frames | 0.127 | 🔴 0.187 | 0.177 | 🟢 **0.123** | 🟢 **0.123** | 🟢 **0.123** |
+
+### ecs: peak memory, MB
+
+<!-- chart: ecs-memory unit=" MB" title="ecs: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5" -->
+| | fledge --release | fledge | fledge --release, struct | c | c, no fma | rust |
+|---|---:|---:|---:|---:|---:|---:|
+| ecs | 13.2 | 13.2 | 🔴 16.3 | 🟢 **9.8** | 🟢 **9.8** | 10.4 |
+
+### ecs: size of the source
+
+<!-- chart: ecs-source unit="" title="ecs: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.3" -->
+| | fledge --release | c | rust |
+|---|---:|---:|---:|
+| lines | 🔴 64 | 🟢 **47** | 51 |
+| tokens | 🟢 **581** | 🔴 676 | 672 |
+
+### ecs: interpreter, seconds
+
+<!-- chart: ecs-interp unit=" s" title="ecs: interpreter, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge run --interpret | fledge run --interpret, struct | fledge run |
+|---|---:|---:|---:|
+| 10k entities x 100 frames | 🔴 0.0394 | 0.039 | 🟢 **0.0127** |

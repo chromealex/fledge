@@ -1,0 +1,55 @@
+
+## points
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; min of 5 runs.
+
+### points: run time, seconds
+
+<!-- chart: points-run-time unit=" s" title="points: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.1" -->
+| | fledge --release | fledge | c | c++ | rust |
+|---|---:|---:|---:|---:|---:|
+| 1000k points x 50 | 0.107 | 🔴 0.287 | 🟢 **0.0872** | 0.0881 | 0.0953 |
+
+### points: peak memory, MB
+
+<!-- chart: points-memory unit=" MB" title="points: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | c++ | rust |
+|---|---:|---:|---:|---:|---:|
+| points | 🔴 37.4 | 🔴 37.4 | 🟢 **34.2** | 34.8 | 34.9 |
+
+### points: size of the program, KB
+
+<!-- chart: points-size unit=" KB" title="points: size of the program, KB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.1" -->
+| | fledge --release | fledge | c | c++ | rust |
+|---|---:|---:|---:|---:|---:|
+| points | 214 | 750 | 🟢 **61** | 63 | 🔴 4986 |
+
+### points: size of the source
+
+<!-- chart: points-source unit="" title="points: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.3" -->
+| | fledge --release | c | c++ | rust |
+|---|---:|---:|---:|---:|
+| lines | 🔴 56 | 36 | 🟢 **35** | 36 |
+| tokens | 🔴 611 | 579 | 🟢 **529** | 🔴 611 |
+
+### points, interpreters: run time, seconds
+
+<!-- chart: points-interp-run-time unit=" s" title="points, interpreters: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | fledge interp | fledge run | python | node | bun | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 100k points x 10 | 🔴 0.273 | 0.0315 | 0.203 | 0.0422 | 0.0295 | 0.0762 | 🟢 **0.0153** |
+
+### points, interpreters: peak memory, MB
+
+<!-- chart: points-interp-memory unit=" MB" title="points, interpreters: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge interp | fledge run | python | node | bun | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 100k points x 10 | 44.3 | 25.5 | 26.7 | 🔴 50.5 | 32.0 | 🟢 **8.8** | 9.9 |
+
+### points, interpreters: size of the source
+
+<!-- chart: points-interp-source unit="" title="points, interpreters: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0" -->
+| | fledge interp | python | node | lua |
+|---|---:|---:|---:|---:|
+| lines | 🔴 56 | 32 | 🟢 **27** | 34 |
+| tokens | 🔴 611 | 🟢 **437** | 504 | 481 |

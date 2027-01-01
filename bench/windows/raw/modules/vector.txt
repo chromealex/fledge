@@ -1,0 +1,59 @@
+
+## vector
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; min of 5 runs.
+
+### vector: run time, seconds
+
+<!-- chart: vector-run-time unit=" s" title="vector: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | rust glam |
+|---|---:|---:|---:|---:|
+| particles, 200k x 100 | 0.0582 | 0.0671 | 🟢 **0.041** | 🔴 0.0777 |
+| transform, 1000k x 100 | 0.26 | 🔴 0.282 | 0.233 | 🟢 **0.131** |
+
+### vector: peak memory, MB
+
+<!-- chart: vector-memory unit=" MB" title="vector: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | rust glam |
+|---|---:|---:|---:|---:|
+| particles | 10.4 | 🔴 12.0 | 🟢 **8.8** | 8.9 |
+| transform | 17.7 | 🔴 21.2 | 🟢 **15.7** | 15.8 |
+
+### vector: size of the program, KB
+
+<!-- chart: vector-size unit=" KB" title="vector: size of the program, KB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | rust glam |
+|---|---:|---:|---:|---:|
+| vec | 232 | 699 | 🟢 **65** | 🔴 1219 |
+
+### vector: size of the source
+
+<!-- chart: vector-source unit="" title="vector: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | fledge --release | c | rust glam |
+|---|---:|---:|---:|
+| lines | 🟢 **45** | 🔴 95 | 49 |
+| tokens | 🟢 **673** | 🔴 2104 | 836 |
+
+### vector, interpreters: run time, seconds
+
+<!-- chart: vector-interp-run-time unit=" s" title="vector, interpreters: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| particles, 40k x 20 | 0.229 | 🟢 **0.0172** | 0.702 | 0.622 | 0.101 | 0.068 | 🔴 1.47 | 0.091 | 0.935 |
+| transform, 200k x 20 | 0.779 | 🟢 **0.0261** | 0.809 | 0.637 | 0.0765 | 0.0394 | 0.39 | 0.0468 | 🔴 1.17 |
+
+### vector, interpreters: peak memory, MB
+
+<!-- chart: vector-interp-memory unit=" MB" title="vector, interpreters: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.1" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| particles | 🟢 **13.2** | 16.3 | 25.0 | 31.6 | 🔴 130.6 | 52.9 | 46.4 | 51.4 | 24.6 |
+| transform | 🟢 **16.4** | 18.2 | 44.2 | 46.1 | 🔴 106.7 | 35.2 | 40.0 | 40.9 | 33.9 |
+
+### vector, interpreters: size of the source
+
+<!-- chart: vector-interp-source unit="" title="vector, interpreters: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge interp | python | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| lines | 🟢 **45** | 65 | 67 | 64 | 🔴 78 | 72 |
+| tokens | 🟢 **673** | 1488 | 🔴 2091 | 1645 | 1652 | 1440 |

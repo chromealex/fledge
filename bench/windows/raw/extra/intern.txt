@@ -1,0 +1,10 @@
+Intel(R) Core(TM) i9-14900K, Windows, 2027-01-01 11:09, busy cores 2.3; 3.176 GHz of the counter
+workload distribution CPU ms before after, peak KiB before after
+id repeated 29.293 21.537 50700.0 41228.0
+id unique 29.007 36.788 50728.0 55472.0
+literal repeated 53.306 48.411 56040.0 41812.0
+literal unique 53.424 64.163 56060.0 56040.0
+json repeated 72.319 71.749 28092.0 28084.0
+json unique 74.882 74.526 28092.0 28084.0
+csv repeated 23.113 35.936 36008.0 35424.0
+csv unique 23.27 43.63 36004.0 35428.0

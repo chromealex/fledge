@@ -84,8 +84,21 @@ CHANGELOG.md has the changes that users see.
 | 2 to 3 Jan | The evidence (`tools/release_evidence.py check`) and the readiness report; lost benchmark rows with their reasons |
 | 3 to 5 Jan | The owner's written yes, the release commit, the tag v1.0.0 and its release run |
 
-The benchmark run was put off on 26, 27 and 28 Dec because the Mac was busy, so the tables in main are still those
-of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
+The benchmark run of 1.0 took place on the Windows PC on 1 Jan, on 9fcc9b9d ([bench/windows](bench/windows/README.md)). The tables of the Mac are
+still those of 24 Dec and before. In both together 559 of 1,728 rows are lost (bench/LOSSES.md); on Windows alone 251 of 480.
+
+What the measurement closes in ACCEPTANCE.json (the other outputs are in bench/windows/raw/extra):
+
+| item | state on 1 Jan |
+|---|---|
+| 14.2 start, p99, allocator, scaling | measured on Windows; the allocator on 1 to 28 threads |
+| 15.4 interning | measured: repeated names and literals gain time and memory; those that are all different lose time; json stays the same; csv headers lose time |
+| 17.4 language server | measured, 100,000 and 1,000,000 lines |
+| 14.5 index proofs of the JIT | the speed is measured: no gain over ten programs (without the proofs 0.4% faster, within the noise); the differential part are the random programs of the 24 hours |
+| 24.2 benchmarks on the release commit | measured on Windows, not on the Mac; lost rows are in LOSSES.md, not each has its own reason |
+| 14.1, 15.1, 16.1 speed, memory and size tables | in part: without shaders, the modules crypto, http, jobs, llm, mail, postgres, process, sqlite, websocket and zip, and the suites clbg and hanabi |
+| 17.1 100,000 and 1,000,000 lines | **open on Windows**: `check` and `build` work at both sizes; `build --release` fails at both, `run` of 1,000,000 lines in half of the runs |
+| 11.3 calls of Objective-C, 14.3 energy and shader compile time | **open**: only possible on a Mac |
 
 ## In flight on 30 Dec, evening
 
@@ -220,6 +233,9 @@ commits that main has.
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
   texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
+- Windows, very large programs: `build --release` of 100,000 lines in 256 files fails (FDG0000, os error 206), as the names of all
+  object files stand in one command line, which Windows limits to 32,767 characters. Repaired on claude/windows-many-objects, for 1.1.
+  And `fledge run` of 1,000,000 lines stops in the JIT in about half of the runs (data more than 2 GB from the code; 400,000 lines: never).
 - No binary is signed or notarized: 1.0 is a git tag (owner, 21 Dec).
 
 ## Stable and experimental
@@ -245,7 +261,8 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - 28 Dec: #61 and the shader work go into 1.0. 1.0 refuses `fn f() = g()` when a value would be dropped. The syntax for 1.1 is
   under "Plan for 1.1".
 - 28 Dec: the benchmark run is in the night to 29 Dec after all, and the AIVERSE and nemi runners may be stopped for it.
-- 27 Dec: the published tables come from the Mac only; the Windows PC is for tests.
+- 31 Dec: the tables of 1.0 come from the Windows PC (bench/windows); those of the Mac of 18 to 24 Dec stay, with their dates and a note.
+  This replaces the line of 27 Dec: tables from the Mac only.
 
 ## The owner's decisions of 21 Dec
 
