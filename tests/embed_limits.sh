@@ -133,6 +133,8 @@ use in a folder: FDG0018
   {"ok":false,"errors":[{"code":"FDG0018","message":"`use ../../etc/secret` reads a file, which needs `read`; the host does not grant this program (fledge_allow)"}]}
 use with read:./data: FDG0018
   {"ok":false,"errors":[{"code":"FDG0018","message":"`use secret` reads a file, which needs `read`; the host does not grant this program (fledge_allow)"}]}
+standard without read: compiled
+standard with scoped read: compiled
 globals: FDG0017
   {"ok":false,"errors":[{"code":"FDG0017","message":"an embedded program cannot have module-level `var` or `let` yet: keep the state in a struct or array of the host"}]}
 allow line: FDG0018
@@ -156,6 +158,7 @@ stdin: ok 0
 threads: FDG1027
 file written: no
 environment changed: no'
+echo 'fn unrelated() -> int = 1' > "$dir/json.fdg"
 for tree in "" 1; do
     out=$(cd "$dir" && FLEDGE_TREE=$tree "$dir/sandbox" "$root/tests/embed" < /dev/null 2>&1)
     [ "$out" = "$want_sandbox" ] || { fail "sandbox${tree:+ (tree)}"; diff <(echo "$want_sandbox") <(echo "$out"); }
