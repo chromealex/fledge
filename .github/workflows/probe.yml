@@ -7,12 +7,12 @@ permissions:
   contents: read
 jobs:
   shaders:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest], part: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest], part: [1, 2, 3, 4] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-        with: { ref: d91917cf3a34c7074be402a80086195dc6bea947, path: f }
+        with: { ref: 48a17ee857fecf515518b72384bc27f23d7954ca, path: f }
       - uses: actions/checkout@v4
         with: { path: probe }
       - uses: dtolnay/rust-toolchain@stable
