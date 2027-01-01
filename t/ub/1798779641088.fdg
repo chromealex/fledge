@@ -1,0 +1,906 @@
+use collections
+use csv
+use http
+use jobs
+use json
+use math
+use random
+use time
+struct S0 {
+	f0: f64
+	f1: int
+	f2: long
+	f3: bool
+}
+struct S1 {
+	f0: f64
+}
+enum E0 { V0x0(str, f64), V0x1(str, str) }
+enum E1 { V1x0(str) }
+enum K0 { K0v0, K0v1, K0v2, K0v3 }
+struct RepSub {
+	n: int
+	name: str
+	tags: [str]
+}
+struct RepAll {
+	a: RepSub
+	b: RepSub
+	o: RepSub?
+	items: [RepSub]
+	more: [RepSub]
+	names: [str]
+	at: {str: RepSub}
+	t: {int: str}
+}
+fn rep_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn rep_sub(i: int) -> RepSub {
+	return RepSub { n: i, name: rep_text(i), tags: [rep_text(i+1)] }
+}
+fn rep_bad(x: RepSub) -> int {
+	if x.name == rep_text(x.n) && len(x.tags) > 0 && x.tags[0] == rep_text(x.n+1) { return 0 }
+	return 1
+}
+fn rep_bads(l: [RepSub]) -> int {
+	var n = 0
+	for x in l { n += rep_bad(x) }
+	return n
+}
+fn rep_texts(l: [str]) -> int {
+	var n = 0
+	for x in l { if !starts_with(x, "text number") || !ends_with(x, "long enough") { n++ } }
+	return n
+}
+fn rep_map(m: {int: str}) -> int {
+	var n = 0
+	for k in keys(m) { if m[k] != rep_text(k) { n++ } }
+	return n
+}
+fn rep_ats(m: {str: RepSub}) -> int {
+	var n = 0
+	for k in keys(m) { if k != rep_text(m[k].n) { n++ } else { n += rep_bad(m[k]) } }
+	return n
+}
+fn rep_look(w: RepAll) -> int {
+	var n = rep_bad(w.a)+rep_bad(w.b)+rep_bads(w.items)+rep_bads(w.more)+rep_texts(w.names)+rep_map(w.t)+rep_ats(w.at)
+	if let x = w.o { n += rep_bad(x) }
+	return n
+}
+fn rep_all() -> RepAll {
+	return RepAll { a: rep_sub(1), b: rep_sub(2), o: none, items: [rep_sub(3), rep_sub(4), rep_sub(5)], more: [rep_sub(6)], names: [rep_text(1), rep_text(2)], at: {}, t: {} }
+}
+fn rep10(k: int) -> int {
+	let w = rep_all()
+	var bad = k-k
+	for r in 0..20 {
+		let x1 = w.items
+		w.items = []
+		for i in 0..130 { push(w.items, RepSub { n: i+r+1, name: rep_text(i+r+1), tags: [rep_text(i+r+1+1)] }) }
+		if len(x1) > 1 { x1[1] = RepSub { n: r+2, name: rep_text(r+2), tags: [rep_text(r+2+1)] } }
+		bad += rep_bads(x1)
+		let x2 = w.at
+		w.at = {}
+		for i in 0..20 { w.at[rep_text(i+3)] = RepSub { n: i+3, name: rep_text(i+3), tags: [rep_text(i+3+1)] } }
+		bad += rep_ats(x2)
+		let x3 = w.items
+		w.items = []
+		for i in 0..700 { push(w.items, RepSub { n: i+r+5, name: rep_text(i+r+5), tags: [rep_text(i+r+5+1)] }) }
+		let x4 = w.names
+		w.names = []
+		for i in 0..3 { push(w.names, rep_text(i+r+0)) }
+		for i in 0..2 { push(x4, rep_text(i+r+4)) }
+		w.b = w.a
+		bad += rep_bads(x3)
+		bad += rep_texts(x4)
+	}
+	let waste = map(range(0, 500), i => rep_text(i))
+	return bad+rep_look(w)+rep_texts(waste)
+}
+fn rep10job(out: [int]) {
+	for i in 0..1 { out[0] += rep10(i) }
+}
+struct NtHold {
+	s: str
+	l: [str]
+	n: [int]
+	k: [int]
+}
+fn nt_hold() -> NtHold { return NtHold { s: "", l: [], n: [], k: [] } }
+fn nt_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+fn nt_part(s: str, n: int, k: int) -> str {
+	var t = ""
+	for i in len(s)..len(s)+n { t += chr(nt_byte(i, k)) }
+	return t
+}
+fn nt_grow(s: str, n: int, k: int) -> str { return s+nt_part(s, n, k) }
+fn nt_bad(s: str, n: int, k: int) -> int {
+	if len(s) != n { return 1 }
+	for i in 0..n { if s[i] != nt_byte(i, k) { return 1 } }
+	return 0
+}
+fn nt_all(v: [str], n: [int], k: [int]) -> int {
+	if len(v) != len(n) { return 1 }
+	var bad = 0
+	for i in 0..len(v) { bad += nt_bad(v[i], n[i], k[i]) }
+	return bad
+}
+fn nt_map(m: {int: str}, n: [int], k: [int]) -> int {
+	if len(m) != len(n) { return 1 }
+	var bad = 0
+	for i in 0..len(n) { bad += nt_bad(m[i], n[i], k[i]) }
+	return bad
+}
+fn nt18(q: int) -> int {
+	var bad = q-q
+	var s0 = ""
+	var k0 = 1
+	let v1 = nt_hold()
+	let v3 = nt_hold()
+	for r0 in 0..3 {
+		let v0 = nt_hold()
+		let v2 = nt_hold()
+		let m2: {int: str} = {}
+		for i in len(s0)..len(s0)+20 { s0 += chr(nt_byte(i, k0)) }
+		push(v1.l, s0)
+		push(v1.n, len(s0))
+		push(v1.k, k0)
+		v3.s = s0
+		push(v3.n, len(s0))
+		push(v3.k, k0)
+		for r1 in 0..6 {
+			let u0 = s0
+			push(v0.l, u0)
+			push(v0.n, len(s0))
+			push(v0.k, k0)
+			m2[len(v2.n)] = s0+""
+			push(v2.n, len(s0))
+			push(v2.k, k0)
+			let junk = map(range(0, 12), i => str(i*r0)+"j")
+		}
+		bad += nt_all(v0.l, v0.n, v0.k)
+		bad += nt_map(m2, v2.n, v2.k)
+	}
+	let waste = map(range(0, 200), i => nt_part("", i%90, i))
+	bad += len(waste)-200
+	bad += nt_all(v1.l, v1.n, v1.k)
+	if len(v3.n) > 0 { bad += nt_bad(v3.s, v3.n[len(v3.n)-1], v3.k[len(v3.k)-1]) }
+	return bad
+}
+fn nt18job(out: [int]) {
+	for i in 0..1 { out[0] += nt18(i) }
+}
+fn rep51(k: int) -> int {
+	let w = rep_all()
+	var bad = k-k
+	for r in 0..20 {
+		let x1 = w.a
+		w.a = RepSub { n: r+3, name: rep_text(r+3), tags: [rep_text(r+3+1)] }
+		x1.tags = [rep_text(x1.n+1), rep_text(r)]
+		let x2 = w.at
+		w.at = {}
+		for i in 0..2 { w.at[rep_text(i+4)] = RepSub { n: i+4, name: rep_text(i+4), tags: [rep_text(i+4+1)] } }
+		for i in 0..130 { x2[rep_text(i+6)] = RepSub { n: i+6, name: rep_text(i+6), tags: [rep_text(i+6+1)] } }
+		for j in 0..3 { w.b = RepSub { n: r+j, name: rep_text(r+j), tags: [rep_text(r+j+1)] } }
+		w.b = RepSub { n: r+3, name: rep_text(r+3), tags: [rep_text(r+3+1)] }
+		bad += rep_bad(x1)
+		bad += rep_ats(x2)
+	}
+	let waste = map(range(0, 500), i => rep_text(i))
+	return bad+rep_look(w)+rep_texts(waste)
+}
+fn hold_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+fn hold_big(i: int, n: int) -> [str] { return map(range(0, n), j => hold_text(i+j)) }
+fn hold_same(b: [str]) -> [str] { return b }
+struct HoldRec {
+	n: int
+	a: [str]
+}
+enum HoldEnum {
+	Nothing
+	One([str])
+}
+struct HoldBox {
+	r: HoldRec
+	all: [[str]]
+}
+fn hold_wrap(b: [str]) -> [[str]] { return [b] }
+fn hold_sum(b: [str]) -> long {
+	var t: long = 0
+	for j in 0..len(b) {
+		let p = split(b[j], " ")
+		if len(p) != 7 || b[j] != hold_text(int(p[2])) { return long(-1000000000) }
+		t += long(int(p[2]))*(j%97+1)
+	}
+	return t
+}
+fn hold_sums(b: [[str]]) -> long {
+	var t: long = 0
+	for j in 0..len(b) { t += hold_sum(b[j])*(j+1) }
+	return t
+}
+fn hold_enum(e: HoldEnum) -> long {
+	return match e {
+		Nothing => long(0)
+		One(a) => hold_sum(a)
+	}
+}
+fn hold63(i: int) -> int {
+	let r1: [[str]] = array(3, [])
+	let r2: [[[str]]] = array(5, [])
+	let r3 = map(range(0, 4), i => HoldRec { n: i, a: [] })
+	let r4: [HoldEnum] = array(3, Nothing)
+	let r5: [[[[str]]]] = array(4, [])
+	let r6: {int: [str]} = {}
+	for i in 0..3 { r6[i] = [] }
+	let r7 = map(range(0, 2), i => HoldBox { r: HoldRec { n: i, a: [] }, all: [] })
+	var s = 0
+	for k in 0..20 {
+		parallel {
+			let b = hold_big(k*100+461, 5)
+			let c = hold_big(k*100+461+1, 5)
+		}
+		let o0 = [b, b]
+		r2[(k+4)%5] = [b, c]
+		let junk = hold_big(k*7, 40)
+		s += len(junk)
+	}
+	let last = hold_big(i, 300)
+	var t: long = 0
+	for j in 0..3 { t += (hold_sum(r1[j])+hold_enum(r4[j])+hold_sum(r6[j]))*(j+1) }
+	for j in 0..5 { t += hold_sums(r2[j])*(j+1) }
+	for j in 0..4 {
+		t += hold_sum(r3[j].a)*(j+1)
+		for x in r5[j] { t += hold_sums(x)*(j+1) }
+	}
+	for j in 0..2 { t += (hold_sum(r7[j].r.a)+hold_sums(r7[j].all))*(j+1) }
+	return match t == ((long(0)<<30) | long(1460925)) && len(last) == 300 && s == 800 { true => 0, false => 1 }
+}
+struct GrowBox {
+	items: [str]
+	by: {str: str}
+	s: str
+}
+fn grow_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn grow_long(i: int) -> str {
+	var s = grow_text(i)
+	while len(s) < 70000 { s += s }
+	return s
+}
+fn grow_slow(i: int, n: int) -> str {
+	var k = 0
+	for j in 0..n { k = (k*7+j)%1000003 }
+	if k < 0 { return "" }
+	return grow_text(i)
+}
+fn grow_box(r: int) -> GrowBox {
+	return GrowBox { items: [grow_text(r)], by: { "z": grow_text(r) }, s: grow_text(r) }
+}
+fn grow_boxes(r: int) -> [GrowBox] {
+	return [grow_box(r), grow_box(r+1)]
+}
+fn grow_feed(c: chan[GrowBox], n: int) {
+	for r in 0..n { send(c, grow_box(r)) }
+	close(c)
+}
+fn mixed81pick(a: GrowBox, b: GrowBox, first: bool) -> GrowBox {
+	if first { return a }
+	return b
+}
+fn mixed81(k: int) -> int {
+	let old = grow_box(0)
+	var ok = 0
+	for r in 0..5 {
+		let t = spawn grow_box(r)
+		let young = wait(t)
+		let b = match r%4 { 0 => old, _ => young }
+		for i in 0..300 {
+			let more = grow_text(i)
+			push(b.items, grow_text(i+r))
+		}
+		b.s = grow_text(r)
+		if len(young.items) != 1 && young.items[len(young.items)-1] != grow_text(299+r) { ok -= 1000 }
+	}
+	let waste = map(range(0, 300), i => grow_text(i*3))
+	if len(old.items) == 601 && old.items[0] == grow_text(0) && old.s == grow_text(4) { ok++ }
+	for i in 0..300 { if old.items[1+i] != grow_text(i+0) { ok-- } }
+	for i in 0..300 { if old.items[301+i] != grow_text(i+4) { ok-- } }
+	if len(waste) == 0 { return 0 }
+	return ok
+}
+fn mixed81serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(mixed81(1))))?
+	var t = 0
+	for i in 0..3 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+struct FillRec {
+	n: int
+	name: str
+	tags: [str]
+}
+fn fill_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+fn fill_str(i: int) -> str { return fill_text(i) }
+fn fill_rec(i: int) -> FillRec { return FillRec { n: i, name: fill_text(i), tags: [fill_text(i+1)] } }
+fn fill_list(i: int) -> [str] { return [fill_text(i), fill_text(i+1)] }
+fn fill_id_str(s: str) -> int {
+	if s == "" { return 0 }
+	let p = split(s, " ")
+	if len(p) != 7 { return -1000000 }
+	let i = int(p[2])
+	return match s == fill_text(i) { true => i, false => -1000000 }
+}
+fn fill_id_rec(x: FillRec) -> int { return match x.name == fill_text(x.n) && len(x.tags) == 1 && x.tags[0] == fill_text(x.n+1) { true => x.n, false => -1000000 } }
+fn fill_id_list(x: [str]) -> int {
+	if len(x) == 0 { return 0 }
+	let i = fill_id_str(x[0])
+	return match len(x) == 2 && fill_id_str(x[1]) == i+1 { true => i, false => -1000000 }
+}
+struct FillBox_list {
+	v: [[str]]
+	rows: [[[str]]]
+}
+fn fill_new_list(n: int, e: int) -> [[str]] { return map(range(0, n), i => fill_list(i+e)) }
+fn fill_put_list(b: [[str]], j: int, e: int) { b[j] = fill_list(e) }
+fn fill_push_list(b: [[str]], e: int) { push(b, fill_list(e)) }
+fn fill_ins_list(b: [[str]], e: int) { insert(b, 0, fill_list(e)) }
+fn fill_all_list(b: [[str]], e: int) {
+	for j in 0..len(b) { b[j] = fill_list(j+e) }
+}
+fn fill_sum_list(b: [[str]]) -> long {
+	var t: long = 0
+	for j in 0..len(b) { t += long(fill_id_list(b[j]))*(j%97+1) }
+	return t
+}
+fn fill104(k: int) -> int {
+	let w = FillBox_list { v: [], rows: array(2, []) }
+	for r in 0..2 {
+		let b: [[str]] = [fill_list(r*100+652+0), fill_list(r*100+652+1), fill_list(r*100+652+2)]
+		fill_ins_list(b, r*100+288)
+		w.rows[r%2] = b
+		insert(b, 0%len(b), fill_list(r*1+14))
+		let more = map(range(0, 20), i => fill_text(i*7+r))
+	}
+	let waste = map(range(0, 300), i => fill_text(i+k))
+	var t: long = 0
+	for s in 0..2 { t += fill_sum_list(w.rows[s])*(s+1) }
+	return match t == ((long(28086)<<0)) && len(waste) == 300 { true => 0, false => 1 }
+}
+fn fill104serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(fill104(1))))?
+	var t = 0
+	for i in 0..2 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = 4294967296 * 3
+fn fn0(q0x0: str) -> str! {
+	let v1: K0 = K0.K0v2
+	var v2 = "back\\slash"
+	if let y3 = g_first[f64]([]) {
+		var v4: int? = g_first([(3 + 666), (~(11 ^ 9))])
+	} else {
+		let out5 = array(13, 0)
+		var tot6: long = 0
+		parallel for i7 in 0..13 {
+			out5[i7] = 6
+			tot6 += long(math.clamp(192, -5, 6))
+		}
+		print(tot6)
+		print(join(map(out5, x => str(x)), ";"))
+	}
+	if (!true) {
+		fail(v2)
+	}
+	let m8 = match (V1x0(v2)) {
+		V1x0(p9) => v2
+	}
+	return m8
+}
+fn fn1(q1x0: [int], q1x1: [int]) -> long {
+	var rep10t = 0
+	let rep10out = [0]
+	let rep10g = graph()
+	job(rep10g, () => rep10job(rep10out))
+	run(rep10g)
+	rep10t = rep10out[0]
+	print(rep10t)
+	if rep10t != 0 {
+		print("SELFCHECK failed")
+	}
+	let v11 = ("42" + chr(97 + ((17) % 26 + 26) % 26))
+	var v12 = copy([(sum(q1x1, x13 => x13) + long(76)), ((C0 + C0) | (-C0)), ((C0 % (C0 | long(1))) * (long(77) | 15))])
+	let wa14 = array(4, 3)
+	var w15 = g_int((12 + (920 / (779 | 1))))
+	unchecked {
+		w15 += -2147483647
+		w15--
+	}
+	if w15 < len(wa14) && w15 > -3 {
+		print(wa14[w15])
+	}
+	print(w15)
+	var nt18t = 0
+	let nt18out = [0]
+	let nt18g = graph()
+	job(nt18g, () => nt18job(nt18out))
+	run(nt18g)
+	nt18t = nt18out[0]
+	print(nt18t)
+	if nt18t != 0 {
+		print("SELFCHECK failed")
+	}
+	return ((58706623234 - C0) * C0)
+}
+fn fn2(q2x0: int) -> int? {
+	if let y19 = g_first([7.0]) {
+		var w20 = 0
+		while w20 < 0 && (y19 != y19) {
+			w20 += 1
+			let v21 = "3.25"
+			print(((f32(-1.5) / f32(0.5)) + (max((f32((1e30)) - f32(0.1)), f32(1e10)) - (f32(0.0) / max(f32(2.5), f32(0.0))))))
+			var v22 = copy([v21])
+			v22 = split(v21, "ab")
+		}
+	} else {
+		if false {
+			return g_first([q2x0])
+		}
+	}
+	var v23 = "héllo"[min(3, len("héllo"))..]
+	for x24 in v23 {
+		v23 = g_cut(v23)
+		if let y25 = g_first([x24]) {
+			var v26: long = (hash(u64(7)) << (C0 - C0))
+			print(y25)
+		} else {
+			let v27 = (int(1e10) - 18)
+		}
+		if false {
+			continue
+		}
+	}
+	return g_first([8])
+}
+fn fn3(q3x0: int) -> int {
+	if false {
+		print(contains((g_first(["}"]) ?? ","), "日本語"))
+		if true {
+			return (8 - q3x0)
+		}
+	} else if false {
+		let v28 = fn1(copy(map([123456789.125], x29 => q3x0)), [9, (-2147483647), q3x0])
+		if ((-sqrt(1e15)) <= 3.14159) {
+			print(v28)
+			print((q3x0 & len(split("}", "ab"))))
+		} else if true {
+			print(((u64(-9223372036854775808) * (u64(255) - u64(0))) << (-108)))
+		} else if true {
+			var v30: [int] = [('0' & q3x0), count([q3x0, q3x0], x31 => false)]
+		} else {
+			var v32 = ((-729) == (q3x0 / (q3x0 | 1)))
+		}
+	}
+	for i33 in 1..3 {
+		var v34 = @"C:\dir"
+		let m36 = match (V0x0(v34, 123456789.125)) {
+			V0x0(p37, p38) => "1e3"
+			V0x1(p39, p40) => p39
+		}
+		var v35 = {m36: i33}
+		print(hash((-C0)))
+		var w41 = 0
+		while w41 < 6 && ends_with(v34, v34) {
+			w41 += 1
+			let fv42: fn(f64) -> f64 = a43 => max((-2.75), math.sin(a43))
+			print(7.0)
+		}
+	}
+	for i44 in 2..5 {
+		match (V1x0(join(["abcabcabc", "nul\0in", ""], ","))) {
+			V1x0(p45) => {
+				let v46: [str] = [p45, $", {6.02e23}, {i44} {4503599627370497.0}!"]
+				let v47: [str] = unique(unique([p45]))
+				var v48 = p45
+			}
+		}
+		print(time.format((C0) % long(253402300799000), "%Y"))
+		print(time.duration((C0) % long(100000000000)))
+		print(time.parse("x", "%Y-%m-%d %H:%M:%S") ?? long(-1))
+		print(time.make(3069, 1, 22, 21, 0, 0))
+		if let y49 = fn2(max([i44])) {
+			var v50 = (q3x0 * (-((1000000 + 17) - int("2147483647"))))
+		}
+	}
+	var rep51t = 0
+	let rep51c: chan[int] = channel(3)
+	for i in 0..3 { jobs.after(0.001, () => send(rep51c, rep51(i))) }
+	for i in 0..3 { rep51t += receive(rep51c) ?? 0 }
+	print(rep51t)
+	if rep51t != 0 {
+		print("SELFCHECK failed")
+	}
+	let wa52 = array(9, 2)
+	var w53 = q3x0
+	unchecked {
+		w53 *= 46341
+		w53++
+	}
+	print(len(array(min(w53&3, 99), 0)))
+	print(w53)
+	print(join(map(filter(array(2, w53)[min(2, len(array(2, w53)))..], x56 => false), x57 => "Zz"), ","))
+	return (len("tab\there") + q3x0)
+}
+fn fn4(q4x0: S0, q4x1: bool, q4x2: int) -> long {
+	for i58 in long((-1))..long(1) {
+		for i59 in 1..3 {
+			var v60: [long] = copy([(9223372036854775807 * C0), C0, ((-126262891697) * long(-2))])
+			if (q4x1 || q4x1) {
+				return i58
+			}
+		}
+		print((fn3(("\r\n" + "z")[((q4x2) % max(len("\r\n") + 1, 1) + max(len("\r\n") + 1, 1)) % max(len("\r\n") + 1, 1)]) - q4x2))
+	}
+	if let rows = csv.parse("a,b\n1,2\n") {
+		for row in rows {
+			print(join(row, "|"))
+		}
+		print(csv.write(rows))
+	} else e {
+		print(e)
+	}
+	for i61 in 0..0 {
+		var v62 = (str(K0.K0v0) + $"x:{str(961)}!")
+	}
+	var hold63t = 0
+	parallel {
+		let hold63x = hold63(0)
+		let hold63y = hold63(1)
+	}
+	hold63t = hold63x+hold63y
+	print(hold63t)
+	if hold63t != 0 {
+		print("SELFCHECK failed")
+	}
+	let m65 = match (V1x0("hello world")) {
+		V1x0(p66) => 480
+	}
+	if let y64 = g_first([(g_first([q4x2, q4x2, (-119)]) ?? q4x2), m65, q4x2]) {
+		print((0.5 + S1 { f0: 1e300 }.f0))
+		let j67 = json.write(S0 { f0: 1e10, f1: y64, f2: sum([823]), f3: q4x1 })
+		print(j67)
+		if let j67b = json.read(S0, j67) {
+			print(json.write(j67b) == j67)
+		} else e {
+			print(e)
+		}
+	} else {
+		match (g_first[str]([])) {
+			some(o68) => {
+				var v69: [f64] = [6.02e23, 4503599627370497.0]
+				var v70: E0 = V0x1("3.25", "\r\n")
+			}
+			none => {}
+		}
+	}
+	return long(u64(255))
+}
+fn fn5(q5x0: [int], q5x1: [str]) -> str! {
+	let out71 = array(1, "")
+	var tot72: long = 0
+	parallel for i73 in 0..1 {
+		out71[i73] = g_at(q5x1, i73, "line\nbreak")
+		tot72 += long((i73 >> 29))
+	}
+	print(tot72)
+	print(join(out71, ";"))
+	if contains(["9999999999"], "") {
+		fail((g_first([" ", ","]) ?? "emoji 😀"))
+	}
+	var v74: [int] = [S0 { f0: 0.5, f1: 17, f2: C0, f3: false }.f1, 'z']
+	match (V1x0("tab\there")) {
+		V1x0(_) => print("ü")
+	}
+	var v75: {int: int} = {3: find(v74, 0), g_last([19, 10, 506], 19): ('~' - 17)}
+	for i76 in long((-1))..long(min(len(q5x1), 6)) {
+		if (C0 > i76) {
+			v74 = v74
+			print((str(((-2.75) != 123456789.125)) + replace("9999999999", "ab", "tab\there")))
+		} else if true {
+			var v77: [int] = v74
+			print(('Z' >> 13))
+		}
+	}
+	let v78: E1 = V1x0("abcabcabc")
+	return str(K0.K0v2)
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(6) + long(n))
+}
+fn main() {
+	for i79 in 1..1 {
+		match (K0.K0v2) {
+			K0v3 => print("K0v3")
+			K0v1 => print("K0v1")
+			K0v0 => print("K0v0")
+			_ => print("other")
+		}
+	}
+	let v80: {int: str} = {18: "}"}
+	var mixed81t = 0
+	if let got = mixed81serve() { mixed81t = got }
+	print(mixed81t)
+	if mixed81t != 3 {
+		print("SELFCHECK failed")
+	}
+	let task82 = spawn rec((7) % 40, long(1))
+	print(" ")
+	print(wait(task82))
+	unchecked {
+		if false {
+			var acc83: [str] = []
+			var mk84: {str: str} = {}
+			for i85 in 0..24 {
+				let t86 = join(map(unique([8]), x87 => ","), ",")
+				if i85 % 3 == 0 {
+					push(acc83, t86)
+					mk84[str(i85 % 5)] = t86
+				}
+			}
+			print(len(acc83) + len(mk84))
+			print(join(map(acc83, x => str(x)), "|"))
+			reverse(acc83)
+			print(join(map(acc83, x => str(x)), " "))
+			var v88: [long] = array(2, C0)
+			acc83 = array(1, str((fn2(2147483647) ?? 46341)))
+		} else if ((long(9) + 162) <= (long(32) << C0)) {
+			let task89 = spawn rec((fn3((-33))) % 40, long(1))
+			print(wait(task89))
+			for i90 in 0..1 {
+				let m91 = match (V1x0("UPPER lower")) {
+					V1x0(p92) => p92
+				}
+				print(replace(m91, "😀", join(map(range(-1, 5), x93 => ""), ",")))
+				var v80 = u64(1)
+				let v95 = [1048576, unchecked(find("  pad  ", "tab\there")), 870][(((i90 + i90)) % max(len([1048576, unchecked(find("  pad  ", "tab\there")), 870]), 1) + max(len([1048576, unchecked(find("  pad  ", "tab\there")), 870]), 1)) % max(len([1048576, unchecked(find("  pad  ", "tab\there")), 870]), 1)]
+			}
+			if (6.02e23 == 0.1) {
+				return
+			}
+		} else if true {
+			if true {
+				let v96 = ["{", "ü"]
+			}
+		} else if true {
+			var v97 = floor(1e-7)
+			print(((~u64(3543489558824085814)) >> 4))
+		}
+		var v98 = ((-836) + g_pick(true, 395, 832))
+	}
+	let out99 = array(3, 0)
+	var tot100: long = 0
+	parallel for i101 in 0..3 {
+		out99[i101] = min(i101, int((min(C0, 546282755421) % long(1000000))))
+		tot100 += long(i101)
+	}
+	print(tot100)
+	print(join(map(out99, x => str(x)), ";"))
+	let c102 = collections.sorted_map[int, str]()
+	for x in [int(f32(-0.0)), (-816)] {
+		set(c102, x, str(x * 2))
+	}
+	for k in keys(c102) {
+		print(str(k) + "=" + (get(c102, k) ?? ""))
+	}
+	print(floor(c102, 0) ?? -99)
+	if len(out99) > 0 {
+		out99[((12) % max(len(out99), 1) + max(len(out99), 1)) % max(len(out99), 1)] = 17
+	}
+	let m103 = match (len(split("Zz", "."))) {
+		2 => "-17"
+		'a' | 'b' => (g_check(false, " ") ?? "1e3")
+		0 => "emoji 😀"
+		_ => "-17"
+	}
+	print(m103)
+	var fill104t = 0
+	if let got = fill104serve() { fill104t = got }
+	print(fill104t)
+	if fill104t != 0 {
+		print("SELFCHECK failed")
+	}
+	let v105: S1 = S1 { f0: min(0.5, (-2.75)) }
+	reverse(out99)
+	print(join(map(out99, x => str(x)), " "))
+	for i106 in 1..3 {
+		random.seed(long(731))
+		let rr107 = map([(-0.0), 2.5, sqrt((-2.75))], x108 => find(out99, i106))
+		random.shuffle(rr107)
+		print(join(map(rr107, x => str(x)), ","))
+		print(random.int(-3, 33))
+		print(random.f64())
+		print(random.bits())
+		var v109: S0 = S0 { f0: max(sqrt(1.0), 1e10), f1: i106, f2: C0, f3: (1e16 != 7.0) }
+	}
+	for i110 in 1..6 {
+		let fv111: fn(str) -> int = a112 => min(i110, 6)
+		print((sum([123456789.125, ((-1.5) * (-0.0)), 1e10]) - 0.0))
+		var v113: {str: int} = {"q\"uote": unchecked(min((i110 * i110), i110)), str(K0.K0v0): len(split("tab\there", ","))}
+	}
+	let v114 = contains(str(12), "  pad  ")
+	sort_by(out99, (x116, y117) => v114)
+	print(join(map(out99, x => str(x)), " "))
+	for x118 in out99 {
+		if has(v80, abs(len(split("line\nbreak", " ")))) {
+			if ((u64(7) - (u64(0) - u64(1))) == u64(255)) {
+				return
+			}
+			if v114 {
+				break
+			}
+			var acc119: [int] = []
+			var mk120: {str: int} = {}
+			for i121 in 0..11 {
+				let t122 = fn3(65535)
+				print(f32(1e10))
+				if i121 % 2 == 0 {
+					push(acc119, t122)
+					mk120[str(i121 % 5)] = t122
+				}
+			}
+			print(len(acc119) + len(mk120))
+			print(join(map(acc119, x => str(x)), "|"))
+		} else if false {
+			print(((g_first[str]([]) ?? ",") + str(K0.K0v2)))
+			let v123 = (-f64((u64(0) - u64(9223372036854775808))))
+		} else {
+			if v114 {
+				let v124 = (fn5(keys(v80), copy(["nul\0in", "a", "UPPER lower"])) ?? chr(97 + ((' ') % 26 + 26) % 26))
+				let v125 = (1.0 * 3.14159 + sum([(-0.0)]))
+				print(get(v80, 10, v124))
+			}
+			if let y126 = fn0("%d%s") {
+				if true {
+					break
+				}
+				print(len(out99))
+				print((sum([(-0.0), (-0.0)]) * f64((f32((1.0)) / f32((0.5))))))
+			} else e127 {
+				print(e127)
+			}
+		}
+		let wa128 = array(8, 0)
+		let w129 = unchecked((x118)*31+(g_int('a')))
+		print(len(wa128[min(w129, 8)..]))
+		print(w129)
+	}
+	let v132: f32 = f32(1e10)
+	if ends_with("back\\slash", "ü") {
+		print((upper("a") + "a-b-c"))
+		var v132 = 1000000
+		if let y134 = g_first(["UPPER lower"]) {
+			var v135: [str] = [y134, y134]
+			for i136 in 1..1 {
+				if false {
+					return
+				}
+				let v137 = y134[min(0, len(y134))..]
+			}
+			match (K0.K0v2) {
+				K0v3 => print("K0v3")
+				_ => print("other")
+			}
+		} else {
+			if let y138 = small((min(2147483647, (-2147483647)) + v132)) {
+				print(y138)
+			} else e139 {
+				match e139 {
+					TooBig(n) => print("too big " + str(n))
+					Negative => print("negative")
+				}
+			}
+			print(checked_all([abs(v132), v132]) ?? -1)
+		}
+	}
+	let task140 = spawn rec((13) % 40, long(1))
+	print((fn5([7, (-363), 11], copy(["日本語"])) ?? "a.b.c"))
+	print(wait(task140))
+	let v141 = (u64(764) != (min(u64(0), u64(0)) | (u64(0) - u64(9223372036854775808))))
+	if (g_last([17], 127) != (~9)) {
+		var v142 = (fn3(1048576) & (12 >> 38))
+	}
+	print(rec(19, long(1)))
+	print(v141)
+	print(v132)
+	print(v114)
+}

@@ -1,0 +1,620 @@
+use gpu
+use math
+use random
+use url
+use websocket
+struct S0 {
+	f0: bool
+	f1: int
+	f2: int
+}
+enum E0 { V0x0(int, int), V0x1(int), V0x2(S0) }
+enum E1 { V1x0(f64, f64), V1x1(int), V1x2 }
+enum K0 { K0v0, K0v1, K0v2, K0v3 }
+struct KeepSub {
+	name: str
+	tags: [str]
+}
+struct KeepItem {
+	n: int
+	now: int
+	last: str
+	log: [str]
+	opt: str?
+	at: {str: str}
+	sub: KeepSub
+}
+struct KeepRun {
+	f: fn(KeepItem) -> bool
+}
+fn keep_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn keep_waste(r: int) -> int {
+	let a = map(range(0, 20), i => keep_text(i*7+r))
+	return len(a)
+}
+fn keep_sub(i: int) -> KeepSub {
+	return KeepSub { name: keep_text(i), tags: [keep_text(i+1)] }
+}
+fn keep_item(i: int) -> KeepItem {
+	return KeepItem { n: i, now: 0, last: "", log: [], opt: none, at: {}, sub: KeepSub { name: "", tags: [] } }
+}
+fn keep_each(all: [KeepItem], f: fn(KeepItem) -> bool) -> int {
+	var n = 0
+	for p in all { if f(p) { n++ } }
+	return n
+}
+fn keep71put(p: KeepItem, r: int) {
+	p.at["k"] = keep_text(p.n+r)
+	p.log = [keep_text(p.n+r)]
+}
+fn keep71mark(p: KeepItem) -> bool {
+	keep71put(p, p.now)
+	return p.n < 0
+}
+fn keep71(times: int) -> int {
+	let all = map(range(0, 3), i => keep_item(i*37%3))
+	var n = 0
+	for r in 0..60 {
+		for p in all { p.now = r }
+		if any(all, p => keep71mark(p) && p.n > 100) { n++ }
+		if r == 34 { continue }
+		n += keep_waste(r)
+	}
+	n += keep_waste(1)
+	var ok = 0
+	for p in all { if p.at["k"] == keep_text(p.n+59) && p.log[0] == keep_text(p.n+59) { ok++ } }
+	if n < 0 { return n }
+	return ok
+}
+fn conn_echo(ws: websocket.Socket) {
+	while true {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, m+m) {} else { return }
+		} else { return }
+	}
+}
+fn conn_say(ws: websocket.Socket, n: int) -> int {
+	for i in 0..n {
+		if let _ = websocket.send(ws, "m"+str(i%10)) {} else { return i }
+	}
+	return n
+}
+fn conn_hear(ws: websocket.Socket, n: int) -> int {
+	var got = 0
+	for i in 0..n {
+		if let m = websocket.receive(ws) { got += len(m) } else { return got }
+	}
+	return got
+}
+fn conn82run() -> ! {
+	let server = websocket.start(0, ws => conn_echo(ws))?
+	let local_url = "ws://127.0.0.1:"+str(server.port)+"/"
+	for i in 0..2 {
+		let ws = websocket.connect(local_url)?
+		var ts: [task[int]] = []
+		var us: [task[int]] = []
+		for _ in 0..2 {
+			push(ts, spawn conn_hear(ws, 32))
+			push(us, spawn conn_say(ws, 32))
+		}
+		var a = 0
+		for t in ts { a += wait(t) }
+		for t in us { a += wait(t) }
+		print(a)
+		websocket.close(ws)
+		print(websocket.is_open(ws))
+		let cut = websocket.connect(local_url)?
+		let x = spawn conn_hear(cut, 1000000)
+		let y = spawn conn_say(cut, 113)
+		conn_say(cut, 21)
+		websocket.close(cut)
+		let next = websocket.connect(local_url)?
+		wait(x)
+		wait(y)
+		websocket.close(cut)
+		print(websocket.is_open(next))
+		websocket.close(next)
+	}
+	websocket.stop(server)
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = 4294967296 * 3
+const C1 = 4294967296 * 3
+const C2 = 6.02e23 * 2.0
+fn fn0(q0x0: int, q0x1: [str], q0x2: [int]) -> S0 {
+	let v1 = "\r\n"
+	let wa2 = array(5, 5)
+	let w3 = unchecked(((q0x0)&7)+2147483647)
+	print($"{w3 > 0} {unchecked(w3+1) > w3} {abs(w3/2)}")
+	print(w3)
+	let wa6 = array(1, 1)
+	var w7 = abs(q0x0)
+	unchecked {
+		w7 *= 1
+		w7++
+	}
+	if w7 < len(wa6) && w7 > -3 {
+		print(wa6[w7])
+	}
+	print(w7)
+	var v10: S0 = S0 { f0: true, f1: 12, f2: min(w7, w7) }
+	match (g_first([v1])) {
+		some(o11) => {
+			unchecked {
+				push(q0x2, (g_first([(g_first([14]) ?? q0x0), (~w7)]) ?? w3))
+				var v12 = "9999999999"
+				v12 += "9999999999"
+				var v13: long = C1
+			}
+			match (g_first([q0x0, w7, len(split(o11, "😀"))])) {
+				some(o14) => {
+					var v15: u64 = (min((u64(0) - u64(9223372036854775808)), (u64(946) + (u64(4294967296) + u64(-1)))) >> 13)
+				}
+				none => {}
+			}
+		}
+		none => {}
+	}
+	return v10
+}
+fn fn1(q1x0: long) {
+	var v16: str? = g_first[str]([])
+	let v17: [str] = [join(map(unique([15, 7]), x18 => "\r\n"), ","), "back\\slash", (("1e3" + "line\nbreak") + "Zz")]
+	print(C0)
+}
+fn fn2(q2x0: int, q2x1: bool) -> bool {
+	var w19 = 0
+	while w19 < 6 && q2x1 {
+		w19 += 1
+		print(chr(97 + ((18) % 26 + 26) % 26))
+		var v20 = math.round((C2 - 1.0))
+		let fv21: fn(str) -> str = a22 => a22
+	}
+	if q2x1 {
+		return contains(copy(unique(["%d%s", " ", "abcabcabc"])), (g_first(["hello world"]) ?? "}"))
+	}
+	var v23: S0 = S0 { f0: false, f1: ((q2x0 - q2x0) - q2x0), f2: abs((-73)) }
+	random.seed(long(337))
+	let rr24 = filter([(q2x0 << 11), (q2x0 + q2x0)], x25 => (q2x1 || false))
+	random.shuffle(rr24)
+	print(join(map(rr24, x => str(x)), ","))
+	print(random.int(-3, 15))
+	print(random.f64())
+	print(random.bits())
+	print(q2x0)
+	let v26 = max(f32(2.5), f32(1e30))
+	for i27 in (-2)..3 {
+		if let y28 = g_first[int]([]) {
+			print(str(C2))
+			v23 = fn0((g_check(false, y28) ?? i27), [("%d%s" + "42")], range(-1, 3))
+			v23 = v23
+		} else {
+			var v29 = "42"
+		}
+		if starts_with("-17", "line\nbreak") {
+			let v30 = fn0(i27, ["{x}", "9999999999"], range(2, 0))
+			let v31 = $"x:{(v26 - v26)}"[..min(0, len($"x:{(v26 - v26)}"))]
+		}
+		v23 = v23
+		var acc32: [str] = []
+		var mk33: {str: str} = {}
+		for i34 in 0..7 {
+			let t35 = (g_first(["a-b-c", "a-b-c", "emoji 😀"]) ?? "Zz")
+			acc32 = [t35, "{", t35]
+			if i34 % 1 == 0 {
+				push(acc32, t35)
+				mk33[str(i34 % 5)] = t35
+			}
+		}
+		print(len(acc32) + len(mk33))
+		print(join(map(acc32, x => str(x)), "|"))
+		for i36 in 0..3 {
+			acc32 = unique([chr(97 + ((8) % 26 + 26) % 26), "emoji 😀", "line\nbreak"])
+		}
+	}
+	v23.f1 = (11 - 3)
+	return ((C2 * f64("-2e3")) != sum(array(4, C2)))
+}
+fn fn3(q3x0: int, q3x1: str, q3x2: [str]) -> S0 {
+	let out37 = array(27, 0.0)
+	var tot38: long = 0
+	parallel for i39 in 0..27 {
+		out37[i39] = f64(f32(100.0))
+		tot38 += long(59)
+	}
+	print(tot38)
+	print(join(map(out37, x => str(x)), ";"))
+	var v40: {long: str} = {C1: q3x1}
+	return S0 { f0: false, f1: (g_first([q3x0, q3x0, q3x0]) ?? 127), f2: (g_check(true, 10) ?? q3x0) }
+}
+fn fn4(q4x0: str, q4x1: str) -> f64 {
+	match (g_first(["héllo", q4x1])) {
+		some(o41) => {
+			for x42 in q4x0 {
+				var v43 = C2
+			}
+			print(f32(2.5))
+		}
+		none => {}
+	}
+	let v44 = u64(-1100072499496440820)
+	print((g_first([(q4x1 + q4x0), "1e3"]) ?? "1e3"))
+	return abs(C2)
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(5) + long(n))
+}
+fn main() {
+	print("a-b-c")
+	let v45 = (u64(1) < u64(-9223372036854775808))
+	for i46 in (-1)..5 {
+		for i47 in 2..5 {
+			print(((u64(7) & (u64(0) - u64(1))) & u64(0)))
+			var v48 = {("42" + "line\nbreak"): (i46 + i46), "%d%s": (-i46)}
+			match (K0.K0v0) {
+				K0v0 => print("K0v0")
+				K0v3 => print("K0v3")
+				K0v1 => print("K0v1")
+				K0v2 => print("K0v2")
+			}
+			print(("42" + ","))
+			if v45 {
+				print((floor((f32(0.5) + f32(0.0))) * f32(1.0)))
+			} else {
+				var v49 = max(u64(-2617567068117049386), ((u64(2) - (u64(-8823102784506242499) & u64(-7064527004729751146))) - u64(2)))
+				print(f32((i47 << max(i46, 5))))
+				let m50 = match (V1x2) {
+					V1x0(p51, p52) => "}"
+					V1x1(p53) => "x,y,,z"
+					V1x2 => "-17"
+				}
+				let m54 = match ("{x}") {
+					"Zz" => "Zz"
+					"\r\n" => "back\\slash"
+					"héllo" => "back\\slash"
+					"{x}" => "aaaa"
+					_ => "UPPER lower"
+				}
+				print((m50 < m54))
+			}
+		}
+		fn1(hash(i46))
+		var v55: K0 = K0.K0v3
+	}
+	if (K0.K0v0 == K0.K0v3) {
+		var acc56: [str] = []
+		var mk57: {str: str} = {}
+		for i58 in 0..1 {
+			let t59 = "x,y,,z"
+			for k60 in keys(mk57) {
+				print(k60)
+				print(mk57[k60])
+			}
+			print(unchecked(sum([(g_first([i58]) ?? i58)][min(2, len([(g_first([i58]) ?? i58)]))..])))
+			if i58 % 4 == 0 {
+				push(acc56, t59)
+				mk57[str(i58 % 5)] = t59
+			}
+		}
+		print(len(acc56) + len(mk57))
+		print(join(map(acc56, x => str(x)), "|"))
+		mk57 = {"{x}": lower(upper("  pad  ")), ("line\nbreak" + "abc"): $@"a={f32((0.1))}"}
+	} else if v45 {
+		var acc61: [str] = []
+		var mk62: {str: str} = {}
+		for i63 in 0..7 {
+			let t64 = join(copy(acc61), " - ")
+			var v65: [int] = [min([i63, (i63 + i63), 14])]
+			if i63 % 3 == 0 {
+				push(acc61, t64)
+				mk62[str(i63 % 5)] = t64
+			}
+		}
+		print(len(acc61) + len(mk62))
+		print(join(map(acc61, x => str(x)), "|"))
+		acc61 = keys(mk62)
+		for i66 in 1..3 {
+			acc61 = [""]
+			var acc67: [S0] = []
+			var mk68: {str: S0} = {}
+			for i69 in 0..7 {
+				let t70 = S0 { f0: contains(acc61, "héllo"), f1: 0, f2: i66 }
+				t70.f0 = v45
+				if i69 % 3 == 0 {
+					push(acc67, t70)
+					mk68[str(i69 % 5)] = t70
+				}
+			}
+			print(len(acc67) + len(mk68))
+			mk68 = mk68
+		}
+	}
+	var keep71t = 0
+	for i in 0..2 {
+		let junk = keep_text(i)
+		keep71t += wait(spawn keep71(i))
+	}
+	print(keep71t)
+	if keep71t != 6 {
+		print("SELFCHECK failed")
+	}
+	if let y72 = g_first[int]([]) {
+		print((str(K0.K0v2) + "line\nbreak"))
+		var v73: [int] = filter(range(0, 5), x74 => v45)
+	}
+	if let y75 = g_first([0.1]) {
+		var w76 = 0
+		while w76 < 5 && v45 {
+			w76 += 1
+			if let y77 = g_first([390, math.clamp(7, -4, 7), 1]) {
+				var v78 = map([(g_first[int]([]) ?? y77), (g_first([y77]) ?? y77), int(1e300)], x79 => g_box("UPPER lower").item)
+				print(f32(1e10))
+			} else {
+				let v80: [S0] = [S0 { f0: (!v45), f1: (20 & 1), f2: (12 + 19) }, S0 { f0: v45, f1: '_', f2: (g_check(v45, 2) ?? 11) }]
+			}
+		}
+	}
+	var v81 = $"é{(u64(-9223372036854775808) ^ (u64(255) >> 6))}}}"
+	if let _ = conn82run() {} else e {
+		print(e)
+	}
+	let m84 = match (v81) {
+		"a-b-c" => "3.25"
+		"tab\there" => ""
+		"x,y,,z" => v81
+		_ => v81
+	}
+	var v83 = {C1: v81, long(-26): v81, C0: m84}
+	if (C2 >= (-C2)) {
+		print(replace($"{u64(C0)}!", "😀", [$@" {u64(2)}!", v81][((12) % max(len([$@" {u64(2)}!", v81]), 1) + max(len([$@" {u64(2)}!", v81]), 1)) % max(len([$@" {u64(2)}!", v81]), 1)]))
+		for k85 in keys(v83) {
+			print(str(k85))
+			print(v83[k85])
+		}
+		let fv86: fn(f64) -> str = a87 => $"}}{true}}}"
+	}
+	if v45 {
+		return
+	}
+	let v88: K0 = K0.K0v2
+	if false {
+		for i89 in (-2)..3 {
+			let task90 = spawn rec((2147483647) % 40, long(1))
+			print(v81)
+			print(wait(task90))
+		}
+		for i91 in 1..0 {
+			if let y92 = g_first[int]([]) {
+				let v93 = int((long(23) % long(1000000)))
+				print((f32((3.0)) * f32(-0.0)))
+			}
+			for i94 in 0..2 {
+				let v95: {str: int} = {}
+			}
+			print(floor(f32((0.1))))
+			var v96 = [(len([i91]) + int(C2))]
+		}
+		let task97 = spawn rec((12) % 40, long(1))
+		print(wait(task97))
+		v83 = v83
+	} else {
+		let wa98 = array(7, 7)
+		let w99 = unchecked(2147483647-(g_int(8)))
+		var s101 = 0
+		for i100 in w99..unchecked(w99+7) {
+			s101 += i100&3
+		}
+		print(s101)
+		print(w99)
+	}
+	var v102: E0 = V0x1(0)
+	let v103: [long] = array(3, C0)
+	var big104 = ""
+	var ba105: [int] = []
+	for i106 in 0..100 {
+		big104 += str(i106 % 10)
+		push(ba105, i106 * 7 % 1000)
+		let t107 = big104[len(big104) / 2..]
+	}
+	print(len(big104))
+	print(hash(big104))
+	print(sum(ba105))
+	print(ba105[len(ba105) - 1])
+	if let y108 = g_first([(14 + (g_first([0, 13, 19]) ?? 16))]) {
+		let wa109 = array(4, 0)
+		let w110 = unchecked(int(long(y108)*long(65536)))
+		print($"{1<<w110} {w110>>w110} {7/(w110|1)} {w110%(w110|1)}")
+		print(w110)
+	} else {
+		var w113 = 0
+		while w113 < 2 && fn2(1000000, v45) {
+			w113 += 1
+			if v45 {
+				return
+			}
+		}
+	}
+	sort_by(ba105, (x115, y116) => contains(map(ba105, x117 => big104), g_at([v81, big104], x115, big104)))
+	print(join(map(ba105, x => str(x)), " "))
+	big104 = url.encode(big104)
+	if let y118 = g_first[str]([]) {
+		var v119 = upper("abc")
+		print(y118)
+	}
+	for i120 in (-2)..4 {
+		v81 = g_cut(big104)
+		print(str(v88))
+		let wa121 = array(1, 5)
+		let w122 = unchecked(g_int(3)+46341)
+		var s124 = 0
+		for i123 in 0..1 {
+			unchecked { s124 += wa121[i123*(w122|0)] }
+		}
+		print(s124)
+		print(w122)
+		var v125 = [2.0e-3, C2]
+	}
+	let wa126 = array(6, 0)
+	let w127 = unchecked(((g_int(((-433) % (2 | 1))))&7)+65536)
+	print(len(array(min(w127|0, 99), 0)))
+	print(w127)
+	print(rec(8, long(1)))
+	let ln = 9
+	let lo: [u32] = array(ln, 0)
+	let lf: [float] = array(ln, 0.0)
+	for i in 0..ln {
+		gpu.kern(uvec3(i, 0, 0), gpu.P { n: ln, k: 46697, s: 1.5 }, lo, lf)
+	}
+	print(join(map(lo, x => str(x)), ","))
+	print(join(map(lf, x => str(x)), ","))
+	var lr = gpu.Rec { s0: 0, s1: vec2(0.0), s2: 0, s3: 100.25, s4: 255 }
+	for i in 0..3 {
+		lr = gpu.bump(lr, i * 45)
+		print(gpu.show(lr))
+	}
+	let lrs: [gpu.Rec] = [lr, gpu.bump(lr, 1), gpu.Rec { s0: 0, s1: vec2(0.0), s2: 0, s3: 100.25, s4: 255 }]
+	print(gpu.total(lrs))
+	let lu: [u32] = [1659652586, 94, 4294967295]
+	let li: [i16] = [-29461, -1]
+	gpu.grow(lu, li)
+	print(join(map(lu, x => str(x)), ","))
+	print(join(map(li, x => str(x)), ","))
+	print(sum(lu) + long(lu[0]) + long(lu[0]))
+	print(w127)
+	print(big104)
+	print(v81)
+	print(v45)
+}
+//// FILE gpu.fdg
+struct P {
+	n: int
+	k: u32
+	s: float
+}
+struct Rec {
+	s0: u8
+	s1: vec2
+	s2: i16
+	s3: float
+	s4: u8
+}
+@compute(8)
+fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {
+	let i = int(id.x)
+	if i >= p.n {
+		return
+	}
+	let v = vec2(float(i), p.s) * -1.0
+	out[i] = (p.k + u32(i) + u32(23)) % u32(1000)
+	fl[i] = dot(v, vec2(0.5)) + length(v.xy) + abs(v.x)
+}
+fn bump(r: Rec, x: int) -> Rec {
+	r.s0 = (r.s0 + x * 21) % 256
+	r.s1 = r.s1 + vec2(float(x))
+	r.s1.y = r.s1.x * 2.0
+	r.s2 = (r.s2 + x) % 32767
+	r.s3 = r.s3 * 0.5 + float(x)
+	r.s4 = (r.s4 + x * 119) % 256
+	return r
+}
+fn show(r: Rec) -> str {
+	return $"{r.s0} {r.s1.x} {r.s1.y} {r.s2} {r.s3} {r.s4}"
+}
+fn total(rs: [Rec]) -> long {
+	var t: long = 0
+	for r in rs {
+		t += long(r.s0)
+		t += long(r.s2)
+		t += long(r.s4)
+	}
+	return t
+}
+fn grow(xs: [u32], ys: [i16]) {
+	for i in 0..len(xs) {
+		xs[i] = xs[i] * 3 % 4294967296
+		ys[i % len(ys)] = (ys[i % len(ys)] + 8640) % 32768
+	}
+}

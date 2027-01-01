@@ -1,0 +1,354 @@
+use csv
+use http
+use lib
+struct S0 {
+	f0: int
+	f1: long
+	f2: f32
+}
+struct S1 {
+	f0: [str]
+}
+enum E0 { V0x0, V0x1 }
+enum K0 { K0v0, K0v1, K0v2, K0v3 }
+struct RepSub {
+	n: int
+	name: str
+	tags: [str]
+}
+struct RepAll {
+	a: RepSub
+	b: RepSub
+	o: RepSub?
+	items: [RepSub]
+	more: [RepSub]
+	names: [str]
+	at: {str: RepSub}
+	t: {int: str}
+}
+fn rep_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn rep_sub(i: int) -> RepSub {
+	return RepSub { n: i, name: rep_text(i), tags: [rep_text(i+1)] }
+}
+fn rep_bad(x: RepSub) -> int {
+	if x.name == rep_text(x.n) && len(x.tags) > 0 && x.tags[0] == rep_text(x.n+1) { return 0 }
+	return 1
+}
+fn rep_bads(l: [RepSub]) -> int {
+	var n = 0
+	for x in l { n += rep_bad(x) }
+	return n
+}
+fn rep_texts(l: [str]) -> int {
+	var n = 0
+	for x in l { if !starts_with(x, "text number") || !ends_with(x, "long enough") { n++ } }
+	return n
+}
+fn rep_map(m: {int: str}) -> int {
+	var n = 0
+	for k in keys(m) { if m[k] != rep_text(k) { n++ } }
+	return n
+}
+fn rep_ats(m: {str: RepSub}) -> int {
+	var n = 0
+	for k in keys(m) { if k != rep_text(m[k].n) { n++ } else { n += rep_bad(m[k]) } }
+	return n
+}
+fn rep_look(w: RepAll) -> int {
+	var n = rep_bad(w.a)+rep_bad(w.b)+rep_bads(w.items)+rep_bads(w.more)+rep_texts(w.names)+rep_map(w.t)+rep_ats(w.at)
+	if let x = w.o { n += rep_bad(x) }
+	return n
+}
+fn rep_all() -> RepAll {
+	return RepAll { a: rep_sub(1), b: rep_sub(2), o: none, items: [rep_sub(3), rep_sub(4), rep_sub(5)], more: [rep_sub(6)], names: [rep_text(1), rep_text(2)], at: {}, t: {} }
+}
+fn rep24(k: int) -> int {
+	let w = rep_all()
+	var bad = k-k
+	for r in 0..20 {
+		let x1 = w.a
+		w.a = RepSub { n: r+3, name: rep_text(r+3), tags: [rep_text(r+3+1)] }
+		let x2 = w.a
+		w.a = RepSub { n: r+1, name: rep_text(r+1), tags: [rep_text(r+1+1)] }
+		let x3 = w.a
+		w.a = RepSub { n: r+6, name: rep_text(r+6), tags: [rep_text(r+6+1)] }
+		w.o = w.b
+		let junk = map(range(0, 9), i => rep_text(i*r))
+		if r%2 == 1 { continue }
+		bad += rep_bad(x1)
+		bad += rep_bad(x2)
+		bad += rep_bad(x3)
+		if r == 8 { break }
+	}
+	let waste = map(range(0, 500), i => rep_text(i))
+	return bad+rep_look(w)+rep_texts(waste)
+}
+fn rep24serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(rep24(1))))?
+	var t = 0
+	for i in 0..2 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = -31 * 6 + 32
+const C1 = 4294967296 * 3
+fn fn0() -> int {
+	if false {
+		let v1: {str: int} = {"3.25": C0, "日本語": S0 { f0: C0, f1: C1, f2: f32(3.0) }.f0, $@"é{7.0}!": abs(C0)}
+	}
+	var v2 = map([123456789.125, 1e300, 1.0], x3 => 5)
+	return C0
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(7) + long(n))
+}
+fn main() {
+	let fv4: fn(int) -> f64 = a5 => 1e10
+	let v6 = {C1: 3.14159, (long(C0) - hash("UPPER lower")): 3.14159}
+	let m8 = match (V0x0) {
+		V0x0 => C0
+		V0x1 => C0
+	}
+	var v7 = ["emoji 😀", "q\"uote", (g_check(true, "%d%s") ?? "back\\slash")][((m8) % max(len(["emoji 😀", "q\"uote", (g_check(true, "%d%s") ?? "back\\slash")]), 1) + max(len(["emoji 😀", "q\"uote", (g_check(true, "%d%s") ?? "back\\slash")]), 1)) % max(len(["emoji 😀", "q\"uote", (g_check(true, "%d%s") ?? "back\\slash")]), 1)]
+	var acc9: [int] = []
+	var mk10: {str: int} = {}
+	for i11 in 0..21 {
+		let t12 = fn0()
+		let m13 = match (E0.V0x0) {
+			V0x0 => v7
+			V0x1 => v7
+		}
+		v7 = g_cut(v7 + m13)
+		for i14 in 2..0 {
+			var v15 = (-(C0 + C0))
+		}
+		if i11 % 2 == 0 {
+			push(acc9, t12)
+			mk10[str(i11 % 5)] = t12
+		}
+	}
+	print(len(acc9) + len(mk10))
+	print(join(map(acc9, x => str(x)), "|"))
+	var acc16: [S1] = []
+	var mk17: {str: S1} = {}
+	for i18 in 0..24 {
+		let t19 = S1 { f0: filter([v7], x20 => false) }
+		for i21 in long((-2))..long(min(len(acc9), 6)) {
+			var v22 = ((C1 / ((i21 / (i21 | long(1))) | long(1))) * (i21 * C1))
+			var v23: f64? = g_first[f64]([])
+			if false {
+				return
+			}
+		}
+		if i18 % 2 == 0 {
+			push(acc16, t19)
+			mk17[str(i18 % 5)] = t19
+		}
+	}
+	print(len(acc16) + len(mk17))
+	var rep24t = 0
+	if let got = rep24serve() { rep24t = got }
+	print(rep24t)
+	if rep24t != 0 {
+		print("SELFCHECK failed")
+	}
+	let v25 = v7
+	print(max(f32((1.0)), f32((100.0))))
+	for x26 in acc16 {
+		if is_f64(str(K0.K0v1)) {
+			let m27 = match (C0) {
+				5 => v7
+				_ => v7
+			}
+			print(trim(m27))
+			if let rows = csv.parse("a\"b,c") {
+				for row in rows {
+					print(join(row, "|"))
+				}
+				print(csv.write(rows))
+			} else e {
+				print(e)
+			}
+		}
+		var v28: [int] = copy(copy([C0][min(0, len([C0]))..]))
+	}
+	var v29 = S1 { f0: map(array(4, C0), x30 => v25) }
+	match (K0.K0v3) {
+		K0v1 => print("K0v1")
+		K0v2 => print("K0v2")
+		_ => print("other")
+	}
+	insert(acc16, 1 % (len(acc16) + 1), S1 { f0: filter([v25, v25, v7], x31 => false) })
+	let task32 = spawn rec((2147483647) % 40, long(1))
+	print(wait(task32))
+	print(((((f32(1e30) - f32((-0.0))) + f32(2.5)) + sqrt(f32((0.25)))) * f32((1e10))))
+	print(join(map(acc9, x => str(x)), ","))
+	let fv33: fn(f64) -> f64 = a34 => a34
+	var v35 = (2.0e-3 + floor((4503599627370497.0 * 3.14159 + 0.5)))
+	print(rec(12, long(1)))
+	let ln = 9
+	let lo: [u32] = array(ln, 0)
+	let lf: [float] = array(ln, 0.0)
+	for i in 0..ln {
+		lib.kern(uvec3(i, 0, 0), lib.P { n: ln, k: 26756, s: 0.25 }, lo, lf)
+	}
+	print(join(map(lo, x => str(x)), ","))
+	print(join(map(lf, x => str(x)), ","))
+	var lr = lib.Rec { s0: -118, s1: 0, s2: 0, s3: 0, s4: -2.0, s5: 0.5, vv: vec3(1.0) }
+	for i in 0..6 {
+		lr = lib.bump(lr, i * 22)
+		print(lib.show(lr))
+	}
+	let lrs: [lib.Rec] = [lr, lib.bump(lr, 9), lib.Rec { s0: -118, s1: 0, s2: 0, s3: 0, s4: -2.0, s5: 0.5, vv: vec3(1.0) }]
+	print(lib.total(lrs))
+	let lu: [u32] = [3712659966, 75, 4294967295]
+	let li: [i16] = [-17337, -1]
+	lib.grow(lu, li)
+	print(join(map(lu, x => str(x)), ","))
+	print(join(map(li, x => str(x)), ","))
+	print(sum(lu) + long(lu[0]) + long(lu[0]))
+	print(v35)
+	print(v25)
+	print(v7)
+}
+//// FILE lib.fdg
+struct P {
+	n: int
+	k: u32
+	s: float
+}
+struct Rec {
+	s0: i8
+	s1: u8
+	s2: u8
+	s3: i16
+	s4: float
+	s5: float
+	vv: vec3
+}
+@compute(8)
+fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {
+	let i = int(id.x)
+	if i >= p.n {
+		return
+	}
+	let v = vec3(float(i), p.s, 1.5) * -1.0
+	out[i] = (p.k * u32(i) + u32(70)) % u32(65536)
+	fl[i] = dot(v, vec3(-2.0)) + length(v.xy) + fract(v.x)
+}
+fn bump(r: Rec, x: int) -> Rec {
+	r.s0 = (r.s0 + x) % 127
+	r.s1 = (r.s1 + x * 95) % 256
+	r.s2 = (r.s2 + x * 150) % 256
+	r.s3 = (r.s3 + x) % 32767
+	r.s4 = r.s4 * 0.5 + float(x)
+	r.s5 = r.s5 * 0.5 + float(x)
+	r.vv = r.vv + vec3(float(x))
+	r.vv.y = r.vv.x * 2.0
+	return r
+}
+fn show(r: Rec) -> str {
+	return $"{r.s0} {r.s1} {r.s2} {r.s3} {r.s4} {r.s5} {r.vv.x} {r.vv.z}"
+}
+fn total(rs: [Rec]) -> long {
+	var t: long = 0
+	for r in rs {
+		t += long(r.s0)
+		t += long(r.s1)
+		t += long(r.s2)
+		t += long(r.s3)
+	}
+	return t
+}
+fn grow(xs: [u32], ys: [i16]) {
+	for i in 0..len(xs) {
+		xs[i] = xs[i] * 3 % 4294967296
+		ys[i % len(ys)] = (ys[i % len(ys)] + 5309) % 32768
+	}
+}

@@ -1,0 +1,334 @@
+use http
+use random
+use url
+struct S0 {
+	f0: int
+	f1: f64
+}
+enum E0 { V0x0(int), V0x1(S0) }
+enum K0 { K0v0 }
+struct LendBox {
+	toks: [str]
+	n: int
+}
+struct LendDeep {
+	box: LendBox
+	at: {str: [str]}
+}
+enum LendKind { full([str]), empty }
+fn lend_junk(r: int) -> int {
+	var n = 0
+	let a: [str] = []
+	for i in 0..40 {
+		push(a, "XXXXXXXX"+str(i*r))
+		n += len(a[i])
+	}
+	return n
+}
+fn lend_box(a: [str]) -> LendBox {
+	return LendBox { toks: a, n: 0 }
+}
+fn lend_pick(a: [[str]], i: int) -> [str] {
+	return a[i]
+}
+fn lend_call(f: fn(int), r: int) {
+	f(r)
+}
+fn lend33f1(o: [str], r: int) {
+	push(o, "t3."+str(r))
+	if len(o) > 0 {
+		o[(r+9)%len(o)] += "+"+str(r)
+	}
+}
+struct RepSub {
+	n: int
+	name: str
+	tags: [str]
+}
+struct RepAll {
+	a: RepSub
+	b: RepSub
+	o: RepSub?
+	items: [RepSub]
+	more: [RepSub]
+	names: [str]
+	at: {str: RepSub}
+	t: {int: str}
+}
+fn rep_text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+fn rep_sub(i: int) -> RepSub {
+	return RepSub { n: i, name: rep_text(i), tags: [rep_text(i+1)] }
+}
+fn rep_bad(x: RepSub) -> int {
+	if x.name == rep_text(x.n) && len(x.tags) > 0 && x.tags[0] == rep_text(x.n+1) { return 0 }
+	return 1
+}
+fn rep_bads(l: [RepSub]) -> int {
+	var n = 0
+	for x in l { n += rep_bad(x) }
+	return n
+}
+fn rep_texts(l: [str]) -> int {
+	var n = 0
+	for x in l { if !starts_with(x, "text number") || !ends_with(x, "long enough") { n++ } }
+	return n
+}
+fn rep_map(m: {int: str}) -> int {
+	var n = 0
+	for k in keys(m) { if m[k] != rep_text(k) { n++ } }
+	return n
+}
+fn rep_ats(m: {str: RepSub}) -> int {
+	var n = 0
+	for k in keys(m) { if k != rep_text(m[k].n) { n++ } else { n += rep_bad(m[k]) } }
+	return n
+}
+fn rep_look(w: RepAll) -> int {
+	var n = rep_bad(w.a)+rep_bad(w.b)+rep_bads(w.items)+rep_bads(w.more)+rep_texts(w.names)+rep_map(w.t)+rep_ats(w.at)
+	if let x = w.o { n += rep_bad(x) }
+	return n
+}
+fn rep_all() -> RepAll {
+	return RepAll { a: rep_sub(1), b: rep_sub(2), o: none, items: [rep_sub(3), rep_sub(4), rep_sub(5)], more: [rep_sub(6)], names: [rep_text(1), rep_text(2)], at: {}, t: {} }
+}
+fn rep35(k: int) -> int {
+	let w = rep_all()
+	var bad = k-k
+	for r in 0..20 {
+		let x1 = w.items
+		w.items = []
+		for i in 0..2 { push(w.items, RepSub { n: i+r+8, name: rep_text(i+r+8), tags: [rep_text(i+r+8+1)] }) }
+		if len(w.names) > 0 { w.names[0] = rep_text(r+6) }
+		w.b = w.a
+		w.b = RepSub { n: r+3, name: rep_text(r+3), tags: [rep_text(r+3+1)] }
+		if len(w.items) > 0 { push(w.more, w.items[0]) }
+		bad += rep_bads(x1)
+	}
+	let waste = map(range(0, 500), i => rep_text(i))
+	return bad+rep_look(w)+rep_texts(waste)
+}
+fn rep35serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(rep35(1))))?
+	var t = 0
+	for i in 0..2 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = 4294967296 * 3
+fn fn0(q0x0: [int], q0x1: int) -> f64 {
+	print((q0x1 * (q0x1 + q0x1)))
+	let m1 = match (q0x1) {
+		-2 => "{x}"
+		_ => ""
+	}
+	random.seed(long(594))
+	let rr2 = filter(q0x0, x3 => (K0.K0v0 == K0.K0v0))
+	random.shuffle(rr2)
+	print(join(map(rr2, x => str(x)), ","))
+	print(random.int(-5, 78))
+	print(random.f64())
+	print(random.bits())
+	for x4 in q0x0 {
+		print((unchecked((u64(1) << 9)) * u64(1)))
+		var v5: [f64] = [1e-310]
+		var v6 = V0x0((g_first([q0x1, q0x1]) ?? q0x1))
+		for x7 in v5 {
+			print(all([x4, q0x1], x8 => (K0.K0v0 != K0.K0v0)))
+		}
+	}
+	unchecked {
+		for x9 in q0x0 {
+			print((g_first(["1e3", (g_check(true, "42") ?? join(map([q0x1], x10 => "  pad  "), ","))]) ?? "abc"))
+			var v11: {str: int} = {"nul\0in": q0x1}
+		}
+		var v12: K0 = K0.K0v0
+		match (V0x1(S0 { f0: q0x1, f1: 0.000123 })) {
+			V0x0(p13) => print((max(p13, q0x1) << 19))
+			V0x1(p14) => print(upper("aaaa"))
+		}
+	}
+	sort(q0x0)
+	print(join(map(q0x0, x => str(x)), " "))
+	for x15 in q0x0 {
+		if is_int("abc") {
+			continue
+		}
+		let v16 = "ü"
+	}
+	return (123456789.125 - 4503599627370497.0)
+}
+fn fn1(q1x0: f64, q1x1: bool) -> str {
+	var v17 = S0 { f0: 10, f1: q1x0 }.f1
+	return "UPPER lower"
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(1) + long(n))
+}
+fn main() {
+	for i18 in (-1)..6 {
+		var v19: K0 = K0.K0v0
+		var v20: str? = g_first[str]([])
+	}
+	let v21: str? = g_first[str]([])
+	if let y22 = g_first[f64]([]) {
+		var acc23: [str] = []
+		var mk24: {str: str} = {}
+		for i25 in 0..27 {
+			let t26 = fn1(y22, false)
+			var v27 = [true]
+			print(((~(u64(255) & (u64(0) - u64(1)))) >> 14))
+			if i25 % 4 == 0 {
+				push(acc23, t26)
+				mk24[str(i25 % 5)] = t26
+			}
+		}
+		print(len(acc23) + len(mk24))
+		print(join(map(acc23, x => str(x)), "|"))
+		if let y28 = g_first([737]) {
+			if let y29 = small((y28 & y28)) {
+				print(y29)
+			} else e30 {
+				match e30 {
+					TooBig(n) => print("too big " + str(n))
+					Negative => print("negative")
+				}
+			}
+			print(checked_all([unchecked(int((u64(2) % u64(1000000)))), len(split("ü", "c"))]) ?? -1)
+			for x31 in acc23 {
+				print((long((~(y28 * 15))) + (y28 / (y28 | 1))))
+			}
+			var v21: [long] = [(C0 + (C0 / (546849582548 | long(1)))), (C0 ^ (-693678623743)), (-C0)]
+		}
+		mk24["Zz"] = "\r\n"
+	}
+	let lend33v0: [str] = ["o0", "o1"]
+	let lend33v1: [str] = ["o0"]
+	var lend33n = 0
+	for r in 0..4 {
+		let lend33o0 = lend_box(lend33v0)
+		if len(lend33o0.toks) > 0 {
+			lend33o0.toks[(r+9)%len(lend33o0.toks)] += "+"+str(r)
+		}
+		if len(lend33o0.toks) > 0 {
+			lend33o0.toks[(r+2)%len(lend33o0.toks)] = "s2."+str(r)
+		}
+		let lend33o1: [[str]] = []
+		push(lend33o1, lend33v0)
+		lend_call(i => lend33f1(lend33o1[0], i), r)
+		lend33n += lend_junk(r)
+	}
+	print(join(lend33v0, " "))
+	if join(lend33v0, " ") != "s2.3+3 o1+0+1+2 t3.0+1+3 t3.1+2 t3.2 t3.3" {
+		print("SELFCHECK failed")
+	}
+	print(join(lend33v1, " "))
+	if join(lend33v1, " ") != "o0" {
+		print("SELFCHECK failed")
+	}
+	print(lend33n)
+	var v34: [str] = []
+	var rep35t = 0
+	if let got = rep35serve() { rep35t = got }
+	print(rep35t)
+	if rep35t != 0 {
+		print("SELFCHECK failed")
+	}
+	if let u = url.parse("https://h/p?a=1&a=2&b") {
+		print(u.scheme + " " + u.host + " " + str(u.port) + " " + u.path + " " + u.query + " " + u.fragment)
+		print(url.build(u))
+		print(url.resolve(url.build(u), "rel/a") ?? "bad")
+	} else e {
+		print(e)
+	}
+	print(url.decode((g_check(true, ",") ?? replace("3.25", "ab", "3.25"))) ?? "bad")
+	if let m = url.parse_query((g_check(true, ",") ?? replace("3.25", "ab", "3.25"))) {
+		print(url.encode_query(m))
+	}
+	print(rec(11, long(1)))
+}

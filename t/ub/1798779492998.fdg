@@ -1,0 +1,290 @@
+use gpu
+use http
+use json
+use regex
+struct S0 {
+	f0: int
+}
+enum E0 { V0x0, V0x1, V0x2(S0) }
+enum E1 { V1x0, V1x1(str) }
+enum K0 { K0v0, K0v1, K0v2 }
+struct NtHold {
+	s: str
+	l: [str]
+	n: [int]
+	k: [int]
+}
+fn nt_hold() -> NtHold { return NtHold { s: "", l: [], n: [], k: [] } }
+fn nt_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }
+fn nt_part(s: str, n: int, k: int) -> str {
+	var t = ""
+	for i in len(s)..len(s)+n { t += chr(nt_byte(i, k)) }
+	return t
+}
+fn nt_grow(s: str, n: int, k: int) -> str { return s+nt_part(s, n, k) }
+fn nt_bad(s: str, n: int, k: int) -> int {
+	if len(s) != n { return 1 }
+	for i in 0..n { if s[i] != nt_byte(i, k) { return 1 } }
+	return 0
+}
+fn nt_all(v: [str], n: [int], k: [int]) -> int {
+	if len(v) != len(n) { return 1 }
+	var bad = 0
+	for i in 0..len(v) { bad += nt_bad(v[i], n[i], k[i]) }
+	return bad
+}
+fn nt_map(m: {int: str}, n: [int], k: [int]) -> int {
+	if len(m) != len(n) { return 1 }
+	var bad = 0
+	for i in 0..len(n) { bad += nt_bad(m[i], n[i], k[i]) }
+	return bad
+}
+fn nt9(q: int) -> int {
+	var bad = q-q
+	let v1 = nt_hold()
+	let m1: {int: str} = {}
+	for r0 in 0..6 {
+		var s0 = ""
+		var k0 = r0*3
+		let v0 = nt_hold()
+		let v2 = nt_hold()
+		push(v2.l, s0)
+		push(v2.n, len(s0))
+		push(v2.k, k0)
+		for r1 in 0..4 {
+			s0 += nt_part(s0, 2500, k0)
+			push(v0.l, s0)
+			push(v0.n, len(s0))
+			push(v0.k, k0)
+			m1[len(v1.n)] = s0
+			push(v1.n, len(s0))
+			push(v1.k, k0)
+		}
+		bad += nt_all(v0.l, v0.n, v0.k)
+		bad += nt_all(v2.l, v2.n, v2.k)
+	}
+	let waste = map(range(0, 200), i => nt_part("", i%90, i))
+	bad += len(waste)-200
+	bad += nt_map(m1, v1.n, v1.k)
+	return bad
+}
+fn nt9serve() -> int! {
+	let server = http.start(0, r => http.text(200, str(nt9(1))))?
+	var t = 0
+	for i in 0..1 {
+		t += int(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+	}
+	http.stop(server)
+	return t
+}
+fn g_int(n: int) -> int { return n }
+enum Bad { TooBig(int), Negative }
+fn small(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += small(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+const C0 = "{" + "c"
+fn fn0() -> int! {
+	var v1 = chr(97 + ((966) % 26 + 26) % 26)
+	let out2 = array(25, 0)
+	var tot3: long = 0
+	parallel for i4 in 0..25 {
+		out2[i4] = checked(S0 { f0: i4 }.f0)
+		tot3 += long(18)
+	}
+	print(tot3)
+	print(join(map(out2, x => str(x)), ";"))
+	v1 = (chr(97 + (((-3)) % 26 + 26) % 26) + join(map([0, 14, 19], x5 => C0), ","))
+	for i6 in (-1)..2 {
+		v1 = g_cut("")
+		var v7 = [min([1, 2, 745])]
+		var v8: {str: str} = {"x,y,,z": @"a""b", $@", {127}, {i6} {f32((1.0))}}}": @"multi
+line"}
+	}
+	if true {
+		fail(C0)
+	}
+	return abs(len(regex.find_all("\\d{2,3}", "  pad  ")))
+}
+fn rec(n: int, acc: long) -> long {
+	if n <= 0 {
+		return acc
+	}
+	return rec(n - 1, acc * long(1) + long(n))
+}
+fn main() {
+	var nt9t = 0
+	if let got = nt9serve() { nt9t = got }
+	print(nt9t)
+	if nt9t != 0 {
+		print("SELFCHECK failed")
+	}
+	print((((u64(1) ^ ((u64(0) - u64(9223372036854775808)) / (u64(2) | u64(1)))) - u64(-1)) - (u64(-9223372036854775808) << 1)))
+	match (K0.K0v1) {
+		K0v0 => print("K0v0")
+		K0v1 => print("K0v1")
+		K0v2 => print("K0v2")
+	}
+	print((g_top(["日本語"]) + "z")[((unchecked((C0 + "z")[((5) % max(len(C0) + 1, 1) + max(len(C0) + 1, 1)) % max(len(C0) + 1, 1)])) % max(len(g_top(["日本語"])) + 1, 1) + max(len(g_top(["日本語"])) + 1, 1)) % max(len(g_top(["日本語"])) + 1, 1)])
+	let task10 = spawn rec(((11 >> 5)) % 40, long(1))
+	print(g_at([C0, C0, replace(C0, "😀", C0)], 14, C0))
+	print(wait(task10))
+	let v11: {str: str} = {json.quote(C0): C0, $"{1e-310} {f32((1.0))} {(-289797173970)}}}": join([C0], " - ")}
+	let task12 = spawn rec(((4 ^ 19)) % 40, long(1))
+	print(C0[min(4, len(C0))..])
+	print(wait(task12))
+	match (fn0()) {
+		ok(o13) => {
+			var v14 = (g_last([C0, C0], "1e3") + chr(97 + ((o13) % 26 + 26) % 26))
+		}
+		err(e15) => print(e15)
+	}
+	print(rec(6, long(1)))
+	let ln = 9
+	let lo: [u32] = array(ln, 0)
+	let lf: [float] = array(ln, 0.0)
+	for i in 0..ln {
+		gpu.kern(uvec3(i, 0, 0), gpu.P { n: ln, k: 17217, s: 1.5 }, lo, lf)
+	}
+	print(join(map(lo, x => str(x)), ","))
+	print(join(map(lf, x => str(x)), ","))
+	var lr = gpu.Rec { s0: 91, s1: 32767, s2: 0, s3: -112, s4: -2.0, vv: vec4(1.0) }
+	for i in 0..3 {
+		lr = gpu.bump(lr, i * 25)
+		print(gpu.show(lr))
+	}
+	let lrs: [gpu.Rec] = [lr, gpu.bump(lr, 7), gpu.Rec { s0: 91, s1: 32767, s2: 0, s3: -112, s4: -2.0, vv: vec4(1.0) }]
+	print(gpu.total(lrs))
+	let lu: [u32] = [1980120774, 50, 4294967295]
+	let li: [i16] = [22558, -1]
+	gpu.grow(lu, li)
+	print(join(map(lu, x => str(x)), ","))
+	print(join(map(li, x => str(x)), ","))
+	print(sum(lu) + long(lu[0]) + long(lu[0]))
+}
+//// FILE gpu.fdg
+struct P {
+	n: int
+	k: u32
+	s: float
+}
+struct Rec {
+	s0: int
+	s1: i16
+	s2: u16
+	s3: i8
+	s4: float
+	vv: vec4
+}
+@compute(8)
+fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {
+	let i = int(id.x)
+	if i >= p.n {
+		return
+	}
+	let v = vec4(float(i), p.s, 1.5, -0.25) * 2.0
+	out[i] = (p.k * u32(i) + u32(93)) % u32(1000)
+	fl[i] = dot(v, vec4(-2.0)) + length(v.xy) + sqrt(v.x)
+}
+fn bump(r: Rec, x: int) -> Rec {
+	r.s0 = r.s0 * 3 + x
+	r.s1 = (r.s1 + x) % 32767
+	r.s2 = (r.s2 + x * 0) % 65536
+	r.s3 = (r.s3 + x) % 127
+	r.s4 = r.s4 * 0.5 + float(x)
+	r.vv = r.vv + vec4(float(x))
+	r.vv.x = r.vv.x * 2.0
+	return r
+}
+fn show(r: Rec) -> str {
+	return $"{r.s0} {r.s1} {r.s2} {r.s3} {r.s4} {r.vv.x} {r.vv.w}"
+}
+fn total(rs: [Rec]) -> long {
+	var t: long = 0
+	for r in rs {
+		t += long(r.s0)
+		t += long(r.s1)
+		t += long(r.s2)
+		t += long(r.s3)
+	}
+	return t
+}
+fn grow(xs: [u32], ys: [i16]) {
+	for i in 0..len(xs) {
+		xs[i] = xs[i] * 70000 % 4294967296
+		ys[i % len(ys)] = (ys[i % len(ys)] + 8294) % 32768
+	}
+}
