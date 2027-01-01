@@ -1,6 +1,14 @@
 #!/bin/bash
 # each program: the report of UBSan with its source line, then ASan and UBSan without the check of function types against `fledge run`
 f=$1; p=$2; n=$(basename $p .fdg); w=$(mktemp -d); cd $w
+python3 - "$p" <<'PY'
+import sys
+m, *r = open(sys.argv[1]).read().split("//// FILE ")
+open("p.fdg", "w").write(m)
+for x in r:
+    n, _, t = x.partition("\n"); open(n.strip(), "w").write(t)
+PY
+p=$w/p.fdg
 export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ASAN_OPTIONS=detect_leaks=0
 $f build --release --contracts=all --emit-c a.c $p -o bx > /dev/null 2>&1 || { echo "$n does not build"; exit; }
 c() { clang -O1 -g -fwrapv -fno-math-errno -ffp-contract=off -w "$@" -fno-sanitize-recover=all -fno-omit-frame-pointer a.c -o b -lm -pthread -lz -lsodium; }

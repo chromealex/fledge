@@ -17,7 +17,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang && cd f && cargo build --release 2>&1 | tail -1
       - run: |
-          ls $PWD/probe/t/ub/*.fdg | xargs -P 4 -n 1 bash probe/t/ub.sh $PWD/f/target/release/fledge > out.txt 2>&1
-          echo "#### reports"; grep ' ALL ' out.txt | cut -d' ' -f2- | sort | uniq -c | sort -rn
+          grep -l '^//// FILE' $PWD/probe/t/ub/*.fdg | xargs -P 4 -n 1 bash probe/t/ub.sh $PWD/f/target/release/fledge > out.txt 2>&1
+          echo "#### reports"; grep ' ALL ' out.txt | cut -d' ' -f2- | sed 's/function f_[a-z0-9_]*/function F/' | sort | uniq -c | sort -rn
           echo "#### rest"; grep ' REST ' out.txt | cut -d' ' -f2- | sort | uniq -c | sort -rn
           echo "#### others"; grep -v ' ALL ' out.txt | grep -v ' same $' | head -150
