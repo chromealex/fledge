@@ -142,6 +142,7 @@ Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows canno
 Known limit of 1.0 on x64: gcc of MinGW-w64 reads thread variables through a function call, so programs that call small functions or
 make small values very often can take several times as long as on Linux. gcc there, and clang on Linux, work out functions such as
 `math.tan` and `math.sin` of a constant themselves, so the last digit in a release build can differ from `fledge run`.
+On Windows `build --release` of a program with hundreds of files can fail with "os error 206": set `FLEDGE_CACHE=C:\f`, a short path.
 On Windows `link "z"`, also that of the module `zip`, does not find `zlib1.dll`: put a copy named `libz.dll` next to the program or on PATH.
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.

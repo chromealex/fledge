@@ -234,8 +234,13 @@ commits that main has.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
   texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
 - Windows, very large programs: `build --release` of 100,000 lines in 256 files fails (FDG0000, os error 206), as the names of all
-  object files stand in one command line, which Windows limits to 32,767 characters. Repaired on claude/windows-many-objects, for 1.1.
-  And `fledge run` of 1,000,000 lines stops in the JIT in about half of the runs (data more than 2 GB from the code; 400,000 lines: never).
+  object files stand in one command line, which Windows limits to 32,767 characters. The way around at that size is a short path of the cache,
+  `FLEDGE_CACHE=C:\f` (tried on 1 Jan; the program gives the right output). Repaired on claude/windows-many-objects, for 1.1.
+- Windows, JIT: its code must lie within 2 GB of its data. `fledge run` of 1,000,000 lines stops in about half of the runs (400,000 lines:
+  never). `fledge run --hot` (experimental) of a small program that holds 4 GB stopped taking edits in 2 of 4 runs with 60 edits each: a panic
+  of cranelift-jit is printed and the process goes on without the new code; start it again. With 0.1 GB it did not happen in 6 runs, nor on Linux with
+  4 GB in 10. Compiling scripts inside a host that holds up to 24 GB did not fail in 60 runs on either,
+  though the same code is used there. For 1.1.
 - No binary is signed or notarized: 1.0 is a git tag (owner, 21 Dec).
 
 ## Stable and experimental
