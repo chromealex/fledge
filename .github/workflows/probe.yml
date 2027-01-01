@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 94f490259765173baf7bf099f9afb36313a4f144, path: f }
+        with: { ref: 72119ec257be5f3ca1b29554ccf007e30dfbb1e7, path: f }
       - uses: actions/checkout@v4
         with: { path: probe }
       - uses: dtolnay/rust-toolchain@stable
@@ -27,9 +27,10 @@ jobs:
         run: |
           H=$PWD/f/tests/shaders
           if [ "$RUNNER_OS" = Linux ]; then
-            cc -O2 $H/host/vkrun.c -lvulkan -o runner; l=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1); export VK_DRIVER_FILES=$l VK_ICD_FILENAMES=$l
+            cc -O2 $H/host/vkrun.c -lvulkan -o vkrun; l=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1); export VK_DRIVER_FILES=$l VK_ICD_FILENAMES=$l
           else
-            clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o runner; ./runner --device
+            clang -fobjc-arc -O2 $H/host/metalrun.m -framework Metal -framework Foundation -o metalrun; ./metalrun --device
           fi
-          python3 probe/t/shfuzz.py 40 1 $PWD/runner $H/gpu.py $PWD/bin/new/fledge
-          python3 probe/t/shfuzz.py 1200 $((${{ matrix.part }}*10000+50000)) $PWD/runner $H/gpu.py $PWD/bin/new/fledge
+          RUN=$([ "$RUNNER_OS" = Linux ] && echo vkrun || echo metalrun)
+          python3 probe/t/shfuzz.py 40 1 $PWD/$RUN $H/gpu.py $PWD/bin/new/fledge
+          python3 probe/t/shfuzz.py 1200 $((${{ matrix.part }}*10000+50000)) $PWD/$RUN $H/gpu.py $PWD/bin/new/fledge

@@ -54,7 +54,7 @@ def one(a):
         if a != b: res.append(("MODES", n, s, a[1][:200] + b[1][:200])); continue
         if a[0]: res.append(("STOPS", n, s, a[1])); continue
         w = tempfile.mkdtemp(dir=d); rc, o = go([sys.executable, gpupy, name, runner, f, w])
-        res.append(("ok" if rc == 0 else "DIFFER" if "differ" in o else "GPUFAIL", n, s, o))
+        res.append(("ok" if rc == 0 and o.count("agree on") == 4 else "NOTRUN" if rc == 0 else "DIFFER" if "differ" in o else "GPUFAIL", n, s, o))
     return res
 for name in names:
     c = {}; ex_ = {}
