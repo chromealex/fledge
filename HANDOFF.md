@@ -162,22 +162,28 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
 - 30 Dec, repaired before the second freeze (3eb024db, #191, #192, #194): gcc 15 and 16 lose an argument in the pass ipa-bit-cp and
   the heap was damaged; loops freed the text keys of a replaced map that `keys(m)` still held; `v.yx = v` gave wrong lanes in release
   and in the interpreter; two compiler crashes on wrong GPU programs.
-- 31 Dec, repaired after the second freeze (#205, #214). The freeze is now 6a4d8c4d; its code is that of ad2df51b, on which the checks ran:
+- 31 Dec, repaired after the second freeze (#205, #214). This freeze was 6a4d8c4d; its code is that of ad2df51b, on which the checks ran:
   - Wrong results or freed memory in correct programs: a loop inside a loop freed a text that a variable of the outer one still held;
     an item that a loop stores back into its array (#207); after any `delete`, two maps could share one table (#212); `spawn` of a
     built-in such as `send` is an error now (FDG0012); `0.0-float(n)` gave -0.0 for n = 0 with gcc 12 to 15 in release.
   - Shaders: #195, #196, #197 (up to 6988d8d7) and #198; and the panic of src/check/iface.rs:309 is gone.
   - Random programs that hold replaced values, or put items back into arrays, found the first ones: 118 of 5,000 and 1,162 of 4,000 were
     wrong before, none of 20,000 and 60,000 after, on Linux and macOS.
-- Left for 1.1 from the same day: the later commits of #197. With large numbers in shaders main gives the right values on Metal in all
-  forms tried; but WGSL refuses a comparison of two constants such as `NONE>5` with NONE = 4294967295 (FDG0023), which it took before.
-  And #199 to #204, #206, #208 to #211 and #213: loops that free more. They only save memory.
-- Known race, for 1.1 (repaired on claude/first-freeze): while one thread runs the first `freeze` of a program, a large map or array that
-  another thread grows can be taken for a frozen one, and the program stops with FDG1029. ThreadSanitizer found it in a random program.
-  It was seen only with a pause of 100 ms put between the two stores of tn_fz_reserve (Linux); 865,000 runs without it were right.
-  Way around: call `freeze([0])` once before the threads start.
+- 1 Jan, repaired after the third freeze (#218). The freeze is now 9fcc9b9d:
+  - Shaders, numbers from 2^31 on next to an int (#215, all that was left of #197): a hash such as `h = x*0x9E3779B9; h ^= h>>15` gave
+    another value on the CPU than on the GPU. `vec2(9000000000, 1.0)` is refused now (FDG0006).
+  - Metal: numbers that no u32 holds were not cut to 32 bits, a `long` that overflowed lost its sign in a later shift (undefined in MSL,
+    so + - * << of a long are done with a ulong there), and -2147483648 was a number of 64 bits.
+  - While one thread ran the first `freeze` of a program, a large map or array that another thread grew could be taken for a frozen one:
+    a false FDG1029. ThreadSanitizer found it; seen only with a pause of 100 ms put into tn_fz_reserve.
+  - 27,000 random expressions with int, u32, long and large numbers agree between CPU and Vulkan (lavapipe), the same ones between CPU
+    and Metal. One does not compile on the Metal of the macOS runner ("Compilation failed"), and does on macOS 27.3.1. `clamp` of
+    constants with low above high is refused for WGSL, SPIR-V and HLSL, but not for Metal.
+- tests/shaders/gpu.py takes a runner for Vulkan only if its name starts with `vkrun`, and ends with 0 when the runner skips a shader:
+  who counts results must look for "agree".
+- Left for 1.1: #199 to #204, #206, #208 to #211, #213 and #217 (loops that free more, they only save memory) and #216 (a test on fast Windows).
 - 31 Dec, random programs on 6a4d8c4d (CI run 52981517513, Linux): about 59 core-hours of programs in all modes, 15 of races, 4 hours of
-  http and websocket. New are only that race and a panic of `fledge check` on a wrong program (src/check/iface.rs:317, for 1.1).
+  http and websocket. New were only the race of the first `freeze` and a panic of `fledge check` on a wrong program (src/check/iface.rs:317, for 1.1).
 - Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
   the stack, src/shader/lower.rs:1037 panics in `fledge lsp` (#189 repairs it), and expressions with
   some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
