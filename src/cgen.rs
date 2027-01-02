@@ -2996,6 +2996,30 @@ impl<'a> C<'a> {
     }
 
     pub fn expr(&mut self, e: &Expr) -> String {
+        match &e.k {
+            // not in `any`: it needs 2 KB of stack, too much for each operator of a long sum (parser.rs, tall)
+            EK::Bin(op, l, r) if !matches!(op, Op::And | Op::Or) && e.ty != Ty::Str => self.two(e, *op, l, r),
+            _ => self.any(e),
+        }
+    }
+    /// `l op r` of numbers, or a comparison
+    #[inline(never)]
+    fn two(&mut self, e: &Expr, op: Op, l: &Expr, r: &Expr) -> String {
+        if op == Op::BitOr {
+            if let Some(v) = self.bytes_at_once(e) {
+                return v;
+            }
+        }
+        let a = self.peek(l);
+        let b = self.peek(r);
+        if op.is_cmp() {
+            self.cmp(op, &l.ty, &a, &b)
+        } else {
+            self.arith(op, &e.ty, &a, &b, l.rg, r.rg, self.ln(e.sp.line))
+        }
+    }
+    #[inline(never)]
+    fn any(&mut self, e: &Expr) -> String {
         let ln = self.ln(e.sp.line);
         match &e.k {
             EK::Int(v) => match e.ty {
@@ -3059,20 +3083,7 @@ impl<'a> C<'a> {
                 let v: Vec<String> = v.iter().map(|x| self.piece(x)).collect();
                 self.concat(&v)
             }
-            EK::Bin(op, l, r) => {
-                if *op == Op::BitOr {
-                    if let Some(v) = self.bytes_at_once(e) {
-                        return v;
-                    }
-                }
-                let a = self.peek(l);
-                let b = self.peek(r);
-                if op.is_cmp() {
-                    self.cmp(*op, &l.ty, &a, &b)
-                } else {
-                    self.arith(*op, &e.ty, &a, &b, l.rg, r.rg, ln)
-                }
-            }
+            EK::Bin(op, l, r) => self.two(e, *op, l, r),
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let a = self.peek(a);
                 let i = self.index(i);

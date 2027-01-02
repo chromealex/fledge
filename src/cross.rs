@@ -190,7 +190,7 @@ fn run(cmd: &mut std::process::Command) -> Result<(), String> {
 }
 
 /// Flags of every unit: those of build_release in main.rs.
-const FLAGS: &[&str] = &["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fPIC", "-fno-common"];
+const FLAGS: &[&str] = &["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fbracket-depth=8192", "-w", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fPIC", "-fno-common"];
 
 /// Object files of the program for one target: its units and the runtime unit, compiled in parallel and kept in
 /// the cache of release builds.
@@ -518,7 +518,7 @@ pub fn web_lib(p: &ast::Prog, stem: &str, dir: &Path, out: Option<&str>, keep: O
     let sdk = crate::wasm::sdk()?;
     let mut cmd = std::process::Command::new(sdk.join("bin/clang"));
     cmd.arg("--target=wasm32-wasip1").arg(format!("--sysroot={}", sdk.join("share/wasi-sysroot").display()));
-    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-mexec-model=reactor"]);
+    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fbracket-depth=8192", "-w", "-mexec-model=reactor"]);
     // runtime errors through setjmp/longjmp: the wasm exceptions every browser has, as wasm32-browser programs
     cmd.args(["-mllvm", "-wasm-enable-sjlj", "-mllvm", "-wasm-use-legacy-eh=true"]);
     cmd.args(["-Wl,-z,stack-size=1048576", "-Wl,--stack-first", "-Wl,--strip-all", "-Wl,--export=malloc", "-Wl,--export=free"]);

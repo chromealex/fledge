@@ -3600,7 +3600,9 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<(&str, crate
             if let Some((file, seen)) = hot {
                 crate::hot::started();
                 let (prog, cur) = (&prog, p.clone());
-                s.spawn(move || crate::hot::watch(file, seen, cur, prog.room(), false, stopped, &mut |plan| unsafe { prog.install(&plan.prog, &plan.install, &Deny::default()) }));
+                // with the stack that the compiler needs, see `tall` in parser.rs
+                let t = std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, move || crate::hot::watch(file, seen, cur, prog.room(), false, stopped, &mut |plan| unsafe { prog.install(&plan.prog, &plan.install, &Deny::default()) }));
+                t.unwrap_or_else(|e| crate::die(format!("cannot start the thread for --hot: {e}")));
             }
             unsafe {
                 tn_init();

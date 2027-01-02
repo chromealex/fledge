@@ -42,7 +42,10 @@ impl Info {
 /// Calls `f` for every direct part of an expression, also in the statements of a match inside it: `any(q, x => ..)` of a stream
 /// is a loop there. A match that is the whole value of a statement does not come here, see `exprs` and `blocks`.
 pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
-    match &e.k {
+    parts_of(&e.k, f)
+}
+pub fn parts_of<'a>(k: &'a EK, f: &mut dyn FnMut(&'a Expr)) {
+    match k {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known | EK::Generic(..) => {}
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Fun(_, x) => f(x),
         EK::Bin(_, l, r) | EK::Index(l, r) => {

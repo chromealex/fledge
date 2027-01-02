@@ -66,11 +66,20 @@ pub fn local_names(f: &Func) -> Vec<Option<String>> {
         match &e.k {
             EK::Var(n, id) => set(names, *id, n),
             EK::Fun(ps, _) => ps.iter().for_each(|p| set(names, p.2, &p.0)),
-            EK::Match(m) => arms(m, names),
+            EK::Match(m) => {
+                arms(m, names);
+                expr(&m.on, names);
+                for a in &m.arms {
+                    block(&a.body, names);
+                    a.value.iter().for_each(|x| expr(x, names));
+                }
+                return;
+            }
             _ => {}
         }
         parts(e, &mut |x| expr(x, names));
     }
+    // what the patterns bind; the bodies are for the caller, once: twice doubles the time with every level
     fn arms(m: &Match, names: &mut Vec<Option<String>>) {
         for a in &m.arms {
             let Some(vs) = a.pats.iter().find_map(|p| if let PK::Name(_, _, _, Some(v)) = &p.k { Some(v) } else { None }) else { continue };
@@ -79,7 +88,6 @@ pub fn local_names(f: &Func) -> Vec<Option<String>> {
                     set(names, *id, &v.0);
                 }
             }
-            block(&a.body, names);
         }
     }
     fn block(b: &[Stmt], names: &mut Vec<Option<String>>) {

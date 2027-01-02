@@ -107,6 +107,8 @@ pub struct Checker<'a> {
     gtakes: HashSet<usize>,
     /// the extern functions of the standard module math
     libm: Vec<usize>,
+    /// the functions that src/shader/lower.rs makes for operators of vectors and matrices
+    lanes: HashSet<usize>,
     /// inside a function value: the first local id of it; the variables before it are copies there
     fence: usize,
     /// generic functions and structs as written, and their names
@@ -590,6 +592,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             let file = &files.all[files.at(f.sp.s)];
             file.std && file.path == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
         }).map(|(i, _)| i).collect(),
+        lanes: p.funcs.iter().enumerate().filter(|(_, f)| f.sp.e == 0 && f.name.starts_with("shader_")).map(|(i, _)| i).collect(),
         libm: p.funcs.iter().enumerate().filter(|(_, f)| {
             let file = &files.all[files.at(f.sp.s)];
             file.std && crate::stdlib::module_of(&file.path) == "math" && f.ext.is_some()
@@ -3093,7 +3096,24 @@ impl<'a> Checker<'a> {
         // not computed in a wider type than without what is around it
         let alone = matches!(hint, Some(Ty::Long | Ty::I128 | Ty::U128)) && self.modes.bracket(e) && !is_literal(e);
         let hint = hint.filter(|_| !alone);
-        let t = self.infer_inner(e, hint);
+        let sp = e.sp;
+        let t = match &mut e.k {
+            // not through infer_inner, which needs 3 KB of stack for each operator of a long sum (parser.rs, tall)
+            EK::Bin(op, l, r) if !(matches!(op, Op::Eq | Op::Ne) && is_none(l) != is_none(r)) => {
+                self.top = false;
+                self.bin(*op, l, r, sp, hint)
+            }
+            // nor those of vectors and matrices, which are calls by now (src/shader/lower.rs)
+            EK::Call(n, nsp, args, callee @ Callee::Unresolved) if n.starts_with("shader_") && self.funcs.get(n.as_str()).is_some_and(|f| self.lanes.contains(&f.0)) => {
+                self.top = false;
+                let (i, ps, ret) = self.funcs.get(n.as_str()).cloned().expect("just found");
+                *callee = Callee::User(i);
+                self.used(n, *nsp);
+                self.user_args(n, &ps, args, sp);
+                ret
+            }
+            _ => self.infer_inner(e, hint),
+        };
         // an operator of a user type: a call of its function
         if let Some((n, j)) = self.op_call.take() {
             let args = match &mut e.k {
@@ -3104,6 +3124,22 @@ impl<'a> Checker<'a> {
             e.k = EK::Call(n, e.sp, args, Callee::User(j));
         }
         t
+    }
+    /// The arguments of a call of the function `n` with the parameters `ps`.
+    fn user_args(&mut self, n: &str, ps: &[Ty], args: &mut [Expr], sp: Span) {
+        if ps.len() != args.len() {
+            let sig: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
+            self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
+        }
+        let before = self.errs.len();
+        for (k, a) in args.iter_mut().enumerate() {
+            match ps.get(k) {
+                Some(t) if n == "shader_u32" => self.want(a, t, "the value of a u32"), // src/shader/lower.rs `keep_u32`
+                Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
+                None => self.expr(a, None),
+            }
+        }
+        self.one_args_error(before, n, ps, args);
     }
     fn infer_inner(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
         let explicit = self.explicit(e);
@@ -3694,19 +3730,7 @@ impl<'a> Checker<'a> {
                     }
                     *callee = Callee::User(i);
                     self.used(n, *nsp);
-                    if ps.len() != args.len() {
-                        let sig: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
-                        self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
-                    }
-                    let before = self.errs.len();
-                    for (k, a) in args.iter_mut().enumerate() {
-                        match ps.get(k) {
-                            Some(t) if n == "shader_u32" => self.want(a, t, "the value of a u32"), // src/shader/lower.rs `keep_u32`
-                            Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
-                            None => self.expr(a, None),
-                        }
-                    }
-                    self.one_args_error(before, n, &ps, args);
+                    self.user_args(n, &ps, args, sp);
                     if self.takes.contains(&i) {
                         line_arg(args, sp);
                     }
@@ -4268,19 +4292,17 @@ impl<'a> Checker<'a> {
             return Ty::Str;
         }
         let lone = |k: EK, sp: Span, ty: Ty| Expr { k, sp, ty, paren: false, height: 0, rg: ANY };
-        let mut out: Option<Expr> = None;
-        for p in parts {
-            if matches!(&p.k, EK::Str(s) if s.is_empty()) {
-                continue;
-            }
+        let sum = |l: Expr, r: Expr| lone(EK::Bin(Op::Add, Box::new(l), Box::new(r)), e.sp, Ty::Str);
+        let text = |p: Expr| {
             let sp = p.sp;
-            let p = if p.ty == Ty::Str { p } else { lone(EK::Call("str".into(), sp, vec![p], Callee::Builtin(B::Str)), sp, Ty::Str) };
-            out = Some(match out {
-                None => p,
-                Some(l) => lone(EK::Bin(Op::Add, Box::new(l), Box::new(p)), e.sp, Ty::Str),
-            });
+            if p.ty == Ty::Str { p } else { lone(EK::Call("str".into(), sp, vec![p], Callee::Builtin(B::Str)), sp, Ty::Str) }
+        };
+        let mut groups = vec![];
+        let mut parts = parts.into_iter().filter(|p| !matches!(&p.k, EK::Str(s) if s.is_empty())).peekable();
+        while parts.peek().is_some() {
+            groups.extend(parts.by_ref().take(crate::parser::PIECES).map(text).reduce(sum));
         }
-        e.k = out.map_or(EK::Str(String::new()), |x| x.k);
+        e.k = groups.into_iter().reduce(sum).map_or(EK::Str(String::new()), |x| x.k);
         Ty::Str
     }
     /// Rust's format!("{}", x) and println!, or Python's "{}".format(x): the string with the values in it.
