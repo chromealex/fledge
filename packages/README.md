@@ -8,7 +8,7 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [sampling](sampling/README.md): points that cover a square or a box evenly: sequences, strata, Poisson disks
 - [gametree](gametree/README.md): good moves in games of two sides: alpha-beta and Monte Carlo tree search
 - [graphs](graphs/README.md): walks, cheapest ways, connected parts and more
-- [geometry](geometry/README.md): hulls, triangulation, clipping, Voronoi cells, rays, cutting and breaking meshes
+- [geometry](geometry/README.md): hulls, triangulation, clipping, Voronoi cells, rays, cutting and breaking meshes, solid bodies, curves and SVG outlines
 - [spatial](spatial/README.md): indexes that find boxes and points in space
 - [planning](planning/README.md): plans of actions (GOAP), tasks that split into smaller ones (HTN), behavior trees
 - [linear](linear/README.md): vectors, quaternions and matrices of `fixed.Q32`, equations, curves, numeric methods
@@ -20,6 +20,9 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [unwrap](unwrap/README.md): lays meshes flat on sheets, for light maps and baked textures
 - [box3d](box3d/README.md): rigid bodies in 3D: shapes, joints, rays, characters, recordings; a port of Box3D
 - [atlas](atlas/README.md): places many pictures on the pages of a texture atlas, as rectangles or by their shape
+- [text_direction](text_direction/README.md): right-to-left text: Arabic letters that join, the order of a line
+- [digests](digests/README.md): SHA-256, CRC-32, Adler-32, base64 and hex of bytes, without a library of C
+- [number_index](number_index/README.md): a table of numbers that is filled anew again and again without new memory
 
 Install one from its folder of the repository of Fledge, which pins the commit in fledge.lock:
 
