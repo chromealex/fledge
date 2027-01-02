@@ -608,6 +608,11 @@ fn indexes(e: &Expr) -> bool {
     y
 }
 
+/// The attributes in Metal of a value between two stages: one that is no float is the same for the whole triangle.
+fn user(n: u32, g: &G) -> String {
+    format!("[[user(locn{n})]]{}", if matches!(g.kind(), Some(S::F | S::H)) { "" } else { " [[flat]]" })
+}
+
 /// The names of the parameters and locals of `f`, as written in WGSL or MSL.
 fn names_in(f: &Func) -> HashSet<String> {
     let mut out: HashSet<String> = f.params.iter().map(|x| x.0.clone()).collect();
@@ -1301,7 +1306,7 @@ impl E<'_> {
                     Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
                     Some(PKind::Builtin(b)) if b == "front_facing" => " [[front_facing]]".into(),
                     Some(PKind::Location(n)) if fo => format!(" [[color({n})]]"),
-                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if !matches!(g.kind(), Some(S::F | S::H)) { " [[flat]]" } else { "" }),
+                    Some(PKind::Location(n)) => format!(" {}", user(*n, &g)),
                     _ => String::new(),
                 };
                 fs.push(format!("    {t} {fname}{a};"));
@@ -1471,6 +1476,12 @@ impl E<'_> {
         let mut ps = vec![];
         let mut pre = vec![];
         let mut inputs = vec![];
+        // Metal has one [[stage_in]] for an entry point: a struct beside other inputs is put together from it
+        let alone = en.params.iter().filter(|x| matches!(x.kind, PKind::StageIn | PKind::Location(_))).count() == 1;
+        let mut stage_in = "in_".to_string();
+        while self.names.contains(&stage_in) || self.taken(&stage_in) {
+            stage_in.push('_');
+        }
         // Reserve helper names before issuing any parameter declarations.
         for (k, inst) in plan.helpers.iter().enumerate() {
             let name = self.global(&self.fnames[&inst.0].clone(), &format!("buf{k}"));
@@ -1508,6 +1519,7 @@ impl E<'_> {
                 ps.push(format!("@location({n}) {flat}fledge_not_taken_{n}: {}", self.g(&g)));
             }
         }
+        let mut taken = HashSet::new();
         for (i, x) in en.params.iter().enumerate() {
             let t = &f.locals[i];
             let id = self.id(&x.name);
@@ -1540,13 +1552,35 @@ impl E<'_> {
                 }
                 PKind::Location(n) => {
                     if m {
-                        let a = if en.stage == Stage::Vertex { format!("attribute({n})") } else { format!("user(locn{n})") };
-                        inputs.push(format!("    {} {id} [[{a}]];", self.g(&x.g)));
-                        pre.push(format!("{} {id} = in_.{id};", self.g(&x.g)));
+                        let a = if en.stage == Stage::Vertex { format!("[[attribute({n})]]") } else { user(*n, &x.g) };
+                        inputs.push(format!("    {} {id} {a};", self.g(&x.g)));
+                        pre.push(format!("{} {id} = {stage_in}.{id};", self.g(&x.g)));
                     } else {
                         let flat = if en.stage == Stage::Fragment && !matches!(x.g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
                         ps.push(format!("@location({n}) {flat}{id}: {}", self.g(&x.g)));
                     }
+                }
+                PKind::StageIn if m && !alone => {
+                    let Ty::Struct(s) = t else { unreachable!() };
+                    let s = &p.structs[*s];
+                    let mut fields = vec![];
+                    for (f, t) in s.fields.iter().zip(&s.tys) {
+                        let mut n = self.fid(&format!("{id}_{}", f.0));
+                        while en.params.iter().any(|x| self.id(&x.name) == n) || taken.contains(&n) {
+                            n.push('_');
+                        }
+                        let g = self.gty(t);
+                        let a = match io_attr(p, f.1) {
+                            Some(PKind::Location(l)) => user(l, &g),
+                            Some(PKind::Builtin(b)) => format!("[[{b}]]"),
+                            _ => String::new(),
+                        };
+                        inputs.push(format!("    {} {n} {a};", self.g(&g)));
+                        fields.push(format!("{stage_in}.{n}"));
+                        taken.insert(n);
+                    }
+                    let t = self.ty(t);
+                    pre.push(format!("{t} {id} = {t}{{{}}};", fields.join(", ")));
                 }
                 PKind::StageIn => {
                     ps.push(if m { format!("{} {id} [[stage_in]]", self.ty(t)) } else { format!("{id}: {}", self.ty(t)) });
@@ -1658,8 +1692,12 @@ impl E<'_> {
             self.rename.insert(x.name.clone(), format!("{id}_each"));
         }
         if m && !inputs.is_empty() {
-            let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
-            ps.insert(0, format!("{name}_in in_ [[stage_in]]"));
+            let mut of = format!("{name}_in");
+            while self.taken(&of) {
+                of.push('_');
+            }
+            let _ = writeln!(self.out, "struct {of} {{\n{}\n}};\n", inputs.join("\n"));
+            ps.insert(0, format!("{of} {stage_in} [[stage_in]]"));
         }
         let ret = &f.ret_ty;
         if m {

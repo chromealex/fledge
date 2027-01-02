@@ -71,6 +71,7 @@ for f in "$here"/*.fdg; do
     else
         grep -q '^// not in shader model 5' "$f" && grep -q '"FDG0023"' "$dir/log" || fail "shader $n hlsl50: $(head -c 400 "$dir/log")"
     fi
+    ! grep -n 'stage_in\]\].*stage_in\]\]' "$dir/$n.metal" || fail "shader $n msl: Metal has one [[stage_in]] for an entry point"
     if [ $metal = 1 ]; then
         xcrun metal -c "$dir/$n.metal" -o "$dir/$n.air" 2>"$dir/log" || fail "xcrun metal $n: $(head -c 600 "$dir/log")"
     fi
@@ -122,6 +123,11 @@ for f in "$here"/*.fdg; do
     if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null && ! grep -q "^// not in GLSL ES: .*" "$f"; then
         python3 "$here/webgl.py" "$fledge" "$browser" "$f" "$dir" || fail "webgl $n"
     fi
+done
+
+# the names and attributes of the one [[stage_in]] of an entry point, also without the Metal compiler
+for want in 'int in__ \[\[user(locn1)\]\] \[\[flat\]\];' 'both(both_in in__ \[\[stage_in\]\])' 'alone(alone_in in___ \[\[stage_in\]\])' 'last(last_in_ in__ \[\[stage_in\]\])'; do
+    grep -q "$want" "$dir/stageins.metal" || fail "stageins msl has no $want"
 done
 
 # Every reserved word of the targets (tests/shaders/words.txt) as a name, for the validators that are installed

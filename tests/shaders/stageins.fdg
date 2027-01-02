@@ -1,0 +1,72 @@
+// What comes in from the stage before, in a struct and beside it: Metal has one [[stage_in]] for an entry point.
+struct Seen {
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
+	@location(1) n: int
+	@location(2) k: vec2
+	@location(3) v_uv: f32
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: int, @location(0) at: vec2) -> Seen {
+	return Seen { pos: vec4(at, 0.0, 1.0), uv: at, n: i, k: at, v_uv: 1.0 }
+}
+
+struct In {
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
+	@location(1) n: int
+}
+
+// `v.uv` and `v_uv` have names of their own in the one struct
+@fragment
+fn both(v: In, @location(2) k: vec2, @location(3) v_uv: f32) -> vec4 {
+	return vec4(v.uv, k)+vec4(float(v.n)+v_uv+v.pos.x)
+}
+
+struct More {
+	@builtin(front_facing) front: bool
+	@location(2) k: vec2
+}
+
+@fragment
+fn structs(v: In, in__: More) -> vec4 {
+	if in__.front {
+		return vec4(v.uv, in__.k)
+	}
+	return vec4(float(v.n))
+}
+
+@fragment
+fn alone(@location(1) in__: int) -> vec4 {
+	return vec4(float(in__))
+}
+
+// a struct and a function with the names that the inputs get
+struct last_in {
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
+}
+
+fn in_(x: float) -> float {
+	var s = x
+	for i in 0..3 {
+		s = s*1.5+sin(s)
+	}
+	return s
+}
+
+@fragment
+fn last(v: last_in, @location(2) k: vec2) -> vec4 {
+	return vec4(v.uv, in_(k.x), k.y)
+}
+
+test "the CPU" {
+	let v = In { pos: vec4(1.0), uv: vec2(0.5), n: 2 }
+	assert both(v, vec2(0.25), 3.0).w==6.25
+	assert structs(v, More { front: true, k: vec2(0.25) }).z==0.25
+}
+
+fn main() {
+	print("stageins")
+}
