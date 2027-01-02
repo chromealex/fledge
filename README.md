@@ -20,7 +20,8 @@ can be interpreted too. What used to be Lua and C++ is then written once.
 Today, in preliminary numbers: on average C++ takes 2.54 times Fledge's run time, C 2.53, Rust 2.01 and Go 2.45. Compiling is not there yet: an optimised build of 3,000 lines takes 418 ms, in C 200 ms and in Rust 686 ms. More in [Benchmarks](#benchmarks).
 <!-- /goal -->
 
-You can use Fledge on its own, without AIVERSE.
+You can use Fledge on its own, without AIVERSE. **Fledge 1.0 is in preview.**
+Build it from source until the [release checks](release-1.0-rev2/ROADMAP-1.0.md) pass.
 
 ```
 struct Item {
@@ -114,7 +115,7 @@ There are no prebuilt downloads yet; Fledge is built from source. You need git, 
 a C compiler (`xcode-select --install` on macOS, `apt install clang` on Debian and Ubuntu, MinGW-w64 on Windows, see the notes below):
 
 ```
-git clone --branch v1.0.0 https://github.com/chromealex/fledge
+git clone https://github.com/chromealex/fledge
 cd fledge
 cargo build --release
 target/release/fledge --version
@@ -326,7 +327,7 @@ Every table and how it was measured: [bench/README.md](bench/README.md). Every r
 
 ## Status
 
-Fledge 1.0 is the first stable release: a git tag, built from source. The compiler is written in Rust; one written in Fledge is planned for 1.1.
+Version 1.0 is being finished. The compiler is written in Rust; one written in Fledge is planned for 1.1.
 
 Compatibility: what 1.x promises not to break (the core of the language and FDG codes; the standard modules, the
 command line and the C ABI are experimental in 1.0), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)

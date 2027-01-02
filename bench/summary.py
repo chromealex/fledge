@@ -1104,7 +1104,7 @@ def when():
     d = final()
     if d:
         return f"Measured on {d['date']} at commit {d['commit']} on a quiet {d['machine']}."
-    return "**All numbers here are preliminary.** They were measured from 18 to 24 December 2026 with builds of Fledge before 1.0, not with 1.0 itself, on an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. A full run on a quiet machine is planned after 1.0."
+    return "**1.0 itself was measured on Windows:** [all tables of 1 January 2027](bench/windows/README.md), on a Core i9-14900K. Do not compare them with the charts below.\n\n**The numbers in the charts are preliminary.** They were measured from 18 to 24 December 2026 with builds of Fledge before 1.0, not with 1.0 itself, on an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. A full run on a quiet machine is planned after 1.0."
 
 
 def main_readme(data):
