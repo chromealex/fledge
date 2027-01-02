@@ -171,6 +171,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - EXPERIMENTAL: `fledge shader --target hlsl50` and `hlsl30`, HLSL for Direct3D 11 and Direct3D 9 (FXC, `D3DCompile`).
 - EXPERIMENTAL: `@slot(n)` gives a buffer, texture or sampler of an entry point its number, and `fledge shader --resources`
   lists what a host binds, as JSON.
+- EXPERIMENTAL: constant tables, `const DISK = [vec2(0.0, 1.0), vec2(0.5, 0.25)]`, in shaders of every target and in all other
+  code (`fledge spec globals`).
 - EXPERIMENTAL: addresses of buffers in shaders, `buffer_address` with `load_u32` and `load_float` (Metal and SPIR-V), and draws
   encoded by a compute shader, `draw_commands` (Metal).
 - Fixed: `x != x` of a float NaN was false in SPIR-V.

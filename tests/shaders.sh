@@ -805,6 +805,35 @@ fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
     p.a = 2.0
 }
 F
+expect FDG0013 "the GPU does not see .T." <<'F'
+let T = [1.0, 2.0]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	out[0] = T[int(id.x)]
+}
+F
+expect FDG0013 "the GPU does not see .T." <<'F'
+const T: [long] = [1, 5000000000]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	out[0] = float(T[int(id.x)])
+}
+F
+expect FDG0030 "the index is 2 here, and .T. has 2 items" <<'F'
+const T = [1.0, 2.0]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	out[0] = T[len(T)]
+}
+F
+expect FDG0007 "the constant table .T. can only be read" <<'F'
+const T = [1.0, 2.0]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	T[0] = 3.0
+	out[0] = T[int(id.x)]
+}
+F
 expect FDG0015 "@workgroup stands before one name" <<'F'
 @compute(64)
 fn f(@workgroup(64) a, b: [float], out: [float]) {

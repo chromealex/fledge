@@ -63,6 +63,9 @@ impl Checker<'_> {
         for &i in &order {
             let g = &p.globals[i];
             self.enter(g.sp);
+            if g.table {
+                self.table_items(&g.val);
+            }
             if self.consts.contains_key(&g.name) || self.has_fn(&g.name) {
                 self.err("FDG0004", g.sp, format!("`{}` is already defined", g.name));
             }
@@ -118,6 +121,35 @@ impl Checker<'_> {
         p.structs[gs].at = Layout::new(&p.structs[gs].tys, 0);
     }
 
+    /// The items of `const DISK = [...]` are constants: numbers, bool, str, and vectors and matrices of them.
+    fn table_items(&mut self, v: &Expr) {
+        let EK::Array(items) = &v.k else { unreachable!() };
+        if items.is_empty() {
+            self.err("FDG0002", v.sp, "a constant table has at least one item");
+        }
+        for x in items {
+            let mut bad = None;
+            visit_expr(x, &mut |n| {
+                let Node::E(e) = n else { return };
+                let ok = match &e.k {
+                    EK::Var(n, _) => self.consts.contains_key(n) || n == "target",
+                    EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Neg(_) | EK::Not(_) | EK::Inv(_) | EK::Bin(..) | EK::Widen(_) => true,
+                    EK::Field(x, ..) => matches!(x.k, EK::Var(..)),
+                    // vec2(0.0, 1.0) and u32(5), which a shader (shader/lower.rs) has by another name
+                    EK::Call(f, ..) => matches!(f.as_str(), "int" | "float" | "f32" | "f64" | "u32" | "f16" | "bool" | "feature") || f.starts_with("shader_new_") || f.starts_with("shader_u32") || f.starts_with("shader_cvt_") || f.starts_with("shader_neg_") || f.starts_with("shader_hr"),
+                    _ => false,
+                };
+                if !ok && bad.is_none() {
+                    bad = Some(e.sp);
+                }
+            });
+            if let Some(sp) = bad {
+                self.err("FDG0002", sp, "a constant table holds literals, operators, earlier constants, and vectors and matrices of them; write `let` for a table that the program computes");
+                return;
+            }
+        }
+    }
+
     /// A global without a type yet that the unchecked expression `e` names.
     fn unset(&self, e: &Expr) -> Option<String> {
         let mut found = None;
@@ -155,6 +187,17 @@ pub fn global_of(e: &Expr) -> Option<usize> {
         EK::Field(x, _, _, i) if matches!(x.k, EK::Call(_, _, _, Callee::Builtin(B::Globals))) => Some(*i),
         _ => None,
     }
+}
+
+/// The globals that the code `b` names.
+pub fn named_in(b: &[Stmt]) -> Vec<usize> {
+    let mut v = vec![];
+    visit(b, &mut |n| {
+        if let Node::E(e) = n {
+            v.extend(global_of(e));
+        }
+    });
+    v
 }
 
 /// What a function or expression uses: globals directly, and the functions it calls or makes values of.
@@ -284,14 +327,34 @@ fn why(p: &Prog, g: usize) -> String {
     }
 }
 
+/// A constant table that the program does more with than to read it.
+pub fn tables(p: &Prog) -> Vec<Diag> {
+    if !p.globals.iter().any(|g| g.table) {
+        return vec![];
+    }
+    let (ok, wrong) = only_read(p, true);
+    let bad = (0..ok.len()).filter(|g| p.globals[*g].table && !ok[*g]);
+    bad.map(|g| {
+        let n = &p.globals[g].name;
+        Diag::new("FDG0007", wrong[g].unwrap_or(p.globals[g].sp), format!("the constant table `{n}` can only be read: {n}[i], `len({n})`, `for x in {n}`; to change it, store it or give it to a function, take copy({n})"))
+    }).collect()
+}
+
 /// Of each global: is it a `let` that every thread may read? It holds numbers, bool, str, value structs or plain
 /// enums, or an array or map of them, and the program only reads it: by index or field, with `len`, `for` and other
 /// built-ins that read. Then nothing can change it while parallel code runs, and what a read gives is a copy.
 pub fn constant(p: &Prog) -> Vec<bool> {
+    only_read(p, false).0
+}
+/// `vectors`: vec2 to mat4 of a file with shaders are plain too, as such code copies each that it reads from an array
+/// (shader/lower.rs); they are ordinary structs, so that other threads may not read them.
+/// Also the first use of each that is more than to read it.
+fn only_read(p: &Prog, vectors: bool) -> (Vec<bool>, Vec<Option<Span>>) {
     if p.globals.is_empty() {
-        return vec![];
+        return Default::default();
     }
     let plain = |t: &Ty| match t {
+        Ty::Struct(i) if vectors && crate::shader::VEC_NAMES.contains(&p.structs[*i].name.as_str()) => true,
         Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => true,
         Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::Enum(_, 1 | 2 | 4) => true,
         Ty::Struct(i) => p.structs[*i].by_value,
@@ -316,12 +379,13 @@ pub fn constant(p: &Prog) -> Vec<bool> {
         }
     };
     // of each global: its uses, and those that only read it
-    let (mut all, mut reads) = (vec![0usize; ok.len()], vec![0usize; ok.len()]);
+    let (mut all, mut reads) = (vec![vec![]; ok.len()], vec![vec![]; ok.len()]);
+    let mut wrong = vec![None; ok.len()];
     for f in &p.funcs {
         let init = f.name.starts_with("0init");
         let mut read = |e: &Expr| {
             if let Some(g) = global_of(e) {
-                reads[g] += 1;
+                reads[g].push(e.sp);
             }
         };
         visit(&f.body, &mut |n| match n {
@@ -331,6 +395,7 @@ pub fn constant(p: &Prog) -> Vec<bool> {
                         read(l); // the store of its value
                     } else {
                         ok[g] = false;
+                        wrong[g].get_or_insert(l.sp);
                     }
                 }
             }
@@ -342,7 +407,7 @@ pub fn constant(p: &Prog) -> Vec<bool> {
             }
             Node::E(e) => {
                 if let Some(g) = global_of(e) {
-                    all[g] += 1;
+                    all[g].push(e.sp);
                 }
                 match &e.k {
                     EK::Index(x, _) | EK::Field(x, ..) => read(x),
@@ -360,9 +425,12 @@ pub fn constant(p: &Prog) -> Vec<bool> {
     // a number, bool, str or value struct is copied where it is read; only an array or map can be changed through
     // another name
     for g in 0..ok.len() {
-        ok[g] = ok[g] && (all[g] == reads[g] || !matches!(tys[g], Ty::Arr(_) | Ty::Map(..)));
+        ok[g] = ok[g] && (all[g].len() == reads[g].len() || !matches!(tys[g], Ty::Arr(_) | Ty::Map(..)));
+        if wrong[g].is_none() {
+            wrong[g] = all[g].iter().find(|s| !reads[g].contains(s)).copied();
+        }
     }
-    ok
+    (ok, wrong)
 }
 
 /// After checking: the order of initialisers, globals on other threads, and the calls of the setting functions at

@@ -1,5 +1,8 @@
 // What Direct3D 9 (--target hlsl30) and Direct3D 11 (hlsl50) have besides quad.fdg: a bone chosen by a vertex attribute,
 // products of matrices, functions, loops that end early, bools; and an entry point with what a CPU cannot compare.
+const RING = [vec2(0.0, 0.25), vec2(0.5, 0.0), vec2(0.75, 1.0), vec2(0.125, 0.5)]
+const STEPS = [0.5, -0.25, 1.5]
+
 struct Bones {
 	bones: [mat4; 2]
 	flat: vec4
@@ -68,7 +71,9 @@ fn math_fs(v: Vary, b: Bones) -> vec4 {
 		n += 10
 	}
 	let s = smoothstep(0.0, 1.0, v.uv.y)+step(0.5, v.uv.x)+sign(v.uv.x-0.5)
-	return vec4(r.x+r.y*r.z, two.x-two.y+dot(f, g), dot(h, h)+s, float(n%7)+float(n/3)*0.5)
+	// tables of constants
+	let ring = RING[int(v.uv.x*4.0)%4]
+	return vec4(r.x+r.y*r.z, two.x-two.y+dot(f, g), dot(h, h)+s+ring.x-ring.y, float(n%7)+float(n/3)*0.5+STEPS[n%3])
 }
 
 @fragment

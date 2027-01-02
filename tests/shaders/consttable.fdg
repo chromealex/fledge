@@ -1,0 +1,52 @@
+// Tables of constants, read at an index that the shader computes: vectors, matrices, every kind of number; in a helper, and
+// code of the CPU reads them too.
+const N = 2.0
+const DISK = [vec2(0.0, 1.0), vec2(N, 0.5), vec2(-1.0, N*2.0)]
+const W = [0.25, 0.5, 0.125]
+const K: [u32] = [u32(7), u32(8), u32(4294967295)]
+const I = [3, -4, 5]
+const M = [mat2(vec2(1.0, 2.0), vec2(3.0, 4.0))]
+const C = [vec3(1.0), vec3(2.0, 3.0, 4.0)]
+const B = [true, false, true]
+
+fn pick(i: int) -> vec2 {
+	return DISK[i%len(DISK)]
+}
+
+@compute(1)
+fn consttable(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	let i = int(id.x)
+	let j = i%3
+	let p = pick(i)
+	let q = M[0]*p
+	out[i] = p.x+p.y*10.0+W[j]+float(I[j])+float(K[j]%u32(10))+q.x+C[j%2].z+float(len(DISK))
+	if B[j] {
+		out[i] += 100.0
+	}
+}
+
+fn main() {
+	let out: [float] = array(12, 0.0)
+	for i in 0..12 {
+		consttable(uvec3(i, 0, 0), out)
+	}
+	for v in out {
+		print(v)
+	}
+}
+
+test "a vector read from a table is a copy" {
+	var p = DISK[1]
+	p.x = 50.0
+	p += vec2(1.0)
+	let q = DISK[1]
+	assert q.x==2.0&&q.y==0.5
+	var c = C[1]
+	c[0] = 9.0
+	assert C[1].x==2.0
+	for d in DISK {
+		var e = d
+		e.y = 77.0
+	}
+	assert DISK[0].y==1.0
+}

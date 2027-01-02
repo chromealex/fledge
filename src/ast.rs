@@ -612,6 +612,8 @@ pub struct Global {
     pub ty: Option<TyEx>,
     pub val: Expr,
     pub mutable: bool,
+    /// `const DISK = [vec2(0.0, 1.0), ...]`: set once as a `let`, of constant items, and the program only reads it
+    pub table: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Prog {
