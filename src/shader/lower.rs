@@ -784,7 +784,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let wide = g == I1 && items.iter().any(|x| l.exact(x).is_some_and(|(v, _)| !is_i32(v)));
         if wide || !matches!(g, G::V(..) | G::M(_)) || g.kind().is_some_and(S::wide) {
             l.lets.insert((l.file, c.name.clone()));
-            l.globals.insert((l.file, c.name.clone()), G::Buf(Box::new(g)));
+            l.globals.insert((l.file, c.name.clone()), G::Buf(Box::new(if wide { G::V(S::L, 1) } else { g })));
             continue;
         }
         // in a file with shaders its floats have 32 bits, as those of the buffers
@@ -882,6 +882,12 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let SK::Let(_, _, _, _, t, v, _) = s.k else { unreachable!() };
         (g.ty, g.val) = (t, v);
         let t = l.scopes[0].remove(&g.name).unwrap_or(G::Other);
+        let mut inner = &t;
+        while let G::Buf(x) = inner {
+            inner = x;
+        }
+        let unsure = g.ty.is_none() && *inner == I1 && l.has_far(&g.val);
+        let t = if unsure { G::Other } else { t };
         l.globals.insert((l.file, g.name.clone()), t);
     }
     let (names, types) = keyed;
@@ -1452,6 +1458,18 @@ impl Lower<'_> {
         all.iter().all(|v| v.1 == first.1).then(|| (first.1.clone(), first.2))
     }
 
+    /// Does `e` have a number that no int holds, or a constant with one? Then only the checker knows what is a long in it.
+    fn has_far(&self, e: &Expr) -> bool {
+        match &e.k {
+            EK::Int(v) => !is_i32(*v),
+            EK::Var(n, _) => self.item(n).and_then(|x| self.nums.get(&x)).is_some_and(|(v, long)| *long || !is_i32(*v)),
+            _ => {
+                let mut far = false;
+                crate::fast::parts(e, &mut |x| far |= self.has_far(x));
+                far
+            }
+        }
+    }
     /// The file and the name of an item, for `Name` and `module.Name` in this file
     fn item(&self, n: &str) -> Option<(usize, String)> {
         match n.split_once('.') {

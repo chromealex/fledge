@@ -288,3 +288,23 @@ test "a vector of a pattern is a value of its own" {
 	let v = vec3(5.0)
 	assert put(v)==1.0&&v.x==5.0
 }
+
+// numbers that no int holds: each of these is a long, or an array of them, as in a program without vectors
+const WIDE = [1, 3000000000]
+const BIG = 3000000000
+let wides = [-3000000000, 2]
+let wide = 3000000000
+var wider = wide+WIDE[1]
+let same = BIG
+let bigs = [BIG-1, 2]
+let either = len(wides)==2 ? BIG : 1
+
+test "a module-level long is a long, also in a table" {
+	let a = u32(WIDE[1])
+	let b = u32(wide)
+	assert a==b&&a%7==3000000000%7&&u32(WIDE[0])==u32(1)
+	assert int(wides[1])==2&&wides[0]/3==-1000000000&&wider/2==wide
+	wider -= wide
+	assert wider==WIDE[1]&&f32(wide)==3000000000.0
+	assert u32(same)==a&&u32(bigs[0])==a-u32(1)&&u32(either)==a&&u32(bigs[1])==u32(2)
+}
