@@ -171,7 +171,7 @@ fn show() -> ! {
 
 fn main() {
 	match show() {
-		ok(_) => {}
+		ok => {}
 		err(e) => print(e)
 	}
 }
