@@ -183,6 +183,28 @@ static uint32_t un_compose(uint32_t a, uint32_t b) {
     return 0;
 }
 
+/* Stable sort of n marks by class. A long run, which only odd input has, is sorted by counting: the time of an
+   insertion sort grows with the square of the length. */
+static void un_order(uint32_t *b, size_t n) {
+    if (n <= 32) {
+        for (size_t i = 1; i < n; i++) {
+            uint32_t c = b[i], cc = un_ccc(c);
+            size_t j = i;
+            while (j > 0 && un_ccc(b[j - 1]) > cc) { b[j] = b[j - 1]; j--; }
+            b[j] = c;
+        }
+        return;
+    }
+    size_t at[257] = {0}; // where the marks of each class go
+    for (size_t i = 0; i < n; i++) at[un_ccc(b[i]) + 1]++;
+    for (size_t i = 1; i < 257; i++) at[i] += at[i - 1];
+    uint32_t *t = malloc(n * sizeof *t);
+    if (!t) abort();
+    memcpy(t, b, n * sizeof *t);
+    for (size_t i = 0; i < n; i++) b[at[un_ccc(t[i])]++] = t[i];
+    free(t);
+}
+
 /* Normalizes the characters s[0..n), which contain no bad bytes, and writes them to out. Returns the length. */
 static size_t un_nfc_part(const uint8_t *s, size_t n, uint8_t *out, uint32_t **buf, size_t *cap) {
     size_t k = 0;
@@ -193,12 +215,11 @@ static size_t un_nfc_part(const uint8_t *s, size_t n, uint8_t *out, uint32_t **b
         k += (size_t)un_decompose((uint32_t)c, *buf + k);
     }
     uint32_t *b = *buf;
-    for (size_t i = 1; i < k; i++) { // canonical order: stable sort of marks by class
-        uint32_t c = b[i], cc = un_ccc(c);
-        if (!cc) continue;
-        size_t j = i;
-        while (j > 0 && un_ccc(b[j - 1]) > cc) { b[j] = b[j - 1]; j--; }
-        b[j] = c;
+    for (size_t i = 0; i < k;) { // canonical order: each run of marks by class
+        size_t e = i;
+        while (e < k && un_ccc(b[e])) e++;
+        if (e - i > 1) un_order(b + i, e - i);
+        i = e + 1;
     }
     long st = -1;
     size_t m = 0;

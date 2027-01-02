@@ -1,0 +1,37 @@
+// The functions for bits in a fragment shader: GLSL ES 3.00 (WebGL2) has none, so the compiler brings its own.
+// Numbers from 2^24 on, which a float rounds, count too.
+@vertex
+fn vs(@builtin(vertex_index) i: int) -> vec4 {
+	return vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0)
+}
+
+@fragment
+fn fs(@builtin(position) p: vec4) -> vec4 {
+	let x = int(p.x)
+	let y = int(p.y)
+	// a run of y+1 ones that starts at bit x, the same without its lowest bit, and 0
+	var u = ((u32(2)<<y)-1)<<x
+	if x==y {
+		u = u32(0)
+	}
+	let k = bitcast_int(~u)
+	let a = count_leading_zeros(u)
+	let b = count_trailing_zeros(k)
+	let c = count_ones(uvec3(u, u>>7, u*77)+1)
+	let d = reverse_bits(ivec2(k, x*65537))
+	let e = count_leading_zeros(ivec2(k, x)).y+count_leading_zeros(k)
+	let g = count_trailing_zeros(uvec4(u, u>>3, u32(x), u32(y)))
+	return vec4(float(a)+float(b)*64.0, float(c.x+c.y*2+c.z*4), float((d.x^(d.y>>9))&8191), float(e)+float(g.x+g.y+g.z*2+g.w*3)*64.0)
+}
+
+fn main() {
+	for y in 0..32 {
+		for x in 0..32 {
+			let c = fs(vec4(float(x)+0.5, float(y)+0.5, 0.0, 1.0))
+			print(c.x)
+			print(c.y)
+			print(c.z)
+			print(c.w)
+		}
+	}
+}
