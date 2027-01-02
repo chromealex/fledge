@@ -1,0 +1,4 @@
+[package]
+name = "short_float"
+version = "0.1.0"
+capabilities = ""

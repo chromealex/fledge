@@ -3,6 +3,7 @@
 // every machine.
 use collections
 use flock
+use geodesic
 use navigation
 
 const FINEST = 1024
@@ -56,98 +57,24 @@ fn _unit(p: _Point) -> _Point {
 
 // ---- The cells ----
 
-struct _Maker {
-	frequency: int
-	corners: [_Point]
-	number: {long: int}
-	points: [_Point]
-}
-
-// The number of the point that is i steps from corner a to b and j steps to c; a<b<c. Points on edges and corners
-// belong to several parts.
-fn _vertex(m: _Maker, a, b, c, i, j: int) -> int {
-	let k = m.frequency-i-j
-	var key: long = 0
-	if k>0 { key = long(a<<11|k) }
-	if i>0 { key = key<<15|b<<11|i }
-	if j>0 { key = key<<15|c<<11|j }
-	if !has(m.number, key) {
-		m.number[key] = len(m.points)
-		let p = m.corners[a]
-		let q = m.corners[b]
-		let r = m.corners[c]
-		push(m.points, _Point { x: p.x*k+q.x*i+r.x*j, y: p.y*k+q.y*i+r.y*j, z: p.z*k+q.z*i+r.z*j })
-	}
-	return m.number[key]
-}
-
 // A sphere where each edge of an icosahedron has `frequency` cells: 10*frequency*frequency+2 cells in all, each with
 // cost 1. None if frequency is not from 1 to FINEST.
 fn sphere(frequency: int) -> Sphere? {
 	if frequency<1||frequency>FINEST { return none }
-	let corners: [_Point] = []
-	let phi: long = 106040
-	for i in 0..4 {
-		let a = UNIT*(i/2*2-1)
-		let b = phi*(i%2*2-1)
-		push(corners, _Point { x: 0, y: a, z: b })
-		push(corners, _Point { x: a, y: b, z: 0 })
-		push(corners, _Point { x: b, y: 0, z: a })
-	}
-	let m = _Maker { frequency: frequency, corners: corners, number: {}, points: [] }
-	let faces: [_Point] = []
-	let starts: [int] = []
-	let beside: [[int]] = []
-	for a in 0..12 {
-		for b in a+1..12 {
-			for c in b+1..12 {
-				let p = corners[a]
-				let q = corners[b]
-				let r = corners[c]
-				if max(max(_distance(p, q), _distance(q, r)), _distance(p, r))>160000 { continue }
-				for j in 0..frequency+1 {
-					for i in 0..frequency+1-j {
-						let u = _vertex(m, a, b, c, i, j)
-						if i+j<frequency {
-							let v = _vertex(m, a, b, c, i+1, j)
-							let w = _vertex(m, a, b, c, i, j+1)
-							_triangle(beside, u, v, w)
-							if i+j+1<frequency { _triangle(beside, v, _vertex(m, a, b, c, i+1, j+1), w) }
-						}
-					}
-				}
-				push(faces, _unit(_Point { x: p.x+q.x+r.x, y: p.y+q.y+r.y, z: p.z+q.z+r.z }))
-				push(starts, _vertex(m, a, b, c, frequency/3, frequency/3))
-			}
-		}
-	}
-	let n = len(m.points)
+	let made = geodesic.sphere(frequency)
+	let n = len(made.centres)
 	let cost: [u8] = array(n, 1)
 	let grid = navigation.grid(n, 1, cost)?
-	let s = Sphere { frequency: frequency, grid: grid, _center: map(m.points, _unit), _first: [0], _to: [], _far: [], _shortest: 1000000, _side: [], _edges: [], _faces: faces, _starts: starts }
+	let point: fn(geodesic.Point) -> _Point = p => _Point { x: p.x, y: p.y, z: p.z }
+	let s = Sphere { frequency: frequency, grid: grid, _center: map(made.centres, point), _first: made.first, _to: made.next, _far: [], _shortest: 1000000, _side: [], _edges: [], _faces: map(made.face_centres, point), _starts: made.face_starts }
 	for u in 0..n {
-		sort(beside[u])
-		for v in beside[u] {
-			let far = _distance(s._center[u], s._center[v])
-			push(s._to, v)
+		for i in s._first[u]..s._first[u+1] {
+			let far = geodesic.chord(made.centres[u], made.centres[s._to[i]])
 			push(s._far, far)
 			s._shortest = min(s._shortest, far)
 		}
-		push(s._first, len(s._to))
 	}
 	return s
-}
-
-fn _triangle(beside: [[int]], a, b, c: int) {
-	while len(beside)<=max(max(a, b), c) { push(beside, []) }
-	_pair(beside, a, b)
-	_pair(beside, b, c)
-	_pair(beside, c, a)
-}
-
-fn _pair(beside: [[int]], a, b: int) {
-	if !contains(beside[a], b) { push(beside[a], b) }
-	if !contains(beside[b], a) { push(beside[b], a) }
 }
 
 // ---- The cells of a cube ----

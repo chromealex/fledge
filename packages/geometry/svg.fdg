@@ -1,0 +1,537 @@
+// The filled shapes of an SVG document as flat outlines. For tools, not for every frame.
+
+use contours
+use curves
+use math
+
+const _PI: f32 = 3.1415927
+const _MOST_BYTES = 8388608
+const _MOST_DEPTH = 256
+
+// What is left out, in the order of the counts.
+const OBJECT = 0
+const IMAGE = 1
+const TEXT = 2
+const USE = 3
+const LINE = 4
+const UNFILLED = 5
+const KINDS = 6
+
+// Reads numbers one after the other, with spaces and commas between them.
+struct _Reader {
+	text: str
+	at: int
+	value: f32
+}
+
+struct _Element {
+	name: str // without a prefix such as `svg:`
+	values: {str: str}
+	closed: bool // <a/>
+	closes: bool // </a>
+}
+
+// What an element hands down to those inside.
+struct _State {
+	name: str
+	m: contours.Affine
+	fill: str
+	hidden: bool
+}
+
+fn _is_space(c: int) -> bool {
+	return c==' '||c>=9&&c<=13
+}
+
+fn _is_digit(c: int) -> bool {
+	return c>='0'&&c<='9'
+}
+
+fn _is_letter(c: int) -> bool {
+	return c>='a'&&c<='z'||c>='A'&&c<='Z'
+}
+
+fn _reader(text: str) -> _Reader {
+	return _Reader { text: text, at: 0, value: 0.0 }
+}
+
+fn _skip(r: _Reader) {
+	while r.at<len(r.text)&&(_is_space(r.text[r.at])||r.text[r.at]==',') { r.at++ }
+}
+
+fn _digits(s: str, from: int) -> int {
+	var i = from
+	while i<len(s)&&_is_digit(s[i]) { i++ }
+	return i
+}
+
+// Puts the next number into `value`; false if there is none.
+fn _number(r: _Reader) -> bool! {
+	_skip(r)
+	let s = r.text
+	var i = r.at
+	if i<len(s)&&(s[i]=='+'||s[i]=='-') { i++ }
+	let whole = i
+	i = _digits(s, i)
+	let point = i
+	if i<len(s)&&s[i]=='.' { i = _digits(s, i+1) }
+	if i==point ? point==whole : i-whole==1 { return false }
+	let end = i
+	// Where the first digit that counts stands: 1 for 5, 2 for 50, 0 for 0.5.
+	var first = whole
+	while first<end&&(s[first]=='0'||s[first]=='.') { first++ }
+	var size = first<point ? point-first : point-first+1
+	if i<len(s)&&(s[i]=='e'||s[i]=='E') {
+		var j = i+1
+		let less = j<len(s)&&s[j]=='-'
+		if j<len(s)&&(s[j]=='+'||s[j]=='-') { j++ }
+		i = _digits(s, j)
+		if i==j { i = end }
+		var power = 0
+		for k in j..i { power = min(power*10+s[k]-'0', 100000000) }
+		size += less ? -power : power
+	}
+	if first==end||size<-60 {
+		r.value = s[r.at]=='-' ? -0.0 : 0.0
+	} else {
+		if size>30 { fail("SVG number out of range") }
+		r.value = f32(s[r.at..i])
+	}
+	r.at = i
+	if !(abs(r.value)<10000000.0) { fail("SVG number out of range") }
+	return true
+}
+
+// The flags of an arc may stand without anything between them: `a1 1 0 01 5 5`.
+fn _flag(r: _Reader) -> bool {
+	_skip(r)
+	if r.at>=len(r.text)||r.text[r.at]!='0'&&r.text[r.at]!='1' { return false }
+	r.value = f32(r.text[r.at]-'0')
+	r.at++
+	return true
+}
+
+fn _index(s, part: str, from: int) -> int {
+	for i in from..len(s)-len(part)+1 {
+		if _is_at(s, part, i) { return i }
+	}
+	return -1
+}
+
+fn _is_at(s, part: str, at: int) -> bool {
+	if at+len(part)>len(s) { return false }
+	for k in 0..len(part) {
+		if s[at+k]!=part[k] { return false }
+	}
+	return true
+}
+
+fn _linear(a, b, c, d: f32) -> contours.Affine {
+	return contours.Affine { a: a, b: b, c: c, d: d, e: 0.0, f: 0.0 }
+}
+
+fn _transform(text: str) -> contours.Affine! {
+	var m = contours.still()
+	var i = 0
+	while true {
+		while i<len(text)&&!_is_letter(text[i]) { i++ }
+		var j = i
+		while j<len(text)&&_is_letter(text[j]) { j++ }
+		let open = _index(text, "(", j)
+		let close = _index(text, ")", j)
+		if j==i||open<0||close<open { return m }
+		let r = _reader(text[open+1..close])
+		let v: [f32] = []
+		while len(v)<6&&_number(r)? { push(v, r.value) }
+		if len(v)>0 { m = contours.after(m, _step(text[i..j], v)) }
+		i = close+1
+	}
+	return m
+}
+
+fn _step(name: str, v: [f32]) -> contours.Affine {
+	let turn = v[0]*_PI/180.0
+	match name {
+		"matrix" => {
+			if len(v)==6 { return contours.Affine { a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] } }
+		}
+		"translate" => return contours.moved(v[0], len(v)>1 ? v[1] : 0.0)
+		"scale" => return _linear(v[0], 0.0, 0.0, len(v)>1 ? v[1] : v[0])
+		"rotate" => {
+			let t = _linear(math.cos(turn), math.sin(turn), -math.sin(turn), math.cos(turn))
+			if len(v)<3 { return t }
+			return contours.after(contours.after(contours.moved(v[1], v[2]), t), contours.moved(-v[1], -v[2]))
+		}
+		"skewX" => return _linear(1.0, 0.0, math.tan(turn), 1.0)
+		"skewY" => return _linear(1.0, math.tan(turn), 0.0, 1.0)
+		_ => {}
+	}
+	return contours.still()
+}
+
+fn _numbers(r: _Reader, n, command: int) -> [f32]! {
+	let v: [f32] = []
+	for _ in 0..n {
+		if !_number(r)? { fail("SVG path: missing number after '"+chr(command)+"'") }
+		push(v, r.value)
+	}
+	return v
+}
+
+fn _arc_numbers(r: _Reader, command: int) -> [f32]! {
+	let v = _numbers(r, 2, command)?
+	for k in 2..7 {
+		if !(k==3||k==4 ? _flag(r) : _number(r)?) { fail("SVG path: bad arc arguments") }
+		push(v, r.value)
+	}
+	return v
+}
+
+// Those of a curve or an arc.
+fn _numbers_of(r: _Reader, kind, command: int) -> [f32]! {
+	if kind=='A' { return _arc_numbers(r, command) }
+	return _numbers(r, kind=='C' ? 6 : kind=='T' ? 2 : 4, command)
+}
+
+fn _path(d: contours.Drawing, m: contours.Affine, text: str) -> ! {
+	let r = _reader(text)
+	var now = contours.flat(0.0, 0.0)
+	var start = now
+	var handle = now // the last one, which S and T mirror
+	var command = 0
+	var before = 0
+	while true {
+		_skip(r)
+		if r.at>=len(text) { break }
+		if _is_letter(text[r.at]) {
+			command = text[r.at]
+			r.at++
+		} else if command==0 {
+			fail("SVG path data must start with a command")
+		} else if command=='Z'||command=='z' {
+			fail("SVG path: missing command after 'Z'")
+		}
+		let small = command>='a'
+		let from = small ? now : contours.flat(0.0, 0.0)
+		let at: fn(f32, f32) -> curves.Flat = (x, y) => small ? contours.flat(from.x+x, from.y+y) : contours.flat(x, y)
+		let kind = small ? command-32 : command
+		let mirrored = contours.flat(2.0*now.x-handle.x, 2.0*now.y-handle.y)
+		if contains("CSQTA", chr(kind)) {
+			// Nothing drawn since the last Z.
+			let v = _numbers_of(r, kind, command)?
+			let to = at(v[len(v)-2], v[len(v)-1])
+			if contours.is_empty(d) { contours.line(d, contours.apply(m, now))? }
+			let p = contours.apply(m, now)
+			let end = contours.apply(m, to)
+			match kind {
+				'A' => contours.arc(d, m, now, v[0], v[1], v[2], v[3]!=0.0, v[4]!=0.0, to)?
+				'C'|'S' => {
+					let first = kind=='C' ? at(v[0], v[1]) : before=='C'||before=='S' ? mirrored : now
+					handle = at(v[len(v)-4], v[len(v)-3])
+					contours.cubic(d, p, contours.apply(m, first), contours.apply(m, handle), end, 0)?
+				}
+				_ => {
+					handle = kind=='Q' ? at(v[0], v[1]) : before=='Q'||before=='T' ? mirrored : now
+					contours.quadratic(d, p, contours.apply(m, handle), end)?
+				}
+			}
+			now = to
+		} else {
+			match kind {
+				'Z' => {
+					contours.close(d)
+					now = start
+				}
+				'M' => {
+					let v = _numbers(r, 2, command)?
+					contours.close(d)
+					now = at(v[0], v[1])
+					start = now
+				}
+				'L' => {
+					let v = _numbers(r, 2, command)?
+					now = at(v[0], v[1])
+				}
+				'H' => now = contours.flat(at(_numbers(r, 1, command)?[0], 0.0).x, now.y)
+				'V' => now = contours.flat(now.x, at(0.0, _numbers(r, 1, command)?[0]).y)
+				_ => fail("SVG path: unsupported command '"+chr(command)+"'")
+			}
+			if kind!='Z' { contours.line(d, contours.apply(m, now))? }
+			// More pairs after M are lines.
+			if kind=='M' { command = small ? 'l' : 'L' }
+		}
+		before = kind
+	}
+	contours.close(d)
+}
+
+// The place of the next `<` that starts an element, or -1: comments, CDATA, <? and <! are passed over.
+fn _tag(s: str, from: int) -> int {
+	var i = from
+	while true {
+		i = _index(s, "<", i)
+		if i<0||!_is_at(s, "<!", i)&&!_is_at(s, "<?", i) { return i }
+		let last = _is_at(s, "<!--", i) ? "-->" : _is_at(s, "<![CDATA[", i) ? "]]>" : ">"
+		let end = _index(s, last, last=="-->" ? i+4 : i)
+		if end<0 { return -1 }
+		i = end+len(last)
+	}
+	return -1
+}
+
+fn _spaces(s: str, from: int) -> int {
+	var i = from
+	while i<len(s)&&_is_space(s[i]) { i++ }
+	return i
+}
+
+// The element at `at`, and in `next[0]` where it ends.
+fn _element(s: str, at: int, next: [int]) -> _Element! {
+	let closes = _is_at(s, "/", at+1)
+	let start = closes ? at+2 : at+1
+	var i = start
+	while i<len(s)&&!_is_space(s[i])&&s[i]!='>'&&s[i]!='/' { i++ }
+	let name = s[start..i]
+	let values: {str: str} = {}
+	let e = _Element { name: name[find(name, ":")+1..], values: values, closed: false, closes: closes }
+	while true {
+		i = _spaces(s, i)
+		if i>=len(s) { break }
+		if s[i]=='>' {
+			i++
+			break
+		}
+		if s[i]=='/' {
+			e.closed = true
+			i++
+			continue
+		}
+		let from = i
+		while i<len(s)&&s[i]!='='&&s[i]!='>'&&!_is_space(s[i]) { i++ }
+		let key = s[from..i]
+		i = _spaces(s, i)
+		var value = ""
+		if i<len(s)&&s[i]=='=' {
+			i = _spaces(s, i+1)
+			if i<len(s)&&(s[i]=='"'||s[i]=='\'') {
+				let end = _index(s, chr(s[i]), i+1)
+				if end<0 { fail("SVG: unterminated attribute value") }
+				value = s[i+1..end]
+				i = end+1
+			}
+		}
+		if key!="" { e.values[key] = value }
+	}
+	next[0] = i
+	return e
+}
+
+fn _trimmed(s: str) -> str {
+	var a = 0
+	var b = len(s)
+	while a<b&&_is_space(s[a]) { a++ }
+	while b>a&&_is_space(s[b-1]) { b-- }
+	return s[a..b]
+}
+
+// From the attribute `style`, else from the attribute of that name, else `other`.
+fn _style(e: _Element, key, other: str) -> str {
+	for item in split(get(e.values, "style", ""), ";") {
+		let colon = find(item, ":")
+		if colon>=0&&_trimmed(item[..colon])==key { return _trimmed(item[colon+1..]) }
+	}
+	return get(e.values, key, other)
+}
+
+// A length, `other` if it is missing or in percent.
+fn _length(e: _Element, key: str, other: f32) -> f32! {
+	let text = get(e.values, key, "")
+	let r = _reader(text)
+	if !_number(r)?||contains(text, "%") { return other }
+	return r.value
+}
+
+fn _rectangle(d: contours.Drawing, m: contours.Affine, e: _Element) -> ! {
+	let x = _length(e, "x", 0.0)?
+	let y = _length(e, "y", 0.0)?
+	let w = _length(e, "width", 0.0)?
+	let h = _length(e, "height", 0.0)?
+	var rx = _length(e, "rx", -1.0)?
+	var ry = _length(e, "ry", -1.0)?
+	if w<=0.0||h<=0.0 { return }
+	if rx<0.0 { rx = ry }
+	if ry<0.0 { ry = rx }
+	rx = min(max(rx, 0.0), w*0.5)
+	ry = min(max(ry, 0.0), h*0.5)
+	if rx<=0.0||ry<=0.0 {
+		for p in [contours.flat(x, y), contours.flat(x+w, y), contours.flat(x+w, y+h), contours.flat(x, y+h)] { contours.line(d, contours.apply(m, p))? }
+	} else {
+		// Each side, then the corner after it.
+		let sides = [
+			contours.flat(x+rx, y), contours.flat(x+w-rx, y),
+			contours.flat(x+w, y+ry), contours.flat(x+w, y+h-ry),
+			contours.flat(x+w-rx, y+h), contours.flat(x+rx, y+h),
+			contours.flat(x, y+h-ry), contours.flat(x, y+ry)
+		]
+		for k in 0..4 {
+			contours.line(d, contours.apply(m, sides[k*2]))?
+			contours.line(d, contours.apply(m, sides[k*2+1]))?
+			contours.arc(d, m, sides[k*2+1], rx, ry, 0.0, false, true, sides[(k*2+2)%8])?
+		}
+	}
+	contours.close(d)
+}
+
+fn _ellipse(d: contours.Drawing, m: contours.Affine, e: _Element) -> ! {
+	let x = _length(e, "cx", 0.0)?
+	let y = _length(e, "cy", 0.0)?
+	let circle = e.name=="circle"
+	let rx = _length(e, circle ? "r" : "rx", 0.0)?
+	let ry = circle ? rx : _length(e, "ry", 0.0)?
+	if rx<=0.0||ry<=0.0 { return }
+	let right = contours.flat(x+rx, y)
+	let left = contours.flat(x-rx, y)
+	contours.line(d, contours.apply(m, right))?
+	contours.arc(d, m, right, rx, ry, 0.0, false, true, left)?
+	contours.arc(d, m, left, rx, ry, 0.0, false, true, right)?
+	contours.close(d)
+}
+
+fn _polygon(d: contours.Drawing, m: contours.Affine, e: _Element) -> ! {
+	let r = _reader(get(e.values, "points", ""))
+	while _number(r)? {
+		let x = r.value
+		if !_number(r)? { break }
+		contours.line(d, contours.apply(m, contours.flat(x, r.value)))?
+	}
+	contours.close(d)
+}
+
+fn _shape(d: contours.Drawing, s: _State, e: _Element, skipped: [int]) -> ! {
+	match e.name {
+		"path"|"rect"|"circle"|"ellipse"|"polygon"|"polyline" => {
+			if s.fill=="none"||s.fill=="transparent" {
+				skipped[UNFILLED] += 1
+				return
+			}
+		}
+		_ => {}
+	}
+	match e.name {
+		"path" => _path(d, s.m, get(e.values, "d", ""))?
+		"rect" => _rectangle(d, s.m, e)?
+		"circle"|"ellipse" => _ellipse(d, s.m, e)?
+		"polygon"|"polyline" => _polygon(d, s.m, e)?
+		"line" => skipped[LINE] += 1
+		"use" => skipped[USE] += 1
+		"text" => skipped[TEXT] += 1
+		"image" => skipped[IMAGE] += 1
+		"foreignObject" => skipped[OBJECT] += 1
+		_ => {}
+	}
+}
+
+// Whether what is inside is never drawn where it stands.
+fn _is_apart(name: str) -> bool {
+	match name {
+		"defs"|"clipPath"|"mask"|"symbol"|"pattern"|"marker"|"style"|"title"|"desc"|"metadata"|"linearGradient"|"radialGradient"|"filter" => return true
+		_ => return false
+	}
+}
+
+fn _inside(outer: _State, e: _Element, first: bool) -> _State! {
+	var m = contours.after(outer.m, _transform(get(e.values, "transform", ""))?)
+	if first {
+		let r = _reader(get(e.values, "viewBox", ""))
+		let v: [f32] = []
+		while len(v)<4&&_number(r)? { push(v, r.value) }
+		if len(v)==4 { m = contours.after(m, contours.moved(-v[0], -v[1])) }
+	}
+	let hidden = outer.hidden||_is_apart(e.name)||_style(e, "display", "")=="none"||_style(e, "visibility", "")=="hidden"
+	return _State { name: e.name, m: m, fill: _style(e, "fill", outer.fill), hidden: hidden }
+}
+
+// All shapes in the units of the document, y down. `skipped` gets how many of each kind are left out.
+fn _draw(svg: str, tolerance: f32, skipped: [int]) -> contours.Drawing! {
+	for k in 0..KINDS { skipped[k] = 0 }
+	let d = contours.drawing(tolerance)
+	let stack = [_State { name: "", m: contours.still(), fill: "black", hidden: false }]
+	let next = [0]
+	var found = false
+	while true {
+		let at = _tag(svg, next[0])
+		if at<0 { break }
+		let e = _element(svg, at, next)?
+		if e.closes {
+			if len(stack)>1&&stack[len(stack)-1].name==e.name { pop(stack) }
+			continue
+		}
+		let s = _inside(stack[len(stack)-1], e, e.name=="svg"&&!found)?
+		if e.name=="svg" { found = true }
+		if !s.hidden { _shape(d, s, e, skipped)? }
+		if !e.closed { push(stack, s) }
+		if len(stack)>_MOST_DEPTH { fail("SVG nesting deeper than 256") }
+	}
+	if !found { fail("not an SVG document (no <svg> element)") }
+	contours.close(d)
+	return d
+}
+
+// The shapes with x = 0 in the middle, y up and the lowest point at 0. They get this height, or this width if the height
+// is 0, or the height 1 if both are. `tolerance` is a part of the longer side.
+fn outlines_of(svg: str, width, height, tolerance: f32, skipped: [int]) -> contours.Drawing! {
+	if len(svg)>_MOST_BYTES { fail("SVG is larger than 8 MiB") }
+	// The size comes first, from a rough drawing: how fine the lines must be depends on it.
+	let rough = _draw(svg, 1000000000000000000000000000000.0, skipped)?
+	if len(rough.ends)==0 { fail("SVG has no filled shapes") }
+	var low = rough.points[0]
+	var high = low
+	for p in rough.points {
+		low = contours.flat(min(low.x, p.x), min(low.y, p.y))
+		high = contours.flat(max(high.x, p.x), max(high.y, p.y))
+	}
+	let w = high.x-low.x
+	let h = high.y-low.y
+	if !(w>0.0&&h>0.0) { fail("SVG shapes have no area") }
+	let scale = height>0.0 ? height/h : width>0.0 ? width/w : 1.0/h
+	let d = _draw(svg, tolerance*(max(w, h)*scale)/scale, skipped)?
+	for i in 0..len(d.points) {
+		let p = d.points[i]
+		d.points[i] = contours.flat((p.x-(low.x+high.x)*0.5)*scale, (high.y-p.y)*scale)
+	}
+	return d
+}
+
+// ---- Tests ----
+
+fn _row(a: [int]) -> str {
+	return join(map(a, x => str(x)), " ")
+}
+
+test "shapes of a document" {
+	let skipped = array(KINDS, 0)
+	let text = "<?xml version=\"1.0\"?><svg viewBox=\"0 0 10 10\"><!-- <rect/> --><g transform=\"translate(1,1)\"><rect width=\"8\" height=\"4\"/><path d=\"M1 1h2v2H1z\"/></g><text>A</text><rect width=\"3\" height=\"3\" fill=\"none\"/><defs><rect width=\"99\" height=\"99\"/></defs></svg>"
+	let d = outlines_of(text, 0.0, 2.0, 0.01, skipped)?
+	assert _row(d.ends)=="4 8"
+	assert d.points[0].x==-2.0&&d.points[0].y==2.0&&d.points[2].x==2.0&&d.points[2].y==0.0
+	assert d.points[4].x==-1.5&&d.points[4].y==1.5
+	assert skipped[TEXT]==1&&skipped[UNFILLED]==1&&skipped[USE]==0
+}
+
+test "a circle as an element and as a path" {
+	let skipped = array(KINDS, 0)
+	for shape in ["<circle cx='5' cy='5' r='2'/>", "<path d='M7 5a2 2 0 013-2'/><path d='M7 5A2 2 0 1 1 3 5A2 2 0 1 1 7 5Z'/>"] {
+		let d = outlines_of("<svg>"+shape+"</svg>", 1.0, 0.0, 0.001, skipped)?
+		assert len(d.points)>30
+	}
+}
+
+test "what is no drawing" {
+	let skipped = array(KINDS, 0)
+	for text in ["", "<html></html>", "<svg></svg>", "<svg><path d='5 5'/></svg>", "<svg><path d='M1'/></svg>", "<svg><path d='M1 1L1e99 2'/></svg>", "<svg><rect width='1"] {
+		match outlines_of(text, 0.0, 0.0, 0.01, skipped) {
+			ok(_) => assert false
+			err(_) => {}
+		}
+	}
+}

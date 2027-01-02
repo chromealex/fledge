@@ -1,0 +1,376 @@
+// Right-to-left text for UI: Arabic letters take the forms that join them, and one line is put into the order in which it is
+// drawn from left to right. Characters are numbers of Unicode. It covers
+// Arabic, Persian, Urdu and Hebrew; marks that embed or isolate a direction are left out of the line.
+
+const AUTO = 0
+const LTR = 1
+const RTL = 2
+
+const _UNKNOWN = 0xFFFD // for bytes that are not UTF-8
+const _LAM = 0x0644
+
+// Whether a letter of Arabic joins its neighbours.
+const _FOREIGN = 0 // not such a letter
+const _ALONE = 1
+const _BEFORE = 2 // only the one before it
+const _BOTH = 3
+const _TATWEEL = 4 // both, and has one form
+
+// The classes of the bidirectional algorithm (UAX #9) that it tells apart.
+const _L = 0
+const _R = 1
+const _NUMBER = 2
+const _SEPARATOR = 3
+const _TERMINATOR = 4
+const _SPACE = 5
+const _OTHER = 6
+const _MARK = 7
+const _CONTROL = 8
+
+// The language is what stands before the first `-` or `_` of the tag.
+fn is_rtl_language(tag: str) -> bool {
+	var n = 0
+	while n<len(tag)&&tag[n]!='-'&&tag[n]!='_' { n++ }
+	return contains(["ar", "he", "iw", "fa", "ur", "ps", "sd", "yi", "dv", "ug", "ckb"], lower(tag[0..n]))
+}
+
+fn decode(bytes: [u8]) -> [int] {
+	let out: [int] = []
+	let size = len(bytes)
+	var i = 0
+	while i<size {
+		let c = bytes[i]
+		if c<0x80 {
+			push(out, c)
+			i++
+			continue
+		}
+		let more = c>>5==6 ? 1 : c>>4==14 ? 2 : c>>3==30 ? 3 : -1
+		var good = more>0&&i+more<size
+		var value = c&(0x3F>>max(more, 0))
+		var k = 1
+		while good&&k<=more {
+			let next = bytes[i+k]
+			good = next&0xC0==0x80
+			value = value<<6|next&0x3F
+			k++
+		}
+		push(out, good ? value : _UNKNOWN)
+		i += good ? more+1 : 1
+	}
+	return out
+}
+
+fn encode(text: [int]) -> [u8] {
+	let out: [u8] = []
+	for c in text {
+		if c>=0&&c<0x80 {
+			push(out, c)
+		} else if c>=0&&c<0x800 {
+			push(out, 0xC0|c>>6)
+			push(out, 0x80|c&0x3F)
+		} else if c>=0&&c<0x10000 {
+			push(out, 0xE0|c>>12)
+			push(out, 0x80|c>>6&0x3F)
+			push(out, 0x80|c&0x3F)
+		} else {
+			push(out, (0xF0|c>>18)&0xFF)
+			push(out, 0x80|c>>12&0x3F)
+			push(out, 0x80|c>>6&0x3F)
+			push(out, 0x80|c&0x3F)
+		}
+	}
+	return out
+}
+
+fn _in(c, first, last: int) -> bool {
+	return c>=first&&c<=last
+}
+
+// Hebrew, Arabic, Syriac, Thaana, NKo and their presentation forms.
+fn is_rtl(c: int) -> bool {
+	return _in(c, 0x0590, 0x08FF)||_in(c, 0xFB1D, 0xFDFF)||_in(c, 0xFE70, 0xFEFE)||_in(c, 0x10800, 0x10FFF)||_in(c, 0x1E800, 0x1EFFF)
+}
+
+fn has_rtl(bytes: [u8]) -> bool {
+	return any(decode(bytes), c => is_rtl(c)&&_class(c)==_R)
+}
+
+// Combining marks: letters join across them, and they take the direction of what they stand on.
+fn _is_mark(c: int) -> bool {
+	if c<0x0300 { return false }
+	if c<0x0590 { return c<=0x036F }
+	if c<0x0700 {
+		return c<=0x05BD&&c!=0x0590||c==0x05BF||_in(c, 0x05C1, 0x05C2)||_in(c, 0x05C4, 0x05C5)||c==0x05C7||_in(c, 0x0610, 0x061A)||_in(c, 0x064B, 0x065F)||c==0x0670||_in(c, 0x06D6, 0x06DC)||_in(c, 0x06DF, 0x06E4)||_in(c, 0x06E7, 0x06E8)||_in(c, 0x06EA, 0x06ED)
+	}
+	return _in(c, 0x20D0, 0x20FF)||_in(c, 0xFE20, 0xFE2F)
+}
+
+fn _joins(c: int) -> int {
+	if !_in(c, 0x0621, 0x06CC) { return _FOREIGN }
+	return match c {
+		0x0621 => _ALONE
+		0x0640 => _TATWEEL
+		0x0622|0x0623|0x0624|0x0625|0x0627|0x0629|0x062F|0x0630|0x0631|0x0632|0x0648|0x0649|0x0698 => _BEFORE
+		0x067E|0x0686|0x06A9|0x06AF|0x06CC => _BOTH
+		_ => c==0x0626||c==0x0628||_in(c, 0x062A, 0x062E)||_in(c, 0x0633, 0x063A)||_in(c, 0x0641, 0x0647)||c==0x064A ? _BOTH : _FOREIGN
+	}
+}
+
+// The form of a letter that stands alone. After it come the last, the first and the middle one, as far as it has them.
+fn _alone(c: int) -> int {
+	return match c {
+		0x0621 => 0xFE80
+		0x0622 => 0xFE81
+		0x0623 => 0xFE83
+		0x0624 => 0xFE85
+		0x0625 => 0xFE87
+		0x0626 => 0xFE89
+		0x0627 => 0xFE8D
+		0x0628 => 0xFE8F
+		0x0629 => 0xFE93
+		0x062F => 0xFEA9
+		0x0630 => 0xFEAB
+		0x0631 => 0xFEAD
+		0x0632 => 0xFEAF
+		0x0648 => 0xFEED
+		0x0649 => 0xFEEF
+		0x064A => 0xFEF1
+		0x067E => 0xFB56
+		0x0686 => 0xFB7A
+		0x0698 => 0xFB8A
+		0x06A9 => 0xFB8E
+		0x06AF => 0xFB92
+		0x06CC => 0xFBFC
+		_ => c<=0x062E ? 0xFE95+(c-0x062A)*4 : c<=0x063A ? 0xFEB1+(c-0x0633)*4 : 0xFED1+(c-0x0641)*4
+	}
+}
+
+// Lam and this alef as one sign, or 0. The sign after it is the one that joins the letter before.
+fn _lam_with(alef: int) -> int {
+	return match alef {
+		0x0622 => 0xFEF5
+		0x0623 => 0xFEF7
+		0x0625 => 0xFEF9
+		0x0627 => 0xFEFB
+		_ => 0
+	}
+}
+
+fn shape(text: [int]) -> [int] {
+	let out: [int] = []
+	let n = len(text)
+	var before = _FOREIGN // how the last sign that is no mark joins
+	var i = 0
+	while i<n {
+		let c = text[i]
+		let own = _joins(c)
+		if own==_FOREIGN {
+			push(out, c)
+			if !_is_mark(c) { before = _FOREIGN }
+			i++
+			continue
+		}
+		var next = i+1
+		while next<n&&_is_mark(text[next]) { next++ }
+		let after = next<n ? _joins(text[next]) : _FOREIGN
+		let to_last = before>=_BOTH&&own>=_BEFORE
+		let ligature = c==_LAM&&next==i+1&&next<n ? _lam_with(text[next]) : 0
+		if ligature!=0 {
+			push(out, to_last ? ligature+1 : ligature)
+			before = after
+			i += 2
+			continue
+		}
+		let to_next = own>=_BOTH&&after>=_BEFORE
+		push(out, own==_TATWEEL ? c : _alone(c)+(to_last ? 1 : 0)+(to_next ? 2 : 0))
+		before = own
+		i++
+	}
+	return out
+}
+
+fn _class(c: int) -> int {
+	if _in(c, '0', '9') { return _NUMBER }
+	if _in(c, 'a', 'z')||_in(c, 'A', 'Z') { return _L }
+	if _in(c, 0x0660, 0x0669)||_in(c, 0x06F0, 0x06F9)||_in(c, 0xFF10, 0xFF19) { return _NUMBER }
+	if c==' '||c==9||c==0x00A0||_in(c, 0x2000, 0x200A)||c==0x3000||c==0x1680 { return _SPACE }
+	if c==0x200E { return _L }
+	if c==0x200F||c==0x061C { return _R }
+	if _in(c, 0x202A, 0x202E)||_in(c, 0x2066, 0x2069)||_in(c, 0x200B, 0x200D)||c==0xFEFF||_in(c, 0, 0x1F) { return _CONTROL }
+	if _is_mark(c) { return _MARK }
+	if c=='.'||c==','||c==':'||c=='/'||c==0x060C||c==0x066B||c==0x066C { return _SEPARATOR }
+	if c=='+'||c=='-'||c=='%'||c=='#'||c=='$'||c==0x00B0||c==0x2030||c==0x2212||_in(c, 0x20A0, 0x20CF)||c==0x00A2||c==0x00A3||c==0x00A5||c==0x066A { return _TERMINATOR }
+	if is_rtl(c) { return _R }
+	if _in(c, 0, 0x7F) { return _OTHER }
+	if _in(c, 0x00A1, 0x00BF)&&c!=0xAA&&c!=0xB5&&c!=0xBA||c==0xD7||c==0xF7 { return _OTHER }
+	if _in(c, 0x2010, 0x2029)||_in(c, 0x2030, 0x205E)||_in(c, 0x2100, 0x2BFF)&&!_in(c, 0x2160, 0x2188)||_in(c, 0x3001, 0x3004)||_in(c, 0x3008, 0x3020) { return _OTHER }
+	if _in(c, 0xFE30, 0xFE4F)||_in(c, 0xFE50, 0xFE6B)||_in(c, 0xFF01, 0xFF0F)||_in(c, 0xFF1A, 0xFF20)||_in(c, 0xFF3B, 0xFF40)||_in(c, 0xFF5B, 0xFF65)||_in(c, 0x1F000, 0x1FAFF) { return _OTHER }
+	return _L
+}
+
+fn _mirrored(c: int) -> int {
+	return match c {
+		'(' => ')'
+		')' => '('
+		'[' => ']'
+		']' => '['
+		'{' => '}'
+		'}' => '{'
+		'<' => '>'
+		'>' => '<'
+		0x00AB => 0x00BB
+		0x00BB => 0x00AB
+		0x2039 => 0x203A
+		0x203A => 0x2039
+		_ => c
+	}
+}
+
+// The direction of the first letter that has one.
+fn first_strong(text: [int]) -> int {
+	for c in text {
+		let kind = _class(c)
+		if kind==_L { return LTR }
+		if kind==_R { return RTL }
+	}
+	return LTR
+}
+
+fn _is_neutral(kind: int) -> bool {
+	return kind==_SPACE||kind==_OTHER
+}
+
+fn _turn(items: [int], first, end: int) {
+	var a = first
+	var b = end-1
+	while a<b {
+		let x = items[a]
+		items[a] = items[b]
+		items[b] = x
+		a++
+		b--
+	}
+}
+
+// One line in the order in which it is drawn. W, N and L are the rules of UAX #9.
+fn visual(text: [int], direction: int) -> [int] {
+	let s: [int] = []
+	let kinds: [int] = []
+	for c in text {
+		let kind = _class(c)
+		if kind!=_CONTROL {
+			push(s, c)
+			push(kinds, kind)
+		}
+	}
+	let n = len(s)
+	let rtl = (direction==AUTO ? first_strong(s) : direction)==RTL
+	let line = rtl ? _R : _L
+	// W1: a mark is like what it stands on.
+	for i in 0..n {
+		if kinds[i]==_MARK { kinds[i] = i>0 ? kinds[i-1] : line }
+	}
+	// W4: one separator between two numbers is a part of them.
+	for i in 1..n-1 {
+		if kinds[i]==_SEPARATOR&&kinds[i-1]==_NUMBER&&kinds[i+1]==_NUMBER { kinds[i] = _NUMBER }
+	}
+	// W5: so are terminators beside a number. W6: the others are neutral.
+	var i = 0
+	while i<n {
+		var end = i+1
+		if kinds[i]==_TERMINATOR {
+			while end<n&&kinds[end]==_TERMINATOR { end++ }
+			let beside = i>0&&kinds[i-1]==_NUMBER||end<n&&kinds[end]==_NUMBER
+			for k in i..end { kinds[k] = beside ? _NUMBER : _OTHER }
+		}
+		i = end
+	}
+	// W7: a number after a left-to-right letter is like that letter.
+	var strong = line
+	for k in 0..n {
+		if kinds[k]==_SEPARATOR { kinds[k] = _OTHER }
+		if kinds[k]==_L||kinds[k]==_R {
+			strong = kinds[k]
+		} else if kinds[k]==_NUMBER&&strong==_L {
+			kinds[k] = _L
+		}
+	}
+	// N1, N2: neutral signs between two of one direction take it, others that of the line. Numbers count as right-to-left.
+	i = 0
+	while i<n {
+		var end = i+1
+		if _is_neutral(kinds[i]) {
+			while end<n&&_is_neutral(kinds[end]) { end++ }
+			let before = i==0 ? line : kinds[i-1]==_L ? _L : _R
+			let after = end==n ? line : kinds[end]==_L ? _L : _R
+			for k in i..end { kinds[k] = before==after ? before : line }
+		}
+		i = end
+	}
+	let levels = map(kinds, kind => kind==_R ? 1 : kind==_L&&!rtl ? 0 : 2)
+	// L1: spaces at the end belong to the line.
+	i = n-1
+	while i>=0&&_class(s[i])==_SPACE {
+		levels[i] = rtl ? 1 : 0
+		i--
+	}
+	// L4: brackets of right-to-left text turn around.
+	for k in 0..n {
+		if levels[k]==1 { s[k] = _mirrored(s[k]) }
+	}
+	// L2: runs of the higher level are turned first, then those of both.
+	for level in [2, 1] {
+		i = 0
+		while i<n {
+			var end = i+1
+			if levels[i]>=level {
+				while end<n&&levels[end]>=level { end++ }
+				_turn(s, i, end)
+				_turn(levels, i, end)
+			}
+			i = end
+		}
+	}
+	return s
+}
+
+fn drawn(bytes: [u8], direction: int) -> [u8] {
+	return encode(visual(shape(decode(bytes)), direction))
+}
+
+fn _of(s: str) -> [int] {
+	return decode(map(range(0, len(s)), i => s[i]))
+}
+
+fn _text(s: [int]) -> str {
+	return str(encode(s))
+}
+
+test "bytes and characters" {
+	assert _text(_of("Aé日😀"))=="Aé日😀"
+	assert len(_of("Aé日😀"))==4
+	assert decode([0xFF, 97])[0]==_UNKNOWN
+	assert len(decode([0xE6, 0x97]))==2
+}
+
+test "languages" {
+	assert is_rtl_language("ar")&&is_rtl_language("HE-IL")&&is_rtl_language("ckb_IQ")
+	assert !is_rtl_language("en")&&!is_rtl_language("")&&!is_rtl_language("arz")
+}
+
+test "Hebrew is drawn from the right, numbers and Latin words are not" {
+	assert _text(visual(_of("שלב 12"), AUTO))=="12 בלש"
+	assert _text(visual(_of("אב GO גד"), AUTO))=="דג GO בא"
+	assert _text(visual(_of("(אב)"), AUTO))=="(בא)"
+	assert _text(visual(_of("Say אב now"), AUTO))=="Say בא now"
+	assert _text(visual(_of("3.5 אב"), RTL))=="בא 3.5"
+	assert len(visual([], RTL))==0
+}
+
+test "Arabic letters join" {
+	assert _text(shape(_of("سلام")))=="ﺳﻼﻡ"
+	assert _text(shape(_of("بيت")))=="ﺑﻴﺖ"
+	assert _text(shape(_of("بَيت")))=="ﺑَﻴﺖ"
+	assert _text(shape(_of("لا")))=="ﻻ"
+}

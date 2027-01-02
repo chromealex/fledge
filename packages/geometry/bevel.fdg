@@ -1,0 +1,363 @@
+// Replaces the sharp edges of a mesh by strips, flat or round. For tools that build models, not for every frame.
+//
+// A slot is a corner of a triangle, numbered as in the list of corners; slot s also stands for the edge from its corner
+// to the next one of the triangle. A wedge is the corners around a point that no sharp edge parts. The faces of a wedge
+// move back from the edge together, the strip lies between two wedges, and a patch fills the hole that is left where
+// three or more meet.
+
+use math
+use mesh_edit
+use solids
+
+const _MOST_POINTS = 500000
+const _MOST_CORNERS = 1500000
+const _FLAT: f32 = 0.00000000000001 // no longer than this, a normal has no direction
+
+value struct Style {
+	amount, sharp: f32 // sharp: the cosine of the angle from which an edge counts
+	segments: int // 1: a flat strip
+	convex, concave: int // 1: change edges of this kind
+	low, high: solids.Vec3 // only edges whose middle is in this box
+}
+
+// Moves the faces of one wedge.
+struct _Wedge {
+	at, normal: solids.Vec3
+	edges: [int] // the sharp edges, each by its lower slot
+	inward: [solids.Vec3] // from each edge into the faces
+	tapers: bool // an edge ends here, so the point stays
+	placed: bool
+}
+
+struct _Bevel {
+	points: [solids.Vec3] // points nearer than the grid are one
+	id: [int] // the point of each slot
+	twin: [int] // the slot of the same edge in the triangle on the other side, or -1
+	alive: [bool] // of each triangle: it has an area
+	sharp: [bool] // of each slot
+	up: [int] // joins the slots to wedges
+	wedges: [_Wedge?] // at the root of each
+	style: Style
+	out: mesh_edit.Surface
+}
+
+fn _same(a, b: solids.Vec3) -> bool {
+	return a.x==b.x&&a.y==b.y&&a.z==b.z
+}
+
+fn _join(up: [int], a, b: int) {
+	up[mesh_edit.root(up, a)] = mesh_edit.root(up, b)
+}
+
+fn _wedge(b: _Bevel, slot: int) -> _Wedge {
+	let r = mesh_edit.root(b.up, slot)
+	if let w = b.wedges[r] { return w }
+	let w = _Wedge { at: mesh_edit.zero(), normal: mesh_edit.zero(), edges: [], inward: [], tapers: false, placed: false }
+	b.wedges[r] = w
+	return w
+}
+
+fn _grid(x: f32) -> long {
+	return long(math.round(f64(x)*1000000.0))
+}
+
+fn _add(b: _Bevel, at, normal: solids.Vec3, u, v: f32) -> int! {
+	push(b.out.points, mesh_edit.Vertex { at: at, normal: normal, u: u, v: v })
+	if len(b.out.points)>_MOST_POINTS { fail("bevel exceeds the vertex budget") }
+	return len(b.out.points)-1
+}
+
+fn _triangle(b: _Bevel, i, j, k: int) {
+	let p = b.out.points[i].at
+	let q = b.out.points[j].at
+	let r = b.out.points[k].at
+	if _same(p, q)||_same(q, r)||_same(p, r)||solids.length(solids.cross(solids.less(q, p), solids.less(r, p)))<_FLAT { return }
+	push(b.out.corners, i)
+	push(b.out.corners, j)
+	push(b.out.corners, k)
+}
+
+// The points across the strip at the point of `slot`, from wedge a to wedge b. `along` is the direction of the edge.
+fn _across(b: _Bevel, p, along: solids.Vec3, from, to: _Wedge, first, last: mesh_edit.Vertex) -> [int]! {
+	let n = b.style.segments
+	let row: [int] = []
+	let near = mesh_edit.plus(p, solids.times(along, solids.dot(solids.less(from.at, p), along)))
+	let far = mesh_edit.plus(p, solids.times(along, solids.dot(solids.less(to.at, p), along)))
+	let middle = solids.times(mesh_edit.plus(near, far), 0.5)
+	let a = solids.unit(solids.less(middle, from.at))
+	let c = solids.unit(solids.less(to.at, middle))
+	let weight = math.sqrt(max(0.0, (1.0+solids.dot(a, c))*0.5))
+	for s in 0..n+1 {
+		let t = f32(s)/f32(n)
+		var at = solids.between(from.at, to.at, t)
+		var normal = mesh_edit.plus(from.normal, to.normal)
+		if n>1 {
+			// A quadratic Bezier curve with this weight is an arc of a circle.
+			let k = 1.0-t
+			let ka = k*k
+			let kc = 2.0*k*t*weight
+			let kb = t*t
+			at = solids.times(mesh_edit.plus(mesh_edit.plus(solids.times(from.at, ka), solids.times(middle, kc)), solids.times(to.at, kb)), 1.0/(ka+kc+kb))
+			normal = solids.between(from.normal, to.normal, t)
+		}
+		push(row, _add(b, at, solids.unit(normal), first.u+(last.u-first.u)*t, first.v+(last.v-first.v)*t)?)
+	}
+	return row
+}
+
+// Finds the sharp edges and gives how far the faces may move: no further than strips next to each other allow.
+fn _find_sharp(b: _Bevel, area: [solids.Vec3]) -> f32 {
+	let style = b.style
+	var amount = style.amount
+	for s in 0..len(b.id) {
+		let other = b.twin[s]
+		let i = b.id[s]
+		if other<0||i>b.id[mesh_edit.after(s)] { continue }
+		let p = b.points[i]
+		let q = b.points[b.id[mesh_edit.after(s)]]
+		let normal = solids.unit(area[s/3])
+		if solids.dot(normal, solids.unit(area[other/3]))>style.sharp { continue }
+		let beyond = b.points[b.id[mesh_edit.after(mesh_edit.after(other))]]
+		if (solids.dot(solids.less(beyond, p), normal)<0.0 ? style.convex : style.concave)==0 { continue }
+		let m = solids.times(mesh_edit.plus(p, q), 0.5)
+		if m.x<style.low.x||m.y<style.low.y||m.z<style.low.z||m.x>style.high.x||m.y>style.high.y||m.z>style.high.z { continue }
+		b.sharp[s] = true
+		b.sharp[other] = true
+		let long = max(solids.length(solids.less(q, p)), 0.000000000001)
+		amount = min(amount, 0.45*solids.length(area[s/3])/long)
+		amount = min(amount, 0.45*solids.length(area[other/3])/long)
+	}
+	return amount
+}
+
+// Where the faces of each wedge move to, and its normal.
+fn _place(b: _Bevel, area: [solids.Vec3], amount: f32) {
+	for s in 0..len(b.id) {
+		if !b.alive[s/3] { continue }
+		let w = _wedge(b, s)
+		w.normal = mesh_edit.plus(w.normal, area[s/3])
+		let p = b.points[b.id[s]]
+		let next = mesh_edit.after(s)
+		let last = mesh_edit.after(next)
+		for side in 0..2 {
+			let edge = side==0 ? s : last
+			if !b.sharp[edge] { continue }
+			let along = solids.unit(solids.less(b.points[b.id[side==0 ? next : last]], p))
+			let off = solids.less(b.points[b.id[side==0 ? last : next]], p)
+			let inward = solids.unit(solids.less(off, solids.times(along, solids.dot(off, along))))
+			let key = min(edge, b.twin[edge])
+			var known = -1
+			for e in 0..len(w.edges) {
+				if w.edges[e]==key { known = e }
+			}
+			if known>=0 {
+				// Both sides of the edge are in one wedge, so it ends here.
+				if solids.dot(w.inward[known], inward)<0.999 { w.tapers = true }
+			} else if len(w.edges)<4 {
+				push(w.edges, key)
+				push(w.inward, inward)
+			}
+		}
+	}
+	for s in 0..len(b.id) {
+		if !b.alive[s/3] { continue }
+		let w = _wedge(b, s)
+		if w.placed { continue }
+		w.placed = true
+		w.normal = solids.unit(w.normal)
+		var move = mesh_edit.zero()
+		if !w.tapers&&len(w.edges)==1 {
+			move = solids.times(w.inward[0], amount)
+		} else if !w.tapers&&len(w.edges)>1 {
+			let x = w.inward[0]
+			let y = w.inward[1]
+			move = solids.times(mesh_edit.plus(x, y), amount/max(1.0+solids.dot(x, y), 0.0625))
+			if solids.length(move)>4.0*amount { move = solids.times(solids.unit(move), 4.0*amount) }
+		}
+		w.at = mesh_edit.plus(b.points[b.id[s]], move)
+	}
+}
+
+// Whether the second half of the loop goes back along the first, as where a straight edge goes through the point.
+fn _retraces(b: _Bevel, loop: [int]) -> bool {
+	let points = b.out.points
+	var gap: f32 = 0.0
+	var size: f32 = 0.0
+	for i in 1..len(loop)/2 {
+		gap = max(gap, solids.length(solids.less(points[loop[i]].at, points[loop[len(loop)-i]].at)))
+		size = max(size, solids.length(solids.less(points[loop[i]].at, points[loop[0]].at)))
+	}
+	return gap<=max(0.000001, size*0.001)
+}
+
+// Fills the hole around a point. `around` has its slots and `rows` the points across the strip of each edge.
+fn _fill(b: _Bevel, around: [int], rows: [[int]]) -> ! {
+	var wedges = 1
+	let first = mesh_edit.root(b.up, around[0])
+	var second = -1
+	for s in around {
+		let r = mesh_edit.root(b.up, s)
+		if r==first||r==second { continue }
+		wedges++
+		second = r
+	}
+	if len(around)<3||wedges<2 { return }
+	let loop: [int] = []
+	var closed = false
+	var s = around[0]
+	for step in 0..len(around)+1 {
+		if b.sharp[s] {
+			let row = rows[s]
+			for i in 0..len(row)-1 { push(loop, row[i]) }
+		}
+		let other = b.twin[s]
+		if other<0 { break }
+		s = mesh_edit.after(other)
+		if s==around[0] {
+			closed = true
+			break
+		}
+	}
+	if !closed||len(loop)<3||wedges==2&&len(loop)%2==0&&_retraces(b, loop) { return }
+	// The strips have the edges of the loop in its direction, so the patch goes the other way.
+	if len(loop)==3 {
+		_triangle(b, loop[0], loop[2], loop[1])
+		return
+	}
+	var middle = mesh_edit.zero()
+	var normal = mesh_edit.zero()
+	for i in loop {
+		middle = mesh_edit.plus(middle, b.out.points[i].at)
+		normal = mesh_edit.plus(normal, b.out.points[i].normal)
+	}
+	let start = b.out.points[loop[0]]
+	let centre = _add(b, solids.times(middle, 1.0/f32(len(loop))), solids.unit(normal), start.u, start.v)?
+	for i in 0..len(loop) { _triangle(b, centre, loop[(i+1)%len(loop)], loop[i]) }
+}
+
+// The mesh with strips for its sharp edges.
+fn bevel(places: [solids.Vec3], uv: [f32], corners: [int], style: Style) -> mesh_edit.Surface! {
+	let slots = len(corners)/3*3
+	// Places in one cell of a fine grid are one point.
+	let first: [int] = []
+	let id_of = mesh_edit.number(map(places, p => mesh_edit.Cell { x: _grid(p.x), y: _grid(p.y), z: _grid(p.z) }), first)
+	let points = map(first, i => places[i])
+	let id = array(slots, 0)
+	for s in 0..slots { id[s] = id_of[corners[s]] }
+	let b = _Bevel { points: points, id: id, twin: array(slots, -1), alive: array(slots/3, false), sharp: array(slots, false), up: range(0, slots), wedges: array(slots, none), style: style, out: mesh_edit.Surface { points: [], corners: [] } }
+	let area: [solids.Vec3] = array(slots/3, mesh_edit.zero())
+	let edges: {long: int} = {}
+	for t in 0..slots/3 {
+		let i = id[t*3]
+		let j = id[t*3+1]
+		let k = id[t*3+2]
+		if i==j||j==k||i==k { continue }
+		area[t] = solids.cross(solids.less(points[j], points[i]), solids.less(points[k], points[i]))
+		if solids.length(area[t])<_FLAT { continue }
+		b.alive[t] = true
+		for s in t*3..t*3+3 {
+			let from = long(id[s])
+			let to = long(id[mesh_edit.after(s)])
+			if has(edges, from<<32|to) { fail("bevel needs a consistently wound manifold mesh (an edge is used twice in one direction)") }
+			edges[from<<32|to] = s
+			let other = get(edges, to<<32|from, -1)
+			if other>=0 {
+				b.twin[s] = other
+				b.twin[other] = s
+			}
+		}
+	}
+	let amount = _find_sharp(b, area)
+	if !any(b.sharp, x => x) { return b.out }
+	for s in 0..slots {
+		let other = b.twin[s]
+		if b.sharp[s]||other<0 { continue }
+		_join(b.up, s, mesh_edit.after(other))
+		_join(b.up, mesh_edit.after(s), other)
+	}
+	_place(b, area, amount)
+	// The faces. Corners of one wedge that had one vertex still share one.
+	let made: {long: int} = {}
+	for s in 0..slots {
+		if !b.alive[s/3] { continue }
+		let key = long(mesh_edit.root(b.up, s))<<32|corners[s]
+		let known = get(made, key, -1)
+		if known>=0 {
+			push(b.out.corners, known)
+			continue
+		}
+		let w = _wedge(b, s)
+		let i = _add(b, w.at, w.normal, uv[corners[s]*2], uv[corners[s]*2+1])?
+		made[key] = i
+		push(b.out.corners, i)
+	}
+	// The strips. Side A is the triangle where the edge goes from the lower point to the higher.
+	let looks = map(range(0, slots), s => mesh_edit.Vertex { at: mesh_edit.zero(), normal: mesh_edit.zero(), u: uv[corners[s]*2], v: uv[corners[s]*2+1] })
+	let rows: [[int]] = map(range(0, slots), s => [])
+	for s in 0..slots {
+		let next = mesh_edit.after(s)
+		if !b.sharp[s]||id[s]>id[next] { continue }
+		let other = b.twin[s]
+		let p = points[id[s]]
+		let q = points[id[next]]
+		let start = _across(b, p, solids.unit(solids.less(q, p)), _wedge(b, s), _wedge(b, mesh_edit.after(other)), looks[s], looks[mesh_edit.after(other)])?
+		let end = _across(b, q, solids.unit(solids.less(p, q)), _wedge(b, next), _wedge(b, other), looks[next], looks[other])?
+		for i in 0..style.segments {
+			_triangle(b, start[i], start[i+1], end[i+1])
+			_triangle(b, start[i], end[i+1], end[i])
+		}
+		rows[s] = start
+		reverse(end)
+		rows[other] = end
+	}
+	let around: [[int]] = map(points, p => [])
+	for s in 0..slots {
+		if b.alive[s/3] { push(around[id[s]], s) }
+	}
+	for list in around {
+		if len(list)>=3 { _fill(b, list, rows)? }
+	}
+	if len(b.out.corners)>_MOST_CORNERS { fail("bevel exceeds the index budget") }
+	return b.out
+}
+
+// ---- Tests ----
+
+fn _cube() -> [solids.Vec3] {
+	return map(range(0, 8), i => solids.Vec3 { x: i&1!=0 ? 1.0 : -1.0, y: i&2!=0 ? 1.0 : -1.0, z: i&4!=0 ? 1.0 : -1.0 })
+}
+
+fn _sides() -> [int] {
+	return [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]
+}
+
+fn _style(segments: int) -> Style {
+	let far = solids.Vec3 { x: 9.0, y: 9.0, z: 9.0 }
+	return Style { amount: 0.25, sharp: 0.9, segments: segments, convex: 1, concave: 1, low: solids.times(far, -1.0), high: far }
+}
+
+test "the edges of a cube become strips" {
+	for segments in [1, 3] {
+		let m = bevel(_cube(), array(16, 0.0), _sides(), _style(segments))?
+		let first: [int] = []
+		let point = mesh_edit.near(map(m.points, p => p.at), first)
+		let edges: {long: int} = {}
+		for s in 0..len(m.corners) {
+			let a = point[m.corners[s]]
+			let b = point[m.corners[mesh_edit.after(s)]]
+			let key = long(min(a, b))<<32|max(a, b)
+			edges[key] = get(edges, key, 0)+1
+		}
+		for k in keys(edges) { assert edges[k]==2 } // still closed
+		for p in m.points { assert abs(p.at.x)+abs(p.at.y)+abs(p.at.z)<2.76 }
+		if segments==1 { assert len(first)==24&&len(m.corners)==3*44 }
+	}
+}
+
+test "what cannot have a bevel" {
+	assert len(bevel(_cube(), array(16, 0.0), [0, 2, 1], _style(1))?.corners)==0 // no edge between two triangles
+	match bevel(_cube(), array(16, 0.0), [0, 2, 1, 0, 2, 3], _style(1)) {
+		ok(_) => assert false
+		err(e) => assert contains(str(e), "used twice")
+	}
+}

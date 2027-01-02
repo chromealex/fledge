@@ -125,6 +125,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
 grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions, between round obstacles and over planets; several agents, crowds and flocks).
 Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), unwrap (lays meshes flat for light maps), and atlas (places pictures on the pages of a texture atlas).
+Also text_direction (right-to-left text, Arabic letters that join), digests (SHA-256 in pieces, CRC-32, base64 of bytes), number_index (a table of numbers that is filled anew without new memory) and short_float (nine digits of an f32, as C writes them).
+The package geometry also joins and cuts solid bodies, rounds their edges, and has curves, sweeps, SVG outlines and their triangles.
 And box3d: rigid bodies in 3D, a port of Box3D by Erin Catto (MIT, its licence is in the folder).
 `fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 

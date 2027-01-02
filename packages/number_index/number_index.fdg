@@ -1,0 +1,66 @@
+// Numbers that lead to other numbers, for what is looked up anew in every picture: it is emptied without giving its room back, so that it takes no
+// memory once it has been as full as it gets. One number may lead to several.
+struct NumberIndex {
+	slots: [int] // by hash, an entry or -1
+	keys: [u64] // of each entry
+	values: [int]
+	older: [int] // the entry before it with the same number, or -1
+}
+
+fn number_index() -> NumberIndex = NumberIndex { slots: array(64, -1), keys: [], values: [], older: [] }
+
+fn _slot(x: NumberIndex, key: u64) -> int {
+	let last = len(x.slots)-1
+	let h = (key^key>>32)*0x9e3779b97f4a7c15
+	var i = int((h^h>>29)&u64(last))
+	while x.slots[i]>=0&&x.keys[x.slots[i]]!=key { i = i+1&last }
+	return i
+}
+
+fn empty(x: NumberIndex) {
+	if len(x.keys)==0 { return }
+	for i in 0..len(x.slots) { x.slots[i] = -1 }
+	while len(x.keys)>0 {
+		pop(x.keys)
+		pop(x.values)
+		pop(x.older)
+	}
+}
+
+// The newest entry with this number, or -1. `older` leads to the others.
+fn newest(x: NumberIndex, key: u64) -> int = x.slots[_slot(x, key)]
+
+fn add(x: NumberIndex, key: u64, value: int) {
+	let n = len(x.keys)
+	let at = _slot(x, key)
+	push(x.older, x.slots[at])
+	push(x.keys, key)
+	push(x.values, value)
+	x.slots[at] = n
+	if n*2+2>len(x.slots) { _grow(x) }
+}
+
+fn _grow(x: NumberIndex) {
+	for i in 0..len(x.slots) { x.slots[i] = -1 }
+	for _ in 0..len(x.slots) { push(x.slots, -1) }
+	for k in 0..len(x.keys) { x.slots[_slot(x, x.keys[k])] = k } // the newest of each number comes last
+}
+
+test "finds all that it got, also after it grew and was emptied" {
+	let x = number_index()
+	for round in 0..3 {
+		assert newest(x, 5)<0
+		for i in 0..300 { add(x, u64(i%100)*0x100000001, i+round) }
+		for i in 0..100 {
+			var e = newest(x, u64(i)*0x100000001)
+			for want in [200, 100, 0] {
+				assert x.values[e]==want+i+round
+				e = x.older[e]
+			}
+			assert e<0
+		}
+		assert newest(x, 7)<0&&newest(x, 0xffffffffffffffff)<0
+		empty(x)
+	}
+	assert len(x.keys)==0
+}

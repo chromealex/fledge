@@ -1,0 +1,236 @@
+// Smooth subdivision (Loop 1987), and bevels of convex meshes by cutting planes. For tools that build models,
+// not for every frame.
+
+use math
+use mesh_edit
+use solids
+
+const _MOST_CORNERS = 1500000
+const _MOST_PLANES = 512
+
+// Edges of a mesh in rising order of their points.
+struct _Edges {
+	a, b: [int] // the lower and the higher point
+	starts: [int] // the slots of edge e are slots[starts[e]] .. slots[starts[e+1]], in rising order
+	slots: [int]
+	of: [int] // of each slot
+}
+
+fn _edges(id: [int]) -> _Edges {
+	let key: fn(int) -> long = s => long(min(id[s], id[mesh_edit.after(s)]))<<32|long(max(id[s], id[mesh_edit.after(s)]))
+	let slots = range(0, len(id))
+	sort_by(slots, key)
+	let out = _Edges { a: [], b: [], starts: [], slots: slots, of: array(len(id), 0) }
+	for i in 0..len(slots) {
+		if i==0||key(slots[i])!=key(slots[i-1]) {
+			push(out.starts, i)
+			push(out.a, min(id[slots[i]], id[mesh_edit.after(slots[i])]))
+			push(out.b, max(id[slots[i]], id[mesh_edit.after(slots[i])]))
+		}
+		out.of[slots[i]] = len(out.a)-1
+	}
+	push(out.starts, len(slots))
+	return out
+}
+
+fn _mixed(a: solids.Vec3, s: f32, b: solids.Vec3, t: f32) -> solids.Vec3 {
+	return mesh_edit.plus(solids.times(a, s), solids.times(b, t))
+}
+
+// Cuts every triangle into four, `levels` times, and moves the points towards a smooth surface. Points nearer than about
+// a hundredth of a millimetre become one. The result has no normals yet.
+fn subdivide(places: [solids.Vec3], corners: [int], levels: int) -> mesh_edit.Edited! {
+	let first: [int] = []
+	let point = mesh_edit.near(places, first)
+	var at = map(first, i => places[i])
+	var id = map(corners, c => point[c])
+	for level in 0..levels {
+		if len(id)*4>_MOST_CORNERS { fail("subdivision budget exceeded") }
+		let e = _edges(id)
+		let sum = array(len(at), mesh_edit.zero()) // of the neighbours
+		let count = array(len(at), 0)
+		let rim = array(len(at), mesh_edit.zero()) // of those along an open edge
+		let open = array(len(at), 0)
+		let middles: [solids.Vec3] = []
+		for i in 0..len(e.a) {
+			let a = e.a[i]
+			let b = e.b[i]
+			let uses = e.starts[i+1]-e.starts[i]
+			if uses>2 { fail("subdivision requires manifold edges") }
+			sum[a] = mesh_edit.plus(sum[a], at[b])
+			count[a]++
+			if a!=b {
+				sum[b] = mesh_edit.plus(sum[b], at[a])
+				count[b]++
+			}
+			let both = mesh_edit.plus(at[a], at[b])
+			if uses==1 {
+				rim[a] = mesh_edit.plus(rim[a], at[b])
+				open[a]++
+				if a!=b {
+					rim[b] = mesh_edit.plus(rim[b], at[a])
+					open[b]++
+				}
+				push(middles, solids.times(both, 0.5))
+			} else {
+				let s = e.slots[e.starts[i]]
+				let t = e.slots[e.starts[i]+1]
+				let tips = mesh_edit.plus(at[id[mesh_edit.after(mesh_edit.after(s))]], at[id[mesh_edit.after(mesh_edit.after(t))]])
+				push(middles, _mixed(both, 0.375, tips, 0.125))
+			}
+		}
+		let next: [solids.Vec3] = []
+		for p in 0..len(at) {
+			if open[p]>0 {
+				if open[p]!=2 { fail("invalid boundary vertex") }
+				push(next, _mixed(at[p], 0.75, rim[p], 0.125))
+			} else {
+				if count[p]<3 { fail("invalid subdivision valence") }
+				let n = f32(count[p])
+				let share: f32 = count[p]==3 ? 0.1875 : 3.0/(8.0*n)
+				push(next, _mixed(at[p], 1.0-n*share, sum[p], share))
+			}
+		}
+		for m in middles { push(next, m) }
+		let cut: [int] = []
+		for t in 0..len(id)/3 {
+			let ab = len(at)+e.of[t*3]
+			let bc = len(at)+e.of[t*3+1]
+			let ca = len(at)+e.of[t*3+2]
+			for c in [id[t*3], ab, ca, ab, id[t*3+1], bc, ca, bc, id[t*3+2], ab, bc, ca] { push(cut, c) }
+		}
+		at = next
+		id = cut
+	}
+	let points = map(range(0, len(at)), p => mesh_edit.Laid { at: at[p], normal: mesh_edit.zero(), source: p<len(first) ? first[p] : -1 })
+	return mesh_edit.Edited { points: points, corners: id }
+}
+
+// What is on the side of `normal` beyond `far` goes.
+value struct _Plane {
+	normal: solids.Vec3
+	far: f32
+}
+
+// The planes that take the edges off, in the order of the edges.
+fn _planes(places: [solids.Vec3], corners: [int], amount: f32) -> [_Plane]! {
+	let first: [int] = []
+	let point = mesh_edit.near(places, first)
+	let at = map(first, i => places[i])
+	let id = map(corners, c => point[c])
+	let normals: [solids.Vec3] = []
+	for t in 0..len(id)/3 {
+		let a = at[id[t*3]]
+		let normal = solids.unit(solids.cross(solids.less(at[id[t*3+1]], a), solids.less(at[id[t*3+2]], a)))
+		let far = solids.dot(normal, a)
+		for p in at {
+			if !(solids.dot(normal, p)-far<=0.0001) { fail("edge bevel currently requires a convex closed mesh") }
+		}
+		push(normals, normal)
+	}
+	let e = _edges(id)
+	let out: [_Plane] = []
+	for i in 0..len(e.a) {
+		if e.starts[i+1]-e.starts[i]!=2 { fail("bevel requires closed manifold topology") }
+		let m = normals[e.slots[e.starts[i]]/3]
+		let n = normals[e.slots[e.starts[i]+1]/3]
+		if solids.dot(m, n)>0.9999 { continue }
+		let sum = mesh_edit.plus(m, n)
+		if !(solids.length(sum)>0.00001) { fail("degenerate bevel edge") }
+		let normal = solids.unit(sum)
+		push(out, _Plane { normal: normal, far: solids.dot(normal, at[e.a[i]])-amount })
+	}
+	if len(out)>_MOST_PLANES { fail("bevel edge budget exceeded") }
+	return out
+}
+
+// The points of the cut in rising order of their cells, from each cell the last.
+fn _rim(cuts: [solids.Vec3]) -> [solids.Vec3] {
+	let first: [int] = []
+	let cell = mesh_edit.near(cuts, first)
+	let last = copy(first)
+	for i in 0..len(cuts) { last[cell[i]] = i }
+	let out = map(last, i => cuts[i])
+	sort_by(out, p => mesh_edit.coarse(p.z))
+	sort_by(out, p => mesh_edit.coarse(p.y))
+	sort_by(out, p => mesh_edit.coarse(p.x))
+	return out
+}
+
+fn _lid(rim: [solids.Vec3], normal: solids.Vec3) -> [solids.Vec3] {
+	var sum = mesh_edit.zero()
+	for p in rim { sum = mesh_edit.plus(sum, p) }
+	let middle = solids.times(sum, 1.0/f32(len(rim)))
+	let up = abs(normal.y)<0.9
+	let u = solids.unit(solids.cross(solids.Vec3 { x: up ? 0.0 : 1.0, y: up ? 1.0 : 0.0, z: 0.0 }, normal))
+	let v = solids.cross(normal, u)
+	sort_by(rim, p => math.atan2(solids.dot(solids.less(p, middle), v), solids.dot(solids.less(p, middle), u)))
+	return rim
+}
+
+// Takes the edges off a convex mesh, `amount` deep. Every three vertices of the result are a triangle.
+fn chamfer(places: [solids.Vec3], corners: [int], amount: f32) -> [mesh_edit.Vertex]! {
+	let planes = _planes(places, corners, amount)?
+	let first: [int] = []
+	let point = mesh_edit.near(places, first)
+	let at: fn(int) -> solids.Vec3 = s => places[first[point[corners[s]]]]
+	var faces = map(range(0, len(corners)/3), t => [at(t*3), at(t*3+1), at(t*3+2)])
+	for plane in planes {
+		let left: [[solids.Vec3]] = []
+		let cuts: [solids.Vec3] = []
+		for face in faces {
+			let next: [solids.Vec3] = []
+			for i in 0..len(face) {
+				let a = face[i]
+				let b = face[(i+1)%len(face)]
+				let da = solids.dot(plane.normal, a)-plane.far
+				let db = solids.dot(plane.normal, b)-plane.far
+				if da<=0.000001 { push(next, a) }
+				if (da<=0.000001)!=(db<=0.000001) {
+					let p = solids.between(a, b, da/(da-db))
+					push(next, p)
+					push(cuts, p)
+				}
+			}
+			if len(next)>=3 { push(left, next) }
+		}
+		let rim = _rim(cuts)
+		if len(rim)>=3 { push(left, _lid(rim, plane.normal)) }
+		if len(left)==0 { fail("bevel amount removes the entire mesh") }
+		faces = left
+	}
+	let out: [mesh_edit.Vertex] = []
+	for face in faces {
+		for i in 1..len(face)-1 {
+			let across = solids.cross(solids.less(face[i], face[0]), solids.less(face[i+1], face[0]))
+			if solids.length(across)<0.000000001 { continue }
+			let normal = solids.unit(across)
+			push(out, mesh_edit.Vertex { at: face[0], normal: normal, u: 0.0, v: 0.0 })
+			push(out, mesh_edit.Vertex { at: face[i], normal: normal, u: 0.0, v: 0.0 })
+			push(out, mesh_edit.Vertex { at: face[i+1], normal: normal, u: 0.0, v: 0.0 })
+		}
+	}
+	if len(out)==0 { fail("empty bevel result") }
+	return out
+}
+
+fn _cube() -> [solids.Vec3] {
+	return map(range(0, 8), i => solids.Vec3 { x: f32(i&1), y: f32(i>>1&1), z: f32(i>>2) })
+}
+
+fn _sides() -> [int] {
+	return [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]
+}
+
+test "a cube becomes round" {
+	let m = subdivide(_cube(), _sides(), 2)?
+	assert len(m.corners)==36*16
+	assert len(m.points)==8+18+72
+	assert all(m.points, p => p.at.x>0.0&&p.at.x<1.0)
+}
+
+test "a cube without its edges" {
+	let m = chamfer(_cube(), _sides(), 0.1)?
+	assert len(m)>36
+	assert all(m, p => p.at.x+p.at.y+p.at.z>0.05)
+}
