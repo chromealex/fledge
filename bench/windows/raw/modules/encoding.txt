@@ -1,0 +1,57 @@
+
+## encoding
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; best of 5 runs. Base64 and hex of 32 MB and back (Rust: crates base64 0.22, hex 0.4); 4 million u32 and f64 to bytes and back (numbers). Lua has neither base64 nor hex; LuaJIT has no string.pack.
+
+### Compiled: run time, seconds
+
+<!-- chart: encoding-time unit=" s" title="encoding: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; best of 5 runs" -->
+| | fledge --release | fledge --release no-asm | fledge | rust | c |
+|---|---:|---:|---:|---:|---:|
+| base64 | 0.0348 | 0.0451 | 0.0344 | 0.0435 | 0.0432 |
+| hex | 0.0384 | 0.179 | 0.0392 | 0.295 | 0.185 |
+| numbers | 0.0179 | 0.018 | 0.0457 | 0.0272 | 0.0187 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: encoding-memory unit=" MB" title="encoding: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; best of 5 runs" -->
+| | fledge --release | fledge --release no-asm | fledge | rust | c |
+|---|---:|---:|---:|---:|---:|
+| base64 | 113.5 | 113.5 | 113.5 | 111.1 | 110.9 |
+| hex | 134.8 | 134.8 | 134.9 | 133.4 | 132.2 |
+| numbers | 52.4 | 52.4 | 52.5 | 69.2 | 50.0 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: encoding-size unit=" KB" title="encoding: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| base64 | 248 | 695 | 1226 | 61 |
+| hex | 246 | 694 | 1214 | 61 |
+| numbers | 202 | 694 | 1209 | 59 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: encoding-interp-time unit=" s" title="encoding: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base64 | 0.0355 | 0.0411 | 0.0546 | 0.0539 | 0.0527 | 0.0408 | – | 0.153 |
+| hex | 0.0406 | 0.046 | 0.0734 | 0.0982 | 0.0703 | 0.045 | – | 0.286 |
+| numbers | 0.74 | 0.0616 | 1.79 | 1.06 | 0.0969 | 0.0291 | 1.55 | 1.6 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: encoding-interp-memory unit=" MB" title="encoding: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base64 | 117.2 | 121.0 | 117.9 | 127.0 | 151.0 | 120.6 | – | 124.7 |
+| hex | 138.5 | 142.4 | 139.2 | 148.5 | 172.5 | 141.9 | – | 178.0 |
+| numbers | 55.8 | 59.8 | 1096.1 | 372.6 | 93.2 | 62.6 | 330.0 | 63.1 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base64 | 4 / 46 | 10 / 131 | 56 / 869 | 6 / 68 | 5 / 75 | 5 / 79 | – | 5 / 49 |
+| hex | 4 / 46 | 8 / 115 | 31 / 415 | 6 / 65 | 5 / 73 | 5 / 79 | – | 5 / 51 |
+| numbers | 13 / 160 | 18 / 206 | 29 / 351 | 16 / 150 | 15 / 195 | 13 / 158 | 15 / 142 | 11 / 113 |

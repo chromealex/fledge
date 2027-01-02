@@ -1,0 +1,13 @@
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+<!-- chart: f32-compiled unit=" s" title="f32: run time, compiled" caption="AMD64 Windows, 2027-01-01" -->
+| | Fledge release | Fledge fast | Rust | C | C++ |
+|---|---:|---:|---:|---:|---:|
+| nbody32(5000000) | 🔴 0.169 | 0.151 | 🟢 **0.118** | 🟢 **0.12** | 🟢 **0.12** |
+| matmul32(800) | 0.0418 | 🔴 0.233 | 0.0388 | 🟢 **0.0372** | 0.0392 |
+
+<!-- chart: f32-interp unit=" s" title="f32: run time, interpreters" caption="AMD64 Windows, 2027-01-01" -->
+| | Fledge interp | Fledge JIT | Python (numpy) | Node.js | Bun |
+|---|---:|---:|---:|---:|---:|
+| nbody32(100000) | 🔴 0.142 | 🟢 **0.0122** | – | 0.0494 | 0.0191 |
+| matmul32(200) | 🔴 0.139 | 🟢 **0.0127** | – | 0.0399 | 0.0202 |

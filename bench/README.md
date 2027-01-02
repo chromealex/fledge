@@ -29,6 +29,7 @@ All measurements of Fledge, with the programs, the method and the rows that Fled
 | [f32](f32/README.md) | f32 against f64 |
 | [runtime](runtime/README.md) | start of a program and the allocator on 1 to 28 threads, against C, Rust and Go |
 | [scale](scale/README.md) | the compiler and the language server on very large programs |
+| [windows](windows/README.md) | Fledge 1.0 on Windows: the programs, threads, jobs, public suites, modules and logscope in tables of their own |
 | [rattle](rattle/README.md) | source size and mistakes found, against Rust checked by Rattle |
 
 ## Fixed-point feedback
@@ -109,8 +110,12 @@ one program, its fastest program supplies both time and memory.
 
 ## How good the numbers are now
 
-**All numbers here are preliminary**: most were measured on 18 December 2026 while other programs were running, and all are
-measured again before 1.0.
+**1.0 itself was measured on Windows** on 1 January 2027: [windows](windows/README.md), on another processor, so not to be compared
+with the tables here.
+
+**The numbers on this page are preliminary**: they were measured from 18 to 24 December 2026, most of them on 18 December, with builds of
+Fledge before 1.0 and with clang 17.0.0, while other programs were running. Changes since then, also in 1.0, are not in them. A full
+run on a quiet machine is planned after 1.0.
 
 ### The clock of macOS
 

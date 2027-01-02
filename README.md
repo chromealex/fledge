@@ -141,7 +141,10 @@ with `pacman -S mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat
 `CARGO_TARGET_..._LINKER` as [CI sets them](.github/actions/windows-arm64/action.yml). Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
 Known limit of 1.0 on x64: gcc of MinGW-w64 reads thread variables through a function call, so programs that call small functions or
-make small values very often can take several times as long as on Linux.
+make small values very often can take several times as long as on Linux. gcc there, and clang on Linux, work out functions such as
+`math.tan` and `math.sin` of a constant themselves, so the last digit in a release build can differ from `fledge run`.
+On Windows `build --release` of a program with hundreds of files can fail with "os error 206": set `FLEDGE_CACHE=C:\f`, a short path.
+On Windows `link "z"`, also that of the module `zip`, does not find `zlib1.dll`: put a copy named `libz.dll` next to the program or on PATH.
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.
 `build --release` compiles its C in parts on all cores and keeps the object files in `~/Library/Caches/fledge` (macOS) or `$XDG_CACHE_HOME/fledge`, so building again after a small change is quick; `FLEDGE_CACHE` sets another folder, `FLEDGE_CACHE=off` keeps nothing.
@@ -170,7 +173,9 @@ language has fewer programs, the chart says how many, and the average counts onl
 
 <!-- summary -->
 
-**All numbers here are preliminary.** These measurements used an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0.
+**1.0 itself was measured on Windows:** [all tables of 1 January 2027](bench/windows/README.md), on a Core i9-14900K. Do not compare them with the charts below.
+
+**The numbers in the charts are preliminary.** They were measured from 18 to 24 December 2026 with builds of Fledge before 1.0, not with 1.0 itself, on an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. A full run on a quiet machine is planned after 1.0.
 
 ### Compilers
 

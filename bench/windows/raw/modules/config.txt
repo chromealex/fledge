@@ -1,0 +1,51 @@
+
+## config
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2; best of 5 runs. toml: 2.5 MB of TOML, 20,000 [[servers]] tables, into structs (config.read, the toml crate with serde, tomllib, Bun.TOML; PHP, Node, Ruby and Lua have no TOML reader). env: a .env file of 200,000 variables (config.parse_env, dotenvy; a 15-line loop in the others, which have no .env reader that returns the values).
+
+### Compiled: run time, seconds
+
+<!-- chart: config-time unit=" s" title="config: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| env | 0.0583 | 0.0718 | 0.116 |
+| toml | 0.072 | 0.086 | 0.0654 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: config-memory unit=" MB" title="config: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| env | 35.8 | 35.8 | 30.4 |
+| toml | 42.4 | 42.4 | 122.7 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: config-size unit=" KB" title="config: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| env | 891 | 760 | 1256 |
+| toml | 966 | 761 | 1618 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: config-interp-time unit=" s" title="config: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| env | 0.183 | 0.0918 | 0.123 | 0.0873 | 0.104 | 0.0776 | 0.57 | 0.374 | 0.619 |
+| toml | 0.162 | 0.108 | 0.383 | – | – | 0.0628 | – | – | – |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: config-interp-memory unit=" MB" title="config: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| env | 45.2 | 47.1 | 44.2 | 67.4 | 121.8 | 103.6 | 40.0 | 44.9 | 84.1 |
+| toml | 48.6 | 54.1 | 48.1 | – | – | 76.1 | – | – | – |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| env | 2 / 49 | 11 / 110 | 15 / 172 | 22 / 251 | 15 / 252 | 16 / 278 | 11 / 176 |
+| toml | 2 / 91 | 33 / 275 | 5 / 84 | – | 8 / 88 | – | – |

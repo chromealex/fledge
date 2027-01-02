@@ -283,3 +283,13 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
   looked into further before 1.0.
 - **terminal style and progress, memory (1.2 MB against C's 1.1, 24 Dec).** The difference is a few 16 KB pages, and an empty program
   (`print(1)`) shows it too: the runtime's own pages, not the work of the module.
+
+### Windows, 1.0 (1 January 2027)
+
+[windows](windows/README.md) is the first measurement of 1.0 itself. Lost rows go to 1.1. What is known about the causes:
+
+- **Run time of programs that often reach thread-local variables** (brainfuck, `Stack[T]`, words). MinGW's gcc reads them through the function
+  `__emutls_get_address`. The same generated C built with clang took 3.0 s instead of 27 s in brainfuck, 0.27 s instead of 1.41 s in `Stack[T]` and
+  0.113 s instead of 0.183 s in words (a trial with commit 59161f1c).
+- **Memory of small programs** (6.5 MB against C's 4.2) and **program size** (about 200 KB against 60). Each program holds the runtime.
+- The other losses on Windows have not been looked into one by one.

@@ -1,0 +1,59 @@
+
+## audio
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; median of 5 runs.
+
+### audio: run time, seconds
+
+<!-- chart: audio-run-time unit=" s" title="audio: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| tones, 1000 | 🟢 **0.0789** | 0.0842 | 0.156 | 🔴 0.157 |
+| mix, 48000 | 🟢 **0.5** | 0.528 | 0.529 | 🔴 0.534 |
+
+### audio: peak memory, MB
+
+<!-- chart: audio-memory unit=" MB" title="audio: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| tones | 6.6 | 🔴 6.7 | 🟢 **4.4** | 4.9 |
+| mix | 28.2 | 🔴 28.3 | 🟢 **25.7** | 25.9 |
+
+### audio: size of the program, KB
+
+<!-- chart: audio-size unit=" KB" title="audio: size of the program, KB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| snd | 237 | 🔴 1514 | 🟢 **62** | 1215 |
+
+### audio: size of the source
+
+<!-- chart: audio-source unit="" title="audio: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8" -->
+| | fledge --release | c | rust |
+|---|---:|---:|---:|
+| lines | 🟢 **21** | 🔴 56 | 51 |
+| tokens | 🟢 **298** | 🔴 675 | 604 |
+
+### audio, interpreters: run time, seconds
+
+<!-- chart: audio-interp-run-time unit=" s" title="audio, interpreters: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge interp | fledge run | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| tones, 100 | 0.0343 | 🟢 **0.0194** | 0.248 | 0.0587 | 0.0419 | 0.181 | 0.046 | 🔴 0.407 |
+| mix, 1200 | 0.0522 | 🟢 **0.0306** | 2.01 | 0.128 | 0.0863 | 1.16 | 0.124 | 🔴 3.57 |
+
+### audio, interpreters: peak memory, MB
+
+<!-- chart: audio-interp-memory unit=" MB" title="audio, interpreters: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2" -->
+| | fledge interp | fledge run | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| tones | 10.4 | 14.0 | 21.4 | 🔴 63.5 | 28.1 | 🟢 **5.0** | 16.1 | 45.0 |
+| mix | 🟢 **32.0** | 35.5 | 🔴 188.6 | 68.8 | 43.7 | 79.4 | 73.9 | 60.1 |
+
+### audio, interpreters: size of the source
+
+<!-- chart: audio-interp-source unit="" title="audio, interpreters: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | fledge interp | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|
+| lines | 🟢 **21** | 36 | 42 | 🔴 45 | 36 |
+| tokens | 🟢 **298** | 🔴 571 | 544 | 511 | 348 |

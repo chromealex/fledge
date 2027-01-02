@@ -1,0 +1,10 @@
+Intel(R) Core(TM) i9-14900K, Windows, 2027-01-01 11:26, busy cores 2.1
+| program | check | run (JIT) | build | build --release (cold) | release, nothing changed | release, one change | check after the change | lsp: open | lsp: change | lsp: hover |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100k (101786 lines) | 0.217 (215 MB) | 0.85 (266 MB) | 0.968 (269 MB) | does not build | does not build | does not build | 0.219 | 0.528 | 0.527 | 0.235 |
+| 1m (1002184 lines) | 1.91 (1790 MB) | 10.3 (2444 MB) | 10.7 (2474 MB) | does not build | does not build | does not build | 1.92 | 5.35 | 7.54 | 5.04 |
+
+build --release fails for both sizes: FDG0000, os error 206, "file name or extension too long". Fledge 9fcc9b9d gives gcc every object file (about 575 of
+them at 100k) on the command line of the link step, and Windows takes at most 32767 characters. check after the change was measured without a release build.
+1m: fledge run stopped in 22 of 40 runs in the JIT (TryFromIntError, compiled_blob.rs:178: data more than 2 GB from the code). The time is of the runs that
+worked. 700k: 5 of 14, 400k: 0 of 25, 200k: 0 of 40, 100k: 0 of 150.

@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (30 Dec 2026)
+# Fledge 1.0: handoff (2 Jan 2027)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is left until the tag, what needs a decision,
 the known limits, the owner's decisions, the rules, and how to resume. Older states of this file are in git
@@ -35,7 +35,8 @@ Where the work is done:
 - 29 and 30 Dec: the owner wants as much as possible in 1.0 («Давай максимально все в 1.0») and the tag still on 3 to 5 January. So
   #133 and #175 brought more than fifty pull requests into main, each with its own commits, after full CI, all tests on the Mac and random
   programs on both. They are merge commits: if the random tests after the freeze find a fault in one of them, revert that part alone.
-- For 1.1 (the owner, 30 Dec): #149, the package box3d, and #151, vector types found by a second round of checking. With them wait #160
+- For 1.1 (the owner, 30 Dec): #151, vector types found by a second round of checking. #149, the package box3d, was meant for 1.1 too, but
+  was merged on 30 Dec before the freeze and stays. With #151 wait #160
   (arrays on the stack), #177 (long texts in loops), #180 (memory of box3d), #182 (a parallel `map`) and #185 (replacing
   many maps takes time with the square of their number), which change what is freed, when, or how it is found.
 - Issues 72, 90, 97, 111, 119, 127, 147 and 169 are limits or small wishes for 1.1; the docs name the limits.
@@ -78,13 +79,37 @@ CHANGELOG.md has the changes that users see.
 
 | When | What |
 |---|---|
-| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on. The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
+| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on. Since 31 Dec only a wrong answer or damaged memory in a correct program, seen by whoever repairs it, goes in. The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
 | 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal, tests/soak.py, tests/threads.sh at 128 threads |
 | 2 to 3 Jan | The evidence (`tools/release_evidence.py check`) and the readiness report; lost benchmark rows with their reasons |
 | 3 to 5 Jan | The owner's written yes, the release commit, the tag v1.0.0 and its release run |
 
-The benchmark run was put off on 26, 27 and 28 Dec because the Mac was busy, so the tables in main are still those
-of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
+The benchmark run of 1.0 took place on the Windows PC on 1 Jan, on 9fcc9b9d ([bench/windows](bench/windows/README.md)). The tables of the Mac are
+still those of 24 Dec and before. In both together 559 of 1,728 rows are lost (bench/LOSSES.md); on Windows alone 251 of 480.
+
+What the measurement closes in ACCEPTANCE.json (the other outputs are in bench/windows/raw/extra):
+
+| item | state on 1 Jan |
+|---|---|
+| 14.2 start, p99, allocator, scaling | measured on Windows; the allocator on 1 to 28 threads |
+| 15.4 interning | measured: repeated names and literals gain time and memory; those that are all different lose time; json stays the same; csv headers lose time |
+| 17.4 language server | measured, 100,000 and 1,000,000 lines |
+| 14.5 index proofs of the JIT | the speed is measured: no gain over ten programs (without the proofs 0.4% faster, within the noise); the differential part are the random programs of the 24 hours |
+| 24.2 benchmarks on the release commit | measured on Windows, not on the Mac; lost rows are in LOSSES.md, not each has its own reason |
+| 14.1, 15.1, 16.1 speed, memory and size tables | in part: without shaders, the modules crypto, http, jobs, llm, mail, postgres, process, sqlite, websocket and zip, and the suites clbg and hanabi |
+| 17.1 100,000 and 1,000,000 lines | **open on Windows**: `check` and `build` work at both sizes; `build --release` fails at both, `run` of 1,000,000 lines in half of the runs |
+| 11.3 calls of Objective-C, 14.3 energy and shader compile time | **open**: only possible on a Mac |
+
+## In flight on 2 Jan
+
+- **The commit to check is f53be7f1.** On 2 Jan more came into main after the freeze of 1 Jan (9fcc9b9d): two repairs of shaders (2cac177e) and constant
+  tables, `const DISK = [vec2(0.0, 1.0), vec2(0.5, 0.25)]` (EXPERIMENTAL; it also changes src/check/global.rs). The checks made on 9fcc9b9d have to
+  run again: full CI, the rehearsal, the random programs, http and websocket.
+  The tables of 1 Jan (bench/windows) were measured on 9fcc9b9d. For all 101 programs of bench/ with a `main` and 238 of tests/ok, the compilers
+  of both commits write the same C (`build --release --emit-c`, Linux x64), and src/clif.rs, src/cgen.rs, the VM and the runtime did not change.
+- claude/release-1.0 comes into main without the lines of README.md that name the tag. They belong to the release commit
+  (RELEASE-1.0.md, "The release commit"), as each push to main deploys the website.
+- Then: full CI by hand on main, the evidence, the readiness report, and the owner's written yes.
 
 ## In flight on 30 Dec, evening
 
@@ -153,6 +178,55 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
   same C with clang. For 1.1: either clang for MinGW in `CCS` (src/lib.rs), where the runtime, the C of the modules and the program
   must all come from the same kind of compiler, as the two keep thread variables in different places; or the block of thread
   variables that macOS has (TN_TLB) for Windows. Both change the runtime, so neither went in on the day of the freeze.
+- Windows x64, found on the frozen commit: `math.tan(-96.85841)` ends in another digit in release, as gcc computes the constant and the C
+  library of Windows gives another last bit; spec/modules/math.md allows that between systems, but not between modes. For 1.1: no
+  constant folding of these functions, or say it in the spec. And `link "z"` looks for z.dll, libz-1.dll and z1.dll, not zlib1.dll (src/native.rs).
+- The same on Linux with clang: `sin` and `cos` of a constant f32 (vector.quat_axis_angle(..., 1e10)) end in another digit in release. With
+  -fno-builtin the difference is gone; the gcc of ubuntu-latest does not have it.
+- 30 Dec, repaired before the second freeze (3eb024db, #191, #192, #194): gcc 15 and 16 lose an argument in the pass ipa-bit-cp and
+  the heap was damaged; loops freed the text keys of a replaced map that `keys(m)` still held; `v.yx = v` gave wrong lanes in release
+  and in the interpreter; two compiler crashes on wrong GPU programs.
+- 31 Dec, repaired after the second freeze (#205, #214). This freeze was 6a4d8c4d; its code is that of ad2df51b, on which the checks ran:
+  - Wrong results or freed memory in correct programs: a loop inside a loop freed a text that a variable of the outer one still held;
+    an item that a loop stores back into its array (#207); after any `delete`, two maps could share one table (#212); `spawn` of a
+    built-in such as `send` is an error now (FDG0012); `0.0-float(n)` gave -0.0 for n = 0 with gcc 12 to 15 in release.
+  - Shaders: #195, #196, #197 (up to 6988d8d7) and #198; and the panic of src/check/iface.rs:309 is gone.
+  - Random programs that hold replaced values, or put items back into arrays, found the first ones: 118 of 5,000 and 1,162 of 4,000 were
+    wrong before, none of 20,000 and 60,000 after, on Linux and macOS.
+- 1 Jan, repaired after the third freeze (#218). The freeze is now 9fcc9b9d:
+  - Shaders, numbers from 2^31 on next to an int (#215, all that was left of #197): a hash such as `h = x*0x9E3779B9; h ^= h>>15` gave
+    another value on the CPU than on the GPU. `vec2(9000000000, 1.0)` is refused now (FDG0006).
+  - Metal: numbers that no u32 holds were not cut to 32 bits, a `long` that overflowed lost its sign in a later shift (undefined in MSL,
+    so + - * << of a long are done with a ulong there), and -2147483648 was a number of 64 bits.
+  - While one thread ran the first `freeze` of a program, a large map or array that another thread grew could be taken for a frozen one:
+    a false FDG1029. ThreadSanitizer found it; seen only with a pause of 100 ms put into tn_fz_reserve.
+  - 27,000 random expressions with int, u32, long and large numbers agree between CPU and Vulkan (lavapipe), the same ones between CPU
+    and Metal. One does not compile on the Metal of the macOS runner ("Compilation failed"), and does on macOS 27.3.1. `clamp` of
+    constants with low above high is refused for WGSL, SPIR-V and HLSL, but not for Metal.
+- tests/shaders/gpu.py takes a runner for Vulkan only if its name starts with `vkrun`, and ends with 0 when the runner skips a shader:
+  who counts results must look for "agree".
+- Left for 1.1: #199 to #204, #206, #208 to #211, #213 and #217 (loops that free more, they only save memory) and #216 (a test on fast Windows).
+- 31 Dec, random programs on 6a4d8c4d (CI run 52981517513, Linux): about 59 core-hours of programs in all modes, 15 of races, 4 hours of
+  http and websocket. New were only the race of the first `freeze` and a panic of `fledge check` on a wrong program (src/check/iface.rs:317, for 1.1).
+- 1 Jan, random programs on 9fcc9b9d (CI run 53091031395, Linux): 48 core-hours of programs in all modes, 15 of races, more than 4 hours of http and
+  websocket. The four jobs of programs are red with 125 findings, all looked at by 2 Jan; none is a wrong result of the compiler:
+  - 105: UBSan's "incorrect function type" at http and websocket handlers (below). Without that check each gives what `fledge run` gives.
+  - 17: the last digit of `sin` and `cos` of a constant in release (above); 16 of them were built with -fno-builtin and agree then.
+  - 1: a changed test that each mode refuses alike with FDG0030; only the line differs, as one mode has a comment line more.
+  - 1: "SELFCHECK failed", the fault of gen.py (below). 1 (seed 1798779489104): the program never closes its http streams and reaches the limit
+    of 256. What it prints there changes from run to run, under `fledge run` as often as in release. With `http.close` a small copy is stable.
+- Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
+  the stack, src/shader/lower.rs:1037 panics in `fledge lsp` (#189 repairs it), and expressions with
+  some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
+  2^24 on (#193).
+- Random programs on Linux and macOS (CI, efa24f3b), what they still report: clang's UBSan stops at each http and websocket handler, "call through
+  pointer to incorrect function type" (H_CALL, w_call_handler): the types differ only in what the pointers point to. For 1.1 give them one type; until
+  then add -fno-sanitize=function. "SELFCHECK failed" when skip equals stop is a fault of tools/difffuzz/gen.py. Changed copies of
+  tests/ok/memory_model.fdg may answer differently each time. Not looked into: a program that ends with a stack overflow
+  (FDG1009) crashes when it is built with ThreadSanitizer.
+- The interpreter copies a vector or matrix for each argument of a function (776530b8, `Copies::expr` in src/values.rs), which was needed
+  for right results: `transform` of bench/modules/vector takes about 1.4 times as long on the Mac, 1.6 on Windows; other modes are
+  as before. For 1.1: no copy when the function neither changes nor keeps the parameter.
 - lldb-dap hangs when the program that it debugs lies on an external disk: run tests/debug.sh with TMPDIR on the system disk.
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),
@@ -177,6 +251,14 @@ commits that main has.
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
   texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
+- Windows, very large programs: `build --release` of 100,000 lines in 256 files fails (FDG0000, os error 206), as the names of all
+  object files stand in one command line, which Windows limits to 32,767 characters. The way around at that size is a short path of the cache,
+  `FLEDGE_CACHE=C:\f` (tried on 1 Jan; the program gives the right output). Repaired on claude/windows-many-objects, for 1.1.
+- Windows, JIT: its code must lie within 2 GB of its data. `fledge run` of 1,000,000 lines stops in about half of the runs (400,000 lines:
+  never). `fledge run --hot` (experimental) of a small program that holds 4 GB stopped taking edits in 2 of 4 runs with 60 edits each: a panic
+  of cranelift-jit is printed and the process goes on without the new code; start it again. With 0.1 GB it did not happen in 6 runs, nor on Linux with
+  4 GB in 10. Compiling scripts inside a host that holds up to 24 GB did not fail in 60 runs on either,
+  though the same code is used there. For 1.1.
 - No binary is signed or notarized: 1.0 is a git tag (owner, 21 Dec).
 
 ## Stable and experimental
@@ -202,7 +284,8 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - 28 Dec: #61 and the shader work go into 1.0. 1.0 refuses `fn f() = g()` when a value would be dropped. The syntax for 1.1 is
   under "Plan for 1.1".
 - 28 Dec: the benchmark run is in the night to 29 Dec after all, and the AIVERSE and nemi runners may be stopped for it.
-- 27 Dec: the published tables come from the Mac only; the Windows PC is for tests.
+- 31 Dec: the tables of 1.0 come from the Windows PC (bench/windows); those of the Mac of 18 to 24 Dec stay, with their dates and a note.
+  This replaces the line of 27 Dec: tables from the Mac only.
 
 ## The owner's decisions of 21 Dec
 
