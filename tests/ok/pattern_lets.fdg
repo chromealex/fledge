@@ -1,0 +1,100 @@
+// Loops that store what a pattern takes out of a new value: `if let x = load(s) { g.best = x }`
+struct Item { id: int, name: str, tags: [int] }
+enum Event {
+	Quiet
+	Got(Item)
+	Two(Item, [str])
+}
+struct Game { best: Item, last: Item?, items: [Item], log: [str], error: str, sum: int }
+
+fn item(i: int) -> Item = Item { id: i, name: $"item {i}", tags: [i, i*2] }
+fn load(i: int) -> Item! {
+	if i%4==0 { fail($"no item {i}") }
+	return item(i)
+}
+fn better(i: int) -> Item! {
+	let x = load(i)?
+	return Item { id: x.id, name: x.name+"!", tags: x.tags }
+}
+fn maybe(i: int) -> Item? {
+	if i%3==0 { return none }
+	return item(i)
+}
+fn event(i: int) -> Event = match i%3 {
+	0 => Quiet
+	1 => Got(item(i))
+	_ => Two(item(i), [$"a{i}", $"b{i}"])
+}
+// gives an item that was there, or a new one
+fn some_item(g: Game, i: int) -> Item? {
+	if i%2==0 { return g.best }
+	return item(i)
+}
+fn game() -> Game = Game { best: item(0), last: none, items: [], log: [], error: "", sum: 0 }
+fn waste(g: Game, i: int) {
+	let rows = map(range(0, 40), k => [k, i, k+i])
+	g.sum += rows[3][1]%7+len(rows)
+}
+fn show(x: Item) -> str = $"{x.name} {x.id} {len(x.tags)} {x.tags[0]}"
+
+test "a value or an error" {
+	let g = game()
+	for i in 0..60 {
+		waste(g, i)
+		if let x = load(i) {
+			x.id += 100
+			push(x.tags, i)
+			g.best = x
+		}
+		match better(i+1) {
+			ok(x) => { g.last = x }
+			err(e) => { g.error = e }
+		}
+		waste(g, i)
+	}
+	assert show(g.best)=="item 59 159 3 59"
+	if let x = g.last { assert show(x)=="item 59! 59 2 59" } else { assert false }
+	assert g.error=="no item 60"
+}
+
+test "a store in each branch, and an item with two names" {
+	let g = game()
+	for i in 0..60 {
+		waste(g, i)
+		if let x = maybe(i) {
+			if i%2==0 { g.best = x } else { push(g.items, x) }
+		}
+		if let y = maybe(i+1) {
+			g.last = y
+			y.name += "?"
+			push(g.items, y)
+		}
+		if len(g.items)>5 { g.items = g.items[3..] }
+		if let x = some_item(g, i) { g.last = x }
+		waste(g, i)
+	}
+	assert join(map(g.items, x => show(x)), ", ")=="item 58? 58 2 58, item 59? 59 2 59, item 59 59 2 59"
+	assert show(g.best)=="item 58 58 2 58"
+}
+
+test "both parts of an event" {
+	let g = game()
+	for i in 0..60 {
+		waste(g, i)
+		match event(i) {
+			Got(x) => { g.best = x }
+			Two(x, names) => {
+				g.last = x
+				g.log = names
+			}
+			_ => { g.sum += 1 }
+		}
+		waste(g, i)
+	}
+	assert show(g.best)=="item 58 58 2 58"
+	assert join(g.log, " ")=="a59 b59"
+}
+
+fn main() {
+	print("ok")
+}

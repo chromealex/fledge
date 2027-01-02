@@ -1,0 +1,48 @@
+// Each frame keeps what `if let` and `match` take out of a value that a call made.
+struct Item { id: int, name: str, tags: [int] }
+enum Event {
+	Quiet
+	Got(Item)
+	Say(Item, [str])
+}
+struct Game { best: Item, last: Item, items: [Item], log: [str], errors: int }
+
+fn load(i: int) -> Item! {
+	if i%4==0 { fail($"no item {i}") }
+	return Item { id: i, name: $"item {i}", tags: [i, i*2] }
+}
+fn maybe(i: int) -> Item? {
+	if i%3==0 { return none }
+	return Item { id: i, name: $"maybe {i}", tags: [] }
+}
+fn event(i: int) -> Event = match i%3 {
+	0 => Quiet
+	1 => Got(Item { id: i, name: "got", tags: [i] })
+	_ => Say(Item { id: i, name: "say", tags: [i] }, [$"a{i}", $"b{i}"])
+}
+
+fn main() {
+	let first = Item { id: 0, name: "", tags: [] }
+	let g = Game { best: first, last: Item { id: 0, name: "", tags: [] }, items: [], log: [], errors: 0 }
+	var n = 0
+	for i in 0..1000000 {
+		if let x = load(i) {
+			push(x.tags, i)
+			g.best = x
+		} else {
+			g.errors += 1
+		}
+		if let x = maybe(i) { push(g.items, x) }
+		if len(g.items)>5 { g.items = [] }
+		match event(i) {
+			Got(x) => { g.last = x }
+			Say(x, names) => {
+				g.last = x
+				g.log = names
+			}
+			_ => {}
+		}
+		n = (n+g.best.id+len(g.best.tags)+g.last.id+len(g.log)+len(g.items))%1000003
+	}
+	print(n, g.errors)
+}

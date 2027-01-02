@@ -3021,6 +3021,10 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
     })
 }
 
+/// Is v a variable of a pattern of this statement, `x` in `if let x = f(a) { .. }`?
+fn binds(s: &Stmt, v: usize) -> bool {
+    match_of(s).is_some_and(|m| m.arms.iter().any(|a| a.binds.iter().any(|b| b.1 == v)))
+}
 /// Is variable v not named in a block?
 fn unused(b: &[Stmt], v: usize) -> bool {
     let mut n = HashMap::new();
@@ -3034,7 +3038,7 @@ fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
         if std::ptr::eq(s, at) {
             return Some(declared && unused(&b[i + 1..], v));
         }
-        if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
+        if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared || binds(s, v))) {
             return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
         }
         declared |= matches!(s.k, SK::Let(.., x) if x == v);
@@ -3044,19 +3048,22 @@ fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
 fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth: usize) -> bool {
-    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<&'a Expr>) {
+    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Expr, bool)>) {
         for s in b {
             if let SK::Let(.., e, x) = &s.k {
-                if *x == v { out.push(e); }
+                if *x == v { out.push((e, false)); }
             }
+            if let Some(m) = match_of(s).filter(|_| binds(s, v)) { out.push((&m.on, true)); }
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
-    let [e] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) || !only_used(&f.body, v, at, values) {
+    let ([(e, part)], Some(ty)) = (&made[..], f.locals.get(v)) else { return false };
+    // `if let x = load(s) { g.best = x }`: a part of a new value, which nothing else names
+    let good = if *part { new_value(p, values, e, depth + 1) } else { *ty == e.ty && parts_new(p, values, f, e, depth + 1) };
+    if f.name.contains(" parallel ") || !good || !movable(p, values, ty) || !only_used(&f.body, v, at, values) {
         return false;
     }
     let mut stores = vec![];

@@ -187,6 +187,7 @@ Memory is given back by regions, never one value at a time:
     `if len(near)>0 { u.near = near }`. Only new values may have gone into it. Each branch may have a store of its own. It
     may be a part of a literal, and the statement may also read a number or text of it: `Room { size: len(tiles), tiles:
     tiles }`. With `let r = Room { tiles: tiles }`, then a store of r, both move;
+    The variable may come from a pattern: `if let x = load(s) { g.best = x }`, when the call gives a new value;
   - a function of the program whose every `return` gives a new value or a variable of that kind;
   - else a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
