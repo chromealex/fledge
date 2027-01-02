@@ -178,6 +178,17 @@ fn addresses(words: &[u32]) -> Result<Vec<u32>, String> {
 }
 
 #[cfg(not(no_hlsl))]
+/// Constant tables with plain lists: naga calls a function that returns an array, which glslang takes for recursion.
+fn tables(hlsl: &str) -> String {
+    let list = |l: &str| {
+        let (decl, call) = l.strip_prefix("static const ")?.split_once(" = Constructarray")?;
+        let items = call.split_once('(')?.1.strip_suffix(");")?;
+        Some(format!("static const {decl} = {{{items}}};\n"))
+    };
+    hlsl.lines().map(|l| list(l).unwrap_or_else(|| format!("{l}\n"))).collect()
+}
+
+#[cfg(not(no_hlsl))]
 pub fn hlsl(wgsl: &str) -> Result<String, String> {
     let (m, info) = module(wgsl)?;
     let mut opt = naga::back::hlsl::Options::default();
@@ -212,7 +223,7 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
         let name = name.as_deref().unwrap_or(&e.name);
         head.push_str(&format!("// {}: dxc -HV 2018{half} -T {stage}_{sm} -E {name}\n", e.name));
     }
-    Ok(head + &non_uniform_sizes(&s))
+    Ok(head + &non_uniform_sizes(&tables(&s)))
 }
 
 /// The registers of Direct3D 11 and Direct3D 9 for the resources of an entry point: the letter, and the number among
@@ -367,7 +378,7 @@ pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
         }
     }
     let mut out = head;
-    for l in s.lines() {
+    for l in tables(&s).lines() {
         // the samplers of naga are in a heap that Direct3D 12 has: here each has its register
         if l.starts_with("SamplerState nagaSamplerHeap[") || l.starts_with("SamplerComparisonState nagaComparisonSamplerHeap[") || l.starts_with("StructuredBuffer<uint> nagaGroup") {
             continue;

@@ -36,7 +36,7 @@ A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main`
 Without `fn main`, statements at the top level run in order as `main`; `fn sq(x: int) -> int = x*x` is a function of one value: spec/short.md.
 
 ```
-const TAX = 0.2             // numbers, str, bool only; for a map or array write a fn that returns it
+const TAX = 0.2             // numbers, str, bool, or an array of them; for a map write a fn that returns it
 
 struct Item {
 	name: str
@@ -67,7 +67,7 @@ Keywords: `fn struct test let var if else while for in return break continue ass
 `fledge fmt` writes binary operators without spaces (`x = a+b*2`, `i<n&&ok`); either way is valid.
 `a, b: int` gives fields or parameters one type; `Point { x, y }` is `Point { x: x, y: y }`.
 
-A `const` is a literal or an expression of literals, operators and earlier constants; `const N: long = 5` gives a type.
+A `const` is made of literals, operators and earlier constants, `const N: long = 5`, or an array of such: spec/globals.md.
 Module-level `var x = 0` and `let t = make()` are globals, set once before `main` and each test: spec/globals.md.
 `target.os`, `feature("gpu")` and a top-level `if` on them: spec/conditional.md (EXPERIMENTAL).
 

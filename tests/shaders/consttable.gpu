@@ -1,0 +1,3 @@
+compute consttable 12 1 1
+buf out f32 zeros 12
+compare out
