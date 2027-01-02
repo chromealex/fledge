@@ -1,0 +1,103 @@
+// `let p = path(i)`, then `pop(p)` or `remove(p, k)`, then `unit.path = p`: p is made where the store keeps it, and what was
+// taken out of it before goes with the round (spec/memory.md, "New values made by calls")
+struct Step {
+	name: str
+	at: [int]
+}
+
+struct Unit {
+	path: [int]
+	names: [str]
+	seen: {str: int}
+	steps: [Step]
+	last: str
+	hist: [str]
+}
+
+fn path(i: int) -> [int] = map(range(0, i%5+3), k => k*i)
+
+fn names(i: int) -> [str] = map(range(0, i%5+3), k => $"name {i} {k}")
+
+fn seen(i: int) -> {str: int} {
+	let m: {str: int} = {}
+	for k in 0..i%5+3 { m[$"key {k}"] = k*i }
+	return m
+}
+
+fn steps(i: int) -> [Step] = map(range(0, 4), k => Step { name: $"step {i} {k}", at: [i, k] })
+
+fn unit() -> Unit = Unit { path: [], names: [], seen: {}, steps: [], last: "", hist: [] }
+
+// the same in a function that a loop calls
+fn walk(u: Unit, i: int) -> int {
+	let p = path(i)
+	let first = remove(p, 0)
+	let n = names(i)
+	u.last = pop(n)
+	u.path = p
+	u.names = n
+	return first+len(u.last)
+}
+
+// and in one that gives the value back
+fn trimmed(i: int) -> [str] {
+	let n = names(i)
+	push(n, remove(n, 0))
+	pop(n)
+	return n
+}
+
+test "taken out before the store" {
+	let u = unit()
+	for i in 0..50 {
+		let p = path(i)
+		assert pop(p)==(i%5+2)*i
+		assert remove(p, 0)==0
+		u.path = p
+		assert len(u.path)==i%5+1&&u.path[0]==i
+		let m = seen(i)
+		remove(m, "key 1")
+		u.seen = m
+		assert len(u.seen)==i%5+2&&!has(u.seen, "key 1")&&u.seen["key 2"]==2*i
+		let s = steps(i)
+		pop(s)
+		remove(s, 0)
+		u.steps = s
+		assert len(u.steps)==2&&u.steps[0].name==$"step {i} 1"&&u.steps[1].at[1]==2
+	}
+}
+
+test "a text that was taken out and stored elsewhere" {
+	let u = unit()
+	for i in 0..50 {
+		let n = names(i)
+		let t = pop(n)
+		push(u.hist, t)
+		if len(u.hist)>3 { remove(u.hist, 0) }
+		let first = remove(n, 0)
+		u.last = first
+		push(n, t)
+		u.names = n
+		assert first==$"name {i} 0"&&u.last==first
+		assert u.hist[len(u.hist)-1]==t&&u.names[len(u.names)-1]==t&&t==$"name {i} {i%5+2}"
+	}
+	assert join(u.hist, ",")=="name 47 4,name 48 5,name 49 6"
+}
+
+test "in a function, and in one that gives the value" {
+	let u = unit()
+	var n = 0
+	for i in 0..50 {
+		n += walk(u, i)
+		let t = trimmed(i)
+		if i%2==0 { pop(t) }
+		u.hist = t
+		assert len(u.path)==i%5+2&&len(u.names)==i%5+2
+		assert u.hist[0]==$"name {i} 1"&&len(u.hist)==i%5+2-(i+1)%2
+	}
+	assert u.last=="name 49 6"&&n==10*8+40*9
+}
+
+fn main() {
+	print("ok")
+}

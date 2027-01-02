@@ -178,7 +178,8 @@ Memory is given back by regions, never one value at a time:
   data of a large array only changes its owner. The same holds for a variable stored once in the same block:
   the loop body, or a branch of an `if` or `match` in it (tests/memory/store_in_branch.fdg).
   With `let b = array(n, 0)`, then `b[0] = 1` and `w.row = b`, b is made there and stays the same data as
-  `w.row`, so later changes through either show in both. This needs a value that has no other name:
+  `w.row`, so later changes through either show in both. `pop(b)` and `remove(b, k)` may take a number or a text out of b,
+  or anything that gets no name. This needs a value that has no other name:
   - `array` with plain items or texts; `copy`, slices, `filter`, `unique`, `keys`, `range` and `split` with such items
     (items that are arrays or structs belong to the other array too); `map` with a function that makes each item;
   - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See

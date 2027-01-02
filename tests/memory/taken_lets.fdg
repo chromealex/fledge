@@ -1,0 +1,35 @@
+// A unit gets a new path in each frame, without its first and last step: the loop frees the path before (840 MB when it
+// does not).
+struct Unit {
+	path: [int]
+	names: [str]
+	seen: {int: int}
+}
+
+fn path(i: int) -> [int] = map(range(0, 200), k => k+i)
+
+fn names(i: int) -> [str] = map(range(0, 20), k => $"step {i} {k}")
+
+fn seen(i: int) -> {int: int} {
+	let m: {int: int} = {}
+	for k in 0..4 { m[k] = i }
+	return m
+}
+
+fn main() {
+	let u = Unit { path: [], names: [], seen: {} }
+	var n = 0
+	for i in 0..500000 {
+		let p = path(i)
+		n = (n+pop(p)+remove(p, 0))%1000003
+		u.path = p
+		let s = names(i)
+		let last = pop(s)
+		u.names = s
+		let m = seen(i)
+		remove(m, 2)
+		u.seen = m
+		n = (n+len(last)+len(u.path)+len(u.names)+len(u.seen))%1000003
+	}
+	print(n)
+}

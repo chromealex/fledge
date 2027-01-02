@@ -2964,8 +2964,8 @@ fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
     }
 }
 /// Is variable `v` used only in these ways, apart from the statements `at`, which store or return its value: a number, text or other plain value is
-/// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
-/// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
+/// read or taken out of its data, something is stored or pushed into its data (a site of its own), something is taken out and
+/// given up, or one of a few built-ins that only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
 fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
     /// the indices of a place
     fn inside(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
@@ -2988,6 +2988,10 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             EK::Fun(..) => none(e, v),
             EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Push | B::Insert | B::Sort | B::Reverse) => {
                 a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
+            }
+            // a number or text taken out of the data; what else is taken out would have a name (a statement of its own: below)
+            EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)) if mine(&a[0]) && taken(e).is_some_and(|(t, _)| *t == Ty::Str || plain(t, values)) => {
+                inside(&a[0], v, at, values) && a[1..].iter().all(|x| uses(x, v, at, values))
             }
             _ => {
                 let mut ok = true;
@@ -3012,6 +3016,10 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             SK::Return(Some(_)) if here(s) => true, // it stores v once (`stores_once`)
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
             _ if here(s) => false,
+            // `remove(b, k)`: what goes out has no name
+            SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)), .. }) if root(&a[0]) == Some(v) => {
+                inside(&a[0], v, at, values) && a[1..].iter().all(|x| uses(x, v, at, values))
+            }
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
             SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, at, values) && uses(r, v, at, values),
