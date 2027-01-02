@@ -360,6 +360,9 @@ A node that is in an array or map when the whole array or map is replaced stays 
   data older than the loop (`add(g, Unit { .. })`), when the body of that function cannot stand in place of the call (see
   "Functions that move or store what exists already").
   A function with keep loops of its own frees nothing that it replaces outside of them.
+- `build --release` runs a long pure `map` on several threads. What the helper threads make for its items stays until the program
+  ends, and `delete` of such an item stops a correct program with FDG1035. A known limit of 1.0. `FLEDGE_THREADS=1` avoids
+  both; `run`, `build` and `--interpret` are not affected.
 - The box of a `T` stored into a place of type `T?` stays until the program ends or its arena goes, when the loop also
   stores a whole `T?` that exists already. After `let top = p.free`, store `top` and not the `n` of `if let n = top`.
 - What `remove` takes out of a map stays in memory when a function that stores nothing does it (`fn kill(w: World, id: int) {

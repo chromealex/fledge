@@ -247,6 +247,9 @@ commits that main has.
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
 - Parallel loops can update an item's fields through helpers. The compiler checks aliases and rejects changes to
   shared data. Duplicate items in a loop that updates them give FDG1034. See spec/concurrency.md for limits.
+- `build --release`, a long pure `map` (#182, for 1.1): `delete` of an item that a helper thread made stops a correct program with FDG1035,
+  and the memory of the helpers stays until the program ends. `FLEDGE_THREADS=1` avoids the error (tried on 2 Jan, Linux x64, 200,000 items);
+  `run`, `build` and `--interpret` are right.
 - Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
