@@ -3023,6 +3023,12 @@ impl E<'_> {
                     ("popc", true) => format!("popcount({j})"),
                     ("popc", false) => format!("countOneBits({j})"),
                     ("clz", true) => format!("clz({j})"),
+                    // in GLSL ES 3.00 naga takes the logarithm of a float for it, which has 24 bits of the number only
+                    ("clz", false) if matches!(self.t, Target::Glsl(_)) => {
+                        let u = bc(self, S::U);
+                        let n = format!("{u}(31u) - firstLeadingBit({u}({j}))");
+                        if res.kind() == Some(S::U) { format!("({n})") } else { format!("{}({n})", self.g(&res)) }
+                    }
                     ("clz", false) => format!("countLeadingZeros({j})"),
                     ("ctz", true) => format!("ctz({j})"),
                     ("ctz", false) => format!("countTrailingZeros({j})"),

@@ -168,7 +168,8 @@ base_vertex, first_instance) buffer; the host passes it to dispatchThreadgroups(
 vkCmdDispatchIndirect, DispatchIndirect or glDispatchComputeIndirect (all u32 except base_vertex, an int).
 
 Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of x as another type;
-`count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32.
+`count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32. GLSL ES 3.00 has none of
+these four: the compiler writes `fledge_bitCount` and so on into the text.
 
 `array(N, x)` in GPU code, with a literal N, is an array of N items of one invocation, each set to x
 (`var part = array(16, u32(0))`); it stays in its function. x is a number, a vector or a `value struct`.
