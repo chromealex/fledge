@@ -227,6 +227,8 @@ pub struct Facts {
     pub pkeep: Vec<bool>,
     /// what the functions of `pkeep` store there as it is, without making it (src/own.rs)
     pub lent: Vec<crate::own::Lent>,
+    /// which functions give back what is in the data of their parameters
+    pub finds: Vec<Option<crate::own::Find>>,
     /// those of `pkeep` that need no arena for it: they make and free nothing there (`own::idle`)
     pub idle: Vec<bool>,
     /// functions that call one of `pkeep`
@@ -850,9 +852,10 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], lent: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], lent: vec![], finds: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
+        f.finds = if lend { crate::own::finds(p, &f.values, &f.links.calls) } else { vec![None; n] };
         (f.pkeep, f.lent) = f.param_keepers(p, owns, lend);
-        f.idle = (0..n).map(|i| f.pkeep[i] && crate::own::idle(p, &p.funcs[i], &f.lent[i])).collect();
+        f.idle = (0..n).map(|i| f.pkeep[i] && crate::own::idle(p, &p.funcs[i], &f.lent[i], &f.values, &f.finds)).collect();
         // nor may one that they call take it
         loop {
             let gone: Vec<usize> = (0..n).filter(|i| f.idle[*i] && f.links.calls[*i].iter().any(|g| f.pkeep[*g] && !f.idle[*g])).collect();
@@ -877,7 +880,7 @@ impl Facts {
             .map(|i| {
                 let f = &p.funcs[i];
                 let may = self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line");
-                may.then(|| crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))).flatten().filter(|l| lend || l.types.is_empty())
+                may.then(|| crate::own::dyn_ok(p, f, &owns[i], &self.values, &self.finds, &|e| self.links.young(i, e))).flatten().filter(|l| lend || l.types.is_empty())
             })
             .collect();
         let mut pk: Vec<bool> = found.iter().map(|l| l.is_some()).collect();
@@ -896,7 +899,7 @@ impl Facts {
                 let mut keeps = l.block(&p.funcs[i].body).keeps;
                 let trust = l.trust.take().unwrap_or_default();
                 keeps |= first && !crate::own::seen(&p.funcs[i].body, &trust);
-                let more = crate::own::lends(&p.funcs[i], &trust, &lent);
+                let more = crate::own::lends(p, &p.funcs[i], &self.values, &trust, &lent, &self.finds);
                 keeps |= more.is_none();
                 if first {
                     l.calls.iter().for_each(|g| callers[*g].push(i));

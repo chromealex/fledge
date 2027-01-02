@@ -1,0 +1,159 @@
+// Loops that copy an array of older items into a variable, sort or change the copy, and store it or one of its items
+struct Unit { id: int, hp: int, name: str, target: Unit? }
+struct Kid { of: Unit }
+struct World { units: [Unit], near: [Unit], ids: [int], kids: [Kid], rows: [[int]], row: [int], sum: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, hp: i*7%11, name: $"unit {i}", target: none }
+fn world() -> World {
+	let units = map(range(0, 6), i => unit(i))
+	return World { units: units, near: [], ids: [5, 0, 3], kids: map(units, u => Kid { of: u }), rows: [[1, 2], [3, 4]], row: [], sum: 0 }
+}
+fn waste(w: World, i: int) {
+	let rows = map(range(0, 40), k => [k, i, k+i])
+	w.sum += rows[3][1]%7+len(rows)
+}
+fn names(a: [Unit]) -> str = join(map(a, u => u.name), ", ")
+
+fn nearest(w: World, u: Unit, n: int) -> [Unit] {
+	let a = filter(w.units, x => x.id!=u.id)
+	sort_by(a, x => (x.hp-u.hp)*(x.hp-u.hp))
+	return a[..n]
+}
+fn order(w: World) {
+	let a = copy(w.units)
+	sort_by(a, u => -u.hp)
+	w.near = a
+}
+fn listed(w: World) -> [Unit] = map(w.ids, i => w.units[i])
+
+test "the nearest units" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		for u in w.near { w.sum += len(u.name) }
+		w.near = nearest(w, w.units[i%6], 3)
+		w.units[i%6].hp = i%11
+		waste(w, i)
+	}
+	assert names(w.near)=="unit 0, unit 4, unit 3"
+}
+
+test "a sorted copy in a variable" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		let a = copy(w.units)
+		sort_by(a, u => (u.id+i)%6)
+		w.units[i%6].target = a[0]
+		w.near = a
+		waste(w, i)
+		if let t = w.units[i%6].target { assert t.id==(60-i)%6&&t.name==w.near[0].name }
+	}
+	assert names(w.near)=="unit 1, unit 2, unit 3, unit 4, unit 5, unit 0"
+	for i in 0..20 {
+		waste(w, i)
+		order(w)
+	}
+	assert names(w.near)=="unit 3, unit 1, unit 4, unit 2, unit 5, unit 0"
+}
+
+test "the dead leave and new ones come" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		w.units[i%len(w.units)].hp = 0
+		let alive = filter(w.units, u => u.hp>0)
+		while len(alive)<6 { push(alive, unit(i*10+len(alive))) }
+		w.units = alive
+		waste(w, i)
+	}
+	assert names(w.units)=="unit 435, unit 504, unit 535, unit 555, unit 575, unit 595"
+}
+
+test "map gives items that were there" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		w.ids[i%3] = i%6
+		w.near = i%2==0 ? listed(w) : map(w.kids, k => k.of)
+		if i%5==0 { w.units[i%6] = unit(i) }
+		let same = map(w.near, u => u)
+		reverse(same)
+		w.near = same[1..]
+		waste(w, i)
+	}
+	assert names(w.near)=="unit 4, unit 3, unit 2, unit 1, unit 0"
+}
+
+test "a new row in a copy of rows" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		let rows = copy(w.rows)
+		push(rows, [i*5, 2])
+		reverse(rows)
+		w.rows = rows
+		w.row = rows[0]
+		if len(w.rows)>4 { w.rows = w.rows[..3] }
+		waste(w, i)
+	}
+	assert join(map(w.rows, r => join(map(r, x => str(x)), " ")), "; ")+$" and {w.row[0]}"=="295 2; 270 2; 280 2; 290 2 and 295"
+}
+
+test "new rows in a copy that is stored only at times" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		let rows = filter(w.rows, r => r[0]%4!=1)
+		if len(rows)<5 { push(rows, [i, i*2]) }
+		if i%3==0 { w.rows = rows }
+		for r in w.rows { w.sum += r[1] }
+		waste(w, i)
+	}
+	assert join(map(w.rows, r => str(r[1])), " ")+$" {w.sum}"=="4 0 6 12 24 7584"
+}
+
+struct Town { people: [Person], near: [Person], log: str }
+struct Person { id: int, name: str }
+
+fn town(n: int) -> Town = Town { people: map(range(0, n), i => Person { id: i, name: $"p{i}" }), near: [], log: "" }
+fn ids(t: Town) -> str = join(map(t.near, x => str(x.id)), " ")
+// the copy goes on after the store: it is the same array
+fn grows(t: Town) {
+	for j in 0..3 {
+		t.log = $"round {j}"
+		let c = copy(t.people)
+		t.near = c
+		push(c, t.people[j])
+	}
+}
+fn sorts(t: Town, more: int) {
+	for j in 0..3 {
+		if j>more { return }
+		t.log = $"round {j}"
+		let c = filter(t.people, x => x.id>0)
+		t.near = c
+		sort_by(c, x => -x.id)
+	}
+}
+
+test "a copy that a function stores and then changes" {
+	let t = town(3)
+	grows(t)
+	assert ids(t)=="0 1 2 2"
+	for i in 0..20 {
+		let junk = map(range(0, 40), k => [k, i])
+		sorts(t, i%3)
+		assert ids(t)=="2 1"&&len(junk)==40
+		grows(t)
+		assert ids(t)=="0 1 2 2"
+	}
+	// large arrays keep their data when they move
+	let large = town(2000)
+	grows(large)
+	assert len(large.near)==2001&&large.near[2000].id==2
+}
+
+fn main() {
+	print("ok")
+}

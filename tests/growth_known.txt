@@ -1,6 +1,4 @@
 # What still grows with the rounds of a loop (tests/growth.py): mode, bytes kept per round, case.
-release 43 grid, copy, map of a field by a function
-run 43 grid, copy, map of a field by a function
 interpret 288 dict, copy, map of a field by a function
 interpret 289 dict, function, map of a field by a function
 interpret 289 dict, literal, map of a field by a function

@@ -1,0 +1,112 @@
+// Loops that cut arrays of enums, options and structs: a queue of events without its first ones, a filter, a copy
+struct Unit { id: int, name: str }
+enum Event {
+	Quiet
+	Say(str)
+	Path([int])
+	Hit(Unit, [str])
+	Later(Event?)
+}
+struct Game { queue: [Event], seen: [Event], last: Event, marks: [Unit?], units: [Unit], team: [Unit], sum: int }
+
+fn event(i: int) -> Event = match i%5 {
+	0 => Quiet
+	1 => Say($"line {i}")
+	2 => Path([i, i+1])
+	3 => Hit(Unit { id: i, name: $"unit {i}" }, [$"a{i}"])
+	_ => Later(Say($"later {i}"))
+}
+fn text(e: Event) -> str = match e {
+	Quiet => "-"
+	Say(s) => s
+	Path(p) => $"{p[0]}>{p[1]}"
+	Hit(u, l) => u.name+l[0]
+	Later(x) => inner(x)
+}
+fn inner(e: Event?) -> str {
+	if let x = e { return "("+text(x)+")" }
+	return "()"
+}
+fn game() -> Game = Game { queue: [], seen: [], last: Quiet, marks: [], units: map(range(0, 4), i => Unit { id: i, name: $"u{i}" }), team: [], sum: 0 }
+fn waste(g: Game, i: int) {
+	let rows = map(range(0, 40), k => [k, i, k+i])
+	g.sum += rows[3][1]%7+len(rows)
+}
+fn turn(g: Game, i: int) {
+	push(g.queue, event(i*3))
+	if len(g.queue)>5 { g.queue = g.queue[2..] }
+}
+
+test "a queue without its first events" {
+	let g = game()
+	for i in 0..50 {
+		waste(g, i)
+		push(g.queue, event(i))
+		if len(g.queue)>4 { g.queue = g.queue[1..] }
+		waste(g, i)
+	}
+	assert join(map(g.queue, e => text(e)), " ")=="line 46 47>48 unit 48a48 (later 49)"
+	for i in 50..90 {
+		waste(g, i)
+		turn(g, i)
+		g.queue = filter(g.queue, e => text(e)!="-")
+	}
+	assert join(map(g.queue, e => text(e)), " ")=="unit 258a258 line 261 (later 264) 267>268"
+}
+
+test "events with a second place" {
+	let g = game()
+	var said = ""
+	for i in 0..60 {
+		waste(g, i)
+		push(g.queue, event(i))
+		if len(g.queue)>4 {
+			let first = g.queue[0]
+			g.last = g.queue[1]
+			g.seen = copy(g.queue)
+			g.queue = g.queue[3..]
+			said = text(first)
+		}
+		waste(g, i)
+		if len(g.seen)>0 { assert text(g.seen[1])==text(g.last)&&text(g.seen[0])==said }
+	}
+	assert $"{said} {len(g.seen)}"=="(later 54) 5"
+}
+
+test "a filter of a part, and a copy of a part" {
+	let g = game()
+	for i in 0..80 {
+		waste(g, i)
+		push(g.queue, event(i))
+		push(g.seen, event(i+1))
+		if len(g.queue)>6 { g.queue = filter(g.queue[2..], e => text(e)!="-") }
+		if len(g.seen)>6 { g.seen = copy(g.seen[3..]) }
+		if i%9==0 { g.last = g.seen[0] }
+		waste(g, i)
+	}
+	let all = $"{join(map(g.queue, e => text(e)), " ")} | {join(map(g.seen, e => text(e)), " ")} | {text(g.last)}"
+	assert all=="(later 74) line 76 77>78 unit 78a78 (later 79) | line 76 77>78 unit 78a78 (later 79) - | -"
+}
+
+test "options and copies of arrays of structs" {
+	let g = game()
+	for i in 0..60 {
+		waste(g, i)
+		push(g.marks, i%3==0 ? none : g.units[i%4])
+		if len(g.marks)>5 { g.marks = g.marks[1..] }
+		g.team = copy(g.units)
+		push(g.team, Unit { id: i, name: $"new {i}" })
+		g.units[i%4] = Unit { id: i, name: $"next {i}" }
+		waste(g, i)
+	}
+	assert join(map(g.team, u => u.name), " ")=="next 56 next 57 next 58 next 55 new 59"
+	assert join(map(g.marks, m => name(m)), " ")=="next 51 next 52 none next 54 next 55"
+}
+fn name(u: Unit?) -> str {
+	if let x = u { return x.name }
+	return "none"
+}
+
+fn main() {
+	print("ok")
+}

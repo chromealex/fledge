@@ -1,0 +1,40 @@
+// Each frame sorts a copy of the units and keeps some of them, in the loop itself and in functions.
+struct Unit { id: int, hp: int, target: Unit? }
+struct World { units: [Unit], near: [Unit], all: [Unit], picked: [Unit], ids: [int], log: str }
+
+fn nearest(w: World, u: Unit, n: int) -> [Unit] {
+	let a = filter(w.units, x => x.id!=u.id)
+	sort_by(a, x => (x.hp-u.hp)*(x.hp-u.hp))
+	return a[..n]
+}
+fn order(w: World) {
+	let a = copy(w.units)
+	sort_by(a, u => -u.hp)
+	w.all = a
+}
+
+fn pair(w: World, i: int) -> [Unit] {
+	let a = [w.units[i%8], w.units[(i+3)%8], w.units[0]]
+	return a[..2]
+}
+
+fn main() {
+	let units = map(range(0, 8), i => Unit { id: i, hp: i, target: none })
+	let w = World { units: units, near: [], all: [], picked: [], ids: [1, 5, 2], log: "" }
+	var n = 0
+	for i in 0..1000000 {
+		w.log = $"frame {i} of the game"
+		w.near = nearest(w, w.units[i%8], 3)
+		order(w)
+		let weak = copy(w.units)
+		sort_by(weak, u => u.hp)
+		w.units[i%8].target = weak[0]
+		w.picked = weak
+		w.all = pair(w, i)
+		w.ids[i%3] = i%8
+		w.near = map(w.ids, k => w.units[k])
+		w.units[i%8].hp = (i*7)%23
+		n = (n+w.near[0].id+w.all[1].id+w.picked[2].id+len(w.log))%1000003
+	}
+	print(n)
+}
