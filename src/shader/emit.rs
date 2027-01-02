@@ -152,6 +152,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             Stage::Mesh => "mesh",
         };
         let mut params = vec![];
+        let mut places: Vec<(PKind, String)> = vec![];
         let (mut binding, mut bufs, mut texs, mut smps, mut tables) = (0, 0, 0, 0, 0);
         let mut bad = None;
         for (k, (name, sp, t)) in f.params.iter().enumerate() {
@@ -179,6 +180,12 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     };
                     match n {
                         Some(n) if ok && stage == Stage::Mesh => {
+                            if let G::Buf(t) = &g {
+                                bad = stage_fields(p, structs, t, Some(Stage::Mesh));
+                                if bad.is_some() {
+                                    break;
+                                }
+                            }
                             if verts {
                                 PKind::MeshVerts(n)
                             } else {
@@ -284,6 +291,10 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                             bad = Some(e15(*sp, "a struct of @location fields is the input of a fragment shader; a vertex shader takes @location parameters".into()));
                             break;
                         }
+                        bad = stage_fields(p, structs, &g, None);
+                        if bad.is_some() {
+                            break;
+                        }
                         PKind::StageIn
                     }
                     G::St(n) if structs[n].iter().enumerate().any(|(k, _)| has_io(p, n, k)) => {
@@ -338,10 +349,21 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 bad = Some(e15(slot.map_or(*sp, |a| a.sp), format!("`{}` and `{name}` both have the number {m}; give each of them a @slot of its own", x.name)));
                 break;
             }
+            // what comes in at a place comes in once, also in the fields of a struct
+            let here: Vec<(PKind, String)> = match (&kind, &g) {
+                (PKind::StageIn, G::St(s)) => structs[s].iter().enumerate().filter_map(|(k, x)| Some((field_io(p, s, k)?, format!("{name}.{}", x.0)))).collect(),
+                (PKind::Location(_) | PKind::Builtin(_), _) => vec![(kind.clone(), name.clone())],
+                _ => vec![],
+            };
+            if let Some((x, y)) = here.iter().find_map(|y| places.iter().find(|x| x.0 == y.0).map(|x| (x, y))) {
+                bad = Some(e15(*sp, format!("`{}` and `{}` both have {}; give each of them a place of its own", x.1, y.1, io_text(&x.0))));
+                break;
+            }
+            places.extend(here);
             params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, slot: n, fmt });
         }
         if let Some(b) = bad {
-            out.push(b);
+            push(&mut out, b);
             continue;
         }
         let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_in(t, structs, lowered));
@@ -372,9 +394,78 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             out.push(Err(Diag::new("FDG0015", f.sp, m)));
             continue;
         }
+        if let Some(b) = stage_fields(p, structs, &ret, Some(stage)) {
+            push(&mut out, b);
+            continue;
+        }
         out.push(Ok(Entry { func: fi, stage, wg, params }));
     }
     out
+}
+
+/// Adds an error, once: the struct that a vertex shader returns is the input of the fragment shader too.
+fn push(out: &mut Vec<Result<Entry, Diag>>, e: Result<Entry, Diag>) {
+    if let Err(d) = &e {
+        if out.iter().filter_map(|x| x.as_ref().err()).any(|x| x.span == d.span && x.msg == d.msg) {
+            return;
+        }
+    }
+    out.push(e);
+}
+/// How the place of an input or output is written.
+fn io_text(io: &PKind) -> String {
+    match io {
+        PKind::Location(l) => format!("@location({l})"),
+        PKind::Builtin(b) => format!("@builtin({b})"),
+        _ => String::new(),
+    }
+}
+/// Is the field `k` of the struct `s` of a number type that `G` has no name for: a synonym, or a small integer, which is an
+/// i32 or u32 on the GPU? Also true for a name that no type has: the checker says that.
+fn number(p: &Prog, s: &str, k: usize) -> bool {
+    use crate::check::TYPE_NAMES;
+    let named = |t: &crate::ast::TyEx| match t {
+        crate::ast::TyEx::Name(n, _) if TYPE_NAMES.iter().any(|x| x.0 == n) => TYPE_NAMES.iter().any(|x| x.0 == n && !matches!(x.1, Ty::Bool | Ty::Str | Ty::Ptr | Ty::Obj | Ty::I128 | Ty::U128)),
+        crate::ast::TyEx::Name(n, _) => {
+            let n = n.rsplit('.').next().unwrap();
+            G::builtin(n).is_none() && !p.enums.iter().any(|e| e.name == n) && !p.structs.iter().any(|x| x.name == n)
+        }
+        _ => false,
+    };
+    p.structs.iter().find(|x| x.name == s).and_then(|x| x.fields.get(k)).is_some_and(|f| named(&f.2))
+}
+/// What is wrong with a field of a struct that goes from one stage to the next, or to the targets: its type, or a place
+/// that another field has. `from`: the stage that it is the result of; None for the input of a fragment shader.
+fn stage_fields(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, from: Option<Stage>) -> Option<Result<Entry, Diag>> {
+    let input = from.is_none();
+    let G::St(n) = g else { return None };
+    let mut seen: Vec<(PKind, &str)> = vec![];
+    for (k, (name, g)) in structs[n].iter().enumerate() {
+        let (Some(io), Some(sp)) = (field_io(p, n, k), field_span(p, n, k)) else { continue };
+        let attr = io_text(&io);
+        let m = match &io {
+            PKind::Location(_) if !matches!(g, G::V(k, _) if *k != S::B) && !number(p, n, k) => format!("@location is for numbers of up to 64 bits and vectors; `{name}` is neither{}", if let G::M(_) = g { ": give each column a field of its own" } else { "" }),
+            // frag_depth: checked with the result of the fragment shader
+            PKind::Builtin(b) if b == "position" && *g != G::V(S::F, 4) => "builtin `position` is a vec4".into(),
+            PKind::Builtin(b) if b == "front_facing" && input && *g != B1 => "builtin `front_facing` is a bool".into(),
+            PKind::Builtin(b) if !(b == "position" || input && b == "front_facing" || from == Some(Stage::Fragment) && b == "frag_depth") => {
+                if input {
+                    format!("`{b}` is no input of a fragment shader; there are position and front_facing")
+                } else {
+                    format!("`{b}` is no output; a vertex has @builtin(position) and @location(n) fields")
+                }
+            }
+            _ => match seen.iter().find(|x| x.0 == io) {
+                Some(x) => format!("`{}` and `{name}` both have {attr}; give each of them a place of its own", x.1),
+                None => {
+                    seen.push((io, name));
+                    continue;
+                }
+            },
+        };
+        return Some(Err(Diag::new("FDG0015", sp, m)));
+    }
+    None
 }
 
 /// The type `g`, read from a written type, with the structs that the checker found: after it each has a name of its own,

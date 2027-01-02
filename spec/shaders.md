@@ -197,7 +197,8 @@ The names are those of WGSL. Parameters, in this order of binding:
 - `@builtin(name) x: T`: `global_invocation_id`, `local_invocation_id`, `workgroup_id`, `num_workgroups` (uvec3 or
   ivec3), `local_invocation_index`, `vertex_index`, `instance_index` (int or u32), `position` (vec4, fragment),
   `front_facing` (bool).
-- `@location(n) x: T`: a vertex attribute, or a fragment input.
+- `@location(n) x: T`: a vertex attribute, or a fragment input. T is a number or a vector of numbers, also in a struct; a
+  matrix goes as its columns. Each n is there once.
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
 - `[T]`: a storage buffer. It is read-only if neither the entry point nor its helpers write to it.
   Pass a storage, workgroup or uniform array to a helper by name, as in `sum(xs, n)` for

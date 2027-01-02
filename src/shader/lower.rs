@@ -324,6 +324,8 @@ enum Place {
 pub struct Lower<'a> {
     /// fields of each struct by its key: its name, or `file.Name` when another file has a struct of that name
     pub structs: HashMap<String, Vec<(String, G)>>,
+    /// the structs that no shader can make, each with a field of a type that a GPU lacks
+    cpu_only: HashMap<String, String>,
     /// key in `structs` of each struct: by file and name
     skeys: HashMap<(usize, String), String>,
     /// the keys of the structs written `value struct`
@@ -471,6 +473,7 @@ fn length_check(of: Expr, shown: &str, n: u32, what: &str, sp: Span) -> Stmt {
 pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
     let mut l = Lower {
         structs: HashMap::new(),
+        cpu_only: HashMap::new(),
         skeys: HashMap::new(),
         by_value: HashSet::new(),
         ops: vec![],
@@ -536,6 +539,18 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         l.file = file_of(s.sp.s);
         let fs: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), super::layout::fixed(p, f.1, l.g(&f.2)))).collect();
         let key = l.skeys[&(l.file, s.name.clone())].clone();
+        // a type parameter or a synonym is not known here
+        let lacks = |t: &TyEx| match t {
+            TyEx::Opt(..) => true,
+            TyEx::Name(n, _) => {
+                let (f, n) = n.split_once('.').map_or((Some(l.file), n.as_str()), |(m, n)| (uses(l.file, m), n));
+                p.enums.iter().any(|e| e.name == n && Some(file_of(e.sp.s)) == f)
+            }
+            _ => false,
+        };
+        if let Some(f) = s.fields.iter().find(|f| lacks(&f.2)) {
+            l.cpu_only.insert(key.clone(), format!("the field `{}` of type `{}`", f.0, crate::parser::show_ty(&f.2)));
+        }
         l.structs.insert(key, fs);
     }
     let loops = super::layout::no_loops(&mut l.structs);
@@ -2308,6 +2323,11 @@ impl Lower<'_> {
                 let n = n.clone();
                 let g = G::builtin(&n).unwrap_or_else(|| G::St(self.skey(&n).unwrap_or(n.clone())));
                 let fields = if let G::St(k) = &g { self.structs.get(k).cloned().unwrap_or_default() } else { vec![] };
+                if let G::St(k) = &g {
+                    if let Some(what) = self.cpu_only.get(k).cloned() {
+                        self.no_gpu(sp, &what);
+                    }
+                }
                 for x in inits.iter_mut() {
                     let t = self.ex(&mut x.val);
                     // a float literal for an f16 field

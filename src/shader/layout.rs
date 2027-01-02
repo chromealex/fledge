@@ -37,6 +37,7 @@ pub fn size_align(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> Result<
             }
             (size, 16)
         }
+        _ if g.name().contains('?') => return Err("this type cannot be in a GPU buffer".into()),
         _ => return Err(format!("a {} cannot be in a GPU buffer", g.name())),
     })
 }

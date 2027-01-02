@@ -1240,6 +1240,47 @@ done
 sed "s/A, \[Cell/P { xs: array(3, vec4(1.0)) }, [Cell/; s/ids: B/ids: [1, 2]/" "$dir/fixed.fdg" >"$dir/len.fdg"
 out=$("$fledge" check "$dir/len.fdg") && fail "[T; N] took a known wrong length"
 case $out in *FDG0024*"exactly 4 items"*) ;; *) fail "[T; N] known length: $out" ;; esac
+# the fields between the stages: their types and places. Metal took a `void`, and the other targets gave an internal error
+fields() { # the first field, the second one, the shader, what the message has
+    printf 'enum Kind {\n\tA\n\tB\n}\n\nstruct Made {\n\tn: int?\n}\n\nstruct Out {\n\t%s\n\t%s\n}\n\n%s\n\nfn main() {}\n' "$1" "$2" "$3" >"$dir/l.fdg"
+    out=$("$fledge" check "$dir/l.fdg" 2>&1)
+    case $4 in
+        ok) [[ $out == '{"ok":true}' ]] && "$fledge" shader "$dir/l.fdg" --target wgsl >/dev/null || fail "fields $1, $2: $out" ;;
+        *) [[ $out == *'"FDG0015"'*"$4"* || $out == *'"FDG0013"'*"$4"* ]] || fail "fields $1, $2: $out" ;;
+    esac
+}
+pos='@builtin(position) pos: vec4'
+fs=$'@fragment\nfn fs(o: Out) -> vec4 = o.pos'
+for t in mat4 bool bvec2 i128 str '[int]' 'int?' Kind texture2d; do
+    fields "$pos" "@location(0) n: $t" "$fs" '@location is for numbers of up to 64 bits and vectors; `n` is neither'
+done
+for t in int i32 uint u8 i16 u32 float double f64 f16 vec3 ivec2 uvec4 half3; do
+    fields "$pos" "@location(0) n: $t" "$fs" ok
+done
+fields '@builtin(position) pos: vec3' '@location(0) n: vec2' $'@fragment\nfn fs(o: Out) -> vec4 = vec4(1.0)' 'builtin `position` is a vec4'
+fields "$pos" '@builtin(front_facing) n: int' "$fs" 'builtin `front_facing` is a bool'
+fields "$pos" '@builtin(front_facing) n: bool' "$fs" ok
+fields "$pos" '@builtin(vertex_index) n: int' "$fs" '`vertex_index` is no input of a fragment shader'
+fields "$pos" '@builtin(position) n: vec4' "$fs" '`pos` and `n` both have @builtin(position)'
+fields '@location(1) pos: vec4' '@location(1) n: vec4' "$fs" '`pos` and `n` both have @location(1)'
+fields '@location(0) pos: vec4' '@location(0) n: vec4' $'@fragment\nfn fs() -> Out = Out { pos: vec4(1.0), n: vec4(1.0) }' '`pos` and `n` both have @location(0)'
+fields "$pos" '@location(0) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`n` is neither'
+fields "$pos" '@builtin(front_facing) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`front_facing` is no output'
+fields "$pos" '@builtin(frag_depth) n: float' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: 1.0 }' '`frag_depth` is no output'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(0) c: vec4) -> vec4 = o.n+c' '`o.n` and `c` both have @location(0)'
+fields "$pos" '@location(0) n: vec4' $'@vertex\nfn vs(@location(3) a: vec4, @location(3) b: vec4) -> vec4 = a+b' '`a` and `b` both have @location(3)'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, q: Out) -> vec4 = o.n+q.n' '`o.pos` and `q.pos` both have @builtin(position)'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(1) b: vec4, @location(2) c: vec4) -> vec4 = o.n+b+c' ok
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(@builtin(position) a: vec4, @builtin(position) b: vec4) -> vec4 = a+b' '`a` and `b` both have @builtin(position)'
+fields "$pos" '@location(0) n: vec4' $'@compute(1)\nfn cs(out: [int]) {\n\tlet m = Made { n: 1 }\n\tout[0] = 1\n}' 'the field `n` of type `int?`'
+# an enum and a struct of one name in two files: only the struct goes to the GPU
+printf 'enum Mode {\n\tA\n\tB\n}\n' >"$dir/kinds.fdg"
+two() { # the type of the field, its value
+    printf 'use kinds\n\nstruct Mode {\n\tn: int\n}\n\nstruct Made {\n\tm: %s\n\tn: int\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet g = Made { m: %s, n: 1 }\n\tout[0] = g.n\n}\n\nfn main() {}\n' "$1" "$2" >"$dir/two.fdg"
+    "$fledge" check "$dir/two.fdg" 2>&1
+}
+out=$(two Mode 'Mode { n: 3 }'); [[ $out == '{"ok":true}' ]] || fail "a struct with the name of an enum elsewhere: $out"
+out=$(two kinds.Mode kinds.A); [[ $out == *'"FDG0013"'*'of type `kinds.Mode`'* ]] || fail "an enum of another file: $out"
 # the array of a @uniform(n) has exactly n items on the CPU too, shorter or longer
 for k in 2 5; do
     cat >"$dir/len.fdg" <<F
