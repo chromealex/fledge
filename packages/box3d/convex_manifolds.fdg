@@ -660,7 +660,7 @@ fn build_polygon(out: [types.ClipVertex], transform: types.Transform, hull: type
 	return out_count
 }
 
-fn build_face_a_contact(manifold: types.LocalManifold, capacity: int, hull_a: types.HullData, hull_b: types.HullData, transform_bto_a: types.Transform, query: types.SeparatingAxis, cache: types.SATCache) -> bool {
+fn build_face_a_contact(manifold: types.LocalManifold, capacity: int, hull_a: types.HullData, hull_b: types.HullData, transform_bto_a: types.Transform, query: types.SeparatingAxis, cache: types.SATCache, work: types.ClipWork) -> bool {
 	let faces_a = hull_a.faces
 	let edges_a = hull_a.edges
 	let planes_a = hull_a.planes
@@ -676,8 +676,8 @@ fn build_face_a_contact(manifold: types.LocalManifold, capacity: int, hull_a: ty
 	let ref_normal_in_b = maths.inv_rotate_vector(transform_bto_a.q, ref_plane.normal)
 	let inc_face = manifolds.find_incident_face(hull_b, ref_normal_in_b, query.index_b)
 	// Build clip polygon from incident face in frame A
-	let buffer1: [types.ClipVertex] = array(64, types.new_clip_vertex())
-	let buffer2: [types.ClipVertex] = array(64, types.new_clip_vertex())
+	let buffer1 = work.buffer1
+	let buffer2 = work.buffer2
 	var point_count = build_polygon(buffer1, transform_bto_a, hull_b, inc_face, ref_plane)
 	// Clip incident face against side planes of reference face
 	var input = buffer1
@@ -702,7 +702,7 @@ fn build_face_a_contact(manifold: types.LocalManifold, capacity: int, hull_a: ty
 		if !(edge_index!=faces_a[ref_face].edge) { break }
 	}
 	point_count = maths.min_int(point_count, types.MAX_CLIP_POINTS)
-	let points: [types.LocalManifoldPoint] = array(64, types.new_local_manifold_point())
+	let points = work.points
 	var min_separation: f32 = 3.4028235e38
 	manifold.normal = ref_plane.normal
 	for i in 0..point_count {
@@ -727,10 +727,10 @@ fn build_face_a_contact(manifold: types.LocalManifold, capacity: int, hull_a: ty
 	return true
 }
 
-fn build_face_b_contact(manifold: types.LocalManifold, capacity: int, hull_a: types.HullData, hull_b: types.HullData, transform_bto_a: types.Transform, query: types.SeparatingAxis, cache: types.SATCache) -> bool {
+fn build_face_b_contact(manifold: types.LocalManifold, capacity: int, hull_a: types.HullData, hull_b: types.HullData, transform_bto_a: types.Transform, query: types.SeparatingAxis, cache: types.SATCache, work: types.ClipWork) -> bool {
 	let transform_ato_b = maths.invert_transform(transform_bto_a)
 	let flipped_query = types.SeparatingAxis { normal: -query.normal, separation: query.separation, index_a: query.index_b, index_b: query.index_a, type: types.FACE_AXIS_A }
-	let touching = build_face_a_contact(manifold, capacity, hull_b, hull_a, transform_ato_b, flipped_query, cache)
+	let touching = build_face_a_contact(manifold, capacity, hull_b, hull_a, transform_ato_b, flipped_query, cache, work)
 	if !touching {
 		types.set_sat_cache(cache, types.new_sat_cache())
 		return false
@@ -798,7 +798,7 @@ fn compute_separating_axis(hull_a: types.HullData, hull_b: types.HullData, xf_b:
 	return compute_separating_axis_at_width(hull_a, hull_b, xf_b, early_return)
 }
 
-fn collide_hulls(manifold: types.LocalManifold, capacity: int, hull_a: types.HullData, hull_b: types.HullData, transform_bto_a: types.Transform, cache: types.SATCache) {
+fn collide_hulls(manifold: types.LocalManifold, capacity: int, hull_a: types.HullData, hull_b: types.HullData, transform_bto_a: types.Transform, cache: types.SATCache, work: types.ClipWork) {
 	manifold.point_count = 0
 	if capacity<4 {
 		return
@@ -837,7 +837,7 @@ fn collide_hulls(manifold: types.LocalManifold, capacity: int, hull_a: types.Hul
 			face_query.index_b = vertex_index
 			face_query.type = types.FACE_AXIS_A
 			let local_cache = types.new_sat_cache()
-			let touching = build_face_a_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, local_cache)
+			let touching = build_face_a_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, local_cache, work)
 			if touching&&abs(cache.separation-local_cache.separation)<linear_slop {
 				// Cache hit, contact points generated
 				cache.hit = 1
@@ -865,7 +865,7 @@ fn collide_hulls(manifold: types.LocalManifold, capacity: int, hull_a: types.Hul
 			face_query.index_b = cache.index_b
 			face_query.type = types.FACE_AXIS_B
 			let local_cache = types.new_sat_cache()
-			let touching = build_face_b_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, local_cache)
+			let touching = build_face_b_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, local_cache, work)
 			if touching&&abs(cache.separation-local_cache.separation)<linear_slop {
 				// Cache hit, contact points generated
 				cache.hit = 1
@@ -930,13 +930,13 @@ fn collide_hulls(manifold: types.LocalManifold, capacity: int, hull_a: types.Hul
 		types.MANUAL_FACE_AXIS_A => {
 			let axis_query = compute_separating_axis_at_width(hull_a, hull_b, transform_bto_a, false)
 			let face_query = axis_query.face_a
-			build_face_a_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache)
+			build_face_a_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache, work)
 			return
 		}
 		types.MANUAL_FACE_AXIS_B => {
 			let axis_query = compute_separating_axis_at_width(hull_a, hull_b, transform_bto_a, false)
 			let face_query = axis_query.face_b
-			build_face_b_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache)
+			build_face_b_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache, work)
 			return
 		}
 		types.MANUAL_EDGE_PAIR_AXIS => {
@@ -974,11 +974,11 @@ fn collide_hulls(manifold: types.LocalManifold, capacity: int, hull_a: types.Hul
 	if axis_query.face_a.separation>axis_query.face_b.separation {
 		let face_query = axis_query.face_a
 		// Face contact A
-		build_face_a_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache)
+		build_face_a_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache, work)
 	} else {
 		let face_query = axis_query.face_b
 		// Face contact B
-		build_face_b_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache)
+		build_face_b_contact(manifold, capacity, hull_a, hull_b, transform_bto_a, face_query, cache, work)
 	}
 	let edge_query = axis_query.edge
 	if edge_query.index_a==types.NULL_INDEX {

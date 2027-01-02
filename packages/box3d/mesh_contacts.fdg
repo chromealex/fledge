@@ -40,7 +40,7 @@ fn collect_triangle_indices_callback(a: vec3, b: vec3, c: vec3, triangle_index: 
 	return true
 }
 
-fn refresh_cache(contact: types.Contact, shape_a: types.Shape, xf_a: types.Transform, bounds: types.AABB) {
+fn refresh_cache(contact: types.Contact, shape_a: types.Shape, xf_a: types.Transform, bounds: types.AABB, work: types.ClipWork) {
 	let mesh_contact = contact.mesh_contact
 	// If the dynamic body didn't move out of the cached query bounds we are done!
 	if maths.aabb_contains(mesh_contact.query_bounds, bounds) {
@@ -52,7 +52,8 @@ fn refresh_cache(contact: types.Contact, shape_a: types.Shape, xf_a: types.Trans
 	mesh_contact.query_bounds.lower_bound = bounds.lower_bound-extension
 	mesh_contact.query_bounds.upper_bound = bounds.upper_bound+extension
 	// Query triangles
-	let query_context = TriangleQueryContext { indices: array(512, 0), capacity: 512, count: 0 }
+	if len(work.triangles)==0 { work.triangles = array(512, 0) }
+	let query_context = TriangleQueryContext { indices: work.triangles, capacity: len(work.triangles), count: 0 }
 	// Bounds are in world space. Convert to the local mesh frame. The broadphase bounds are float,
 	// so the demoted mesh transform is the matching float world frame (exact in float mode).
 	let mesh_transform = maths.to_relative_transform(xf_a, vec3(0.0, 0.0, 0.0))
@@ -63,6 +64,7 @@ fn refresh_cache(contact: types.Contact, shape_a: types.Shape, xf_a: types.Trans
 		height_fields.query_height_field(shape_a.height_field, local_bounds, (p_, q_, r_, u_) => collect_triangle_indices_callback(p_, q_, r_, u_, query_context))
 	}
 	let triangle_indices = query_context.indices
+	work.triangles = triangle_indices
 	let triangle_count = query_context.count
 	// Create new contact cache and match with old one
 	let contact_cache: [types.ContactCache] = map(range(0, triangle_count), _i => types.new_contact_cache())
@@ -782,8 +784,14 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 	let hull_b = shape_b.type==types.HULL_SHAPE ? shape_b.hull : types.NO_HULL
 	let hull_speculative_distance: f32 = enable_speculative ? types.SPECULATIVE_DISTANCE : rest_offset
 	let hull_margin = vec3(hull_speculative_distance, hull_speculative_distance, hull_speculative_distance)
-	let survivor_indices: [int] = array(triangle_count, 0)
-	let survivor_vertices: [vec3] = array(3*triangle_count, vec3(0.0, 0.0, 0.0))
+	let work = context.clip
+	if len(work.survivors)<triangle_count {
+		work.survivors = array(2*triangle_count, 0)
+		work.survivor_vertices = array(6*triangle_count, vec3(0.0, 0.0, 0.0))
+		work.survivor_manifolds = array(2*triangle_count, 0)
+	}
+	let survivor_indices = work.survivors
+	let survivor_vertices = work.survivor_vertices
 	var survivor_count = 0
 	var mesh_triangles: [types.MeshTriangle] = []
 	var mesh_vertices: [vec3] = []
@@ -818,9 +826,16 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 	let hull_upper_y = simd.f32x4_splat(hull_bounds.upper_bound.y)
 	let hull_upper_z = simd.f32x4_splat(hull_bounds.upper_bound.z)
 	var base_index = 0
+	// Each round fills these anew
+	let lanes_: [[vec3]] = map(range(0, 3), _i => array(4, vec3(0.0, 0.0, 0.0)))
+	let vx: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
+	let vy: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
+	let vz: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
+	let x: [[f32]] = array(3, array(4, 0.0))
+	let y: [[f32]] = array(3, array(4, 0.0))
+	let z: [[f32]] = array(3, array(4, 0.0))
 	while base_index<triangle_count {
 		let lane_count = maths.min_int(4, triangle_count-base_index)
-		let lanes_: [[vec3]] = map(range(0, 3), _i => array(4, vec3(0.0, 0.0, 0.0)))
 		for lane in 0..4 {
 			let index = base_index+maths.min_int(lane, lane_count-1)
 			let triangle_index = triangle_caches[index].triangle_index
@@ -846,9 +861,6 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 			}
 		}
 		// Transform triangle into the shape frame
-		let vx: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
-		let vy: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
-		let vz: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
 		for k in 0..3 {
 			let ax = lanes.set_w4(lanes_[k][0].x, lanes_[k][1].x, lanes_[k][2].x, lanes_[k][3].x)
 			let ay = lanes.set_w4(lanes_[k][0].y, lanes_[k][1].y, lanes_[k][2].y, lanes_[k][3].y)
@@ -880,9 +892,6 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 			base_index += 4
 			continue
 		}
-		let x: [[f32]] = array(3, array(4, 0.0))
-		let y: [[f32]] = array(3, array(4, 0.0))
-		let z: [[f32]] = array(3, array(4, 0.0))
 		for k in 0..3 {
 			lanes.store_w4(x[k], 0, vx[k])
 			lanes.store_w4(y[k], 0, vy[k])
@@ -906,11 +915,12 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 	// Make room for clip points. Additional capacity for a heavy clip.
 	let point_buffer_capacity = 32*survivor_count+2*types.MAX_CLIP_POINTS
 	// The points of one triangle; a manifold that stays takes a copy of its own
-	let point_buffer: [types.LocalManifoldPoint] = array(2*types.MAX_CLIP_POINTS, types.new_local_manifold_point())
+	let point_buffer = work.triangle_points
 	var total_point_count = 0
 	let manifold_buffer: [types.LocalManifold] = map(range(0, survivor_count), _i => types.new_local_manifold())
 	var manifold_count = 0
-	let survivor_manifolds: [int] = array(survivor_count, types.NULL_INDEX)
+	let survivor_manifolds = work.survivor_manifolds
+	for i in 0..survivor_count { survivor_manifolds[i] = types.NULL_INDEX }
 	var survivor_index = 0
 	while survivor_index<survivor_count&&total_point_count+3<point_buffer_capacity {
 		let index = survivor_indices[survivor_index]
@@ -932,7 +942,7 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 				if is_fast&&cache.sat_cache.type==types.EDGE_PAIR_AXIS {
 					types.set_sat_cache(cache.sat_cache, types.new_sat_cache())
 				}
-				triangle_manifolds.collide_triangle_and_hull(manifold, point_capacity, survivor_vertices[vertices], survivor_vertices[vertices+1], survivor_vertices[vertices+2], hull_b, cache.sat_cache, enable_speculative)
+				triangle_manifolds.collide_triangle_and_hull(manifold, point_capacity, survivor_vertices[vertices], survivor_vertices[vertices+1], survivor_vertices[vertices+2], hull_b, cache.sat_cache, enable_speculative, context.clip)
 				context.sat_call_count += 1
 				context.sat_cache_hit_count += int(cache.sat_cache.hit)
 			}
@@ -999,7 +1009,7 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 				let plane = maths.make_plane_from_points(survivor_vertices[vertices], survivor_vertices[vertices+1], survivor_vertices[vertices+2])
 				triangle_manifolds.build_triangle_and_capsule_face_contact(manifold, survivor_vertices, vertices, plane, shape_b.capsule)
 			} else if result==types.NEIGHBOR_SNAP&&shape_b.type==types.HULL_SHAPE {
-				triangle_manifolds.build_triangle_and_hull_face_contact(manifold, point_capacity, survivor_vertices, vertices, hull_b, cache.sat_cache, enable_speculative)
+				triangle_manifolds.build_triangle_and_hull_face_contact(manifold, point_capacity, survivor_vertices, vertices, hull_b, cache.sat_cache, enable_speculative, context.clip)
 				if raw_separation>0.0 {
 					collide_boundary_edge(manifold, shape_a, triangle_index, survivor_vertices, vertices, relative_matrix, hull_b, hull_speculative_distance)
 				}
@@ -1333,7 +1343,7 @@ fn compute_mesh_manifolds(world: types.World, worker_index: int, contact: types.
 	if shape_b.type==types.MESH_SHAPE {
 		cluster_count = collide_mesh_pair(found, shape_a.mesh, shape_b.mesh, transform_ato_b, enable_speculative)
 	} else {
-		refresh_cache(contact, shape_a, xf_a, shape_b.aabb)
+		refresh_cache(contact, shape_a, xf_a, shape_b.aabb, context.clip)
 		let mesh_contact = contact.mesh_contact
 		cluster_count = collide_mesh_triangles(found, shape_a, shape_b, transform_ato_b, mesh_contact.triangle_cache, len(mesh_contact.triangle_cache), enable_speculative, 0==0, is_fast, context)
 	}

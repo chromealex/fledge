@@ -34,7 +34,7 @@ fn make_empty_node() -> types.TreeNode {
 }
 
 fn make_tree_view(tree: types.DynamicTree) -> types.TreeView {
-	let view = types.TreeView { nodes: tree.nodes, proxies: tree.proxies }
+	let view = types.TreeView { nodes: tree.nodes, proxies: tree.proxies, work: tree.work }
 	return view
 }
 
@@ -568,7 +568,10 @@ fn query_tree_view(view: types.TreeView, aabb0: types.AABB, mask_bits: u64, requ
 	if root_flags==types.EMPTY_NODE {
 		return result
 	}
-	let stack: [int] = array(512, 0)
+	let work = view.work.busy ? types.new_tree_work() : view.work
+	work.busy = true
+	if len(work.stack)==0 { work.stack = array(512, 0) }
+	let stack = work.stack
 	var stack_count = 0
 	stack[stack_count] = root_flags&types.NODE_LEAF!=0 ? 0 : int(root_flags&types.NODE_INDEX_BITS)
 	stack_count += 1
@@ -595,6 +598,7 @@ fn query_tree_view(view: types.TreeView, aabb0: types.AABB, mask_bits: u64, requ
 				let proceed = callback(proxy_id, user_data)
 				result.leaf_visits += 1
 				if !proceed {
+					work.busy = false
 					return result
 				}
 			} else {
@@ -605,6 +609,7 @@ fn query_tree_view(view: types.TreeView, aabb0: types.AABB, mask_bits: u64, requ
 			}
 		}
 	}
+	work.busy = false
 	return result
 }
 
@@ -620,7 +625,10 @@ fn query_closest_tree_view(view: types.TreeView, point: vec3, mask_bits: u64, re
 	}
 	let nodes = view.nodes
 	var min_sqr = min_distance_sqr[0]
-	let stack: [types.QueryClosestItem] = array(512, types.new_query_closest_item())
+	let work = view.work.busy ? types.new_tree_work() : view.work
+	work.busy = true
+	if len(work.closest)==0 { work.closest = array(512, types.new_query_closest_item()) }
+	let stack = work.closest
 	var stack_count = 0
 	let root_pair = get_root_pair(nodes)
 	let seed1 = types.QueryClosestItem { node_index: root_pair, distance_to_node_sqr: distance_to_node_sqr(point, nodes[root_pair]) }
@@ -688,6 +696,7 @@ fn query_closest_tree_view(view: types.TreeView, point: vec3, mask_bits: u64, re
 		}
 	}
 	min_distance_sqr[0] = min_sqr
+	work.busy = false
 	return result
 }
 
@@ -708,7 +717,16 @@ fn ray_cast_tree_view(view: types.TreeView, input: types.RayCastInput, mask_bits
 	let segment_aabb: [types.AABB] = [types.AABB { lower_bound: maths.min3(p1, p2), upper_bound: maths.max3(p1, p2) }]
 	var boxv = lanes.load_aabb_v(segment_aabb[0])
 	let nodes = view.nodes
-	let stack: [int] = array(512, 0)
+	let work = view.work.busy ? types.new_tree_work() : view.work
+	work.busy = true
+	if len(work.stack)==0 { work.stack = array(512, 0) }
+	let stack = work.stack
+	if len(work.hit)==0 {
+		work.hit = array(2, types.new_tree_node())
+		work.is_leaf = array(2, false)
+	}
+	let hit = work.hit
+	let is_leaf = work.is_leaf
 	var stack_count = 0
 	stack[stack_count] = get_root_pair(nodes)
 	stack_count += 1
@@ -717,8 +735,6 @@ fn ray_cast_tree_view(view: types.TreeView, input: types.RayCastInput, mask_bits
 		stack_count -= 1
 		let pair = stack[stack_count]
 		result.node_visits += 1
-		let hit: [types.TreeNode] = array(2, types.new_tree_node())
-		let is_leaf: [bool] = array(2, false)
 		var hit_count = 0
 		for i in 0..2 {
 			let node = pair+i
@@ -762,6 +778,7 @@ fn ray_cast_tree_view(view: types.TreeView, input: types.RayCastInput, mask_bits
 				result.leaf_visits += 1
 				if value_==0.0 {
 					// The client has terminated the ray cast.
+					work.busy = false
 					return result
 				}
 				if 0.0<value_&&value_<=max_fraction {
@@ -780,6 +797,7 @@ fn ray_cast_tree_view(view: types.TreeView, input: types.RayCastInput, mask_bits
 			}
 		}
 	}
+	work.busy = false
 	return result
 }
 
@@ -803,7 +821,16 @@ fn box_cast_tree_view(view: types.TreeView, input: types.BoxCastInput, mask_bits
 	let total_aabb: [types.AABB] = [types.AABB { lower_bound: maths.min3(origin_aabb.lower_bound, origin_aabb.lower_bound+t), upper_bound: maths.max3(origin_aabb.upper_bound, origin_aabb.upper_bound+t) }]
 	var boxv = lanes.load_aabb_v(total_aabb[0])
 	let nodes = view.nodes
-	let stack: [int] = array(512, 0)
+	let work = view.work.busy ? types.new_tree_work() : view.work
+	work.busy = true
+	if len(work.stack)==0 { work.stack = array(512, 0) }
+	let stack = work.stack
+	if len(work.hit)==0 {
+		work.hit = array(2, types.new_tree_node())
+		work.is_leaf = array(2, false)
+	}
+	let hit = work.hit
+	let is_leaf = work.is_leaf
 	var stack_count = 0
 	stack[stack_count] = get_root_pair(nodes)
 	stack_count += 1
@@ -812,8 +839,6 @@ fn box_cast_tree_view(view: types.TreeView, input: types.BoxCastInput, mask_bits
 		stack_count -= 1
 		let pair = stack[stack_count]
 		result.node_visits += 1
-		let hit: [types.TreeNode] = array(2, types.new_tree_node())
-		let is_leaf: [bool] = array(2, false)
 		var hit_count = 0
 		for i in 0..2 {
 			let node = pair+i
@@ -858,6 +883,7 @@ fn box_cast_tree_view(view: types.TreeView, input: types.BoxCastInput, mask_bits
 				result.leaf_visits += 1
 				if value_==0.0 {
 					// The client has terminated the cast.
+					work.busy = false
 					return result
 				}
 				if 0.0<value_&&value_<max_fraction {
@@ -875,6 +901,7 @@ fn box_cast_tree_view(view: types.TreeView, input: types.BoxCastInput, mask_bits
 			}
 		}
 	}
+	work.busy = false
 	return result
 }
 
@@ -1063,6 +1090,11 @@ fn set_left_child(node: [types.TreeNode], node_at: int, pair: int) {
 	node[node_at].flag_index = int(node[node_at].flag_index&~types.NODE_INDEX_BITS|pair)
 }
 
+fn path_of(tree: types.DynamicTree) -> [int] {
+	if len(tree.work.path)==0 { tree.work.path = array(512, 0) }
+	return tree.work.path
+}
+
 // Copy a retained subtree from the old array into the rebuilt DFS array using
 // a bump allocator.
 fn copy_subtree(tree: types.DynamicTree, node0: types.TreeNode, new_index: int) {
@@ -1075,7 +1107,8 @@ fn copy_subtree(tree: types.DynamicTree, node0: types.TreeNode, new_index: int) 
 		proxies[get_proxy_id(node[0])].node = new_index
 		return
 	}
-	let stack: [types.CopyItem] = array(512, types.new_copy_item())
+	if len(tree.work.copies)==0 { tree.work.copies = array(512, types.new_copy_item()) }
+	let stack = tree.work.copies
 	var stack_count = 0
 	var old_pair = get_left_child(node, 0)
 	var new_pair = bump_pair(tree, new_index)
@@ -1144,7 +1177,8 @@ fn build_tree(tree: types.DynamicTree, leaf_count: int) {
 		place_leaf(tree, leaves[leaf_indices[0]], 0)
 		return
 	}
-	let stack: [types.RebuildItem] = array(512, types.new_rebuild_item())
+	if len(tree.work.items)==0 { tree.work.items = array(512, types.new_rebuild_item()) }
+	let stack = tree.work.items
 	var top = 0
 	stack[0].node_index = 0
 	stack[0].pair = bump_pair(tree, 0)
@@ -1213,7 +1247,7 @@ fn dynamic_tree_rebuild(tree: types.DynamicTree, full_build: bool) -> int {
 	// Everything else is a build leaf, kept subtrees included. A leaf root, or an unmarked root
 	// on an unordered array, is the one build leaf.
 	var leaf_count = 0
-	let stack: [int] = array(512, 0)
+	let stack = path_of(tree)
 	var stack_count = 0
 	if !is_leaf(nodes[0])&&(full_build||is_node_moved(nodes[0])) {
 		stack[stack_count] = get_left_child(nodes, 0)
@@ -1304,7 +1338,7 @@ fn dynamic_tree_clear_moved(tree: types.DynamicTree) {
 	if is_leaf(nodes[0]) {
 		return
 	}
-	let stack: [int] = array(512, 0)
+	let stack = path_of(tree)
 	var stack_count = 0
 	stack[stack_count] = get_left_child(nodes, 0)
 	stack_count += 1
@@ -1336,7 +1370,7 @@ fn dynamic_tree_gather_moved_proxies(tree: types.DynamicTree, proxy_ids: [int]) 
 		return 1
 	}
 	var count_ = 0
-	let stack: [int] = array(512, 0)
+	let stack = path_of(tree)
 	var stack_count = 0
 	stack[stack_count] = get_left_child(nodes, 0)
 	stack_count += 1

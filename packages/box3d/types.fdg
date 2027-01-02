@@ -571,10 +571,11 @@ struct CompoundData {
 	shared_mesh_count: int
 	spheres: [CompoundSphere]
 	sphere_count: int
+	work: TreeWork
 }
 
 fn new_compound_data() -> CompoundData {
-	return CompoundData { version: 0, hash: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0 }
+	return CompoundData { version: 0, hash: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0, work: new_tree_work() }
 }
 
 // Stand for "no such geometry"
@@ -778,6 +779,23 @@ struct SensorQueryContext {
 	transform: Transform
 }
 
+// Arrays that a tree keeps to work with: a query or a rebuild that made its own would leave them behind in the world
+struct TreeWork {
+	stack: [int]
+	closest: [QueryClosestItem]
+	hit: [TreeNode]
+	is_leaf: [bool]
+	// A query goes on. One that its callback starts makes arrays of its own
+	busy: bool
+	path: [int]
+	items: [RebuildItem]
+	copies: [CopyItem]
+}
+
+fn new_tree_work() -> TreeWork {
+	return TreeWork { stack: [], closest: [], hit: [], is_leaf: [], busy: false, path: [], items: [], copies: [] }
+}
+
 // A tree of boxes. Two siblings lie side by side.
 struct DynamicTree {
 	version: u64
@@ -798,10 +816,11 @@ struct DynamicTree {
 	bin_indices: [int]
 	rebuild_capacity: int
 	dfs_ordered: bool
+	work: TreeWork
 }
 
 fn new_dynamic_tree() -> DynamicTree {
-	return DynamicTree { version: 0, nodes: [], parents: [], proxies: [], node_end: 0, node_capacity: 0, pair_free_list: 0, proxy_count: 0, proxy_capacity: 0, proxy_free_list: 0, swap_nodes: [], leaf_indices: [], leaf_nodes: [], leaf_boxes: [], leaf_centers: [], bin_indices: [], rebuild_capacity: 0, dfs_ordered: false }
+	return DynamicTree { version: 0, nodes: [], parents: [], proxies: [], node_end: 0, node_capacity: 0, pair_free_list: 0, proxy_count: 0, proxy_capacity: 0, proxy_free_list: 0, swap_nodes: [], leaf_indices: [], leaf_nodes: [], leaf_boxes: [], leaf_centers: [], bin_indices: [], rebuild_capacity: 0, dfs_ordered: false, work: new_tree_work() }
 }
 
 struct Sensor {
@@ -817,7 +836,27 @@ struct SensorTaskContext {
 	event_bits: BitSet
 }
 
+// Polygons to clip, kept by the context: made anew for each contact they would stay behind in the world
+struct ClipWork {
+	buffer1: [ClipVertex]
+	buffer2: [ClipVertex]
+	points: [LocalManifoldPoint]
+	triangle_points: [LocalManifoldPoint]
+	// Triangles near a shape, and those of them that it may touch
+	triangles: [int]
+	survivors: [int]
+	survivor_vertices: [vec3]
+	survivor_manifolds: [int]
+}
+
+fn new_clip_work() -> ClipWork {
+	return ClipWork { buffer1: array(2*MAX_CLIP_POINTS, new_clip_vertex()), buffer2: array(2*MAX_CLIP_POINTS, new_clip_vertex()), points: array(MAX_CLIP_POINTS, new_local_manifold_point()), triangle_points: array(2*MAX_CLIP_POINTS, new_local_manifold_point()), triangles: [], survivors: [], survivor_vertices: [], survivor_manifolds: [] }
+}
+
 struct TaskContext {
+	clip: ClipWork
+	// Of the last body that `solve_continuous` looked at, or none
+	continuous: [ContinuousContext]
 	sensor_hits: [SensorHit]
 	pair_keys: [u64]
 	contact_state_bit_set: BitSet
@@ -841,7 +880,7 @@ struct TaskContext {
 }
 
 fn new_task_context() -> TaskContext {
-	return TaskContext { sensor_hits: [], pair_keys: [], contact_state_bit_set: new_bit_set(), joint_state_bit_set: new_bit_set(), hit_event_bit_set: new_bit_set(), has_hit_events: false, awake_island_bit_set: new_bit_set(), split_sleep_time: 0.0, split_island_id: 0, sat_call_count: 0, sat_cache_hit_count: 0, distance_iterations: 0, push_back_iterations: 0, root_iterations: 0, recycled_contact_count: 0, points: [], point_count: 0, lines: [], line_count: 0, manifold_counts: array(CONTACT_MANIFOLD_COUNT_BUCKETS, 0) }
+	return TaskContext { clip: new_clip_work(), continuous: [], sensor_hits: [], pair_keys: [], contact_state_bit_set: new_bit_set(), joint_state_bit_set: new_bit_set(), hit_event_bit_set: new_bit_set(), has_hit_events: false, awake_island_bit_set: new_bit_set(), split_sleep_time: 0.0, split_island_id: 0, sat_call_count: 0, sat_cache_hit_count: 0, distance_iterations: 0, push_back_iterations: 0, root_iterations: 0, recycled_contact_count: 0, points: [], point_count: 0, lines: [], line_count: 0, manifold_counts: array(CONTACT_MANIFOLD_COUNT_BUCKETS, 0) }
 }
 
 value struct DebugPoint {
@@ -1043,6 +1082,7 @@ let NO_PROXY = new_shape_proxy()
 struct TreeView {
 	nodes: [TreeNode]
 	proxies: [TreeProxy]
+	work: TreeWork
 }
 
 fn set_dynamic_tree(to: DynamicTree, a: DynamicTree) {
@@ -1064,6 +1104,7 @@ fn set_dynamic_tree(to: DynamicTree, a: DynamicTree) {
 	to.bin_indices = a.bin_indices
 	to.rebuild_capacity = a.rebuild_capacity
 	to.dfs_ordered = a.dfs_ordered
+	to.work = a.work
 }
 
 // Parts of a hull that is being built. Numbers name places in the arrays of the builder, -1 is "none". The vertices are in rings that
@@ -2827,6 +2868,44 @@ value struct SetItem {
 	hash: int
 }
 
+value struct CandidatePair {
+	shape_id_a: int
+	shape_id_b: int
+}
+
+value struct NodePair {
+	a: TreeNode
+	b: TreeNode
+}
+
+value struct IndexPair {
+	a: int
+	b: int
+}
+
+// Arrays for finding the pairs of a step. The world keeps them, so that a step makes none
+struct PairWork {
+	batch: [CandidatePair]
+	plain: [CandidatePair]
+	candidates: [CandidatePair]
+	keys: [u64]
+	hashes: [int]
+	stack: [IndexPair]
+	path: [int]
+	queue: [NodePair]
+	seeds: [NodePair]
+	// The keys of all new pairs, and room to sort them
+	found: [u64]
+	sorted: [u64]
+	starts: [int]
+}
+
+fn new_pair_work() -> PairWork {
+	let none = CandidatePair { shape_id_a: 0, shape_id_b: 0 }
+	let nodes = NodePair { a: new_tree_node(), b: new_tree_node() }
+	return PairWork { batch: array(32, none), plain: array(32, none), candidates: array(32, none), keys: array(32, 0), hashes: array(32, 0), stack: array(512, IndexPair { a: 0, b: 0 }), path: array(512, 0), queue: array(128, nodes), seeds: array(128, nodes), found: array(64, 0), sorted: array(64, 0), starts: array(256, 0) }
+}
+
 // The broad-phase is used for computing pairs and performing volume queries and ray casts.
 // This broad-phase does not persist pairs. Instead, this reports potentially new pairs.
 // It is up to the client to consume the new pairs and to track subsequent overlap.
@@ -2838,6 +2917,7 @@ struct BroadPhase {
 	// Tracks shape pairs that have a Contact
 	// todo pairSet can grow quite large on the first time step and remain large
 	pair_set: HashSet
+	work: PairWork
 }
 
 struct TriangleCache {
@@ -4352,7 +4432,7 @@ fn new_set_item() -> SetItem {
 }
 
 fn new_broad_phase() -> BroadPhase {
-	return BroadPhase { trees: map(range(0, 3), _i => new_dynamic_tree()), moved_siblings: [], pair_set: new_hash_set() }
+	return BroadPhase { trees: map(range(0, 3), _i => new_dynamic_tree()), moved_siblings: [], pair_set: new_hash_set(), work: new_pair_work() }
 }
 
 fn new_triangle_cache() -> TriangleCache {

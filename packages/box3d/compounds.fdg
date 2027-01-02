@@ -19,7 +19,7 @@ fn get_compound_mesh(compound: types.CompoundData, index: int) -> types.Compound
 
 fn get_compound_sphere(compound: types.CompoundData, index: int) -> types.CompoundSphere { return compound.spheres[index] }
 
-fn get_compound_tree_view(compound: types.CompoundData) -> types.TreeView { return types.TreeView { nodes: compound.nodes, proxies: [] } }
+fn get_compound_tree_view(compound: types.CompoundData) -> types.TreeView { return types.TreeView { nodes: compound.nodes, proxies: [], work: compound.work } }
 
 // Children are numbered capsules first, then hulls, meshes and spheres
 fn get_compound_child(compound: types.CompoundData, child: int) -> types.ChildShape {

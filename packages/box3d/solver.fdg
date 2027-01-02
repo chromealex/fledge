@@ -304,7 +304,12 @@ fn solve_continuous(step_context: types.StepContext, body_sim_index: int, task_c
 	let kinematic_tree = world.broad_phase.trees[types.KINEMATIC_BODY]
 	let dynamic_tree = world.broad_phase.trees[types.DYNAMIC_BODY]
 	let fast_body = world.bodies[fast_body_sim.body_id]
-	let context = types.new_continuous_context(world)
+	if len(task_context.continuous)==0 { push(task_context.continuous, types.new_continuous_context(world)) }
+	let context = task_context.continuous[0]
+	context.sensor_count = 0
+	context.distance_iterations = 0
+	context.push_back_iterations = 0
+	context.root_iterations = 0
 	context.sweep = sweep
 	context.base = base
 	context.fast_body_sim = fast_body_sim

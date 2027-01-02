@@ -9,15 +9,10 @@ use trees
 use types
 use worlds
 
-value struct CandidatePair {
-	shape_id_a: int
-	shape_id_b: int
-}
-
 struct PairContext {
 	world: types.World
 	pair_keys: [u64]
-	batch: [CandidatePair]
+	batch: [types.CandidatePair]
 	batch_count: int
 	// Compound shapes are static only, so only the static cross pass can meet one. Elsewhere
 	// this stays false and the batch never reads a shape type.
@@ -31,26 +26,13 @@ struct CompoundPairContext {
 	other_shape_id: int
 }
 
-value struct NodePair {
-	a: types.TreeNode
-	b: types.TreeNode
-}
-
-value struct IndexPair {
-	a: int
-	b: int
-}
-
 struct CrossContext {
 	world: types.World
-	seeds: [NodePair]
+	seeds: [types.NodePair]
 	static_seed_count: int
 	check_compounds: bool
 }
 
-fn new_candidate_pair() -> CandidatePair { return CandidatePair { shape_id_a: 0, shape_id_b: 0 } }
-fn new_node_pair() -> NodePair { return NodePair { a: types.new_tree_node(), b: types.new_tree_node() } }
-fn new_index_pair() -> IndexPair { return IndexPair { a: 0, b: 0 } }
 
 fn broad_phase_mark_proxy_moved_serial(bp: types.BroadPhase, proxy_key: int) {
 	let proxy_type = proxy_key&3
@@ -210,7 +192,8 @@ fn flush_candidate_pairs(context: PairContext) {
 	let bp = world.broad_phase
 	let count1 = context.batch_count
 	context.batch_count = 0
-	let plain: [CandidatePair] = array(32, new_candidate_pair())
+	let work = bp.work
+	let plain = work.plain
 	var plain_count = 0
 	if context.check_compounds {
 		// A compound expands into one pair per child, so its key is not known yet and it cannot
@@ -234,14 +217,14 @@ fn flush_candidate_pairs(context: PairContext) {
 		plain_count = count1
 	}
 	// Prefetch hash set entries. Less than 1% gain in Box2D but the 3D shape is fatter.
-	let keys_: [u64] = array(32, 0)
-	let hashes: [int] = array(32, 0)
+	let keys_ = work.keys
+	let hashes = work.hashes
 	for i in 0..plain_count {
 		keys_[i] = pair_sets.shape_pair_key(plain[i].shape_id_a, plain[i].shape_id_b, 0)
 		hashes[i] = pair_sets.key_hash(keys_[i])
 	}
 	// Cull existing pairs.
-	let candidates: [CandidatePair] = array(32, new_candidate_pair())
+	let candidates = work.candidates
 	var count2 = 0
 	for i in 0..plain_count {
 		if !pair_sets.contains_hashed_key(bp.pair_set, keys_[i], hashes[i]) {
@@ -283,7 +266,7 @@ fn collide_proxy_and_subtree(proxy: types.TreeNode, nodes: [types.TreeNode], pai
 	let proxy_mark = proxy.flag_index&types.NODE_MOVED
 	let boxv = lanes.load_aabb_v(proxy.aabb)
 	let shape_id = proxy.shape_index
-	let stack: [int] = array(512, 0)
+	let stack = context.world.broad_phase.work.path
 	var stack_count = 0
 	stack[stack_count] = pair
 	stack_count += 1
@@ -311,7 +294,7 @@ fn collide_proxy_and_subtree(proxy: types.TreeNode, nodes: [types.TreeNode], pai
 }
 
 // Helper for CollideCrossPairs to avoid code duplication.
-fn visit_pair(array_a: [types.TreeNode], array_b: [types.TreeNode], node_a: [types.TreeNode], node_a_at: int, node_b: [types.TreeNode], node_b_at: int, stack: [IndexPair], stack_count: [int], context: PairContext) {
+fn visit_pair(array_a: [types.TreeNode], array_b: [types.TreeNode], node_a: [types.TreeNode], node_a_at: int, node_b: [types.TreeNode], node_b_at: int, stack: [types.IndexPair], stack_count: [int], context: PairContext) {
 	if !test_pair(node_a[node_a_at], node_b[node_b_at]) {
 		return
 	}
@@ -325,7 +308,7 @@ fn visit_pair(array_a: [types.TreeNode], array_b: [types.TreeNode], node_a: [typ
 		collide_proxy_and_subtree(node_b[node_b_at], array_a, trees.get_left_child(node_a, node_a_at), context)
 	} else {
 		if stack_count[0]<512 {
-			stack[stack_count[0]] = IndexPair { a: trees.get_left_child(node_a, node_a_at), b: trees.get_left_child(node_b, node_b_at) }
+			stack[stack_count[0]] = types.IndexPair { a: trees.get_left_child(node_a, node_a_at), b: trees.get_left_child(node_b, node_b_at) }
 			stack_count[0] += 1
 		}
 	}
@@ -344,7 +327,7 @@ fn visit_pair(array_a: [types.TreeNode], array_b: [types.TreeNode], node_a: [typ
 // proxy against the whole tree. Scaling is linear instead of linear * log.
 // Many other physics engines do this (Bepu, Rapier, etc). So nothing new here.
 fn collide_cross_pairs(array_a: [types.TreeNode], array_b: [types.TreeNode], subtree_a: [types.TreeNode], subtree_a_at: int, subtree_b: [types.TreeNode], subtree_b_at: int, context: PairContext) {
-	let stack: [IndexPair] = array(512, new_index_pair())
+	let stack = context.world.broad_phase.work.stack
 	let stack_count: [int] = [0]
 	// Seed the stack.
 	visit_pair(array_a, array_b, subtree_a, subtree_a_at, subtree_b, subtree_b_at, stack, stack_count, context)
@@ -366,7 +349,7 @@ fn self_pairs_task(start_index: int, end_index: int, worker_index: int, context:
 	let tree = bp.trees[types.DYNAMIC_BODY]
 	let nodes = tree.nodes
 	let sibling_indices = bp.moved_siblings
-	let pair_context = PairContext { world, pair_keys: world.task_contexts[worker_index].pair_keys, batch: array(32, new_candidate_pair()), batch_count: 0, check_compounds: false }
+	let pair_context = PairContext { world, pair_keys: world.task_contexts[worker_index].pair_keys, batch: bp.work.batch, batch_count: 0, check_compounds: false }
 	for i in start_index..end_index {
 		let node_index = sibling_indices[i]
 		collide_cross_pairs(nodes, nodes, nodes, node_index, nodes, node_index+1, pair_context)
@@ -376,17 +359,16 @@ fn self_pairs_task(start_index: int, end_index: int, worker_index: int, context:
 
 // This does a serial cross-tree breadth first search until the queue is full. Then it returns
 // the queue pairs as seeds for a parallel search.
-fn gather_cross_seeds(tree_a: types.DynamicTree, tree_b: types.DynamicTree, seeds: [NodePair], seeds_at: int) -> int {
+fn gather_cross_seeds(tree_a: types.DynamicTree, tree_b: types.DynamicTree, seeds: [types.NodePair], seeds_at: int, queue: [types.NodePair]) -> int {
 	let nodes_a = tree_a.nodes
 	let nodes_b = tree_b.nodes
 	// Breadth-first search from the two roots as one pair. An empty tree has a sentinel root that
 	// survives nothing.
-	let queue: [NodePair] = array(128, new_node_pair())
 	let mask = 2*64-1
 	var head = 0
 	var tail = 0
 	if test_pair(nodes_a[0], nodes_b[0]) {
-		queue[tail&mask] = NodePair { a: nodes_a[0], b: nodes_b[0] }
+		queue[tail&mask] = types.NodePair { a: nodes_a[0], b: nodes_b[0] }
 		tail += 1
 	}
 	var seed_count = 0
@@ -404,7 +386,7 @@ fn gather_cross_seeds(tree_a: types.DynamicTree, tree_b: types.DynamicTree, seed
 		for i in 0..2 {
 			for j in 0..2 {
 				if test_pair(nodes_a[a+i], nodes_b[b+j]) {
-					queue[tail&mask] = NodePair { a: nodes_a[a+i], b: nodes_b[b+j] }
+					queue[tail&mask] = types.NodePair { a: nodes_a[a+i], b: nodes_b[b+j] }
 					tail += 1
 				}
 			}
@@ -425,7 +407,7 @@ fn cross_pairs_task(start_index: int, end_index: int, worker_index: int, context
 	let static_nodes = bp.trees[types.STATIC_BODY].nodes
 	let kinematic_nodes = bp.trees[types.KINEMATIC_BODY].nodes
 	let dynamic_nodes = bp.trees[types.DYNAMIC_BODY].nodes
-	let pair_context = PairContext { world, pair_keys: world.task_contexts[worker_index].pair_keys, batch: array(32, new_candidate_pair()), batch_count: 0, check_compounds: false }
+	let pair_context = PairContext { world, pair_keys: world.task_contexts[worker_index].pair_keys, batch: bp.work.batch, batch_count: 0, check_compounds: false }
 	// Static seeds come first, so the two passes are contiguous sub-ranges. The batch is drained
 	// between them because only the static pass can meet a compound.
 	let static_end = maths.min_int(end_index, cross_context.static_seed_count)
@@ -450,7 +432,8 @@ fn update_trees_task(context: types.World) {
 }
 
 // Puts the first n keys in rising order, a byte at a time
-fn sort_keys(keys: [u64], n: int) {
+fn sort_keys(work: types.PairWork, n: int) {
+	let keys = work.found
 	if n<32 {
 		for i in 1..n {
 			let key = keys[i]
@@ -464,8 +447,8 @@ fn sort_keys(keys: [u64], n: int) {
 		return
 	}
 	var from = keys
-	var to: [u64] = array(n, 0)
-	let starts: [int] = array(256, 0)
+	var to = work.sorted
+	let starts = work.starts
 	for step in 0..8 {
 		let shift = 8*step
 		maths.fill(starts, 0)
@@ -507,12 +490,12 @@ fn update_broad_phase_pairs(world: types.World) {
 		// Get the sibling pairs of the dynamic body tree that have moved.
 		let dynamic_tree = bp.trees[types.DYNAMIC_BODY]
 		let pair_capacity = maths.max_int(dynamic_tree.node_end/2, 1)
-		bp.moved_siblings = array(pair_capacity, 0)
+		if len(bp.moved_siblings)<pair_capacity { bp.moved_siblings = array(pair_capacity+pair_capacity/2, 0) }
 		let dynamic_move_count = gather_moved_siblings(dynamic_tree, bp.moved_siblings)
 		// Get seeds for colliding against the static and kinematic trees.
-		let cross_seeds: [NodePair] = array(128, new_node_pair())
-		let static_seed_count = gather_cross_seeds(dynamic_tree, bp.trees[types.STATIC_BODY], cross_seeds, 0)
-		let kinematic_seed_count = gather_cross_seeds(dynamic_tree, bp.trees[types.KINEMATIC_BODY], cross_seeds, static_seed_count)
+		let cross_seeds = bp.work.seeds
+		let static_seed_count = gather_cross_seeds(dynamic_tree, bp.trees[types.STATIC_BODY], cross_seeds, 0, bp.work.queue)
+		let kinematic_seed_count = gather_cross_seeds(dynamic_tree, bp.trees[types.KINEMATIC_BODY], cross_seeds, static_seed_count, bp.work.queue)
 		let cross_move_count = static_seed_count+kinematic_seed_count
 		// Collide the dynamic body tree against the static and kinematic trees.
 		let cross_context = CrossContext { world, seeds: cross_seeds, static_seed_count, check_compounds: world.compound_shape_count>0 }
@@ -530,7 +513,12 @@ fn update_broad_phase_pairs(world: types.World) {
 	for i in 0..world.worker_count {
 		pair_count += len(world.task_contexts[i].pair_keys)
 	}
-	let pair_keys: [u64] = array(maths.max_int(pair_count, 1), 0)
+	let work = bp.work
+	if len(work.found)<pair_count {
+		work.found = array(2*pair_count, 0)
+		work.sorted = array(2*pair_count, 0)
+	}
+	let pair_keys = work.found
 	var key_count = 0
 	var i = 0
 	while i<world.worker_count {
@@ -541,7 +529,7 @@ fn update_broad_phase_pairs(world: types.World) {
 		}
 		i += 1
 	}
-	sort_keys(pair_keys, key_count)
+	sort_keys(work, key_count)
 	for i in 0..key_count {
 		let key = pair_keys[i]
 		// The traversal is cross subtree and the seeds are disjoint, so a duplicate key means a
@@ -558,7 +546,6 @@ fn update_broad_phase_pairs(world: types.World) {
 		let shape_b = world.shapes[shape_id_b]
 		contacts.create_contact(world, shape_a, shape_b, child_index)
 	}
-	bp.moved_siblings = []
 	worlds.validate_solver_sets(world)
 }
 

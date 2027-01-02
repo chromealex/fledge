@@ -439,7 +439,7 @@ fn query_triangle_and_hull_edges(triangle: types.TriangleData, hull: types.HullD
 	return result
 }
 
-fn collide_hull_face(manifold: types.LocalManifold, point_capacity: int, triangle: types.TriangleData, hull: types.HullData, query: types.SeparatingAxis, cache: types.SATCache, enable_speculative: bool) -> f32 {
+fn collide_hull_face(manifold: types.LocalManifold, point_capacity: int, triangle: types.TriangleData, hull: types.HullData, query: types.SeparatingAxis, cache: types.SATCache, enable_speculative: bool, work: types.ClipWork) -> f32 {
 	manifold.point_count = 0
 	let hull_faces = hull.faces
 	let hull_edges = hull.edges
@@ -448,8 +448,8 @@ fn collide_hull_face(manifold: types.LocalManifold, point_capacity: int, triangl
 	// Reference hull face
 	let ref_plane = hull_planes[query.index_b]
 	// Build clip polygon from triangle face (the incident face)
-	let buffer1: [types.ClipVertex] = array(64, types.new_clip_vertex())
-	let buffer2: [types.ClipVertex] = array(64, types.new_clip_vertex())
+	let buffer1 = work.buffer1
+	let buffer2 = work.buffer2
 	let v1 = triangle.v1
 	let v2 = triangle.v2
 	let v3 = triangle.v3
@@ -521,7 +521,7 @@ fn collide_hull_face(manifold: types.LocalManifold, point_capacity: int, triangl
 	return min_separation
 }
 
-fn collide_triangle_face(manifold: types.LocalManifold, point_capacity: int, triangle: types.TriangleData, hull: types.HullData, query: types.SeparatingAxis, cache: types.SATCache, enable_speculative: bool) -> f32 {
+fn collide_triangle_face(manifold: types.LocalManifold, point_capacity: int, triangle: types.TriangleData, hull: types.HullData, query: types.SeparatingAxis, cache: types.SATCache, enable_speculative: bool, work: types.ClipWork) -> f32 {
 	let hull_faces = hull.faces
 	let hull_edges = hull.edges
 	let hull_points = hull.points
@@ -529,8 +529,8 @@ fn collide_triangle_face(manifold: types.LocalManifold, point_capacity: int, tri
 	let ref_plane = triangle.plane
 	let inc_face = manifolds.find_incident_face(hull, ref_plane.normal, query.index_b)
 	// Build clip polygon from incident face
-	let buffer1: [types.ClipVertex] = array(128, types.new_clip_vertex())
-	let buffer2: [types.ClipVertex] = array(128, types.new_clip_vertex())
+	let buffer1 = work.buffer1
+	let buffer2 = work.buffer2
 	var point_count = 0
 	var hull_edge_index = hull_faces[inc_face].edge
 	while true {
@@ -631,19 +631,19 @@ fn collide_triangle_and_hull_edges(manifold: types.LocalManifold, capacity: int,
 }
 
 // Triangle face contact wrapper.
-fn build_triangle_and_hull_face_contact(manifold: types.LocalManifold, capacity: int, triangle: [vec3], triangle_at: int, hull: types.HullData, cache: types.SATCache, enable_speculative: bool) {
+fn build_triangle_and_hull_face_contact(manifold: types.LocalManifold, capacity: int, triangle: [vec3], triangle_at: int, hull: types.HullData, cache: types.SATCache, enable_speculative: bool, work: types.ClipWork) {
 	manifold.point_count = 0
 	let triangle_data: [types.TriangleData] = [types.TriangleData { v1: triangle[triangle_at], v2: triangle[triangle_at+1], v3: triangle[triangle_at+2], e1: triangle[triangle_at+1]-triangle[triangle_at], e2: triangle[triangle_at+2]-triangle[triangle_at+1], e3: triangle[triangle_at]-triangle[triangle_at+2], plane: maths.make_plane_from_points(triangle[triangle_at], triangle[triangle_at+1], triangle[triangle_at+2]) }]
 	let query = query_triangle_face(triangle_data[0], hull)
 	let face_cache = types.new_sat_cache()
-	collide_triangle_face(manifold, capacity, triangle_data[0], hull, query, face_cache, enable_speculative)
+	collide_triangle_face(manifold, capacity, triangle_data[0], hull, query, face_cache, enable_speculative, work)
 	if manifold.point_count>0 {
 		types.set_sat_cache(cache, face_cache)
 	}
 }
 
 // Triangle is in the local space of the hull for efficiency.
-fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: vec3, v2: vec3, v3: vec3, hull_b: types.HullData, cache: types.SATCache, enable_speculative: bool) {
+fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: vec3, v2: vec3, v3: vec3, hull_b: types.HullData, cache: types.SATCache, enable_speculative: bool, work: types.ClipWork) {
 	manifold.point_count = 0
 	manifold.feature_ = types.FEATURE_NONE
 	if capacity<4 {
@@ -691,7 +691,7 @@ fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: v
 			face_query.type = types.FACE_AXIS_A
 			// Read cache but don't modify it
 			let local_cache = types.copy_sat_cache(cache)
-			let clipped_separation = collide_triangle_face(manifold, capacity, triangle[0], hull_b, face_query, local_cache, enable_speculative)
+			let clipped_separation = collide_triangle_face(manifold, capacity, triangle[0], hull_b, face_query, local_cache, enable_speculative, work)
 			if manifold.point_count>0&&abs(cache.separation-clipped_separation)<linear_slop {
 				// Cache hit, contact points generated
 				return
@@ -733,7 +733,7 @@ fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: v
 				face_query.type = types.FACE_AXIS_B
 				// Read cache but don't modify it
 				let local_cache = types.copy_sat_cache(cache)
-				let clipped_separation = collide_hull_face(manifold, capacity, triangle[0], hull_b, face_query, local_cache, enable_speculative)
+				let clipped_separation = collide_hull_face(manifold, capacity, triangle[0], hull_b, face_query, local_cache, enable_speculative, work)
 				// Cache reuse is only successful if it creates contact points and the clipped separation didn't change much.
 				if manifold.point_count>0&&abs(cache.separation-clipped_separation)<linear_slop {
 					// Cache hit, contact points generated
@@ -799,12 +799,12 @@ fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: v
 		}
 		types.MANUAL_FACE_AXIS_A => {
 			let query = query_triangle_face(triangle[0], hull_b)
-			collide_triangle_face(manifold, capacity, triangle[0], hull_b, query, cache, enable_speculative)
+			collide_triangle_face(manifold, capacity, triangle[0], hull_b, query, cache, enable_speculative, work)
 			return
 		}
 		types.MANUAL_FACE_AXIS_B => {
 			let query = query_hull_face(triangle[0], hull_b)
-			collide_hull_face(manifold, capacity, triangle[0], hull_b, query, cache, enable_speculative)
+			collide_hull_face(manifold, capacity, triangle[0], hull_b, query, cache, enable_speculative, work)
 			return
 		}
 		types.MANUAL_EDGE_PAIR_AXIS => {
@@ -854,9 +854,9 @@ fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: v
 	// Need a tolerance to avoid ghost collisions.
 	let pushing_down = dot(face_query_b.normal, triangle_plane.normal)<-0.25
 	if face_query_b.separation>=face_query_a.separation&&!pushing_down {
-		clip_separation = collide_hull_face(manifold, capacity, triangle[0], hull_b, face_query_b, cache, enable_speculative)
+		clip_separation = collide_hull_face(manifold, capacity, triangle[0], hull_b, face_query_b, cache, enable_speculative, work)
 	} else {
-		clip_separation = collide_triangle_face(manifold, capacity, triangle[0], hull_b, face_query_a, cache, enable_speculative)
+		clip_separation = collide_triangle_face(manifold, capacity, triangle[0], hull_b, face_query_a, cache, enable_speculative, work)
 	}
 	// Does an edge axis exist?
 	if edge_query.index_a!=types.NULL_INDEX {
@@ -876,7 +876,7 @@ fn collide_triangle_and_hull(manifold: types.LocalManifold, capacity: int, v1: v
 			manifold.point_count = 0
 			collide_triangle_and_hull_edges(manifold, capacity, triangle_point, triangle_edge, hull_b, edge_query, cache)
 			if crosses_edge&&manifold.point_count==0 {
-				collide_hull_face(manifold, capacity, triangle[0], hull_b, face_query_b, cache, enable_speculative)
+				collide_hull_face(manifold, capacity, triangle[0], hull_b, face_query_b, cache, enable_speculative, work)
 			}
 		}
 	}

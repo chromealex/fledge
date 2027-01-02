@@ -306,7 +306,7 @@ fn compute_convex_manifold(world: types.World, worker_index: int, contact: types
 		} else if type_b==types.CAPSULE_SHAPE {
 			convex_manifolds.collide_hull_and_capsule(geom_manifold, point_capacity, shape_a.hull, shape_b.capsule, transform_bto_a, cache.simplex_cache)
 		} else {
-			convex_manifolds.collide_hulls(geom_manifold, point_capacity, shape_a.hull, shape_b.hull, transform_bto_a, cache.sat_cache)
+			convex_manifolds.collide_hulls(geom_manifold, point_capacity, shape_a.hull, shape_b.hull, transform_bto_a, cache.sat_cache, world.task_contexts[worker_index].clip)
 			world.task_contexts[worker_index].sat_call_count += 1
 			world.task_contexts[worker_index].sat_cache_hit_count += int(cache.sat_cache.hit)
 		}
