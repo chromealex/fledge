@@ -236,6 +236,8 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
 #[derive(Clone, Copy, Debug)]
 pub enum Callee {
     Unresolved,
+    /// the built-in function of this name, also when the program has a generic one (src/shader/lower.rs)
+    Plain,
     /// written `x.f(...)`, with x as the first argument; always an error
     Method,
     User(usize),

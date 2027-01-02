@@ -58,6 +58,8 @@ pub struct Files {
     by_path: HashMap<String, usize>,
     /// the file that derive.rs made, if any
     pub derived: Option<usize>,
+    /// what the checker told src/shader/lower.rs, for when the program is made again
+    lanes: std::sync::Mutex<crate::shader::lower::Found>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
     /// the packages of fledge.lock (EXPERIMENTAL, spec/packages.md); their files have paths `@ID/NAME`
@@ -318,7 +320,7 @@ impl Files {
         Files::start(main, text, texts, PathBuf::new(), path, None, false)
     }
     fn start(main: &str, text: String, changed: HashMap<String, String>, folder: PathBuf, path: Option<String>, pkgs: Option<crate::pkg::Packages>, disk: bool) -> Files {
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, disk, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, disk, by_path: HashMap::new(), warns: vec![], derived: None, lanes: Default::default(), pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
@@ -1094,6 +1096,7 @@ impl Files {
             // made before, by an earlier `front`: drop it
             let f = &self.all[d];
             self.src.truncate(f.base.saturating_sub(1));
+            self.lanes.get_mut().unwrap().cut(f.base);
             self.all.truncate(d);
         }
         let head = self.head(&text, true, crate::derive::PATH);
@@ -1107,7 +1110,29 @@ impl Files {
     }
 
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
+    ///
+    /// src/shader/lower.rs turns `v.p+w`, `m[1].y` and `dot(a, b)` into calls before types are known, and follows only
+    /// the types it needs most. The checker tells where vectors stand that the lowering did not see, and the program is
+    /// made again with that. A program with none is made once.
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
+        let mut found = std::mem::take(&mut *self.lanes.lock().unwrap());
+        let listed = uses.is_some();
+        let mut used = vec![];
+        let (mut r, mut seen) = self.join_once(listed.then_some(&mut used), &mut found);
+        while found.add(seen, r.1.iter().any(|d| matches!(d.code, "FDG0005" | "FDG0006"))) {
+            used.clear();
+            (r, seen) = self.join_once(listed.then_some(&mut used), &mut found);
+        }
+        *self.lanes.lock().unwrap() = found;
+        if let Some(u) = uses {
+            *u = used;
+        }
+        r
+    }
+    #[allow(clippy::type_complexity)]
+    fn join_once(&self, uses: Option<&mut Vec<(Span, usize, String)>>, lanes: &mut crate::shader::lower::Found) -> ((Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<(Span, crate::shader::G)>) {
+        lanes.start();
+        let mut seen = vec![];
         let one = self.all.len() == 1;
         let mut t = std::time::Instant::now();
         let only = self.parts();
@@ -1142,7 +1167,7 @@ impl Files {
         if crate::shader::wanted(&prog, &|s| self.at(s)) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
             let label = |f: usize| last(&self.all[f].path).to_string();
-            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu));
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu, lanes));
         }
         // interfaces and operators become enums, functions and generic functions: src/iface.rs
         if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
@@ -1151,7 +1176,8 @@ impl Files {
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
-            let (found, n) = crate::check::check(self, &mut prog, uses);
+            let (found, n, s) = crate::check::check(self, &mut prog, uses, lanes);
+            seen = s;
             phase("check", &mut t);
             needs = n;
             errs.extend(found.into_iter().filter_map(|d| {
@@ -1161,7 +1187,7 @@ impl Files {
             }));
         }
         errs.sort_by_key(|e| e.span.s);
-        (prog, errs, needs)
+        ((prog, errs, needs), seen)
     }
 
     /// Improve an error about an unknown name of another file.

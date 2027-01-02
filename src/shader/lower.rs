@@ -321,7 +321,119 @@ enum Place {
     At(G),
 }
 
+/// A call with an error that this pass has reported: the checker only looks at its arguments, for `Found`.
+pub const UNKNOWN: &str = "?args";
+/// Expressions whose type this pass does not know, by place. It follows only the types it needs most: after
+/// `if let v = o`, `m[k]` or `pop(xs)` it knows none. The checker, which knows them all, runs later and says what they
+/// are; `Files::join` then makes the program again.
+#[derive(Default)]
+pub struct Found {
+    pub asked: HashSet<(usize, usize)>,
+    /// those that are written, or a lane or field of them: other rules hold there for a vector
+    written: HashSet<(usize, usize)>,
+    /// what the checker saw, None for two types, and how often that changed
+    known: HashMap<(usize, usize), (Option<G>, u8)>,
+    /// the keys of the structs by file and name (`Lower::skeys`), and those with an f16 field, which is
+    /// rounded; a u32 field is a long outside GPU code
+    pub keys: HashMap<(usize, String), String>,
+    half: HashSet<String>,
+    /// a u32 or f16 met a number of a type this pass did not know: whether the result is rounded depends on that type
+    mixed: bool,
+}
+impl Found {
+    /// Before the program is made: what is known stays.
+    pub fn start(&mut self) {
+        *self = Found { known: std::mem::take(&mut self.known), ..Found::default() };
+    }
+    /// Adds what the checker saw, if the program has to be made again with that: it has errors that this may explain, or
+    /// it was made without knowing what is rounded, or a vector that is written. Otherwise nothing is kept, so that the
+    /// result does not depend on whether another part of the program needs the types.
+    pub fn add(&mut self, seen: Vec<(Span, G)>, errors: bool) -> bool {
+        // the types of this round; one place with two types (code that is checked twice) has none
+        let mut round: HashMap<(usize, usize), Option<G>> = HashMap::new();
+        for (sp, g) in seen {
+            round.entry((sp.s, sp.e)).and_modify(|o| if o.as_ref() != Some(&g) { *o = None }).or_insert(Some(g));
+        }
+        // a later round knows more: what is around an error may have had a wrong type before. The limit only makes
+        // sure that this ends
+        round.retain(|at, g| self.known.get(at).map_or(g.is_some(), |(old, changes)| old != g && *changes < 8));
+        let own = |at: &(usize, usize), g: &G| match g {
+            G::St(k) => self.half.contains(k),
+            _ => g.is_value() && (self.written.contains(at) || matches!(g.kind(), Some(S::U | S::H))),
+        };
+        if round.is_empty() || !(errors || self.mixed || round.iter().any(|(at, g)| g.as_ref().is_some_and(|g| own(at, g)))) {
+            return false;
+        }
+        for (at, g) in round {
+            let known = self.known.entry(at).or_insert((None, 0));
+            *known = (g, known.1 + 1);
+        }
+        true
+    }
+    /// Forgets what is known from the place `s` on: another text stands there now.
+    pub fn cut(&mut self, s: usize) {
+        self.known.retain(|at, _| at.0 < s);
+    }
+    /// Of the expression at `sp`, if it was asked for before.
+    fn get(&self, sp: Span) -> G {
+        self.known.get(&(sp.s, sp.e)).and_then(|k| k.0.clone()).unwrap_or(G::Other)
+    }
+}
+
+/// What a parameter of a generic function or of one of an interface takes, as far as it is known here
+#[derive(Clone)]
+enum Take {
+    Any,
+    /// `T: num` and the like: numbers, no vectors
+    Number,
+    /// types that implement an interface; f64 has the kind of f16 here
+    One(Vec<G>),
+    Only(G),
+    /// a type that is no number, vector, struct or array: a str, an enum, a function
+    Other,
+}
+impl Take {
+    fn of(ty: &TyEx, g: G) -> Take {
+        match ty {
+            _ if g != G::Other => Take::Only(g),
+            TyEx::Name(..) | TyEx::Gen(..) | TyEx::Map(..) | TyEx::Fn(..) => Take::Other,
+            _ => Take::Any,
+        }
+    }
+    /// `Self` for a type that implements an interface
+    fn own(ty: &TyEx, g: G) -> Take {
+        match (ty, Take::of(ty, g)) {
+            (TyEx::Name(n, _), _) if n == "f64" => Take::One(vec![H1]),
+            (_, Take::Only(g)) => Take::One(vec![g]),
+            (_, x) => x,
+        }
+    }
+    /// Does it take the argument `e` of the type `t`? What is not known counts as yes. The first argument decides
+    /// which implementation it is: `1.5` is an f64 there, and a number of the other type after it.
+    fn takes(&self, t: &G, e: &Expr, first: bool) -> bool {
+        let float = |g: &G| matches!(g, G::V(S::F | S::H, 1));
+        match self {
+            _ if *t == G::Other => true,
+            Take::Any => true,
+            Take::Number => t.is_scalar(),
+            Take::One(all) if first => all.contains(if *t == F1 && is_float(e) { &H1 } else { t }),
+            Take::One(all) => all.contains(t) || (all.iter().any(float) && (float(t) || is_int(e))),
+            Take::Only(G::Buf(_)) => matches!(t, G::Buf(_)),
+            Take::Only(g) if g.is_scalar() && t.is_scalar() => match (g.kind(), t.kind()) {
+                (Some(S::B), k) | (k, Some(S::B)) => g.kind() == k && t.kind() == k,
+                (Some(S::F | S::H), Some(S::F | S::H)) => true,
+                (Some(S::F | S::H), _) => is_int(e),
+                (_, Some(S::F | S::H)) => false,
+                _ => true,
+            },
+            Take::Only(g) => g == t,
+            Take::Other => false,
+        }
+    }
+}
+
 pub struct Lower<'a> {
+    found: &'a mut Found,
     /// fields of each struct by its key: its name, or `file.Name` when another file has a struct of that name
     pub structs: HashMap<String, Vec<(String, G)>>,
     /// key in `structs` of each struct: by file and name
@@ -340,6 +452,20 @@ pub struct Lower<'a> {
     file: usize,
     /// by file and name
     consts: HashMap<(usize, String), G>,
+    /// the same for module-level variables, which GPU code cannot read
+    globals: HashMap<(usize, String), G>,
+    /// the type parameters of the generic function, which hide structs of their names
+    hidden: Vec<String>,
+    /// the variables and parameters of this function that are functions: a call of one is no built-in, `mix` too
+    closures: HashSet<String>,
+    /// what generic functions and those of interfaces take, by file and name: see `takes`
+    open: HashMap<(usize, String), Vec<Vec<Take>>>,
+    /// the generic functions, by file and name
+    generic: HashSet<(usize, String)>,
+    /// functions of `funcs` that shaders cannot call: generic ones, and those of interfaces and impls
+    no_shader: HashSet<(usize, String)>,
+    /// the arguments of the call lowered last, if it may give an error
+    kept: Vec<Expr>,
     /// the other variables outside functions, which a shader cannot read
     lets: HashSet<(usize, String)>,
     /// constants with a number, and if it is a long
@@ -468,8 +594,9 @@ fn length_check(of: Expr, shown: &str, n: u32, what: &str, sp: Span) -> Stmt {
 
 /// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
 /// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
-pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
+pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool, found: &mut Found) -> Vec<Diag> {
     let mut l = Lower {
+        found,
         structs: HashMap::new(),
         skeys: HashMap::new(),
         by_value: HashSet::new(),
@@ -483,6 +610,13 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         fun_value: G::Other,
         mapped: None,
         consts: HashMap::new(),
+        globals: HashMap::new(),
+        hidden: vec![],
+        closures: HashSet::new(),
+        open: HashMap::new(),
+        generic: HashSet::new(),
+        no_shader: HashSet::new(),
+        kept: vec![],
         lets: HashSet::new(),
         nums: HashMap::new(),
         longs: HashSet::new(),
@@ -554,6 +688,70 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         }
         l.funcs.entry((l.file, f.name.clone())).or_insert((ps, r, f.ext.is_some()));
     }
+    let implement = |l: &mut Lower, iface: &str| {
+        let (file, of) = (l.file, l.item(iface));
+        let all = p.impls.iter().filter_map(|x| {
+            l.file = file_of(x.sp.s);
+            (l.item(&x.iface) == of).then(|| if matches!(&x.ty, TyEx::Name(n, _) if n == "f64") { H1 } else { l.g(&x.ty) })
+        }).collect();
+        l.file = file;
+        Take::One(all)
+    };
+    // generic functions and those of interfaces: their names go before the built-in ones here too
+    let members = p.ifaces.iter().flat_map(|i| i.members.iter().map(|m| (&[][..], &m.f)));
+    for (tps, f) in p.gfuncs.iter().map(|g| (&g.0[..], &g.1)).chain(members) {
+        l.file = file_of(f.sp.s);
+        l.hidden = tps.iter().map(|x| x.name.clone()).collect();
+        let ps: Vec<G> = f.params.iter().map(|x| l.g(&x.2)).collect();
+        let r = f.ret.as_ref().map_or(G::Void, |t| l.g(t));
+        let takes = f.params.iter().zip(&ps).map(|(x, g)| match tps.iter().find(|t| matches!(&x.2, TyEx::Name(n, _) if *n == t.name)) {
+            Some(t) => match t.cons.iter().map(|c| &c.0).find(|c| !CONS.iter().any(|k| k.0 == **c)) {
+                Some(iface) => implement(&mut l, iface),
+                None if t.cons.is_empty() => Take::Any,
+                None => Take::Number,
+            },
+            None => Take::of(&x.2, g.clone()),
+        }).collect();
+        if !tps.is_empty() {
+            l.open.entry((l.file, f.name.clone())).or_default().push(takes);
+            l.generic.insert((l.file, f.name.clone()));
+        }
+        let key = (l.file, f.name.clone());
+        if !l.funcs.contains_key(&key) {
+            l.funcs.insert(key.clone(), (ps, r, false));
+            l.no_shader.insert(key);
+        }
+    }
+    l.hidden.clear();
+    // a member of an interface takes the types that implement it
+    for (i, m) in p.ifaces.iter().flat_map(|i| i.members.iter().map(move |m| (i, m))) {
+        let file = file_of(i.sp.s);
+        let mut all = vec![];
+        for x in &p.impls {
+            l.file = file_of(x.sp.s);
+            if l.item(&x.iface) != Some((file, i.name.clone())) {
+                continue;
+            }
+            let own = Take::own(&x.ty, l.g(&x.ty));
+            l.file = file;
+            all.push(m.f.params.iter().map(|p| if matches!(&p.2, TyEx::Name(n, _) if n == "Self") { own.clone() } else { Take::of(&p.2, l.g(&p.2)) }).collect());
+        }
+        l.open.entry((file, m.f.name.clone())).or_default().extend(all);
+    }
+    // in the file of the interface: from another one they are called as `lib.length(x)`
+    for (i, f) in p.impls.iter().flat_map(|i| i.funcs.iter().map(move |f| (i, f))) {
+        l.file = file_of(f.sp.s);
+        if l.item(&i.iface).is_none_or(|x| x.0 != l.file) {
+            continue;
+        }
+        let key = (file_of(f.sp.s), f.name.clone());
+        if !l.funcs.contains_key(&key) {
+            l.funcs.insert(key.clone(), (vec![], G::Other, false));
+            l.no_shader.insert(key);
+        }
+    }
+    l.found.half = l.structs.iter().filter(|s| s.1.iter().any(|f| f.1.kind() == Some(S::H))).map(|s| s.0.clone()).collect();
+    l.found.keys = l.skeys.clone();
     l.file = 0;
     for c in &p.consts {
         let g = match (&c.ty, &c.val.k) {
@@ -586,6 +784,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let wide = g == I1 && items.iter().any(|x| l.exact(x).is_some_and(|(v, _)| !is_i32(v)));
         if wide || !matches!(g, G::V(..) | G::M(_)) || g.kind().is_some_and(S::wide) {
             l.lets.insert((l.file, c.name.clone()));
+            l.globals.insert((l.file, c.name.clone()), G::Buf(Box::new(if wide { G::Other } else { g })));
             continue;
         }
         // in a file with shaders its floats have 32 bits, as those of the buffers
@@ -663,6 +862,34 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             }
         }
     }
+    // in the order they are set (`Checker::global_types`), so that a value may use those before it
+    let mut order: Vec<usize> = (0..p.globals.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(file_of(p.globals[*i].sp.s)));
+    for i in order {
+        let g = &mut p.globals[i];
+        // a constant table is done above
+        if g.table {
+            continue;
+        }
+        l.file = file_of(g.sp.s);
+        l.gpu = false;
+        l.scopes = vec![HashMap::new()];
+        l.params.clear();
+        // as a local: rounded to its type, and copied
+        let val = std::mem::replace(&mut g.val, mk(EK::Known, g.sp));
+        let mut s = Stmt { k: SK::Let(g.name.clone(), g.sp, g.sp, g.mutable, g.ty.take(), val, 0), sp: g.sp };
+        l.stmt(&mut s);
+        let SK::Let(_, _, _, _, t, v, _) = s.k else { unreachable!() };
+        (g.ty, g.val) = (t, v);
+        let t = l.scopes[0].remove(&g.name).unwrap_or(G::Other);
+        let mut inner = &t;
+        while let G::Buf(x) = inner {
+            inner = x;
+        }
+        let unsure = g.ty.is_none() && *inner == I1 && l.has_far(&g.val);
+        let t = if unsure { G::Other } else { t };
+        l.globals.insert((l.file, g.name.clone()), t);
+    }
     let (names, types) = keyed;
     for (i, n) in names {
         p.structs[i].name = n;
@@ -683,7 +910,17 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         l.file = file_of(f.sp.s);
         l.func(f, false);
     }
-    for s in &mut p.structs {
+    for f in p.impls.iter_mut().flat_map(|i| &mut i.funcs).chain(p.ifaces.iter_mut().flat_map(|i| i.members.iter_mut().map(|m| &mut m.f))) {
+        l.file = file_of(f.sp.s);
+        l.func(f, false);
+    }
+    // in a generic function a type parameter hides a struct of its name
+    for (ps, f) in &mut p.gfuncs {
+        l.file = file_of(f.sp.s);
+        l.hidden = ps.iter().map(|x| x.name.clone()).collect();
+        l.func(f, false);
+    }
+    for s in p.structs.iter_mut().chain(p.gstructs.iter_mut().map(|s| &mut s.1)) {
         for f in &mut s.fields {
             rename_half(&mut f.2);
         }
@@ -780,6 +1017,7 @@ impl Lower<'_> {
     /// The type a written type stands for in the current file.
     fn g(&self, t: &TyEx) -> G {
         match t {
+            TyEx::Name(n, _) if self.hidden.contains(n) => G::Other,
             TyEx::Name(n, _) => G::builtin(n.rsplit('.').next().unwrap()).or_else(|| self.skey(n).map(G::St)).unwrap_or(G::Other),
             TyEx::Arr(t) => G::Buf(Box::new(self.g(t))),
             _ => G::Other,
@@ -1079,6 +1317,7 @@ impl Lower<'_> {
         self.gpu = gpu;
         self.scopes = vec![HashMap::new()];
         self.params.clear();
+        self.closures = f.params.iter().filter(|p| matches!(p.2, TyEx::Fn(..))).map(|p| p.0.clone()).collect();
         if gpu && f.ext.is_some() {
             self.err("FDG0013", f.sp, "a C function cannot run on the GPU");
         }
@@ -1206,23 +1445,59 @@ impl Lower<'_> {
     /// Return type of the function `n` seen from the current file, and whether it is C. A function of another
     /// file (shapes.area) is that of the module; where the module is not known, all functions of that name in other files must agree.
     fn func_of(&self, n: &str) -> Option<(G, bool)> {
-        if let Some(f) = self.funcs.get(&(self.file, n.to_string())) {
+        if let Some(f) = self.known((self.file, n.to_string())) {
             return Some((f.1.clone(), f.2));
         }
         let (m, short) = n.split_once('.')?;
         // a generic function of that file is in no table: another file's function of the same name says nothing about it
         if let Some(file) = (self.uses)(self.file, m) {
-            return self.funcs.get(&(file, short.to_string())).map(|f| (f.1.clone(), f.2));
+            return self.known((file, short.to_string())).map(|f| (f.1.clone(), f.2));
         }
-        let all: Vec<_> = self.funcs.iter().filter(|((f, x), _)| *f != self.file && x == short).map(|(_, v)| v).collect();
+        let all: Vec<_> = self.funcs.iter().filter(|((f, x), _)| *f != self.file && x == short && !(self.gpu && self.no_shader.contains(&(*f, x.clone())))).map(|(_, v)| v).collect();
         let first = all.first()?;
         all.iter().all(|v| v.1 == first.1).then(|| (first.1.clone(), first.2))
     }
 
+    /// Does `e` have a number that no int holds, or a constant with one? Then only the checker knows what is a long in it.
+    fn has_far(&self, e: &Expr) -> bool {
+        match &e.k {
+            EK::Int(v) => !is_i32(*v),
+            EK::Bin(op, ..) if op.is_cmp() => false,
+            EK::Var(n, _) => self.item(n).and_then(|x| self.nums.get(&x)).is_some_and(|(v, long)| *long || !is_i32(*v)),
+            _ => {
+                let mut far = false;
+                crate::fast::parts(e, &mut |x| far |= self.has_far(x));
+                far
+            }
+        }
+    }
+    /// The file and the name of an item, for `Name` and `module.Name` in this file
+    fn item(&self, n: &str) -> Option<(usize, String)> {
+        match n.split_once('.') {
+            Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x.to_string())),
+            None => Some((self.file, n.to_string())),
+        }
+    }
+    /// The function that a call of `n` means: not one that shaders cannot call, in a shader
+    fn known(&self, at: (usize, String)) -> Option<&(Vec<G>, G, bool)> {
+        self.funcs.get(&at).filter(|_| !self.gpu || !self.no_shader.contains(&at))
+    }
+
+    /// Is `n(args)` a call of the built-in function, though a generic function of the program or one of an interface has its
+    /// name? Only when that one does not take such arguments.
+    fn passes_by(&self, n: &str, ts: &[G], args: &[Expr]) -> bool {
+        let Some(all) = self.open.get(&(self.file, n.to_string())) else { return false };
+        if !(G::builtin(n).is_some() || INTR.iter().any(|f| f.0 == n) || FUNCS.iter().any(|f| f.0 == n)) {
+            return false;
+        }
+        let ts: Vec<G> = ts.iter().zip(args).map(|(t, a)| self.beside(t.clone(), a.sp)).collect();
+        !all.iter().any(|ps| ps.len() == ts.len() && ps.iter().zip(ts.iter().zip(args)).enumerate().all(|(i, (p, (t, a)))| p.takes(t, a, i == 0)))
+    }
+
     /// The types of the parameters of the function `n`, also of `shapes.area`.
     fn params_of(&self, n: &str) -> Option<Vec<G>> {
-        let here = self.funcs.get(&(self.file, n.to_string()));
-        let there = || n.split_once('.').and_then(|(m, short)| self.funcs.get(&((self.uses)(self.file, m)?, short.to_string())));
+        let here = self.known((self.file, n.to_string()));
+        let there = || n.split_once('.').and_then(|(m, short)| self.known(((self.uses)(self.file, m)?, short.to_string())));
         here.or_else(there).map(|f| f.0.clone())
     }
 
@@ -1316,7 +1591,8 @@ impl Lower<'_> {
             Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
             None => Some((self.file, n)),
         };
-        match at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))) {
+        let at = at.map(|(f, x)| (f, x.to_string()));
+        match at.and_then(|x| self.consts.get(&x).or_else(|| self.globals.get(&x).filter(|_| !self.gpu))) {
             // outside GPU code an ordinary array
             Some(G::Arr(t, _)) if !self.gpu => G::Buf(t.clone()),
             g => g.cloned().unwrap_or(G::Other),
@@ -1433,7 +1709,9 @@ impl Lower<'_> {
     }
 
     fn call(&mut self, name: String, sp: Span, args: Vec<Expr>) -> Expr {
-        self.need.insert(name.clone());
+        if name != UNKNOWN {
+            self.need.insert(name.clone());
+        }
         mk(EK::Call(name, sp, args, Callee::Unresolved), sp)
     }
 
@@ -1497,12 +1775,20 @@ impl Lower<'_> {
         }
         match &mut s.k {
             SK::Let(name, _, _, _, t, v, _) => {
+                let fun = matches!(t, Some(TyEx::Fn(..))) || match &v.k {
+                    EK::Fun(..) => true,
+                    EK::Var(f, _) => if self.scopes.iter().any(|s| s.contains_key(f)) { self.closures.contains(f) } else { self.func_of(f).is_some() },
+                    _ => false,
+                };
                 let mut tv = self.ex(v);
+                if fun {
+                    self.closures.insert(name.clone());
+                }
                 let g = match t {
                     Some(t) => {
                         let g = self.ty(t, false);
                         tv = self.fit_half(v, &tv, &g);
-                        if (g.is_value() || tv.is_value()) && tv != G::Other && g != tv && !(tv == I1 && g == U1) {
+                        if (g.is_value() || tv.is_value()) && tv != G::Other && g != G::Other && g != tv && !(tv == I1 && g == U1) {
                             self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), g.name()));
                         }
                         self.keep_u32(v, &tv, &g);
@@ -1538,6 +1824,7 @@ impl Lower<'_> {
                 self.scopes.last_mut().unwrap().insert(n, g);
             }
             SK::Assign(place, op, val) => {
+                self.found.written.insert((place.sp.s, place.sp.e));
                 let tv = self.ex(val);
                 if let Some(r) = root(place) {
                     if self.uniform_arr.contains(r) && !matches!(place.k, EK::Var(..)) {
@@ -1724,7 +2011,7 @@ impl Lower<'_> {
         }
     }
 
-    /// Gives the type of the arms if all are the same number.
+    /// Gives the type of the arms if all have the same.
     fn matching(&mut self, m: &mut Match) -> G {
         self.ex(&mut m.on);
         let mut all = None;
@@ -1741,7 +2028,7 @@ impl Lower<'_> {
             self.block(&mut a.body);
             if let Some(v) = &mut a.value {
                 let t = self.ex(v);
-                all = if all.is_none_or(|x| x == t) && t.is_scalar() { Some(t) } else { Some(G::Other) };
+                all = if all.is_none_or(|x| x == t) && !matches!(t, G::Buf(_)) { Some(t) } else { Some(G::Other) };
             }
             self.scopes.pop();
         }
@@ -1750,8 +2037,16 @@ impl Lower<'_> {
 
     /// The left side of an assignment.
     fn place(&mut self, e: &mut Expr) -> Place {
+        let sp = e.sp;
+        match self.place_seen(e) {
+            Place::Plain(g) => Place::Plain(self.found(g, sp)),
+            p => p,
+        }
+    }
+    fn place_seen(&mut self, e: &mut Expr) -> Place {
         match &mut e.k {
             EK::Field(x, name, nsp, _) => {
+                self.found.written.insert((x.sp.s, x.sp.e));
                 let t = self.ex(x);
                 match &t {
                     G::V(_, n @ 2..) => match swizzle(name, *n) {
@@ -1776,6 +2071,7 @@ impl Lower<'_> {
                 }
             }
             EK::Index(a, i) => {
+                self.found.written.insert((a.sp.s, a.sp.e));
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
@@ -1836,6 +2132,10 @@ impl Lower<'_> {
     fn bin(&mut self, op: Op, a: Expr, ta: G, b: Expr, tb: G, sp: Span) -> (Expr, G) {
         let (lit, flit) = (is_int, is_float);
         let (mut a, mut b) = (a, b);
+        let (ta, tb) = if ta.is_value() { let t = self.beside(tb, b.sp); (ta, t) } else if tb.is_value() { (self.beside(ta, a.sp), tb) } else { (ta, tb) };
+        if (ta == G::Other && matches!(tb, U1 | H1)) || (tb == G::Other && matches!(ta, U1 | H1)) {
+            self.found.mixed = true;
+        }
         // a float literal next to an f16 or halfN is an f16; else f16 and f32 do not mix
         let (ta, tb) = match (ta.kind(), tb.kind()) {
             (Some(S::H), Some(S::F)) if flit(&b) && tb.is_scalar() => {
@@ -2019,14 +2319,16 @@ impl Lower<'_> {
         if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
             let t = if vector(&ta) { &ta } else { &tb };
             self.err("FDG0006", sp, format!("an operator on a {} with a parameter of an inline function: its type is not known here; call a function with typed parameters, as in fn plus(v: {}) -> {}", t.name(), t.name(), t.name()));
-            return (mk(EK::Known, sp), G::Other);
+            return (self.call(UNKNOWN.into(), sp, vec![a, b]), G::Other);
         }
         if ta == G::Other || tb == G::Other || matches!(op, Op::And | Op::Or) || (ta.is_scalar() && tb.is_scalar()) {
             let t = if op.is_cmp() || matches!(op, Op::And | Op::Or) {
                 B1
             } else if ta == G::Other || tb == G::Other {
                 G::Other
-            } else if !shift && (ta == U1 || tb == U1) {
+            } else if !shift && wide(&tb) {
+                tb.clone() // `u+far` outside of GPU code: a long, as in the shader
+            } else if !shift && (ta == U1 || tb == U1) && !wide(&ta) {
                 U1
             } else {
                 ta.clone()
@@ -2088,8 +2390,27 @@ impl Lower<'_> {
         (self.call(format!("shader_{name}_{}_{}", ta.name(), tb.name()), sp, vec![a, b]), r)
     }
 
+    /// The type `g` of the expression at `sp`, or what the checker found there (`Found`).
+    fn found(&mut self, g: G, sp: Span) -> G {
+        if g != G::Other || self.gpu {
+            return g;
+        }
+        self.found.asked.insert((sp.s, sp.e));
+        // a number only matters beside a vector (`number`): alone it is the checker's
+        Some(self.found.get(sp)).filter(|g| !g.is_scalar()).unwrap_or(G::Other)
+    }
+    /// The same for an operand beside a vector, or an argument of a function of vectors.
+    fn beside(&self, g: G, sp: Span) -> G {
+        if g != G::Other || self.gpu { g } else { self.found.get(sp) }
+    }
+
     /// Types and lowers `e`; gives its type.
     pub fn ex(&mut self, e: &mut Expr) -> G {
+        let sp = e.sp;
+        let g = self.ex_seen(e);
+        self.found(g, sp)
+    }
+    fn ex_seen(&mut self, e: &mut Expr) -> G {
         let sp = e.sp;
         match &mut e.k {
             // a number from 2^31 on is a long on the CPU, as a u32 is, and has the bits of one on the GPU
@@ -2116,11 +2437,11 @@ impl Lower<'_> {
                         return G::V(S::L, 1);
                     }
                 }
-                if self.gpu && g == G::Other && self.lets.contains(&(self.file, n.clone())) && !self.scopes.iter().any(|s| s.contains_key(n.as_str())) {
-                    self.err("FDG0013", sp, format!("the GPU does not see `{n}`: a shader reads a `const` of numbers of 32 bits, bool, vectors or matrices, one or a table of them; pass anything else in a buffer"));
-                    e.k = EK::Known;
-                } else if self.gpu && g == G::Other {
-                    if self.func_of(n).is_some() {
+                if self.gpu && g == G::Other {
+                    if !self.scopes.iter().any(|s| s.contains_key(n)) && self.item(n).is_some_and(|x| self.lets.contains(&x)) {
+                        self.err("FDG0013", sp, format!("the GPU does not see `{n}`: a shader reads a `const` of numbers of 32 bits, bool, vectors or matrices, one or a table of them; pass anything else in a buffer"));
+                        e.k = EK::Known;
+                    } else if self.func_of(n).is_some() {
                         self.no_gpu(sp, "a function as a value");
                     }
                 }
@@ -2300,6 +2621,8 @@ impl Lower<'_> {
                     self.copy(x, &t);
                     if k == 0 {
                         first = t;
+                    } else if first == I1 && t != I1 {
+                        first = G::Other; // `[1, far]` holds longs: the checker tells
                     }
                 }
                 G::Buf(Box::new(first))
@@ -2393,15 +2716,16 @@ impl Lower<'_> {
         let g = self.call_inner(e);
         let g = self.mapped.take().unwrap_or(g);
         // after an error, the checker should not report the same call again
+        let kept = std::mem::take(&mut self.kept);
         if self.errs.len() > before && had && matches!(&e.k, EK::Call(_, _, a, _) if a.is_empty()) {
-            *e = mk(EK::Known, e.sp);
+            *e = if kept.is_empty() { mk(EK::Known, e.sp) } else { self.call(UNKNOWN.into(), e.sp, kept) };
         }
         g
     }
 
     fn call_inner(&mut self, e: &mut Expr) -> G {
         let sp = e.sp;
-        let EK::Call(name, nsp, args, _) = &mut e.k else { unreachable!() };
+        let EK::Call(name, nsp, args, callee) = &mut e.k else { unreachable!() };
         let (name, nsp) = (name.clone(), *nsp);
         let mut at = G::Other;
         let mut ts: Vec<G> = Vec::with_capacity(args.len());
@@ -2436,7 +2760,12 @@ impl Lower<'_> {
                 at = std::mem::replace(&mut self.index_ty, G::Other);
             }
         }
-        if let Some((r, ext)) = self.func_of(&name) {
+        if self.closures.contains(&name) && self.scopes.iter().any(|s| s.contains_key(&name)) && self.look(&name) == G::Other {
+            return G::Other;
+        }
+        // `sign(v)` of a vector beside `fn sign[T: num](x: T)`, which takes none
+        let built_in = !name.contains('.') && self.passes_by(&name, &ts, args);
+        if let Some((r, ext)) = self.func_of(&name).filter(|_| !built_in) {
             if ext {
                 self.no_gpu(nsp, "a C function");
             }
@@ -2464,6 +2793,20 @@ impl Lower<'_> {
             return r;
         }
         self.mapped = made;
+        // also beside a generic `min` of the program, which a shader does not call
+        if self.gpu && matches!(callee, Callee::Unresolved) && self.generic.contains(&(self.file, name.clone())) && GPU_BUILTINS.contains(&name.as_str()) {
+            *callee = Callee::Plain;
+        }
+        if !self.gpu && ts.contains(&G::Other) {
+            // min, max and the like of numbers are the checker's
+            let numbers = matches!(name.as_str(), "abs" | "min" | "max" | "sqrt" | "floor") && !ts.iter().any(G::is_value);
+            if !numbers && (G::builtin(&name).is_some() || INTR.iter().any(|f| f.0 == name) || FUNCS.iter().any(|f| f.0 == name)) {
+                for (t, a) in ts.iter_mut().zip(args.iter()) {
+                    *t = self.beside(std::mem::replace(t, G::Other), a.sp);
+                }
+                self.kept = args.clone();
+            }
+        }
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
         let mut args = std::mem::take(args);
         let mut rewrite = |l: &mut Self, helper: String, args: Vec<Expr>| {

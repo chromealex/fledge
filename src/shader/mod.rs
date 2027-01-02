@@ -224,6 +224,10 @@ pub const VEC_NAMES: &[&str] = &[
     "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp", "f16", "half2", "half3", "half4",
     "acceleration_structure", "ray_query", "buffer_address", "draw_commands",
 ];
+/// Whether `n` is a vector or matrix: a value with lanes.
+pub fn is_value_name(n: &str) -> bool {
+    VEC_NAMES[..15].contains(&n) || matches!(n, "half2" | "half3" | "half4")
+}
 /// Structs of the prelude: the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
 /// Direct3D 12 and WebGPU share, and a hit of a ray query.
 pub const INDIRECT: &[(&str, &[(&str, &str)])] = &[
@@ -261,10 +265,20 @@ pub fn wanted(p: &Prog, file_of: &dyn Fn(usize) -> usize) -> bool {
             TyEx::Gen(_, _, a) => a.iter().any(ty),
         }
     }
-    p.structs.iter().any(|s| s.fields.iter().any(|f| ty(&f.2)))
-        || p.funcs.iter().any(|f| f.params.iter().any(|x| ty(&x.2)) || f.ret.as_ref().is_some_and(ty) || {
-            let own = |n: &str| p.funcs.iter().any(|g| g.name == n && file_of(g.sp.s) == file_of(f.sp.s));
+    let members = || p.ifaces.iter().flat_map(|i| i.members.iter().map(|m| &m.f)).chain(p.impls.iter().flat_map(|i| &i.funcs));
+    let all = || p.funcs.iter().chain(p.gfuncs.iter().map(|f| &f.1)).chain(members());
+    let func = |f: &Func| {
+        f.params.iter().any(|x| ty(&x.2)) || f.ret.as_ref().is_some_and(ty) || {
+            let own = |n: &str| all().any(|g| g.name == n && file_of(g.sp.s) == file_of(f.sp.s));
             f.body.iter().any(|s| stmt_uses(s, &own))
+        }
+    };
+    p.structs.iter().chain(p.gstructs.iter().map(|s| &s.1)).any(|s| s.fields.iter().any(|f| ty(&f.2)))
+        || p.enums.iter().any(|e| e.variants.iter().any(|v| v.args.iter().any(ty)))
+        || all().any(func)
+        || p.globals.iter().any(|g| {
+            let own = |n: &str| all().any(|f| f.name == n && file_of(f.sp.s) == file_of(g.sp.s));
+            g.ty.as_ref().is_some_and(ty) || stmt_uses(&Stmt { k: SK::Expr(g.val.clone()), sp: g.sp }, &own)
         })
 }
 fn stmt_uses(s: &Stmt, own: &dyn Fn(&str) -> bool) -> bool {

@@ -1,0 +1,316 @@
+// Vectors and matrices are found wherever a value has such a type: after `if let`, in maps, in what a function gives
+// back, in generic functions, interfaces and module-level variables.
+struct P {
+	at: vec3
+	m: mat4
+	tags: [vec2]
+}
+
+struct Out[T] {
+	v: T
+	by: vec3
+}
+
+enum Cmd {
+	Move(vec3)
+	Turn(mat3, float)
+	Stop
+}
+
+interface Mover {
+	fn pos(m: Self) -> vec3
+	fn next(m: Self, d: vec3) -> vec3 {
+		return pos(m)+d*2.0
+	}
+}
+
+impl Mover for P {
+	fn pos(m: P) -> vec3 {
+		return m.at*3.0
+	}
+}
+
+let up = vec3(0.0, 1.0, 0.0)*2.0
+var here = up+vec3(1.0)
+
+fn load(ok: bool) -> P! {
+	if !ok { fail("no") }
+	return P { at: vec3(1.0, 2.0, 3.0), m: mat4(2.0), tags: [vec2(1.0, 2.0)] }
+}
+
+fn use_it() -> float! {
+	let p = load(true)?
+	return dot(p.at, load(true)?.at.zyx)
+}
+
+fn pick(c: bool, a: P?, b: P) -> vec3 {
+	let q = a??b
+	return (c ? q.at : b.at)*2.0-(a??b).at
+}
+
+fn far[T](xs: [T], p: P?) -> float {
+	if let q = p { return length(q.at.xy*vec2(3.0, 2.0))+float(len(xs)) }
+	return 0.0
+}
+
+fn grown[T](o: Out[T]) -> Out[T] {
+	return Out { v: o.v, by: o.by+o.by.zyx*2.0 }
+}
+
+fn go[T: Mover](m: T) -> vec3 = next(m, vec3(1.0))*2.0
+
+test "options, results and conditions" {
+	assert (use_it()??0.0)==10.0
+	let p = load(true)??P { at: vec3(0.0), m: mat4(1.0), tags: [] }
+	assert pick(true, none, p).z==3.0
+	assert pick(false, p, p).x==1.0
+	let i = len(p.tags)
+	let o: P? = p
+	if let q = o {
+		assert (q.at*2.0).y==4.0
+		assert q.at[i]==2.0
+		assert q.m[i].y==2.0
+		assert (q.m*vec4(q.at, 1.0)).z==6.0
+	}
+	match load(true) {
+		ok(v) => assert ((-v.at).x)==-1.0
+		err(e) => assert false
+	}
+	assert $"{(p.at*2.0).z} {p.at.zy.x}"=="6.0 3.0"
+}
+
+test "maps, arrays and stores" {
+	let p = load(true)??P { at: vec3(0.0), m: mat4(1.0), tags: [] }
+	var s = vec3(0.0)
+	for x in filter([p, p], x => (x.at*2.0).x>1.0) { s += x.at }
+	assert s.y==4.0
+	let fs: [fn(P) -> vec3] = [x => x.at*2.0, x => -x.at]
+	var t = vec3(0.0)
+	for f in fs { t += f(p)*2.0 }
+	assert t.y==4.0
+	let by = {"a": f32(2.0)}
+	assert (vec3(by["a"], 1.0, 1.0)*2.0).x==4.0
+	// P is a struct, so the array holds p itself
+	var ps = {1: [p]}
+	ps[1][0].at += vec3(1.0)*2.0
+	ps[1][0].at.xz = ps[1][0].at.zx
+	ps[1][0].tags[0].x *= 3.0
+	ps[1][0].tags[0] *= 2.0
+	let q = ps[1][0]
+	assert p.at.x==5.0
+	assert q.at.x==5.0&&q.at.y==4.0&&q.at.z==3.0
+	assert q.tags[0].x==6.0&&q.tags[0].y==4.0
+	assert (pop(ps[1]).m*vec4(q.at, 1.0)).x==10.0
+}
+
+test "enums" {
+	var n = f32(0.0)
+	for c in [Move(vec3(1.0, 2.0, 3.0)), Turn(mat3(2.0), 3.0), Stop] {
+		match c {
+			Move(v) => n += (v*2.0).y+v.zy.x
+			Turn(m, a) => n += (m*vec3(a)).y+m[1].y
+			Stop => n += 1.0
+		}
+	}
+	assert n==16.0
+}
+
+test "generic functions and structs" {
+	let p = load(true)??P { at: vec3(0.0), m: mat4(1.0), tags: [] }
+	assert far([1], p)==6.0
+	assert far(["a", "b"], p)==7.0
+	assert (grown(Out { v: 1, by: vec3(1.0, 0.0, 2.0) }).by*2.0).x==10.0
+	let g = grown(Out { v: vec2(1.0), by: vec3(1.0) })
+	assert (g.v+g.by.xy).x==4.0
+	let o = Out { v: Out { v: p, by: up }, by: up }
+	assert cross(o.v.v.at, o.v.v.at.yzx).x==-7.0
+}
+
+test "interfaces" {
+	let p = load(true)??P { at: vec3(0.0), m: mat4(1.0), tags: [] }
+	assert go(p).y==16.0
+	let ms: [Mover] = [p]
+	for m in ms { assert (pos(m)*2.0).y==12.0 }
+}
+
+test "module-level variables" {
+	here += up*0.5
+	assert here.y==4.0
+	assert here[0]==1.0
+	assert (here.yx*2.0).y==2.0
+}
+
+// The same function gives the same whether another one needs the types or not
+fn add(u: u32, o: P?) -> u32 {
+	if let q = o { return u+len(q.tags)*500000000 }
+	return u
+}
+
+struct Cube {
+	size: int
+}
+
+// a member with the name of a built-in type, and a generic function with the name of a built-in function
+interface Source {
+	fn sampler(s: Self) -> int
+}
+
+impl Source for Cube {
+	fn sampler(c: Cube) -> int = c.size
+}
+
+fn doubled[T: Source](x: T) -> int = sampler(x)*2
+
+fn mix[T](a: T, b: T, c: bool) -> T {
+	if c { return a }
+	return b
+}
+
+fn id[T](x: T) -> T = x
+
+let start: vec3 = up
+var moved: vec3 = start
+
+test "names, copies and numbers" {
+	let p = load(true)??P { at: vec3(0.0), m: mat4(1.0), tags: [] }
+	assert add(u32(4000000000), p)==205032704
+	assert doubled(Cube { size: 2 })==4
+	assert mix(1, 2, false)==2
+	moved.x = 7.0
+	assert start.x==0.0
+	let plus: fn(vec3) -> vec3 = v => v+vec3(2.0)
+	assert plus(vec3(1.0)).z==3.0
+	let mix: fn(vec3) -> vec3 = v => v*2.0
+	assert (mix(vec3(1.0))*2.0).x==4.0
+	let some: vec3? = plus(up)
+	assert ((some??up)*2.0).y==8.0
+	let o: P? = p
+	var s = vec3(1.0)
+	if let q = o {
+		s *= q.at.y
+		var w = q.at
+		w.x = 5.0
+		assert q.at.x==1.0
+		let a = id(q.at*2.0)
+		assert (id(a*2.0)*2.0).y==16.0
+		assert mat3(q.at, q.at, q.at)[1].z==3.0
+	}
+	assert s.z==2.0
+	// the outer call has no type before the inner one has
+	assert (id(p.at.x)*id(id(p.at)*p.at)).z==9.0
+}
+
+// functions of the program with the names of built-in ones: they come first for what they take
+fn sign[T: num](x: T) -> int = 7
+
+fn clamp[T](x: T, n: int) -> int = n
+
+interface Surface {
+	fn reflect(x: Self) -> f32
+}
+
+struct Rope {
+	n: f32
+}
+
+impl Surface for Rope {
+	fn reflect(x: Rope) -> f32 = x.n
+}
+
+interface Part {
+	fn fract(x: Self) -> int
+}
+
+impl Part for f32 {
+	fn fract(x: f32) -> int = 9
+}
+
+interface Stepper {
+	fn step(x: Self, dt: float) -> float
+}
+
+impl Stepper for Rope {
+	fn step(x: Rope, dt: float) -> float = dt+float(x.n)
+}
+
+fn apart(a: vec3, b: vec3) -> f32 = a.x-b.x
+
+test "names of built-in functions" {
+	let v = vec2(-2.0, 3.0)
+	assert sign(5)==7&&sign(v).x==-1.0&&sign(v).y==1.0
+	assert clamp(v, 3)==3&&clamp(9, 4)==4
+	assert reflect(Rope { n: 0.5 })==0.5
+	assert reflect(vec2(1.0, -1.0), vec2(0.0, 1.0)).y==1.0
+	assert reflect(vec2(1.0, -1.0), vec2(0.0, 1.0)).x==1.0
+	// numbers that the own function does not take
+	assert mix(1.0, 3.0, 0.5)==2.0&&mix(v, v, 0.5).y==3.0&&step(0.5, 0.75)==1.0
+	assert step(Rope { n: 1.0 }, 2.0)==3.0
+	let near: f32 = 1.5
+	assert fract(near)==9&&fract(2.25)==0.25
+	let o: vec3? = vec3(1.0)
+	let distance = apart
+	assert distance(vec3(1.0), vec3(5.0))==-4.0
+	if let w = o { assert distance(w, vec3(5.0))==-4.0 }
+}
+
+fn main() {
+	print("ok")
+}
+
+test "vectors chosen by a condition or a pattern are copies" {
+	let all = [vec3(1.0), vec3(2.0)]
+	for i in 0..2 {
+		var q = i==0 ? all[0] : all[1]
+		q.x = 9.0
+		var u = i==0 ? uvec2(4000000000) : uvec2(1)
+		u += uvec2(4000000000, 7)
+		assert u.x==(i==0 ? 3705032704 : 4000000001)&&q.x*2.0==18.0
+		var some = [i==0 ? all[0] : all[1]]
+		some[0].y = 5.0
+		some = array(2, only(all[i])[0])
+		some[0].z = 5.0
+		assert some[1].z==all[i].z
+	}
+	assert all[0].x==1.0&&all[1].x==2.0&&all[0].y==1.0&&all[1].z==2.0
+}
+
+fn only(v: vec3) -> [vec3] = [v]
+
+fn put(o: vec3?) -> float {
+	if let q = o {
+		q = vec3(1.0)
+		return q.x
+	}
+	return 0.0
+}
+
+test "a vector of a pattern is a value of its own" {
+	let v = vec3(5.0)
+	assert put(v)==1.0&&v.x==5.0
+}
+
+// numbers that no int holds: each of these is a long, or an array of them, as in a program without vectors
+const WIDE = [1, 3000000000]
+const BIG = 3000000000
+let wides = [-3000000000, 2]
+let wide = 3000000000
+var wider = wide+WIDE[1]
+let same = BIG
+let bigs = [BIG-1, 2]
+let either = len(wides)==2 ? BIG : 1
+let mixed = [1, wide]
+let small = BIG>5 ? 1 : 2
+
+test "a module-level long is a long, also in a table" {
+	let a = u32(WIDE[1])
+	let b = u32(wide)
+	assert a==b&&a%7==3000000000%7&&u32(WIDE[0])==u32(1)
+	assert int(wides[1])==2&&wides[0]/3==-1000000000&&wider/2==wide
+	wider -= wide
+	assert wider==WIDE[1]&&f32(wide)==3000000000.0
+	assert u32(same)==a&&u32(bigs[0])==a-u32(1)&&u32(either)==a&&u32(bigs[1])==u32(2)
+	assert u32(mixed[1])==a&&u32(4294967295)+small==u32(0)
+	// beside a u32 it stays one
+	let local: long = 3000000000
+	assert u32(4000000000)+wide==7000000000&&local+u32(4000000000)==7000000000&&u32(1)-local==-2999999999
+}

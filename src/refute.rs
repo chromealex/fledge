@@ -155,7 +155,7 @@ impl Walk<'_> {
     fn calm_expr(&mut self, e: &Expr, depth: usize) -> Res<bool> {
         self.tick()?;
         let ok = match &e.k {
-            EK::CallFn(..) | EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Conc) | Callee::Unresolved | Callee::Method) => false,
+            EK::CallFn(..) | EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Conc) | Callee::Unresolved | Callee::Plain | Callee::Method) => false,
             EK::Call(_, _, _, Callee::User(f)) | EK::Func(f) => self.calm_fn(*f, depth + 1)?,
             EK::Match(m) => {
                 let mut ok = true;

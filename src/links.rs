@@ -447,7 +447,7 @@ impl<'a> Walk<'a> {
                 self.expr(f, x);
                 Some(OLD)
             }
-            EK::Call(_, _, a, Callee::Unresolved | Callee::Method) | EK::Fmt(a) => {
+            EK::Call(_, _, a, Callee::Unresolved | Callee::Plain | Callee::Method) | EK::Fmt(a) => {
                 let v: Vec<_> = a.iter().map(|x| self.expr(f, x)).collect();
                 self.joined(v, OLD);
                 Some(OLD)

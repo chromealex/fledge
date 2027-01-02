@@ -5,6 +5,7 @@ use crate::derive::{self, Kind, Need};
 use crate::diag::{Diag, Span};
 use crate::modules::{parallel_with, Files};
 use crate::names::{links, Names, Variants};
+use crate::shader::{lower::Found, G, S};
 use crate::wrap::Modes;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -47,6 +48,11 @@ pub struct Checker<'a> {
     homes: (Vec<usize>, Vec<usize>),
     /// where names are used, if somebody asks: place, then file and name of the function, type or constant
     pub used: Option<Vec<(Span, usize, String)>>,
+    /// expressions whose type src/shader/lower.rs did not know, and those of them that are vectors, matrices or numbers
+    found: &'a Found,
+    /// the nearest names of unknown functions, by name and number of arguments
+    near: HashMap<(String, usize), Option<String>>,
+    seen: Vec<(Span, G)>,
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
     unwrapped: Vec<usize>,
@@ -541,7 +547,7 @@ fn breaks(b: &[Stmt]) -> bool {
 const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
-pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
+pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>, found: &Found) -> (Vec<Diag>, Vec<Need>, Vec<(Span, G)>) {
     for f in &mut p.funcs {
         if let Some(x) = &mut f.ext {
             let module = files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
@@ -559,6 +565,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         at: 0,
         homes: (p.structs.iter().map(|s| files.at(s.sp.s)).collect(), p.enums.iter().map(|e| files.at(e.sp.s)).collect()),
         used: uses.as_ref().map(|_| vec![]),
+        found,
+        near: HashMap::new(),
+        seen: vec![],
         errs: vec![],
         unwrapped: vec![],
         shared_types: vec![],
@@ -802,7 +811,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let start = c.clone();
         let size = |c: &Checker| (c.structs.len(), c.homes.0.len(), c.homes.1.len(), c.enums.len(), c.wraps.len(), c.finst.len(), c.sinst.len());
         let base = size(&start);
-        let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
+        let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], seen: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
         // a function is changed while it is checked, so the worker keeps a copy to put back if it is checked again
         let parts = parallel_with(p.funcs.chunks_mut(50).enumerate().collect(), many, copy, |c, (k, part)| {
             let mut done = vec![];
@@ -822,10 +831,11 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
                     c.errs.clear();
                     c.warns.clear();
                     c.needs.clear();
+                    c.seen.clear();
                     c.used.iter_mut().for_each(|u| u.clear());
                     done.push((k * 50 + j, None));
                 } else {
-                    done.push((k * 50 + j, Some((std::mem::take(&mut c.errs), std::mem::take(&mut c.warns), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs)))));
+                    done.push((k * 50 + j, Some((std::mem::take(&mut c.errs), std::mem::take(&mut c.warns), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs), std::mem::take(&mut c.seen)))));
                 }
             }
             done
@@ -836,7 +846,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         for (i, r) in parts {
             match r {
-                Some((errs, warns, used, needs)) => {
+                Some((errs, warns, used, needs, seen)) => {
+                    c.seen.extend(seen);
                     c.errs.extend(errs);
                     c.warns.extend(warns);
                     c.needs.extend(needs);
@@ -883,7 +894,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     }
     // what parallel code changes, once all functions have types. A program without parallel code, jobs or
     // spawns (most of them) has nothing to look at: one walk says so, not one for each of the three
-    let conc = !fatal(&c.errs) && shared::needed(p);
+    // Not for `fledge shader`: the vector functions have no bodies there, so nothing knows what they give
+    let conc = !fatal(&c.errs) && !files.gpu && shared::needed(p);
     if conc {
         c.errs.extend(conc::races(p));
     }
@@ -903,12 +915,13 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
     }
+    let seen = std::mem::take(&mut c.seen);
     // the generics as written, for `fledge outline --calls`
     if let Ok(g) = Arc::try_unwrap(std::mem::replace(&mut c.gen, Arc::new(Generics { funcs: vec![], structs: vec![] }))) {
         (p.gfuncs, p.gstructs) = (g.funcs, g.structs);
     }
     c.errs.append(&mut c.warns);
-    (c.errs, c.needs)
+    (c.errs, c.needs, seen)
 }
 
 impl<'a> Checker<'a> {
@@ -3088,12 +3101,38 @@ impl<'a> Checker<'a> {
 
     fn expr(&mut self, e: &mut Expr, hint: Option<&Ty>) {
         e.ty = self.infer(e, hint);
+        if !self.found.asked.is_empty() {
+            self.tell(e);
+        }
         e.rg = match &e.k {
             EK::Var(_, id) if e.ty != Ty::Err => self.ranges[*id],
             EK::Index(a, _) if a.ty == Ty::Str => Ty::U8.rg(),
             EK::Index(..) | EK::Field(..) if matches!(e.ty, Ty::Int | Ty::Long) => self.kept(e).rg(),
             _ => crate::wrap::range_in(&self.modes, e, range(e)),
         };
+    }
+
+    /// For src/shader/lower.rs: `e`, if it asked for the type of `e` and lanes can be computed with it.
+    fn tell(&mut self, e: &Expr) {
+        let g = match &e.ty {
+            Ty::Int => G::V(S::I, 1),
+            Ty::F32 => G::V(S::F, 1),
+            Ty::Bool => G::V(S::B, 1),
+            Ty::Struct(i) if crate::shader::is_value_name(&self.structs[*i].0) => G::builtin(&self.structs[*i].0).unwrap(),
+            Ty::Struct(i) => match self.found.keys.get(&(self.homes.0[*i], self.structs[*i].0.clone())) {
+                Some(k) => G::St(k.clone()),
+                None => return,
+            },
+            _ => return,
+        };
+        // made by the lowering, with the place of one of its operands
+        if matches!(&e.k, EK::Call(n, ..) if n.starts_with("shader_")) {
+            return;
+        }
+        // not in an instance of a generic function: the same place may have other types in other instances
+        if (self.tenv.is_empty() || !self.tps.is_empty()) && self.found.asked.contains(&(e.sp.s, e.sp.e)) {
+            self.seen.push((e.sp, g));
+        }
     }
 
     fn infer(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
@@ -3137,6 +3176,10 @@ impl<'a> Checker<'a> {
                     return t;
                 }
                 "??" if !method => return self.otherwise(e, hint),
+                crate::shader::lower::UNKNOWN => {
+                    a.iter_mut().for_each(|x| self.expr(x, None));
+                    return Ty::Err;
+                }
                 "fail" if !user => {
                     self.err("FDG0002", sp, "`fail(...)` is a statement: it returns the error from the function");
                     a.iter_mut().for_each(|x| self.expr(x, None));
@@ -3677,7 +3720,7 @@ impl<'a> Checker<'a> {
                     let m = m.to_string();
                     return self.formats(&m, sp, args);
                 }
-                if let Some(&t) = self.gfuncs.get(n.as_str()) {
+                if let Some(&t) = self.gfuncs.get(n.as_str()).filter(|_| !matches!(callee, Callee::Plain)) {
                     let (n, nsp) = (n.clone(), *nsp);
                     let (i, ty) = self.generic_call(t, &n, nsp, args, explicit, sp, hint);
                     if let Some(i) = i {
@@ -3824,7 +3867,15 @@ impl<'a> Checker<'a> {
                     None => {
                         // `hash` is not a misspelt `has`, nor `set` a misspelt `get`
                         let close = |b: &&(&str, B, usize)| b.2 == argc && (!matches!(b.1, B::Abs | B::Min | B::Max | B::Has | B::Get | B::Map | B::Any | B::All | B::Sum) || b.0.eq_ignore_ascii_case(n));
-                        let x = nearest(n, self.funcs.keys().chain(self.variants.keys()).map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
+                        // a function of vectors has no name here in the first round (`Found`): one search for all its calls
+                        let x = match self.near.get(&(n.clone(), argc)) {
+                            Some(x) => x.clone(),
+                            None => {
+                                let x = nearest(n, self.funcs.keys().chain(self.variants.keys()).map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
+                                self.near.insert((n.clone(), argc), x.clone());
+                                x
+                            }
+                        };
                         sure = x.as_ref().is_some_and(|x| misspelt(n, x) || x.eq_ignore_ascii_case(n));
                         x
                     }
