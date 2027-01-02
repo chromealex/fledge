@@ -1,0 +1,51 @@
+
+## fs
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 3 runs. A tree of 20,000 files of 0-2,000 bytes in 200 folders. walk: every file and its size (fs.walk_info, walkdir, nftw in C, os.walk, readdirSync recursive, RecursiveDirectoryIterator, Find). copy: copy the tree, count the copies, remove them. Lua has no folder functions.
+
+### Compiled: run time, seconds
+
+<!-- chart: fs-time unit=" s" title="fs: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 3 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| copy | 6.1 | 6.13 | 6.55 | – |
+| walk | 0.272 | 0.265 | 0.0171 | 0.109 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: fs-memory unit=" MB" title="fs: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 3 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| copy | 6.9 | 6.9 | 5.6 | – |
+| walk | 6.7 | 6.8 | 5.0 | 4.3 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: fs-size unit=" KB" title="fs: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 3 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| copy | 941 | 730 | 1265 | – |
+| walk | 247 | 730 | 1263 | 103 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: fs-interp-time unit=" s" title="fs: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 3 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| copy | 6.45 | 6.16 | 6.98 | 11.6 | 6.75 | 7.65 | – |
+| walk | 0.278 | 0.272 | 0.112 | 0.638 | 0.147 | 0.0912 | 1.77 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: fs-interp-memory unit=" MB" title="fs: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 3 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| copy | 11.0 | 15.0 | 13.5 | 25.3 | 50.1 | 37.6 | – |
+| walk | 10.8 | 15.1 | 11.2 | 25.2 | 52.8 | 23.6 | 19.4 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| copy | 9 / 66 | 17 / 253 | – | 5 / 66 | 22 / 253 | 5 / 101 | 5 / 66 |
+| walk | 8 / 61 | 12 / 127 | 19 / 153 | 7 / 68 | 11 / 94 | 11 / 114 | 9 / 63 |

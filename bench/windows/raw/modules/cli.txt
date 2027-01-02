@@ -1,0 +1,51 @@
+
+## cli
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; best of 5 runs. parse: 100,000 command lines against 8 options (cli.parse_args, clap with derive, argparse, util.parseArgs, OptionParser). help: declare the options and make the --help text, 20,000 times (Node has no help text).
+
+### Compiled: run time, seconds
+
+<!-- chart: cli-time unit=" s" title="cli: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| help | 0.0331 | 0.0477 | 0.333 |
+| parse | 0.0941 | 0.125 | 0.767 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: cli-memory unit=" MB" title="cli: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| help | 6.7 | 6.7 | 5.3 |
+| parse | 6.7 | 6.7 | 5.4 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: cli-size unit=" KB" title="cli: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| help | 854 | 695 | 1747 |
+| parse | 876 | 696 | 1782 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: cli-interp-time unit=" s" title="cli: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; best of 5 runs" -->
+| | fledge interp | fledge run | python | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| help | 0.0696 | 0.0598 | 6.49 | – | – | 1.42 |
+| parse | 0.139 | 0.142 | 1.5 | 0.233 | 0.25 | 1.53 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: cli-interp-memory unit=" MB" title="cli: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; best of 5 runs" -->
+| | fledge interp | fledge run | python | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| help | 10.2 | 13.7 | 16.4 | – | – | 18.4 |
+| parse | 11.0 | 14.1 | 14.0 | 49.6 | 25.8 | 18.2 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | python | js | ruby |
+|---|---:|---:|---:|---:|---:|
+| help | 14 / 215 | 29 / 212 | 14 / 265 | – | 15 / 206 |
+| parse | 16 / 379 | 31 / 365 | 18 / 372 | 17 / 314 | 21 / 417 |

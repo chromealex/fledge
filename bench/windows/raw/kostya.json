@@ -1,0 +1,178 @@
+{
+ "bf-bench": {
+  "date": "2027-01-01 09:31",
+  "load_before": 1.8,
+  "compiled": {
+   "Fledge release": {
+    "s": 25.9228,
+    "mb": 6.94140625,
+    "runs": 3
+   },
+   "Fledge fast": {
+    "s": 40.0301,
+    "mb": 7.9296875,
+    "runs": 1
+   },
+   "C": {
+    "s": 1.0219,
+    "mb": 4.91796875,
+    "runs": 5
+   },
+   "C++": {
+    "s": 0.8683,
+    "mb": 5.5078125,
+    "runs": 5
+   },
+   "Rust": {
+    "s": 0.9865,
+    "mb": 4.91015625,
+    "runs": 5
+   },
+   "Go": {
+    "s": 0.9512,
+    "mb": 7.19921875,
+    "runs": 5
+   },
+   "Java": {
+    "s": 0.8488,
+    "mb": 48.3671875,
+    "runs": 5
+   },
+   "C#": {
+    "s": 1.0507,
+    "mb": 28.37109375,
+    "runs": 5
+   },
+   "Swift": {
+    "s": 3.635,
+    "mb": 15.05859375,
+    "runs": 3
+   }
+  },
+  "interp": {
+   "Fledge interp": {
+    "s": 15.7439,
+    "mb": 10.74609375,
+    "runs": 3
+   },
+   "Fledge run": {
+    "s": 40.1251,
+    "mb": 13.66796875,
+    "runs": 1
+   },
+   "Node.js": {
+    "s": 1.8972,
+    "mb": 48.484375,
+    "runs": 5
+   },
+   "Bun": {
+    "s": 2.3185,
+    "mb": 27.07421875,
+    "runs": 5
+   },
+   "Python": {
+    "s": 30.97,
+    "mb": 16.37890625,
+    "runs": 1
+   },
+   "PyPy": {
+    "s": 6.1818,
+    "mb": 61.609375,
+    "runs": 3
+   },
+   "PHP": {
+    "s": 43.2861,
+    "mb": 24.59375,
+    "runs": 1
+   },
+   "Ruby": {
+    "s": 45.2356,
+    "mb": 17.8984375,
+    "runs": 1
+   }
+  },
+  "native": true,
+  "under_load": false,
+  "compiled_label": "brainfuck bench.b",
+  "interp_label": "brainfuck bench.b",
+  "load_after": 1.8
+ },
+ "primes": {
+  "date": "2027-01-01 09:38",
+  "load_before": 1.9,
+  "compiled": {
+   "Fledge release": {
+    "s": 0.0721,
+    "mb": 111.87890625,
+    "runs": 5
+   },
+   "Fledge fast": {
+    "s": 0.1378,
+    "mb": 111.9765625,
+    "runs": 5
+   },
+   "C++": {
+    "s": 0.0429,
+    "mb": 91.93359375,
+    "runs": 5
+   },
+   "Rust": {
+    "s": 0.1156,
+    "mb": 81.14453125,
+    "runs": 5
+   },
+   "Go": {
+    "s": 0.0662,
+    "mb": 85.46875,
+    "runs": 5
+   },
+   "Java": {
+    "s": 0.1342,
+    "mb": 155.03515625,
+    "runs": 5
+   }
+  },
+  "interp": {
+   "Fledge interp": {
+    "s": 0.2286,
+    "mb": 120.890625,
+    "runs": 5
+   },
+   "Fledge run": {
+    "s": 0.1464,
+    "mb": 118.53515625,
+    "runs": 5
+   },
+   "Node.js": {
+    "s": 0.1552,
+    "mb": 232.26171875,
+    "runs": 5
+   },
+   "Bun": {
+    "s": 0.1734,
+    "mb": 127.58984375,
+    "runs": 5
+   },
+   "Python": {
+    "s": 1.2166,
+    "mb": 200.546875,
+    "runs": 5
+   },
+   "PyPy": {
+    "s": 0.5287,
+    "mb": 282.03515625,
+    "runs": 5
+   },
+   "Ruby": {
+    "s": 1.3421,
+    "mb": 219.27734375,
+    "runs": 5
+   }
+  },
+  "native": true,
+  "under_load": false,
+  "compiled_label": "primes 5M, prefix 32338",
+  "interp_label": "primes 5M, prefix 32338",
+  "load_after": 1.8
+ }
+}

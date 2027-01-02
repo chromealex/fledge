@@ -1,0 +1,57 @@
+
+## time
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs. A million times formatted (format) and parsed with offsets (parse); 10 million readings of each clock (now). Rust: chrono 0.4; C: strftime, strptime, timegm of the system, slow on macOS. Lua has no clock in milliseconds and no parser.
+
+### Compiled: run time, seconds
+
+<!-- chart: time-time unit=" s" title="time: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| format | 0.074 | 0.0998 | 0.309 | 0.181 |
+| now | 0.344 | 0.359 | 0.399 | 0.438 |
+| parse | 0.101 | 0.129 | 0.164 | – |
+
+### Compiled: peak memory, MB
+
+<!-- chart: time-memory unit=" MB" title="time: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| format | 6.6 | 6.7 | 4.9 | 4.2 |
+| now | 6.5 | 6.6 | 4.9 | 4.3 |
+| parse | 6.7 | 6.7 | 29.2 | – |
+
+### Compiled: size of the program, KB
+
+<!-- chart: time-size unit=" KB" title="time: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| format | 214 | 693 | 1339 | 60 |
+| now | 199 | 693 | 1209 | 59 |
+| parse | 249 | 747 | 1324 | – |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: time-interp-time unit=" s" title="time: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| format | 0.127 | 0.107 | 1.52 | 0.396 | 0.287 | 0.16 | 1.03 | 0.282 | 1.18 |
+| now | 0.504 | 0.358 | 2.03 | 0.661 | 0.7 | 0.524 | – | – | 1.42 |
+| parse | 0.271 | 0.143 | 4.26 | 0.545 | – | – | – | – | 3.81 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: time-interp-memory unit=" MB" title="time: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| format | 48.2 | 12.9 | 11.2 | 20.3 | 47.3 | 30.6 | 4.5 | 5.3 | 17.7 |
+| now | 9.8 | 12.7 | 11.1 | 20.5 | 47.0 | 15.6 | – | – | 17.3 |
+| parse | 11.1 | 15.8 | 13.3 | 114.0 | – | – | – | – | 18.0 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| format | 6 / 78 | 12 / 127 | 15 / 149 | 9 / 90 | 9 / 125 | 14 / 333 | 7 / 82 | 7 / 74 |
+| now | 10 / 65 | 18 / 132 | 17 / 152 | 13 / 66 | 15 / 107 | 14 / 88 | – | 10 / 65 |
+| parse | 3 / 65 | 10 / 133 | – | 5 / 80 | 6 / 75 | 6 / 103 | – | 4 / 64 |

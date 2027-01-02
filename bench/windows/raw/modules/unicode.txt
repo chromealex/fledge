@@ -1,0 +1,57 @@
+
+## unicode
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6; best of 5 runs. Upper and lower case of 16 MB in nine scripts (case), NFC of the same text decomposed (nfc), code points, display width and letters (count). Rust: std, unicode-normalization 0.1, unicode-width 0.2. C and Lua have no Unicode tables without a library such as ICU.
+
+### Compiled: run time, seconds
+
+<!-- chart: unicode-time unit=" s" title="unicode: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| case | 0.0897 | 0.0938 | 0.197 |
+| count | 0.108 | 0.134 | 0.159 |
+| nfc | 0.0933 | 0.0895 | 0.162 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: unicode-memory unit=" MB" title="unicode: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| case | 55.0 | 55.1 | 52.4 |
+| count | 22.8 | 22.9 | 20.4 |
+| nfc | 41.2 | 41.3 | 39.8 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: unicode-size unit=" KB" title="unicode: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| case | 305 | 823 | 1209 |
+| count | 278 | 823 | 1229 |
+| nfc | 340 | 823 | 1378 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: unicode-interp-time unit=" s" title="unicode: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| case | 0.164 | 0.0988 | 0.177 | 0.309 | 0.164 | 0.138 | 0.323 |
+| count | 0.81 | 0.144 | 0.754 | 0.257 | – | – | – |
+| nfc | 0.134 | 0.0978 | 0.335 | 0.177 | 0.104 | 0.133 | 1.05 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: unicode-interp-memory unit=" MB" title="unicode: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| case | 58.5 | 61.7 | 179.6 | 52.3 | 108.3 | 92.5 | 81.0 |
+| count | 26.8 | 29.8 | 69.2 | 36.7 | – | – | – |
+| nfc | 44.8 | 48.1 | 152.0 | 83.9 | 133.5 | 92.7 | 53.6 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| case | 2 / 42 | 8 / 106 | 6 / 68 | 3 / 63 | 2 / 63 | 2 / 38 |
+| count | 2 / 50 | 8 / 129 | 5 / 80 | 3 / 79 | – | – |
+| nfc | 1 / 25 | 7 / 94 | 3 / 54 | 2 / 39 | 2 / 50 | 1 / 33 |

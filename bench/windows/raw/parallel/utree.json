@@ -1,0 +1,212 @@
+{
+ "compiled": {
+  "Fledge release": {
+   "s": {
+    "1": 2.6232,
+    "8": 0.3397,
+    "32": 0.1197
+   },
+   "mb": {
+    "1": 6.7,
+    "8": 7.3,
+    "32": 9.2
+   },
+   "src": "bench\\parallel\\fledge\\utree.fdg"
+  },
+  "Fledge fast": {
+   "s": {
+    "1": 3.103,
+    "8": 0.4098,
+    "32": 0.1567
+   },
+   "mb": {
+    "1": 6.8,
+    "8": 7.4,
+    "32": 9.3
+   },
+   "src": "bench\\parallel\\fledge\\utree.fdg"
+  },
+  "C": {
+   "s": {
+    "1": 2.3841,
+    "8": 0.3732,
+    "32": 0.1466
+   },
+   "mb": {
+    "1": 4.7,
+    "8": 4.9,
+    "32": 5.6
+   },
+   "src": "bench\\parallel\\c\\utree.c"
+  },
+  "Rust": {
+   "s": {
+    "1": 2.3692,
+    "8": 0.3062,
+    "32": 0.1074
+   },
+   "mb": {
+    "1": 5.0,
+    "8": 5.3,
+    "32": 6.2
+   },
+   "src": "bench\\parallel\\rust\\src\\bin\\utree.rs"
+  },
+  "Go": {
+   "s": {
+    "1": 2.3196,
+    "8": 0.306,
+    "32": 0.115
+   },
+   "mb": {
+    "1": 39.1,
+    "8": 57.4,
+    "32": 43.5
+   },
+   "src": "bench\\parallel\\go\\utree.go"
+  },
+  "Java": {
+   "s": {
+    "1": 2.3493,
+    "8": 0.4305,
+    "32": 0.2025
+   },
+   "mb": {
+    "1": 324.5,
+    "8": 523.9,
+    "32": 570.7
+   },
+   "src": "bench\\parallel\\java\\Utree.java"
+  },
+  "C#": {
+   "s": {
+    "1": 2.8005,
+    "8": 0.4083,
+    "32": 0.3094
+   },
+   "mb": {
+    "1": 41.9,
+    "8": 43.2,
+    "32": 43.9
+   },
+   "src": "bench\\parallel\\csharp\\Utree.cs"
+  },
+  "Swift": {
+   "s": {
+    "32": 0.1517
+   },
+   "mb": {
+    "32": 88.7
+   },
+   "src": "bench\\parallel\\swift\\utree.swift"
+  },
+  "Zig": {
+   "s": {
+    "1": 2.4332,
+    "8": 0.6656,
+    "32": 0.2439
+   },
+   "mb": {
+    "1": 3.6,
+    "8": 3.7,
+    "32": 4.2
+   },
+   "src": "bench\\parallel\\zig\\utree.zig"
+  }
+ },
+ "meta": {
+  "compiled": {
+   "date": "2027-01-01 10:04",
+   "load_before": 2.1,
+   "runs": 3,
+   "args": [
+    "22"
+   ],
+   "input": null,
+   "load_after": 1.9,
+   "again": [
+    "Fledge release, Fledge fast, C, Rust, Go, Java, C#, Swift, Zig at 1, 8, 32: 2027-01-01 10:04, load 2.1"
+   ]
+  },
+  "scripting": {
+   "date": "2027-01-01 10:06",
+   "load_before": 2.2,
+   "runs": 3,
+   "args": [
+    "16"
+   ],
+   "input": null,
+   "load_after": 2.1,
+   "again": [
+    "Fledge interp, Fledge run, Node.js, Bun, Python at 1, 8, 32: 2027-01-01 10:06, load 2.2"
+   ]
+  }
+ },
+ "scripting": {
+  "Fledge interp": {
+   "s": {
+    "1": 0.9852,
+    "8": 0.1395,
+    "32": 0.0767
+   },
+   "mb": {
+    "1": 10.6,
+    "8": 11.3,
+    "32": 12.9
+   },
+   "src": "bench\\parallel\\fledge\\utree.fdg"
+  },
+  "Fledge run": {
+   "s": {
+    "1": 0.0594,
+    "8": 0.0174,
+    "32": 0.015
+   },
+   "mb": {
+    "1": 13.2,
+    "8": 13.6,
+    "32": 14.3
+   },
+   "src": "bench\\parallel\\fledge\\utree.fdg"
+  },
+  "Node.js": {
+   "s": {
+    "1": 0.0957,
+    "8": 0.0592,
+    "32": 0.0911
+   },
+   "mb": {
+    "1": 58.4,
+    "8": 122.7,
+    "32": 367.1
+   },
+   "src": "bench\\parallel\\js\\utree.mjs"
+  },
+  "Bun": {
+   "s": {
+    "1": 0.0886,
+    "8": 0.0531,
+    "32": 0.1006
+   },
+   "mb": {
+    "1": 30.8,
+    "8": 60.5,
+    "32": 155.2
+   },
+   "src": "bench\\parallel\\js\\utree.mjs"
+  },
+  "Python": {
+   "s": {
+    "1": 3.5254,
+    "8": 0.6174,
+    "32": 0.5291
+   },
+   "mb": {
+    "1": 17.7,
+    "8": 17.7,
+    "32": 17.8
+   },
+   "src": "bench\\parallel\\python\\utree.py"
+  }
+ }
+}

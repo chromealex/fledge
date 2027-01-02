@@ -26,6 +26,9 @@ fn tick() {
   `spawn f()` of a variable) may read a `let` that nothing in the program changes.
 - **Libraries** (`fledge build --lib`, spec/export.md) may have such `let` globals; they are set once, at the first
   call, and stay until the process ends.
+- **Constant tables** (EXPERIMENTAL): `const PRIMES = [2, 3, 5]`, at least one item, each of literals, operators and earlier
+  constants. The program only reads it (`PRIMES[i]`, `len`, `for`, built-ins that read), on any thread and in shaders;
+  anything else is FDG0007: `copy(PRIMES)` gives an array of your own.
 - A local of the same name hides the global. A `const` is still the way for values known before the program runs.
 
 ## Memory

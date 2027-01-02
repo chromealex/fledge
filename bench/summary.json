@@ -203,7 +203,7 @@
       "asm": {"ratio": 1.616, "tests": 5},
       "asm-opt": {"ratio": 0.778, "tests": 5}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Dates vary by language. The worker tables list the columns measured again.", "The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and the timer followed it. The final run uses another clock.", "Time from start to end of the process."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Dates vary by language. The worker tables list the columns measured again.", "The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and the timer followed it. The next full run uses another clock.", "Time from start to end of the process."],
      "source": ["bench/programs.json", "bench/parallel/results"],
      "same_tests": "On the same 10 tests Zig fast takes 0.87 of Zig's time."
     },
@@ -236,7 +236,7 @@
       "fledge-spirv": {"ratio": 1.0, "tests": 5},
       "slang-spirv": {"ratio": 0.994, "tests": 5}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "The languages are shader languages here. Every version gives the same output.", "Only the five small shaders: the ports of real shaders are to be measured again."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "The languages are shader languages here. Every version gives the same output.", "Only the five small shaders: the ports of real shaders are to be measured again."],
      "source": ["bench/shaders/README.md", "bench/shaders/real/results.json"],
      "languages": [
       {"id": "fledge", "name": "Fledge", "mode": "straight to MSL", "usual": true, "readme": true},
@@ -287,7 +287,7 @@
       "fledge-spirv": {"ratio": 0.785, "tests": 5},
       "slang-spirv": {"ratio": 22.999, "tests": 5}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "MSL is compiled further than the others, to Apple's AIR; rust-gpu runs cargo and rustc."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "MSL is compiled further than the others, to Apple's AIR; rust-gpu runs cargo and rustc."],
      "source": ["bench/shaders/README.md"],
      "languages": [
       {"id": "fledge", "name": "Fledge", "mode": "straight to MSL", "usual": true, "readme": true},
@@ -352,7 +352,7 @@
       "asm": {"ratio": 1.0, "tests": 5},
       "asm-opt": {"ratio": 1.0, "tests": 5}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Dates vary by language. The worker tables list the columns measured again."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Dates vary by language. The worker tables list the columns measured again."],
      "source": ["bench/programs.json", "bench/parallel/results"],
      "same_tests": "On the same 10 tests Zig fast takes 0.92 of Zig's memory."
     },
@@ -429,7 +429,7 @@
       "java": {"ratio": 9.58, "tests": 4},
       "kotlin": {"ratio": 35.935, "tests": 3}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "One program of about 3,000 lines, written in every language; the programs of the other charts are still to be measured. The average is over the kinds of build.", "Others are faster at an optimised build: Fledge takes 418 ms, C 200.", "Others are faster at an optimised build after a change in one file: Fledge takes 398 ms, C 123 and Rust 204."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "One program of about 3,000 lines, written in every language; the programs of the other charts are still to be measured. The average is over the kinds of build.", "Others are faster at an optimised build: Fledge takes 418 ms, C 200.", "Others are faster at an optimised build after a change in one file: Fledge takes 398 ms, C 123 and Rust 204."],
      "source": ["bench/README.md"],
      "languages": [
       {"id": "fledge", "name": "Fledge", "mode": "fledge build --release", "usual": true, "readme": true},
@@ -608,7 +608,7 @@
       "pypy": {"ratio": 4.291, "tests": 11},
       "php-jit": {"ratio": 8.456, "tests": 11}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Dates vary by language. The worker tables list the columns measured again.", "The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and the timer followed it. The final run uses another clock.", "Time from start to end of the process, with checking and compiling."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Dates vary by language. The worker tables list the columns measured again.", "The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and the timer followed it. The next full run uses another clock.", "Time from start to end of the process, with checking and compiling."],
      "source": ["bench/programs.json", "bench/parallel/results"],
      "same_tests": "On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time."
     },
@@ -647,7 +647,7 @@
       "pypy": {"ratio": 4.201, "tests": 11},
       "php-jit": {"ratio": 3.317, "tests": 11}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Dates vary by language. The worker tables list the columns measured again.", "Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Dates vary by language. The worker tables list the columns measured again.", "Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."],
      "source": ["bench/programs.json", "bench/parallel/results"],
      "same_tests": ""
     },
@@ -721,7 +721,7 @@
      "c": {"ratio": 11.985, "tests": 5},
      "cpp": {"ratio": 9.576, "tests": 5}
     },
-    "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.", "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."],
+    "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.", "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."],
     "source": ["bench/parallel/pipe-cpu.json", "bench/parallel/pipe_cpu.py"]
    },
    "process": {
@@ -747,7 +747,7 @@
      "c": {"ratio": 17.197, "tests": 5},
      "cpp": {"ratio": 18.58, "tests": 5}
     },
-    "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.", "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."],
+    "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.", "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."],
     "source": ["bench/parallel/pipe-cpu.json", "bench/parallel/pipe_cpu.py"]
    }
   },
@@ -802,7 +802,7 @@
      "c": {"ratio": 3.18, "tests": 8},
      "cpp": {"ratio": 3.519, "tests": 8}
     },
-    "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each process skips the first exchange. The chart shows the median of the process p99 values.", "The sender waits for one reply per batch. A pause before sending is outside the measurement."],
+    "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Each process skips the first exchange. The chart shows the median of the process p99 values.", "The sender waits for one reply per batch. A pause before sending is outside the measurement."],
     "source": ["bench/parallel/channel-latency.json", "bench/parallel/channel_latency.py"]
    }
   },
@@ -906,7 +906,7 @@
       "csharp": {"ratio": 1.256, "tests": 10},
       "swift": {"ratio": 2.721, "tests": 9}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/clbg/results.json", "bench/public/clbg/README.md"],
      "score": {"wins": 0, "ties": 1, "losses": 9}
     },
@@ -939,7 +939,7 @@
       "csharp": {"ratio": 3.974, "tests": 10},
       "swift": {"ratio": 1.227, "tests": 9}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/clbg/results.json", "bench/public/clbg/README.md"],
      "score": {"wins": 1, "ties": 2, "losses": 7}
     }
@@ -1045,7 +1045,7 @@
       "csharp": {"ratio": 2.88, "tests": 4},
       "swift": {"ratio": 1.647, "tests": 4}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
      "score": {"wins": 4, "ties": 0, "losses": 0}
     },
@@ -1076,7 +1076,7 @@
       "csharp": {"ratio": 8.114, "tests": 4},
       "swift": {"ratio": 1.543, "tests": 4}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
      "score": {"wins": 1, "ties": 0, "losses": 3}
     },
@@ -1107,7 +1107,7 @@
       "csharp": {"ratio": 3.479, "tests": 3},
       "swift": {"ratio": 1.634, "tests": 3}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For multiple implementations the lowest median CPU time is shown."],
      "source": ["bench/public/plb2/matmul-cpu-21dec.jsonl", "bench/public/plb2/sudoku-all-21dec.jsonl", "bench/public/plb2/bedcov-vm-all-21dec.jsonl"],
      "suites": [
       {
@@ -1212,7 +1212,7 @@
       "lua": {"ratio": 2.599, "tests": 2},
       "ruby": {"ratio": 2.675, "tests": 2}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for nqueen (2026-12-18), matmul (2026-12-18)."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for nqueen (2026-12-18), matmul (2026-12-18)."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
      "score": {"wins": 0, "ties": 0, "losses": 4}
     },
@@ -1247,7 +1247,7 @@
       "lua": {"ratio": 1.02, "tests": 2},
       "ruby": {"ratio": 4.596, "tests": 2}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for nqueen (2026-12-18), matmul (2026-12-18)."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for nqueen (2026-12-18), matmul (2026-12-18)."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
      "score": {"wins": 2, "ties": 0, "losses": 2}
     },
@@ -1280,7 +1280,7 @@
       "lua": {"ratio": 1.559, "tests": 1},
       "ruby": {"ratio": 1.889, "tests": 2}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For multiple implementations the lowest median CPU time is shown."],
      "source": ["bench/public/plb2/sudoku-all-21dec.jsonl", "bench/public/plb2/bedcov-vm-all-21dec.jsonl"],
      "suites": [
       {
@@ -1379,7 +1379,7 @@
       "csharp": {"ratio": 0.987, "tests": 2},
       "swift": {"ratio": 1.778, "tests": 2}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],
      "score": {"wins": 0, "ties": 1, "losses": 2}
     },
@@ -1412,7 +1412,7 @@
       "csharp": {"ratio": 29.025, "tests": 2},
       "swift": {"ratio": 1.723, "tests": 2}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],
      "score": {"wins": 0, "ties": 0, "losses": 3}
     }
@@ -1467,7 +1467,7 @@
       "python": {"ratio": 7.568, "tests": 3},
       "pypy": {"ratio": 0.573, "tests": 3}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for bf-bench (2026-12-18), primes (2026-12-18)."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for bf-bench (2026-12-18), primes (2026-12-18)."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],
      "score": {"wins": 0, "ties": 0, "losses": 3}
     },
@@ -1494,7 +1494,7 @@
       "python": {"ratio": 2.022, "tests": 3},
       "pypy": {"ratio": 8.07, "tests": 3}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for bf-bench (2026-12-18), primes (2026-12-18)."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for bf-bench (2026-12-18), primes (2026-12-18)."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],
      "score": {"wins": 2, "ties": 1, "losses": 0}
     }
@@ -1575,7 +1575,7 @@
       "java": {"ratio": 0.543, "tests": 3},
       "csharp": {"ratio": 1.121, "tests": 4}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "The suite lists only 1.cpp for nsieve. In a separate run the unlisted odd-only 2.cpp took 46.77 ms against 138.96 ms for Fledge release. See the suite README.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "The suite lists only 1.cpp for nsieve. In a separate run the unlisted odd-only 2.cpp took 46.77 ms against 138.96 ms for Fledge release. See the suite README.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
      "score": {"wins": 3, "ties": 0, "losses": 1}
     },
@@ -1606,7 +1606,7 @@
       "java": {"ratio": 3.967, "tests": 3},
       "csharp": {"ratio": 5.988, "tests": 4}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "The suite lists only 1.cpp for nsieve. In a separate run the unlisted odd-only 2.cpp took 46.77 ms against 138.96 ms for Fledge release. See the suite README.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "The suite lists only 1.cpp for nsieve. In a separate run the unlisted odd-only 2.cpp took 46.77 ms against 138.96 ms for Fledge release. See the suite README.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
      "score": {"wins": 1, "ties": 0, "losses": 3}
     },
@@ -1637,7 +1637,7 @@
       "java": {"ratio": 2.682, "tests": 1},
       "csharp": {"ratio": 1.987, "tests": 1}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For multiple implementations the lowest median CPU time is shown."],
      "source": ["bench/public/hanabi/nsieve-all-21dec.jsonl"],
      "suites": [
       {
@@ -1722,7 +1722,7 @@
       "lua": {"ratio": 2.341, "tests": 1},
       "php": {"ratio": 0.457, "tests": 1}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
      "score": {"wins": 1, "ties": 0, "losses": 3}
     },
@@ -1755,7 +1755,7 @@
       "lua": {"ratio": 0.128, "tests": 1},
       "php": {"ratio": 0.107, "tests": 1}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
      "score": {"wins": 1, "ties": 1, "losses": 2}
     },
@@ -1780,7 +1780,7 @@
       "pypy": {"ratio": 1.391, "tests": 1},
       "ruby": {"ratio": 7.894, "tests": 1}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For multiple implementations the lowest median CPU time is shown."],
      "source": ["bench/public/hanabi/nsieve-all-21dec.jsonl"],
      "suites": [
       {
@@ -1993,7 +1993,7 @@
       "java": {"ratio": 1.619, "tests": 14},
       "csharp": {"ratio": 2.481, "tests": 14}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
      "score": {"wins": 7, "ties": 3, "losses": 4}
     },
@@ -2018,7 +2018,7 @@
       "java": {"ratio": 29.238, "tests": 14},
       "csharp": {"ratio": 14.21, "tests": 14}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
      "score": {"wins": 7, "ties": 3, "losses": 4}
     },
@@ -2043,7 +2043,7 @@
       "java": {"ratio": 2.115, "tests": 11},
       "csharp": {"ratio": 2.545, "tests": 11}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For multiple implementations the lowest median CPU time is shown."],
      "source": ["bench/public/awfy/deltablue-cpu-21dec.jsonl", "bench/public/awfy/richards-cpu-21dec.jsonl", "bench/public/awfy/json-cpu-21dec.jsonl", "bench/public/awfy/cd-all-21dec.jsonl", "bench/public/awfy/bounce-vm-all-21dec.jsonl", "bench/public/awfy/list-cpu-21dec.jsonl", "bench/public/awfy/mandelbrot-all-21dec.jsonl", "bench/public/awfy/nbody-cpu-21dec.jsonl", "bench/public/awfy/queens-all-21dec.jsonl", "bench/public/awfy/sieve-vm-all-21dec.jsonl", "bench/public/awfy/towers-cpu-21dec.jsonl"],
      "suites": [
       {
@@ -2284,7 +2284,7 @@
       "lua": {"ratio": 2.758, "tests": 14},
       "luajit": {"ratio": 0.403, "tests": 14}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for DeltaBlue (2026-12-20), Json (2026-12-20), List (2026-12-21), Towers (2026-12-21)."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for DeltaBlue (2026-12-20), Json (2026-12-20), List (2026-12-21), Towers (2026-12-21)."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
      "score": {"wins": 1, "ties": 0, "losses": 13}
     },
@@ -2317,7 +2317,7 @@
       "lua": {"ratio": 0.448, "tests": 14},
       "luajit": {"ratio": 0.32, "tests": 14}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for DeltaBlue (2026-12-20), Json (2026-12-20), List (2026-12-21), Towers (2026-12-21)."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for DeltaBlue (2026-12-20), Json (2026-12-20), List (2026-12-21), Towers (2026-12-21)."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
      "score": {"wins": 0, "ties": 0, "losses": 14}
     },
@@ -2350,7 +2350,7 @@
       "lua": {"ratio": 3.597, "tests": 7},
       "luajit": {"ratio": 0.428, "tests": 7}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "notes": ["Preliminary: measured from 18 to 24 December 2026 with builds before 1.0, while other programs were running.", "For multiple implementations the lowest median CPU time is shown."],
      "source": ["bench/public/awfy/richards-cpu-21dec.jsonl", "bench/public/awfy/cd-all-21dec.jsonl", "bench/public/awfy/bounce-vm-all-21dec.jsonl", "bench/public/awfy/mandelbrot-all-21dec.jsonl", "bench/public/awfy/nbody-cpu-21dec.jsonl", "bench/public/awfy/queens-all-21dec.jsonl", "bench/public/awfy/sieve-vm-all-21dec.jsonl"],
      "suites": [
       {
