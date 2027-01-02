@@ -1,0 +1,37 @@
+// Queues that lose their first items: only the new array is kept, and what is left out is freed.
+struct Unit { id: int, name: str }
+struct Blow { by: int, text: str }
+enum Event {
+	Quiet
+	Say(str)
+	Path([int])
+	Hit(Blow)
+}
+struct Game { queue: [Event], marks: [Unit?], units: [Unit], near: [Unit], sum: int }
+
+fn event(i: int) -> Event = match i%4 {
+	0 => Quiet
+	1 => Say($"event {i} of many")
+	2 => Path([i, i+1, i+2])
+	_ => Hit(Blow { by: i, text: $"blow {i}" })
+}
+
+fn loud(e: Event) -> bool = match e {
+	Quiet => false
+	_ => true
+}
+
+fn main() {
+	let units = map(range(0, 8), i => Unit { id: i, name: $"unit {i}" })
+	let g = Game { queue: [], marks: [], units: units, near: [], sum: 0 }
+	for i in 0..1000000 {
+		push(g.queue, event(i))
+		if len(g.queue)>8 { g.queue = g.queue[1..] }
+		g.queue = filter(g.queue, e => loud(e))
+		push(g.marks, i%3==0 ? none : g.units[i%8])
+		if len(g.marks)>4 { g.marks = copy(g.marks[2..]) }
+		g.near = copy(g.units)
+		g.sum += len(g.queue)+len(g.marks)+g.near[i%8].id
+	}
+	print(g.sum)
+}

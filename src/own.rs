@@ -1947,17 +1947,17 @@ fn aliases(e: &Expr, born: &HashSet<usize>, shared: &mut HashSet<String>) {
     }
 }
 
-/// `copy(a)`, `filter(a, f)` or a part of an array of arrays or structs: the new array alone is new, its items are those of
-/// a. Gives a and the type of the items.
+/// `copy(a)`, `filter(a, f)` or a part of an array of arrays, structs, enums or options: the new array alone is new, its items
+/// are those of a. Gives a and the type of the items.
 fn shallow_copy(e: &Expr) -> Option<(&Expr, &Ty)> {
     let EK::Call(_, _, a, Callee::Builtin(b)) = &e.k else { return None };
     let Ty::Arr(row) = &e.ty else { return None };
     let good = match b {
-        B::Copy => matches!(&**row, Ty::Arr(t) if scalar(t)),
-        B::Filter | B::Slice => matches!(&**row, Ty::Arr(_) | Ty::Struct(_)) && a[0].ty == e.ty,
+        B::Copy | B::Filter | B::Slice => matches!(&**row, Ty::Arr(_) | Ty::Struct(_) | Ty::Enum(_, 0)) && a[0].ty == e.ty,
         _ => false,
     };
-    good.then(|| (&a[0], &**row))
+    // a copy of a copy has the items of the first one
+    good.then(|| (shallow_copy(&a[0]).map_or(&a[0], |x| x.0), &**row))
 }
 /// `w.items = filter(w.items, f)`: the type of the items
 fn refilled(l: &Expr, op: Option<Op>, r: &Expr) -> Option<String> {

@@ -192,9 +192,9 @@ Memory is given back by regions, never one value at a time:
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
     have the same type, unless they are texts or plain values.
 
-For a shallow `copy(grid)` of an older array of scalar arrays, the outer array alone can move.
-Its rows are shared. Replacing the outer array reclaims its own storage, while replacements of
-individual rows of this type keep the rows alive.
+For a shallow `copy(grid)`, `filter` or part of an older array of arrays, structs, enums or options, the outer array alone
+can move. Its items are shared. Replacing the outer array reclaims its own storage, while replacements of
+individual items of this type keep the items alive.
 With `g.shots = filter(g.shots, f)` and a part of an array in its own place (`g.log = g.log[1..]`), also in a called
 function, only the new array is kept and the old one is freed. The items that are left out are freed too when no array of
 this type has a second place or name in the program: it is never stored elsewhere or captured, and no function that may
