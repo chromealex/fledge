@@ -71,6 +71,7 @@ for f in "$here"/*.fdg; do
     else
         grep -q '^// not in shader model 5' "$f" && grep -q '"FDG0023"' "$dir/log" || fail "shader $n hlsl50: $(head -c 400 "$dir/log")"
     fi
+    ! grep -n 'stage_in\]\].*stage_in\]\]' "$dir/$n.metal" || fail "shader $n msl: Metal has one [[stage_in]] for an entry point"
     if [ $metal = 1 ]; then
         xcrun metal -c "$dir/$n.metal" -o "$dir/$n.air" 2>"$dir/log" || fail "xcrun metal $n: $(head -c 600 "$dir/log")"
     fi
@@ -122,6 +123,11 @@ for f in "$here"/*.fdg; do
     if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null && ! grep -q "^// not in GLSL ES: .*" "$f"; then
         python3 "$here/webgl.py" "$fledge" "$browser" "$f" "$dir" || fail "webgl $n"
     fi
+done
+
+# the names and attributes of the one [[stage_in]] of an entry point, also without the Metal compiler
+for want in 'int in__ \[\[user(locn1)\]\] \[\[flat\]\];' 'both(both_in in__ \[\[stage_in\]\])' 'alone(alone_in in___ \[\[stage_in\]\])' 'last(last_in_own in__ \[\[stage_in\]\])'; do
+    grep -q "$want" "$dir/stageins.metal" || fail "stageins msl has no $want"
 done
 
 # Every reserved word of the targets (tests/shaders/words.txt) as a name, for the validators that are installed
@@ -740,6 +746,11 @@ for t in wgsl spirv hlsl glsl; do
     out=$("$fledge" shader "$dir/lane1.fdg" --target $t -o "$dir/lane.comp") || fail "$t of a lane: $out"
 done
 ! have glslangValidator || glslangValidator "$dir/lane.comp" > "$dir/log" 2>&1 || fail "glsl of a lane: $(head -c 400 "$dir/log")"
+# names of the program that are like made-up ones: in Metal, which only macOS compiles
+"$fledge" shader "$here/made_names.fdg" --target msl >"$dir/made.metal"
+for x in 'struct vs_in_own {' 'float(i), 1.0f), vs_in(q)' 'uint i_in_own \[\[vertex_id\]\]' 'float4(vs3_in.x, vs3_in.y' 'i < i_end2;'; do
+    grep -q "$x" "$dir/made.metal" || fail "msl of made_names.fdg: no $x"
+done
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
@@ -883,6 +894,41 @@ struct P {
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
     p.a = 2.0
+}
+F
+expect FDG0013 'the GPU does not see `T`' <<'F'
+let T = [1.0, 2.0]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	out[0] = T[int(id.x)]
+}
+F
+expect FDG0013 'the GPU does not see `T`' <<'F'
+const T: [long] = [1, 5000000000]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	out[0] = float(T[int(id.x)])
+}
+F
+expect FDG0030 'the index is 2 here, and `T` has 2 items' <<'F'
+const T = [1.0, 2.0]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	out[0] = T[len(T)]
+}
+F
+expect FDG0007 'the constant table `T` can only be read' <<'F'
+const T = [1.0, 2.0]
+@compute(1)
+fn f(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	T[0] = 3.0
+	out[0] = T[int(id.x)]
+}
+F
+expect FDG0015 "@workgroup stands before one name" <<'F'
+@compute(64)
+fn f(@workgroup(64) a, b: [float], out: [float]) {
+	out[0] = a[0]+b[0]
 }
 F
 expect FDG0015 "@workgroup(n) stands before an array parameter of a compute shader" <<'F'

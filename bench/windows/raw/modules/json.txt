@@ -1,0 +1,57 @@
+
+## json
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 5 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library. Other compiled languages (bench/langs.py): C# System.Text.Json (JsonDocument for parse; records with a source-generated context for read/write, so the same code runs under NativeAOT); Java Jackson 2.20 (readTree; records); Kotlin Jackson with jackson-module-kotlin (data classes); Go encoding/json (into any; structs); Swift Foundation (JSONSerialization; JSONDecoder/JSONEncoder with Codable, encode(to:) written out so that a missing note is written as null); Zig std.json (Value; parseFromSlice into structs; Stringify), with std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
+
+### Compiled: run time, seconds
+
+<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 5 runs" -->
+| | fledge --release | fledge | rust | C# | C# AOT | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 0.062 | 0.141 | 0.0616 | 0.217 | 0.031 | 0.129 | 0.219 | 0.0677 |
+| read | 0.052 | 0.124 | 0.0323 | 0.249 | 0.07 | 0.0564 | 0.427 | 0.0372 |
+| write | 0.0589 | 0.136 | 0.0384 | 0.281 | 0.0907 | 0.0793 | 0.595 | 0.0544 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 5 runs" -->
+| | fledge --release | fledge | rust | C# | C# AOT | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 72.4 | 72.4 | 72.7 | 49.4 | 30.0 | 72.8 | 230.4 | 106.4 |
+| read | 31.9 | 31.9 | 31.5 | 63.8 | 46.6 | 43.2 | 62.6 | 34.7 |
+| write | 39.6 | 39.6 | 39.6 | 87.1 | 70.8 | 55.0 | 78.4 | 47.7 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: json-size unit=" KB" title="json: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 5 runs" -->
+| | fledge --release | fledge | rust | C# | C# AOT | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 958 | 730 | 1401 | 6 | 1314 | 4014 | 23 | 1030 |
+| read | 1037 | 736 | 1421 | 31 | 2372 | 4023 | 34 | 1041 |
+| write | 1078 | 738 | 1425 | 30 | 2460 | 4027 | 34 | 1062 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| parse | 0.209 | 0.161 | 0.0973 | 0.0951 | 0.0581 | 0.0353 | 0.185 |
+| read | 0.176 | 0.15 | 0.143 | 0.114 | 0.0601 | 0.0393 | 0.211 |
+| write | 0.219 | 0.163 | 0.258 | 0.135 | 0.0717 | 0.0454 | 0.265 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| parse | 77.1 | 81.7 | 57.4 | 91.9 | 97.6 | 39.7 | 71.2 |
+| read | 35.8 | 42.4 | 58.2 | 92.0 | 97.8 | 50.1 | 97.7 |
+| write | 44.8 | 51.4 | 73.6 | 104.5 | 113.2 | 65.5 | 109.5 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | C# | Go | Swift | Zig | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 2 / 81 | 10 / 194 | 12 / 126 | 26 / 178 | 10 / 106 | 21 / 314 | 4 / 78 | 9 / 102 | 8 / 88 | 3 / 80 |
+| read | 4 / 119 | 29 / 254 | 10 / 178 | 40 / 263 | 20 / 157 | 36 / 368 | 24 / 164 | 22 / 230 | 28 / 222 | 8 / 164 |
+| write | 4 / 97 | 25 / 195 | 15 / 183 | 38 / 246 | 33 / 302 | 31 / 338 | 25 / 178 | 16 / 184 | 23 / 192 | 8 / 158 |

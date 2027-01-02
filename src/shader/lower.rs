@@ -342,6 +342,8 @@ pub struct Lower<'a> {
     consts: HashMap<(usize, String), G>,
     /// the enums and the constant texts, which a GPU does not have, by file and name: what to say
     cpu_names: HashMap<(usize, String), &'static str>,
+    /// the other variables outside functions, which a shader cannot read
+    lets: HashSet<(usize, String)>,
     /// constants with a number, and if it is a long
     nums: HashMap<(usize, String), (i128, bool)>,
     /// the places of numbers that are longs, small ones too: `DAY/1000`
@@ -458,10 +460,10 @@ pub fn rename_ty(t: &mut TyEx, gpu: bool) {
 /// GPU must have. The first statements of the entry point; the GPU code leaves them out (emit.rs `entry`).
 fn length_check(of: Expr, shown: &str, n: u32, what: &str, sp: Span) -> Stmt {
     let ex = |k| crate::parser::ex(k, sp);
-    let call = |f: &str, a| ex(EK::Call(f.into(), sp, a, Callee::Unresolved));
-    let len = || call("len", vec![of.clone()]);
+    // the built-in `len`, also if the program has one of its own
+    let len = || ex(EK::Call("len".into(), sp, vec![of.clone()], Callee::Builtin(B::Len)));
     let msg = format!("{what} needs an array of exactly {n} items");
-    let stop = call("?contract", vec![ex(EK::Str(msg)), ex(EK::Int(0)), ex(EK::Str(format!("len({shown})"))), len()]);
+    let stop = ex(EK::Call("?contract".into(), sp, vec![ex(EK::Str(msg)), ex(EK::Int(0)), ex(EK::Str(format!("len({shown})"))), len()], Callee::Unresolved));
     let cond = ex(EK::Bin(Op::Ne, Box::new(len()), Box::new(ex(EK::Int(n as i128)))));
     Stmt { k: SK::If(cond, vec![Stmt { k: SK::Expr(stop), sp }], vec![]), sp }
 }
@@ -484,6 +486,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         mapped: None,
         consts: HashMap::new(),
         cpu_names: cpu_names(p, file_of, uses),
+        lets: HashSet::new(),
         nums: HashMap::new(),
         longs: HashSet::new(),
         scopes: vec![],
@@ -567,6 +570,35 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             _ => G::Other,
         };
         l.consts.insert((file_of(c.sp.s), c.name.clone()), g);
+    }
+    // `const DISK = [vec2(0.0, 1.0), ...]`
+    for c in p.globals.iter_mut() {
+        l.file = file_of(c.sp.s);
+        if !c.table {
+            l.lets.insert((l.file, c.name.clone()));
+            continue;
+        }
+        let EK::Array(items) = &mut c.val.k else { unreachable!() };
+        let n = items.len() as u32;
+        let ts: Vec<G> = items.iter_mut().map(|x| l.ex(x)).collect();
+        let g = match &c.ty {
+            Some(TyEx::Arr(t)) => l.g(t),
+            _ => ts.first().cloned().unwrap_or(G::Other),
+        };
+        // a table of the CPU: of texts, or of numbers of 64 bits
+        let wide = g == I1 && items.iter().any(|x| l.exact(x).is_some_and(|(v, _)| !is_i32(v)));
+        if wide || !matches!(g, G::V(..) | G::M(_)) || g.kind().is_some_and(S::wide) {
+            l.lets.insert((l.file, c.name.clone()));
+            continue;
+        }
+        // in a file with shaders its floats have 32 bits, as those of the buffers
+        if c.ty.is_none() {
+            c.ty = Some(TyEx::Arr(Box::new(TyEx::Name(g.name(), c.sp))));
+        }
+        if let Some(t) = &mut c.ty {
+            rename_half(t);
+        }
+        l.consts.insert((l.file, c.name.clone()), G::Arr(Box::new(g), n));
     }
     // a constant may name those above it
     l.gpu = true;
@@ -1154,7 +1186,7 @@ impl Lower<'_> {
                     checks.push(match &first {
                         // an empty buffer has no item
                         Some(_) => {
-                            let len = mk(EK::Call("len".into(), sp, vec![var.clone()], Callee::Unresolved), sp);
+                            let len = mk(EK::Call("len".into(), sp, vec![var.clone()], Callee::Builtin(B::Len)), sp);
                             Stmt { k: SK::If(mk(EK::Bin(Op::Gt, Box::new(len), Box::new(mk(EK::Int(0), sp))), sp), vec![c], vec![]), sp }
                         }
                         None => c,
@@ -1336,7 +1368,11 @@ impl Lower<'_> {
             Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
             None => Some((self.file, n)),
         };
-        at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))).cloned().unwrap_or(G::Other)
+        match at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))) {
+            // outside GPU code an ordinary array
+            Some(G::Arr(t, _)) if !self.gpu => G::Buf(t.clone()),
+            g => g.cloned().unwrap_or(G::Other),
+        }
     }
 
     /// A write to lanes of a column whose number is not a literal, `m[i].y = v`: m[i] is a call that gives a copy, so
@@ -2020,7 +2056,7 @@ impl Lower<'_> {
                 } else if !is_int(&x) {
                     x = self.call("shader_low_63_u32".into(), x.sp, vec![x]);
                 }
-                b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
+                b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Builtin(B::Int)), sp);
                 (ta, I1)
             }
             _ => (ta, tb),
@@ -2132,13 +2168,16 @@ impl Lower<'_> {
                         return G::V(S::L, 1);
                     }
                 }
-                if self.gpu && g == G::Other {
+                if self.gpu && g == G::Other && !self.scopes.iter().any(|s| s.contains_key(n)) {
                     let at = match n.split_once('.') {
                         Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
                         None => Some((self.file, n.as_str())),
                     };
-                    if self.scopes.iter().any(|s| s.contains_key(n)) {
-                    } else if let Some(what) = at.and_then(|(f, x)| self.cpu_names.get(&(f, x.to_string()))) {
+                    let at = at.map(|(f, x)| (f, x.to_string()));
+                    if at.as_ref().is_some_and(|x| self.lets.contains(x)) {
+                        self.err("FDG0013", sp, format!("the GPU does not see `{n}`: a shader reads a `const` of numbers of 32 bits, bool, vectors or matrices, one or a table of them; pass anything else in a buffer"));
+                        e.k = EK::Known;
+                    } else if let Some(what) = at.and_then(|x| self.cpu_names.get(&x)) {
                         self.no_gpu(sp, what);
                     } else if self.func_of(n).is_some() {
                         self.no_gpu(sp, "a function as a value");
@@ -2226,6 +2265,11 @@ impl Lower<'_> {
                 lane_index(i, &ti, &t);
                 self.lane_there(a, i, &t);
                 self.index_ty = ti;
+                if let (true, EK::Var(n, _), G::Arr(_, len), Some((k, _))) = (self.gpu, &a.k, &t, self.exact(i)) {
+                    if !(0..*len as i128).contains(&k) {
+                        self.err("FDG0030", i.sp, format!("always out of range: the index is {k} here, and `{n}` has {len} items"));
+                    }
+                }
                 match t {
                     G::Arr(t, _) if self.gpu && *t == G::Tex => {
                         if !matches!(self.index_ty, I1 | U1) {
@@ -2256,6 +2300,11 @@ impl Lower<'_> {
                         } else {
                             G::V(t.kind().unwrap(), 1)
                         }
+                    }
+                    // reported
+                    _ if matches!(a.k, EK::Known) => {
+                        e.k = EK::Known;
+                        G::Other
                     }
                     _ => {
                         self.no_gpu(sp, "this index");
@@ -3006,7 +3055,7 @@ impl Lower<'_> {
                 if t == F1 && matches!(args[1].k, EK::Float(_)) {
                     let sp = args[1].sp;
                     let x = take(&mut args[1]);
-                    args[1] = mk(EK::Call("f32".into(), sp, vec![x], Callee::Unresolved), sp);
+                    args[1] = mk(EK::Call("f32".into(), sp, vec![x], Callee::Builtin(B::F32)), sp);
                 }
                 *a = args;
             }
@@ -3421,7 +3470,7 @@ fn lane_index(i: &mut Expr, ti: &G, of: &G) {
 fn u32_to_int(i: &mut Expr) {
     let sp = i.sp;
     let x = take(i);
-    *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Unresolved), sp);
+    *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Builtin(B::Int)), sp);
 }
 
 pub fn private_array(v: &Expr) -> bool {

@@ -1,0 +1,60 @@
+// A function of the program with the name of a built-in replaces it where the program calls it. The functions of vectors
+// that use the built-in one (`clamp` takes `min` and `max`, `length` takes `sqrt`) keep it.
+
+fn min[T: ord](xs: [T]) -> T {
+	var m = xs[0]
+	for x in xs {
+		if x<m {
+			m = x
+		}
+	}
+	return m
+}
+
+fn max(a: f32, b: f32) -> f32 {
+	return 100.0
+}
+
+fn sqrt(x: f32) -> f32 {
+	return -1.0
+}
+
+fn floor(x: f32) -> f32 {
+	return 50.0
+}
+
+fn abs(a: int, b: int) -> int {
+	return a-b
+}
+
+fn int(s: str) -> int {
+	return len(s)
+}
+
+test "the program has its own ones" {
+	assert min([3, 1, 2])==1
+	assert max(1.0, 2.0)==100.0
+	assert sqrt(4.0)==-1.0
+	assert floor(1.5)==50.0
+	assert abs(5, 7)==-2
+	assert int("four")==4
+}
+
+test "the functions of vectors have the built-in ones" {
+	let v = vec3(3.0, 4.0, 0.0)
+	assert length(v)==5.0
+	assert distance(v, vec3(0.0))==5.0
+	assert normalize(v).x==f32(0.6)
+	assert clamp(v, 0.0, 1.0).x==1.0
+	assert clamp(-v, 0.0, 1.0).x==0.0
+	assert saturate(vec3(0.5)).y==0.5
+	assert min(v, vec3(3.5)).y==3.5
+	assert smoothstep(0.0, 1.0, vec3(0.5)).x==0.5
+	assert fract(vec2(1.5)).x==0.5
+	assert clamp(ivec2(7, -7), 0, 3).x==3
+	assert ivec2(vec2(2.5)).x==2
+}
+
+fn main() {
+	print("ok")
+}

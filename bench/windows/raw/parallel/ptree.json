@@ -1,0 +1,212 @@
+{
+ "compiled": {
+  "Fledge release": {
+   "s": {
+    "1": 0.8455,
+    "8": 0.1522,
+    "32": 0.0842
+   },
+   "mb": {
+    "1": 78.7,
+    "8": 90.6,
+    "32": 96.1
+   },
+   "src": "bench\\parallel\\fledge\\ptree.fdg"
+  },
+  "Fledge fast": {
+   "s": {
+    "1": 1.3915,
+    "8": 0.2364,
+    "32": 0.1222
+   },
+   "mb": {
+    "1": 78.8,
+    "8": 90.2,
+    "32": 97.3
+   },
+   "src": "bench\\parallel\\fledge\\ptree.fdg"
+  },
+  "C": {
+   "s": {
+    "1": 0.7457,
+    "8": 0.415,
+    "32": 0.4114
+   },
+   "mb": {
+    "1": 68.9,
+    "8": 69.8,
+    "32": 71.6
+   },
+   "src": "bench\\parallel\\c\\ptree.c"
+  },
+  "Rust": {
+   "s": {
+    "1": 0.8576,
+    "8": 1.1538,
+    "32": 1.1593
+   },
+   "mb": {
+    "1": 37.0,
+    "8": 37.6,
+    "32": 39.5
+   },
+   "src": "bench\\parallel\\rust\\src\\bin\\ptree.rs"
+  },
+  "Go": {
+   "s": {
+    "1": 0.5265,
+    "8": 0.1103,
+    "32": 0.0851
+   },
+   "mb": {
+    "1": 82.7,
+    "8": 88.1,
+    "32": 99.8
+   },
+   "src": "bench\\parallel\\go\\ptree.go"
+  },
+  "Java": {
+   "s": {
+    "1": 0.1631,
+    "8": 0.1106,
+    "32": 0.1183
+   },
+   "mb": {
+    "1": 333.6,
+    "8": 447.1,
+    "32": 438.7
+   },
+   "src": "bench\\parallel\\java\\Ptree.java"
+  },
+  "C#": {
+   "s": {
+    "1": 1.2054,
+    "8": 0.9857,
+    "32": 0.8846
+   },
+   "mb": {
+    "1": 290.0,
+    "8": 291.5,
+    "32": 461.6
+   },
+   "src": "bench\\parallel\\csharp\\Ptree.cs"
+  },
+  "Swift": {
+   "s": {
+    "32": 0.7647
+   },
+   "mb": {
+    "32": 122.0
+   },
+   "src": "bench\\parallel\\swift\\ptree.swift"
+  },
+  "Zig": {
+   "s": {
+    "1": 0.3074,
+    "8": 0.7651,
+    "32": 0.8842
+   },
+   "mb": {
+    "1": 35.5,
+    "8": 37.7,
+    "32": 43.1
+   },
+   "src": "bench\\parallel\\zig\\ptree.zig"
+  }
+ },
+ "meta": {
+  "compiled": {
+   "date": "2027-01-01 09:53",
+   "load_before": 1.8,
+   "runs": 3,
+   "args": [
+    "20"
+   ],
+   "input": null,
+   "load_after": 2.4,
+   "again": [
+    "Fledge release, Fledge fast, C, Rust, Go, Java, C#, Swift, Zig at 1, 8, 32: 2027-01-01 09:53, load 1.8"
+   ]
+  },
+  "scripting": {
+   "date": "2027-01-01 09:54",
+   "load_before": 2.0,
+   "runs": 3,
+   "args": [
+    "16"
+   ],
+   "input": null,
+   "load_after": 2.0,
+   "again": [
+    "Fledge interp, Fledge run, Node.js, Bun, Python at 1, 8, 32: 2027-01-01 09:54, load 2.0"
+   ]
+  }
+ },
+ "scripting": {
+  "Fledge interp": {
+   "s": {
+    "1": 0.7796,
+    "8": 0.5596,
+    "32": 0.685
+   },
+   "mb": {
+    "1": 22.9,
+    "8": 29.6,
+    "32": 44.7
+   },
+   "src": "bench\\parallel\\fledge\\ptree.fdg"
+  },
+  "Fledge run": {
+   "s": {
+    "1": 0.2989,
+    "8": 0.0639,
+    "32": 0.0466
+   },
+   "mb": {
+    "1": 25.4,
+    "8": 30.9,
+    "32": 40.3
+   },
+   "src": "bench\\parallel\\fledge\\ptree.fdg"
+  },
+  "Node.js": {
+   "s": {
+    "1": 0.0534,
+    "8": 0.0489,
+    "32": 0.0877
+   },
+   "mb": {
+    "1": 72.8,
+    "8": 133.9,
+    "32": 382.4
+   },
+   "src": "bench\\parallel\\js\\ptree.mjs"
+  },
+  "Bun": {
+   "s": {
+    "1": 0.0476,
+    "8": 0.0465,
+    "32": 0.0959
+   },
+   "mb": {
+    "1": 45.4,
+    "8": 109.3,
+    "32": 195.7
+   },
+   "src": "bench\\parallel\\js\\ptree.mjs"
+  },
+  "Python": {
+   "s": {
+    "1": 0.1697,
+    "8": 0.1386,
+    "32": 0.2639
+   },
+   "mb": {
+    "1": 17.5,
+    "8": 17.4,
+    "32": 17.5
+   },
+   "src": "bench\\parallel\\python\\ptree.py"
+  }
+ }
+}

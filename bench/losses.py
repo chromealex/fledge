@@ -34,10 +34,15 @@ def attr(chart, key):
     return match[1].strip() if match else ""
 
 
+HEADING_UNITS = {", mb": "MB", ", kb": "KB", ", milliseconds": "ms", ", nanoseconds a call": "ns"}
+
+
 def metric(table, row, unit):
     # The chart, not the surrounding section, determines the unit.
     name = table.lower()
     label = row.lower()
+    if not unit:  # a table without a chart can say it in its heading
+        unit = next((u for end, u in HEADING_UNITS.items() if name.endswith(end)), "")
     if unit == "MB" or "server memory" in name:
         return "Memory", "MB"
     if unit == "KB" or "binary, kb" in label:
