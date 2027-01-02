@@ -119,9 +119,11 @@ Memory is given back by regions, never one value at a time:
 - **Replaced in a called function.** A function that stores into its parameters' data
   (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
-  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
-  nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
-  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
+  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function.
+  Types of values that the loop also stores into other older data stay: `push(hist, all.cur)` before the call keeps every
+  `Node`, and the function still frees what it replaces of other types. The loop tells it which types stay (`tn_ksd`). Only what
+  a loop of the function made itself is freed there also when its type is one of them.
+  See tests/memory/kept_elsewhere.fdg. Not under `--hot`. Called from elsewhere, the function stores as before.
   A function that changes a text with an operator outside its loops (`all.log += line`, `all.names[k] += "x"` in a map)
   frees nothing this way.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls

@@ -337,13 +337,13 @@ pub struct Keep {
     /// replaces it: the keep loop, and the shape of the value (empty: only the str key of the entry)
     pub outs: HashMap<*const Expr, (Target, Vec<i32>)>,
     /// calls of `calls` whose function may free what it replaces in the arena it gets (`kdrops`): the caller lets it
-    /// (`tn_ksd`), as nothing in the loop can still hold such a value
-    pub dcalls: HashSet<*const Expr>,
+    /// (`tn_ksd`), as nothing in the loop can still hold such a value, but for those of some types (`may_free`)
+    pub dcalls: HashMap<*const Expr, i64>,
     /// in a function that takes the caller's arena: the types of what its stores there free when the caller lets it
     /// (`tn_drop_ks`); empty when it frees nothing
     pub kdrops: HashSet<String>,
     /// and the types of the structs, arrays and maps that those values are in
-    kinto: Vec<Ty>,
+    kinto: HashSet<Ty>,
     /// the stores, pushes and calls that the backend asked for (`Keep::check`)
     asked: std::cell::RefCell<HashSet<usize, Quickly>>,
 }
@@ -473,9 +473,10 @@ impl Keep {
             Target::OuterOr(n) => !self.over.contains(&n),
         }
     }
-    /// Does the call let its function free what it replaces in the arena it gets?
-    pub fn lets_drop(&self, e: &Expr) -> bool {
-        self.dcalls.contains(&(e as *const Expr))
+    /// Does the call let its function free what it replaces in the arena it gets? 0: no. 1: yes. More: yes, but not values of some
+    /// types (`tn_ksd`)
+    pub fn lets_drop(&self, e: &Expr) -> i64 {
+        self.dcalls.get(&(e as *const Expr)).copied().unwrap_or(0)
     }
 }
 
@@ -1279,17 +1280,17 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         if !from.only_place(x, &gone(p, p.place(l), shared), &before) {
             continue;
         }
-        let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
-        if s.node(p.place(l)) == 0 {
+        let sh = shape(p, w.facts, p.place(l), shared);
+        if sh.is_empty() {
             continue;
         }
-        k.kdrops.extend(s.at.into_keys());
-        k.kinto.push(x.ty.clone());
+        k.kdrops.extend(gone(p, p.place(l), shared));
+        k.kinto.insert(x.ty.clone());
         let Some(row) = refill(p, w.facts, site) else {
-            drops.push((site.stmt, s.v));
+            drops.push((site.stmt, sh));
             continue;
         };
-        let (sh, rest) = refill_shapes(p, p.place(l), row, shared);
+        let (sh, rest) = refill_shapes(p, w.facts, p.place(l), row, shared);
         if !rest.is_empty() {
             k.rest.insert(site.stmt, rest);
         }
@@ -1317,13 +1318,12 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         if !(map || matches!(a[0].ty, Ty::Arr(_)) && !key) || ty.is_128() || p.is_value(ty) && !key {
             continue;
         }
-        let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
-        let v = if p.is_value(ty) { vec![] } else if s.node(ty) == 0 { if !key { continue } vec![] } else { s.v };
-        k.kdrops.extend(s.at.into_keys());
-        if key {
-            k.kdrops.insert(format!("{:?}", Ty::Str));
+        let v = if p.is_value(ty) { vec![] } else { shape(p, w.facts, ty, shared) };
+        if v.is_empty() && !key {
+            continue;
         }
-        k.kinto.push(a[0].ty.clone());
+        k.kdrops.extend(out);
+        k.kinto.insert(a[0].ty.clone());
         k.outs.insert(site.value, (Target::Outer, v));
     }
     true
@@ -1342,10 +1342,9 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
             continue;
         }
         let (types, into) = facts.kdrops(p, *g);
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
-            k.dcalls.insert(c);
-            k.kdrops.extend(types.iter().cloned());
+        if let Some((leave, free)) = may_free(p, from, shared, a, types, into, &before) {
+            k.dcalls.insert(c, leave);
+            k.kdrops.extend(free);
             k.kinto.extend(into.iter().cloned());
             if let Target::OuterOr(t) = to {
                 k.reuse.insert(t); // called from elsewhere, the loop frees it itself
@@ -1353,8 +1352,26 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
         }
     }
 }
+/// May a call with the arguments `a` free values of `types` in the arena that it gets, in data of the types `into` (`kdrops_of`)? Not
+/// those of the types that something here keeps elsewhere: what is in `shared`, and, where an argument is no older data but holds
+/// such data, what may have another place in it. The answer is the leave as `tn_ksd` has it, and the types that it may free.
+fn may_free(p: &Prog, from: &Origins, shared: &HashSet<String>, a: &[Expr], types: &HashSet<String>, into: &HashSet<Ty>, before: &dyn Fn(usize) -> bool) -> Option<(i64, HashSet<String>)> {
+    if types.is_subset(shared) {
+        return None;
+    }
+    let new: Vec<&Expr> = a.iter().filter(|x| !from.old(x, before, 0)).collect();
+    let young: Vec<&Ty> = into.iter().filter(|t| { let t = HashSet::from([format!("{t:?}")]); new.iter().any(|x| holds(p, &x.ty, &t)) }).collect();
+    let stays = |x: &String| shared.contains(x) || young.iter().any(|t| from.shares(t, types, &HashSet::from([x.clone()])));
+    let (stay, free): (Vec<String>, Vec<String>) = types.iter().cloned().partition(stays);
+    let all = from.facts.seconds.get_or_init(|| Seconds::new(p, from.facts));
+    let mut leave = 1;
+    for t in stay {
+        leave |= 1 << all.numbers.get(&t)?;
+    }
+    (!free.is_empty()).then(|| (leave, free.into_iter().collect()))
+}
 /// What function `g` may free in the arena of its caller: `Keep::kdrops` and `Keep::kinto`
-pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> (HashSet<String>, Vec<Ty>) {
+pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> (HashSet<String>, HashSet<Ty>) {
     let k = plan_in(p, facts, &p.funcs[g], g, false);
     (k.kdrops, k.kinto)
 }
@@ -1367,9 +1384,8 @@ fn dcalls(p: &Prog, facts: &Facts, w: &Walk, from: &Origins, shared: &HashSet<St
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
         let (types, into) = facts.kdrops(p, *g);
         let before = |v: usize| !w.decl.get(&v).is_some_and(|d| site.around.iter().any(|l| k.loops.get(l) == Some(&t) && d.contains(l)));
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
-            k.dcalls.insert(c);
+        if let Some((leave, _)) = may_free(p, from, shared, a, types, into, &before) {
+            k.dcalls.insert(c, leave);
             k.reuse.insert(t);
         }
     }
@@ -1405,6 +1421,9 @@ pub struct Seconds {
     /// the arrays that `x.items = filter(x.items, f)` puts back, of a type of which the program never gives an array a second
     /// place or a name that may be there when that runs
     once: HashSet<String>,
+    /// The types of values that may have two places, by number, for `tn_ksd` and the shapes of what is freed: from 1 to 30. With
+    /// more types some share a number: then both stay where one has to.
+    numbers: HashMap<String, i32>,
 }
 impl Seconds {
     /// May a call of function `from` end up in a call of `to`?
@@ -1475,6 +1494,10 @@ impl Seconds {
         for (rows, again) in all.rows.iter_mut().zip(refills) {
             rows.extend(again.into_iter().filter(|(t, _)| !all.once.contains(t)).map(|(_, row)| row));
         }
+        let heap = |t: &Ty| matches!(t, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..));
+        let twice = all.into.values().flatten().chain(&all.unknown).filter(|x| heap(&x.1)).map(|x| format!("{:?}", x.1));
+        let twice: std::collections::BTreeSet<String> = twice.chain(all.rows.iter().flatten().cloned()).collect();
+        all.numbers = twice.into_iter().enumerate().map(|(i, t)| (t, i as i32 % 30 + 1)).collect();
         all
     }
 }
@@ -1708,7 +1731,7 @@ impl<'a> Origins<'a> {
         while let (EK::Field(y, ..) | EK::Index(y, _), true) = (&x.k, self.p.is_value(&x.ty)) {
             x = y;
         }
-        self.old(x, before, 0) || !self.shares(&x.ty, gone)
+        self.old(x, before, 0) || !self.shares(&x.ty, gone, gone)
     }
     /// Was `e` surely there before? What went into such data since then went there by a store that `aliases` saw, which made
     /// its type a shared one.
@@ -1731,8 +1754,8 @@ impl<'a> Origins<'a> {
         }
     }
     /// Does this function, or one that it calls, put a value that holds one of `gone` into a `t`, or into data of the types
-    /// `gone`, when that value may have another place already?
-    fn shares(&self, t: &Ty, gone: &HashSet<String>) -> bool {
+    /// `freed`, when that value may have another place already?
+    fn shares(&self, t: &Ty, freed: &HashSet<String>, gone: &HashSet<String>) -> bool {
         let all = self.facts.seconds.get_or_init(|| Seconds::new(self.p, self.facts));
         let holds = |t: &Ty, of: &HashSet<String>| holds(self.p, t, of);
         // first which functions run here: that leaves few of the places of a large program
@@ -1746,7 +1769,7 @@ impl<'a> Origins<'a> {
             seen
         });
         let t = format!("{t:?}");
-        let mut into = gone.iter().chain((!gone.contains(&t)).then_some(&t)).filter_map(|c| all.into.get(c)).flatten();
+        let mut into = freed.iter().chain((!freed.contains(&t)).then_some(&t)).filter_map(|c| all.into.get(c)).flatten();
         if into.any(|(g, x)| calls[*g] && holds(x, gone)) {
             return true;
         }
@@ -1769,10 +1792,10 @@ fn refill<'a>(p: &Prog, facts: &Facts, site: &Site<'a>) -> Option<&'a Ty> {
     all.once.contains(&format!("{:?}", l.ty)).then(|| shallow_copy(site.value).unwrap().1)
 }
 /// The shapes of what a refill frees: the old array alone, and an item that is left out
-fn refill_shapes(p: &Prog, t: &Ty, row: &Ty, shared: &HashSet<String>) -> (Vec<i32>, Vec<i32>) {
+fn refill_shapes(p: &Prog, facts: &Facts, t: &Ty, row: &Ty, shared: &HashSet<String>) -> (Vec<i32>, Vec<i32>) {
     let mut alone = shared.clone();
     alone.insert(format!("{row:?}"));
-    (shape(p, t, &alone), shape(p, row, shared))
+    (shape(p, facts, t, &alone), shape(p, facts, row, shared))
 }
 fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
@@ -1828,13 +1851,13 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
         let sh = if map && (ty.is_128() || p.is_value(ty)) {
             boxed(p, ty)
         } else if let Some(row) = refill(p, w.facts, site) {
-            let (sh, rest) = refill_shapes(p, ty, row, &shared);
+            let (sh, rest) = refill_shapes(p, w.facts, ty, row, &shared);
             if !sh.is_empty() && !rest.is_empty() {
                 k.rest.insert(site.stmt, rest);
             }
             sh
         } else {
-            shape(p, ty, &shared)
+            shape(p, w.facts, ty, &shared)
         };
         if !sh.is_empty() {
             k.reuse.insert(t);
@@ -1867,7 +1890,7 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
         let sh = match p.is_value(ty) || ty.is_128() {
             true if map => boxed(p, ty),
             true => vec![],
-            false => shape(p, ty, &shared),
+            false => shape(p, w.facts, ty, &shared),
         };
         if !sh.is_empty() || key {
             k.reuse.insert(t);
@@ -2142,15 +2165,21 @@ const HANDLE: i32 = 8;
 /// Types in `shared` are never freed, nor what they hold.
 /// Neither are types that a `delete` of the program frees (src/delete.rs): an old reference may be left, and their
 /// places are only for the same type.
-pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
-    shaped(p, t, shared, false)
+/// Above the kind stands the number of the type (`Seconds::numbers`), for a caller that lets go of all types but some.
+pub fn shape(p: &Prog, facts: &Facts, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
+    let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
+    if s.node(t) == 0 {
+        return vec![];
+    }
+    s.numbered(facts)
+}
+/// The same of a text
+pub fn text_shape() -> Vec<i32> {
+    vec![0, STR]
 }
 /// The shape of a value that moves (`Keep::made`): with all its parts
 fn moved(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
-    shaped(p, t, shared, true)
-}
-fn shaped(p: &Prog, t: &Ty, shared: &HashSet<String>, moves: bool) -> Vec<i32> {
-    let mut s = Shape { p, shared, moves, v: vec![0], at: HashMap::new() };
+    let mut s = Shape { p, shared, moves: true, v: vec![0], at: HashMap::new() };
     if s.node(t) == 0 {
         return vec![];
     }
@@ -2175,6 +2204,14 @@ struct Shape<'a> {
     at: HashMap<String, i32>,
 }
 impl Shape<'_> {
+    /// The list, with the numbers of the types
+    fn numbered(mut self, facts: &Facts) -> Vec<i32> {
+        let all = facts.seconds.get_or_init(|| Seconds::new(self.p, facts));
+        for (t, i) in &self.at {
+            self.v[*i as usize] |= all.numbers.get(t).unwrap_or(&0) << 8;
+        }
+        self.v
+    }
     /// Is a `t` a pointer to memory that a keep loop may have made?
     fn heap(&self, t: &Ty) -> bool {
         match t {
