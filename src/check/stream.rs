@@ -172,7 +172,7 @@ impl Checker<'_> {
         self.scopes.last_mut().unwrap().push(Local { name: FOLD.into(), id, mutable: true, kw: None });
         let st = |k| Stmt { k, sp };
         let v = || made(EK::Var(FOLD.into(), 0), sp, Ty::Err);
-        let push = |x: Expr| st(SK::Expr(made(EK::Call("push".into(), at, vec![v(), x], Callee::Unresolved), sp, Ty::Err)));
+        let push = |x: Expr| st(SK::Expr(made(EK::Call("push".into(), at, vec![v(), x], Callee::Builtin(B::Push)), sp, Ty::Err)));
         let set = |x: bool| vec![st(SK::Assign(v(), None, made(EK::Bool(x), sp, Ty::Err))), st(SK::Break)];
         let cond = body.sp;
         let mut each = match b {

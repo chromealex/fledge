@@ -1,0 +1,14 @@
+
+<!-- chart: generics-run-time unit=" s" title="Run time of generic code, seconds" caption="M3 Ultra, macOS 15.6, January 2027" -->
+| | Fledge release | Fledge release, hand-written | Fledge fast | Fledge fast, hand-written | Rust | C | C++ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| binary search, `T: ord`, 2M calls on [long] and [f64] | 🔴 0.225 | 🔴 0.226 | 🟢 **0.184** | 🟢 **0.181** | 🟢 **0.201** | 🟢 **0.193** | 🟢 **0.196** |
+| dot product, `T: num`, 800 calls on 1M items | 0.262 | 0.262 | 0.284 | 🔴 0.299 | 🟢 **0.243** | 🟢 **0.237** | 🟢 **0.241** |
+| `Stack[T]` with `T?`, 53M push and pop | 1.31 | 1.32 | 🔴 2.88 | 🔴 2.88 | 0.191 | 🟢 **0.177** | 0.185 |
+
+<!-- chart: generics-build-time unit=" ms" title="Build time of the benchmark, milliseconds" caption="M3 Ultra, macOS 15.6, January 2027" -->
+| | Fledge | Fledge, hand-written | Rust | C | C++ |
+|---|---:|---:|---:|---:|---:|
+| check only | 🟢 **7.11** | 🟢 **6.88** | 52 | 45.8 | 🔴 162 |
+| fast build | 🟢 **90.9** | 🟢 **90.4** | 172 | 118 | 🔴 265 |
+| optimised build | 🔴 1e+03 | 🔴 1e+03 | 224 | 🟢 **144** | 309 |

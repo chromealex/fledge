@@ -168,10 +168,16 @@ base_vertex, first_instance) buffer; the host passes it to dispatchThreadgroups(
 vkCmdDispatchIndirect, DispatchIndirect or glDispatchComputeIndirect (all u32 except base_vertex, an int).
 
 Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of x as another type;
-`count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32.
+`count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32. GLSL ES 3.00 has none of
+these four: the compiler writes `fledge_bitCount` and so on into the text.
 
 `array(N, x)` in GPU code, with a literal N, is an array of N items of one invocation, each set to x
 (`var part = array(16, u32(0))`); it stays in its function. x is a number, a vector or a `value struct`.
+
+`const DISK = [vec2(0.0, 1.0), vec2(0.5, 0.25)]` outside functions is a table of constants (EXPERIMENTAL): numbers of 32
+bits, bool, vectors or matrices. A shader reads `DISK[i]`, i of any kind, and `len(DISK)`; code of the CPU reads it too. Its floats have 32 bits.
+`const KEYS: [u32] = [1, 2]` gives the type. The GPU does not check i, as for a buffer. Each target has a constant array,
+`constant float2 DISK[2]` in MSL, so nothing is bound.
 
 ## Workgroups and subgroups
 
@@ -364,6 +370,7 @@ triangles, each with its own buffers. Only Metal has them (FDG0023 elsewhere). t
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 | tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
 | buffer addresses | run on an Apple M3 Ultra, equal to the CPU | run on lavapipe, equal to the CPU | FDG0023 | FDG0023 | FDG0023 |
+| tables of constants | compiled by the host compiler only | run on lavapipe, equal to the CPU | DXC, not run | naga, not run | glslang, not run |
 | encoded draws | run on an Apple M3 Ultra, equal to the CPU | FDG0023 | FDG0023 | FDG0023 | FDG0023 |
 | `hlsl50` | | | run on Direct3D 11 (Windows on ARM64, CI), equal to the CPU | | |
 | `hlsl30` | | | two samples run on Direct3D 9 (Windows on ARM64, CI), equal to the CPU | | |
@@ -518,7 +525,8 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
 
 FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 a struct of a buffer whose layout
 would differ between targets. FDG0015 a wrong attribute, entry point, builtin or location. FDG0023 `fledge shader`
-for a target that lacks a feature the shaders use (ray queries, mesh shaders, 64-bit integers, f16 buffers).
+for a target that lacks a feature the shaders use (ray queries, mesh shaders, 64-bit integers, f16 buffers). Only MSL takes
+a constant without a finite value, as `1.0/0.0` or `sqrt(-1.0)`: elsewhere it is FDG0023.
 
 SPIR-V, HLSL and GLSL ES come from the WGSL through naga (the translator of wgpu), which also validates it.
 

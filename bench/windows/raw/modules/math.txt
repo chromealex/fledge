@@ -1,0 +1,51 @@
+
+## math
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs. 5 million points through sin, cos, tan, atan2, hypot, asin (trig), and pow, exp, the logarithms and rounding (explog). All compiled versions call libm; Node and Bun have their own sin and cos.
+
+### Compiled: run time, seconds
+
+<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| explog | 0.11 | 0.112 | 0.107 | 0.104 |
+| trig | 0.102 | 0.106 | 0.101 | 0.113 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| explog | 6.6 | 6.6 | 4.9 | 4.2 |
+| trig | 6.6 | 6.6 | 4.9 | 4.2 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: math-size unit=" KB" title="math: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| explog | 200 | 688 | 1210 | 60 |
+| trig | 200 | 688 | 1210 | 60 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| explog | 0.867 | 0.115 | 1.66 | 0.715 | 0.172 | 0.124 | 0.451 | 0.075 | 1.34 |
+| trig | 0.795 | 0.11 | 1.41 | 0.539 | 0.178 | 0.164 | 0.433 | 0.0841 | 0.918 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| explog | 9.8 | 12.6 | 11.3 | 20.3 | 46.9 | 16.8 | 4.6 | 5.3 | 17.0 |
+| trig | 9.8 | 12.6 | 11.2 | 20.5 | 46.8 | 16.1 | 4.6 | 5.3 | 17.1 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| explog | 6 / 114 | 8 / 133 | 11 / 138 | 8 / 141 | 7 / 129 | 7 / 161 | 9 / 142 | 6 / 96 |
+| trig | 6 / 101 | 8 / 112 | 11 / 127 | 6 / 97 | 7 / 113 | 6 / 113 | 8 / 127 | 6 / 92 |

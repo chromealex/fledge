@@ -868,6 +868,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if !fatal(&c.errs) && c.gstruct.is_some() {
         let e = global::order(p);
         c.errs.extend(e);
+        c.errs.extend(global::tables(p));
     }
     // the enums of all `T?` and `T!E`; the checks below look into their values
     for i in mine..c.wraps.len() {
@@ -2012,6 +2013,13 @@ impl<'a> Checker<'a> {
     }
 
     fn func(&mut self, f: &mut Func) {
+        // the vector functions of the compiler call the built-in functions, not those of the program with their names
+        let (old, prelude) = (self.funcs.prelude, f.sp.e == 0 && f.name.starts_with("shader_"));
+        (self.funcs.prelude, self.gfuncs.prelude, self.imethods.prelude) = (prelude, prelude, prelude);
+        self.func_body(f);
+        (self.funcs.prelude, self.gfuncs.prelude, self.imethods.prelude) = (old, old, old);
+    }
+    fn func_body(&mut self, f: &mut Func) {
         self.locals.clear();
         self.unwrapped.clear();
         self.ranges.clear();
@@ -4213,7 +4221,7 @@ impl<'a> Checker<'a> {
                 Ty::Arr(_) | Ty::Map(..) => {
                     label = format!("len({label})");
                     let vsp = v.sp;
-                    made(EK::Call("len".into(), vsp, vec![v], Callee::Unresolved), vsp, Ty::Int)
+                    made(EK::Call("len".into(), vsp, vec![v], Callee::Builtin(B::Len)), vsp, Ty::Int)
                 }
                 Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => v,
                 Ty::Enum(_, k) if k > 0 => v,

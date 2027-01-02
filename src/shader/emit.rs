@@ -534,6 +534,8 @@ struct E<'a> {
     /// the functions that fragment shaders run, and whether the current one is among them
     frag: HashSet<usize>,
     auto: bool,
+    /// constant tables by the number of the global: their names in the target
+    consts: HashMap<usize, String>,
     /// resources of the entry being written: Fledge name to global name
     rename: HashMap<String, String>,
     /// Array parameter names in this function to the entry parameters they refer to.
@@ -552,8 +554,6 @@ struct E<'a> {
     cas: bool,
     /// outputs of the mesh shader being written: name, and true for the vertices
     mesh: HashMap<String, bool>,
-    /// the name of the entry point being written
-    cur: String,
     /// the names of functions, structs and, in WGSL, of the module variables written so far
     globs: HashSet<String>,
     /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
@@ -567,6 +567,8 @@ struct E<'a> {
     inline: HashSet<usize>,
     hoist: Vec<String>,
     names: HashSet<String>,
+    /// the variable in WGSL for the outputs of the mesh shader that is written
+    mesh_out: String,
     /// in an expression of literals alone, whose floats are f32 (`literals`)
     single: bool,
     /// HLSL for Direct3D 11 and 12: all entry points of the file, for `not_taken`
@@ -604,6 +606,11 @@ fn indexes(e: &Expr) -> bool {
     let mut y = false;
     lower::walk_expr(e, &mut |x| y |= matches!(x.k, EK::Index(..)));
     y
+}
+
+/// The attributes in Metal of a value between two stages: one that is no float is the same for the whole triangle.
+fn user(n: u32, g: &G) -> String {
+    format!("[[user(locn{n})]]{}", if matches!(g.kind(), Some(S::F | S::H)) { "" } else { " [[flat]]" })
 }
 
 /// The names of the parameters and locals of `f`, as written in WGSL or MSL.
@@ -799,7 +806,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             }
         }
     }
-    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
+    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), mesh_out: String::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), globs: HashSet::new(), consts: HashMap::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -935,6 +942,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
     e.fnames = names(p, all.into_iter().chain(own).chain(others), t);
     e.globs.extend(e.fnames.values().cloned());
+    e.const_tables(&order);
     if t != Target::Msl {
         e.inline = e.inlined(&order, &es.iter().map(|en| en.func).collect());
     }
@@ -1120,6 +1128,57 @@ impl E<'_> {
         self.globs.insert(n.clone());
         n
     }
+    /// Writes the constant tables that the functions `order` read, `const DISK = [vec2(0.0, 1.0), ...]`.
+    fn const_tables(&mut self, order: &[usize]) {
+        let p = self.p;
+        let mut used = HashSet::new();
+        for &f in order {
+            used.extend(crate::check::global::named_in(&p.funcs[f].body).into_iter().filter(|g| p.globals[*g].table));
+        }
+        // their values are what the functions that set the globals store
+        for f in p.funcs.iter().filter(|f| f.name.starts_with("0init")) {
+            for s in &f.body {
+                let SK::Assign(to, None, v) = &s.k else { continue };
+                let (Some(g), EK::Array(items)) = (crate::check::global::global_of(to).filter(|g| used.contains(g)), &v.k) else { continue };
+                let Ty::Arr(t) = &to.ty else { continue };
+                let mut name = self.fid(&p.globals[g].name);
+                while self.taken(&name) {
+                    name.push_str("_table");
+                }
+                self.globs.insert(name.clone());
+                let (t, n) = (self.ty(t), items.len());
+                let vals: Vec<String> = items.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+                let vals = vals.join(", ");
+                let _ = if self.msl() { writeln!(self.out, "constant {t} {name}[{n}] = {{{vals}}};\n") } else { writeln!(self.out, "const {name} = array<{t}, {n}>({vals});\n") };
+                self.consts.insert(g, name);
+            }
+        }
+    }
+    /// A name that the compiler makes up in an entry point: the program has none like it there.
+    fn own(&mut self, mut n: String) -> String {
+        // naga takes a `_` at the end off
+        while self.taken(&n) || self.names.contains(&n) {
+            n.push_str("_own");
+        }
+        self.names.insert(n.clone());
+        n
+    }
+    /// A name with the next number that makes it one of its own.
+    fn numbered(&mut self, name: impl Fn(usize) -> String) -> String {
+        loop {
+            self.tmp += 1;
+            let n = name(self.tmp);
+            if !self.taken(&n) && !self.names.contains(&n) {
+                return n;
+            }
+        }
+    }
+    /// The names of the parameters and locals of `f`, in the program and in the target.
+    fn names_of(&self, f: &Func) -> HashSet<String> {
+        let mut out = names_in(f);
+        out.extend(out.iter().map(|n| self.id(n)).collect::<Vec<_>>());
+        out
+    }
     fn id(&self, n: &str) -> String {
         if let Some(r) = self.rename.get(n) {
             return r.clone();
@@ -1272,7 +1331,7 @@ impl E<'_> {
                     Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
                     Some(PKind::Builtin(b)) if b == "front_facing" => " [[front_facing]]".into(),
                     Some(PKind::Location(n)) if fo => format!(" [[color({n})]]"),
-                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if !matches!(g.kind(), Some(S::F | S::H)) { " [[flat]]" } else { "" }),
+                    Some(PKind::Location(n)) => format!(" {}", user(*n, &g)),
                     _ => String::new(),
                 };
                 fs.push(format!("    {t} {fname}{a};"));
@@ -1303,7 +1362,7 @@ impl E<'_> {
         let f = &self.p.funcs[fi];
         self.locals = f.locals.clone();
         self.written = written(&f.body);
-        self.names = names_in(f);
+        self.names = self.names_of(f);
         self.ret = f.ret_ty.clone();
         if self.msl() {
             // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
@@ -1372,7 +1431,7 @@ impl E<'_> {
         self.bindings = plan.entry.clone();
         self.locals = self.p.funcs[en.func].locals.clone();
         self.written = written(&self.p.funcs[en.func].body);
-        self.names = names_in(&self.p.funcs[en.func]);
+        self.names = self.names_of(&self.p.funcs[en.func]);
         self.ret = self.p.funcs[en.func].ret_ty.clone();
     }
 
@@ -1433,15 +1492,15 @@ impl E<'_> {
         let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
         self.written = written(&f.body);
-        self.names = names_in(f);
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let name = self.fnames[&en.func].clone() + if self.direct { "_direct" } else { "" };
-        self.cur = name.clone();
         let m = self.msl();
         let mut ps = vec![];
         let mut pre = vec![];
         let mut inputs = vec![];
+        // Metal has one [[stage_in]] for an entry point: a struct beside other inputs is put together from it
+        let alone = en.params.iter().filter(|x| matches!(x.kind, PKind::StageIn | PKind::Location(_))).count() == 1;
         // Reserve helper names before issuing any parameter declarations.
         for (k, inst) in plan.helpers.iter().enumerate() {
             let name = self.global(&self.fnames[&inst.0].clone(), &format!("buf{k}"));
@@ -1479,15 +1538,38 @@ impl E<'_> {
                 ps.push(format!("@location({n}) {flat}fledge_not_taken_{n}: {}", self.g(&g)));
             }
         }
+        // the names outside of the function first, so that those in it can keep away from them
+        let mut outer = HashMap::new();
+        for x in en.params.iter().filter(|_| !m) {
+            if !matches!(x.kind, PKind::Builtin(_) | PKind::Location(_) | PKind::StageIn | PKind::MeshVerts(_) | PKind::MeshTris(_)) {
+                outer.insert(&x.name, self.global(&name, &x.name));
+            }
+        }
+        self.names = self.names_of(f);
+        let (mut prim, mut out) = (String::new(), String::new());
+        if !m && en.stage == Stage::Mesh {
+            for (n, to) in [("prim", &mut prim), ("out", &mut out)] {
+                *to = self.own(format!("{name}_{n}"));
+                self.globs.insert(to.clone());
+            }
+            self.mesh_out = self.own(format!("{name}_mesh"));
+            self.globs.insert(self.mesh_out.clone());
+        }
+        let mut stage_in = "in_".to_string();
+        while self.names.contains(&stage_in) || self.taken(&stage_in) {
+            stage_in.push('_');
+        }
+        let mut taken = HashSet::new();
         for (i, x) in en.params.iter().enumerate() {
             let t = &f.locals[i];
             let id = self.id(&x.name);
             match &x.kind {
                 // naga writes a second SV_GroupIndex for the local index of a mesh shader: take it from the local id
                 PKind::Builtin(b) if !m && en.stage == Stage::Mesh && b == "local_invocation_index" => {
-                    ps.push(format!("@builtin(local_invocation_id) {id}_lid: vec3<u32>"));
+                    let lid = self.own(format!("{id}_lid"));
+                    ps.push(format!("@builtin(local_invocation_id) {lid}: vec3<u32>"));
                     let (wx, wy) = (en.wg[0], en.wg[1]);
-                    pre.push(format!("let {id} = {}({id}_lid.x + {id}_lid.y * {wx}u + {id}_lid.z * {}u);", self.g(&x.g), wx * wy));
+                    pre.push(format!("let {id} = {}({lid}.x + {lid}.y * {wx}u + {lid}.z * {}u);", self.g(&x.g), wx * wy));
                 }
                 PKind::Builtin(b) => {
                     let (native, attr) = match b.as_str() {
@@ -1503,7 +1585,7 @@ impl E<'_> {
                         "subgroup_size" => (U1, "threads_per_simdgroup"),
                         _ => (U1, "thread_index_in_threadgroup"),
                     };
-                    let raw = if native == x.g { id.clone() } else { format!("{id}_in") };
+                    let raw = if native == x.g { id.clone() } else { self.own(format!("{id}_in")) };
                     ps.push(if m { format!("{} {raw} [[{attr}]]", self.g(&native)) } else { format!("@builtin({b}) {raw}: {}", self.g(&native)) });
                     if raw != id {
                         pre.push(if m { format!("{} {id} = {}({raw});", self.g(&x.g), self.g(&x.g)) } else { format!("let {id} = {}({raw});", self.g(&x.g)) });
@@ -1511,13 +1593,35 @@ impl E<'_> {
                 }
                 PKind::Location(n) => {
                     if m {
-                        let a = if en.stage == Stage::Vertex { format!("attribute({n})") } else { format!("user(locn{n})") };
-                        inputs.push(format!("    {} {id} [[{a}]];", self.g(&x.g)));
-                        pre.push(format!("{} {id} = in_.{id};", self.g(&x.g)));
+                        let a = if en.stage == Stage::Vertex { format!("[[attribute({n})]]") } else { user(*n, &x.g) };
+                        inputs.push(format!("    {} {id} {a};", self.g(&x.g)));
+                        pre.push(format!("{} {id} = {stage_in}.{id};", self.g(&x.g)));
                     } else {
                         let flat = if en.stage == Stage::Fragment && !matches!(x.g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
                         ps.push(format!("@location({n}) {flat}{id}: {}", self.g(&x.g)));
                     }
+                }
+                PKind::StageIn if m && !alone => {
+                    let Ty::Struct(s) = t else { unreachable!() };
+                    let s = &p.structs[*s];
+                    let mut fields = vec![];
+                    for (f, t) in s.fields.iter().zip(&s.tys) {
+                        let mut n = self.fid(&format!("{id}_{}", f.0));
+                        while en.params.iter().any(|x| self.id(&x.name) == n) || taken.contains(&n) {
+                            n.push('_');
+                        }
+                        let g = self.gty(t);
+                        let a = match io_attr(p, f.1) {
+                            Some(PKind::Location(l)) => user(l, &g),
+                            Some(PKind::Builtin(b)) => format!("[[{b}]]"),
+                            _ => String::new(),
+                        };
+                        inputs.push(format!("    {} {n} {a};", self.g(&g)));
+                        fields.push(format!("{stage_in}.{n}"));
+                        taken.insert(n);
+                    }
+                    let t = self.ty(t);
+                    pre.push(format!("{t} {id} = {t}{{{}}};", fields.join(", ")));
                 }
                 PKind::StageIn => {
                     ps.push(if m { format!("{} {id} [[stage_in]]", self.ty(t)) } else { format!("{id}: {}", self.ty(t)) });
@@ -1532,7 +1636,8 @@ impl E<'_> {
                         if m {
                             ps.push(format!("mesh<{vt}, void, {nv}, {np}, topology::triangle> fledge_mesh"));
                         } else {
-                            let _ = writeln!(self.out, "struct {name}_prim {{\n    @builtin(triangle_indices) idx: vec3<u32>,\n}}\n\nstruct {name}_out {{\n    @builtin(vertices) vertices: array<{vt}, {nv}>,\n    @builtin(primitives) primitives: array<{name}_prim, {np}>,\n    @builtin(vertex_count) vertex_count: u32,\n    @builtin(primitive_count) primitive_count: u32,\n}}\n\nvar<workgroup> {name}_mesh: {name}_out;");
+                            let (prim, out, mesh) = (&prim, &out, &self.mesh_out);
+                            let _ = writeln!(self.out, "struct {prim} {{\n    @builtin(triangle_indices) idx: vec3<u32>,\n}}\n\nstruct {out} {{\n    @builtin(vertices) vertices: array<{vt}, {nv}>,\n    @builtin(primitives) primitives: array<{prim}, {np}>,\n    @builtin(vertex_count) vertex_count: u32,\n    @builtin(primitive_count) primitive_count: u32,\n}}\n\nvar<workgroup> {mesh}: {out};");
                         }
                     }
                 }
@@ -1542,13 +1647,13 @@ impl E<'_> {
                     if m {
                         pre.push(format!("threadgroup {el} {id}[{n}];"));
                     } else {
-                        let glob = self.global(&name, &x.name);
+                        let glob = outer[&x.name].clone();
                         self.rename.insert(x.name.clone(), glob.clone());
                         let _ = writeln!(self.out, "var<workgroup> {glob}: array<{el}, {n}>;");
                     }
                 }
                 k => {
-                    let glob = if m { id.clone() } else { self.global(&name, &x.name) };
+                    let glob = if m { id.clone() } else { outer[&x.name].clone() };
                     self.rename.insert(x.name.clone(), glob.clone());
                     // the texts for GLSL ES and FXC are made from WGSL too, but number each kind apart: naga_out.rs
                     let (b, mi) = (if matches!(self.t, Target::Wgsl | Target::Spirv | Target::Hlsl) { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
@@ -1623,14 +1728,17 @@ impl E<'_> {
         }
         // naga takes the id of the workgroup as one value of the whole dispatch, but an index made from it must be marked:
         // what comes from a variable it marks
-        for x in en.params.iter().filter(|x| !m && !self.tables.is_empty() && x.kind == PKind::Builtin("workgroup_id".into())) {
+        let tables = !self.tables.is_empty();
+        for x in en.params.iter().filter(|x| !m && tables && x.kind == PKind::Builtin("workgroup_id".into())) {
             let id = self.id(&x.name);
-            pre.push(format!("var {id}_each = {id};"));
-            self.rename.insert(x.name.clone(), format!("{id}_each"));
+            let each = self.own(format!("{id}_each"));
+            pre.push(format!("var {each} = {id};"));
+            self.rename.insert(x.name.clone(), each);
         }
         if m && !inputs.is_empty() {
-            let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
-            ps.insert(0, format!("{name}_in in_ [[stage_in]]"));
+            let of = self.own(format!("{name}_in"));
+            let _ = writeln!(self.out, "struct {of} {{\n{}\n}};\n", inputs.join("\n"));
+            ps.insert(0, format!("{of} {stage_in} [[stage_in]]"));
         }
         let ret = &f.ret_ty;
         if m {
@@ -1650,7 +1758,7 @@ impl E<'_> {
             }
             let head = match en.stage {
                 Stage::Compute => format!("@compute @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
-                Stage::Mesh => format!("@mesh({name}_mesh) @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
+                Stage::Mesh => format!("@mesh({}) @workgroup_size({}, {}, {})", self.mesh_out, en.wg[0], en.wg[1], en.wg[2]),
                 Stage::Vertex => "@vertex".into(),
                 Stage::Fragment => "@fragment".into(),
             };
@@ -1782,8 +1890,7 @@ impl E<'_> {
                 let EK::Int(k) = a[0].k else { unreachable!() };
                 let x = self.ex(&a[1]);
                 let (i, el) = (self.id(n), self.ty(&el));
-                self.tmp += 1;
-                let j = format!("i_{}", self.tmp);
+                let j = self.numbered(|k| format!("i_{k}"));
                 self.ind(d);
                 if m {
                     let _ = writeln!(self.out, "{el} {i}[{k}];");
@@ -1917,9 +2024,9 @@ impl E<'_> {
             SK::For(n, _, a, b, body, id) => {
                 let t = self.locals[*id].clone();
                 let (a, b) = (self.ex(a), self.ex(b));
-                self.tmp += 1;
-                let end = format!("{}_end{}", self.id(n), self.tmp);
-                let i = self.id(n);
+                // `for _ in`: WGSL and GLSL have no variable `_`, nor names with `__`
+                let i = if n == "_" { self.numbered(|k| format!("fledge_turn{k}")) } else { self.id(n) };
+                let end = self.numbered(|k| format!("{i}_end{k}"));
                 self.ind(d);
                 if m {
                     let _ = writeln!(self.out, "for ({} {i} = {a}, {end} = {b}; {i} < {end}; {i}++) {{", self.ty(&t));
@@ -1986,8 +2093,7 @@ impl E<'_> {
                 if self.msl() {
                     format!("{pad}{base}.{} = {};\n", parts[2], strip(&v))
                 } else {
-                    self.tmp += 1;
-                    let t = format!("swz{}", self.tmp);
+                    let t = self.numbered(|k| format!("swz{k}"));
                     let mut s = format!("{pad}let {t} = {};\n", strip(&v));
                     for (i, c) in parts[2].chars().enumerate() {
                         let _ = writeln!(s, "{pad}{base}.{c} = {t}.{};", ["x", "y", "z", "w"][i]);
@@ -2014,8 +2120,8 @@ impl E<'_> {
                 if self.msl() {
                     format!("{pad}fledge_mesh.set_primitive_count(uint({np}));\n")
                 } else {
-                    let n = self.cur.clone();
-                    format!("{pad}{n}_mesh.vertex_count = u32({nv});\n{pad}{n}_mesh.primitive_count = u32({np});\n")
+                    let mesh = &self.mesh_out;
+                    format!("{pad}{mesh}.vertex_count = u32({nv});\n{pad}{mesh}.primitive_count = u32({np});\n")
                 }
             }
             "x" if parts[1] == "discard" => format!("{pad}{};\n", if self.msl() { "discard_fragment()" } else { "discard" }),
@@ -2156,14 +2262,14 @@ impl E<'_> {
         let EK::Index(_, i) = &pl.k else { unreachable!() };
         let (i, v) = (self.ex(i), self.ex(v));
         let (i, v) = (strip(&i), strip(&v));
-        let (pad, name) = ("    ".repeat(d), &self.cur);
+        let (pad, mesh) = ("    ".repeat(d), &self.mesh_out);
         match (self.mesh_item(pl) == Some(true), self.msl()) {
             (true, true) => format!("{pad}fledge_mesh.set_vertex({i}, {v});\n"),
-            (true, false) => format!("{pad}{name}_mesh.vertices[{i}] = {v};\n"),
-            (false, false) => format!("{pad}{name}_mesh.primitives[{i}].idx = {v};\n"),
+            (true, false) => format!("{pad}{mesh}.vertices[{i}] = {v};\n"),
+            (false, false) => format!("{pad}{mesh}.primitives[{i}].idx = {v};\n"),
             (false, true) => {
-                self.tmp += 1;
-                let (t, j) = (format!("t_{}", self.tmp), format!("i_{}", self.tmp));
+                let t = self.numbered(|k| format!("t_{k}"));
+                let j = self.own(format!("i_{}", self.tmp));
                 let mut s = format!("{pad}uint3 {t} = {v};\n{pad}uint {j} = 3u * uint({i});\n");
                 for (k, l) in ["x", "y", "z"].iter().enumerate() {
                     let _ = writeln!(s, "{pad}fledge_mesh.set_index({j} + {k}u, {t}.{l});");
@@ -2319,6 +2425,7 @@ impl E<'_> {
             }
             EK::Not(x) => format!("(!{})", self.ex(x)),
             EK::Inv(x) => format!("(~{})", self.ex(x)),
+            EK::Field(..) if crate::check::global::global_of(e).is_some_and(|g| self.consts.contains_key(&g)) => self.consts[&crate::check::global::global_of(e).unwrap()].clone(),
             EK::Field(x, f, _, k) => {
                 let base = self.ex(x);
                 // a column of a matrix
@@ -2954,6 +3061,12 @@ impl E<'_> {
                     ("popc", true) => format!("popcount({j})"),
                     ("popc", false) => format!("countOneBits({j})"),
                     ("clz", true) => format!("clz({j})"),
+                    // in GLSL ES 3.00 naga takes the logarithm of a float for it, which has 24 bits of the number only
+                    ("clz", false) if matches!(self.t, Target::Glsl(_)) => {
+                        let u = bc(self, S::U);
+                        let n = format!("{u}(31u) - firstLeadingBit({u}({j}))");
+                        if res.kind() == Some(S::U) { format!("({n})") } else { format!("{}({n})", self.g(&res)) }
+                    }
                     ("clz", false) => format!("countLeadingZeros({j})"),
                     ("ctz", true) => format!("ctz({j})"),
                     ("ctz", false) => format!("countTrailingZeros({j})"),

@@ -142,7 +142,7 @@ jobs:
         shell: bash
     env:
       PART: ${{ matrix.part }}
-      TEST_LIMIT: ${{ matrix.target != 'aarch64-pc-windows-gnullvm' && 1800 || 900 }} # as in ci.yml
+      TEST_LIMIT: ${{ startsWith(matrix.target, 'x86_64') && 1800 || 900 }} # as in ci.yml: x86-64 macOS and Windows
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-arm64

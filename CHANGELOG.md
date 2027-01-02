@@ -125,6 +125,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
 grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions, between round obstacles and over planets; several agents, crowds and flocks).
 Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), unwrap (lays meshes flat for light maps), and atlas (places pictures on the pages of a texture atlas).
+And box3d: rigid bodies in 3D, a port of Box3D by Erin Catto (MIT, its licence is in the folder).
 `fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 
 ### Tools
@@ -171,9 +172,13 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - EXPERIMENTAL: `fledge shader --target hlsl50` and `hlsl30`, HLSL for Direct3D 11 and Direct3D 9 (FXC, `D3DCompile`).
 - EXPERIMENTAL: `@slot(n)` gives a buffer, texture or sampler of an entry point its number, and `fledge shader --resources`
   lists what a host binds, as JSON.
+- EXPERIMENTAL: constant tables, `const DISK = [vec2(0.0, 1.0), vec2(0.5, 0.25)]`, in shaders of every target and in all other
+  code (`fledge spec globals`).
 - EXPERIMENTAL: addresses of buffers in shaders, `buffer_address` with `load_u32` and `load_float` (Metal and SPIR-V), and draws
   encoded by a compute shader, `draw_commands` (Metal).
 - Fixed: `x != x` of a float NaN was false in SPIR-V.
+- Fixed: `for _ in` in a shader was an error in every target but MSL. `@workgroup(64) a, b: [float]` is one now (FDG0015): the
+  attribute was only that of a.
 - Shaders: `x >> n` with an int x and a u32 n keeps the sign on the GPU, as on the CPU; it was a shift of a u32.
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only. `--wide` also makes AVX2 code of loops, which x86-64 programs take where the processor has it.

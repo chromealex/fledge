@@ -1,0 +1,2 @@
+| dispatch | 0.075 | 0.365 | 0.125 | 0.109 | 0.083 |   (fledge --release, fledge, c++ virtual, rust dyn, rust enum)
+| fixed | 0.147 | 0.268 | 0.145 | 0.145 |   (fledge --release, fledge, c++, rust)

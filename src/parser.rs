@@ -556,7 +556,12 @@ impl Parser {
             let ty = if self.eat(":") { Some(self.ty()?) } else { None };
             self.expect("=", "and a value")?;
             let val = self.expr()?;
-            p.consts.push(Const { name, sp, ty, val });
+            // a table of constants is a global that nothing changes (check/global.rs)
+            if matches!(val.k, EK::Array(_)) {
+                p.globals.push(Global { name, sp, ty, val, mutable: false, table: true });
+            } else {
+                p.consts.push(Const { name, sp, ty, val });
+            }
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -582,7 +587,7 @@ impl Parser {
             self.expect("=", "and a value: a global needs one")?;
             let from = self.i;
             let val = self.expr()?;
-            p.globals.push(Global { name, sp, ty, val, mutable });
+            p.globals.push(Global { name, sp, ty, val, mutable, table: false });
             if self.in_branch == 0 {
                 self.top_lets.push((self.script.len(), p.globals.len() - 1, word, (from, self.i)));
             }
@@ -927,6 +932,11 @@ impl Parser {
             while self.at(",") && matches!(self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(_))) && matches!(self.t.get(self.i + 2).map(|t| &t.t), Some(T::P("," | ":"))) {
                 self.bump();
                 names.push(self.ident("a parameter name")?);
+            }
+            // `@workgroup(64) a, b: [float]`: of both names or of the first? It says so itself
+            if let (Some(a), [first, second, ..]) = (self.attrs.first(), &names[..]) {
+                let m = format!("@{} stands before one name; give each its own type, {}: T, and its own attribute if it needs one, @{}(...) {}: T", a.name, first.0, a.name, second.0);
+                self.errs.push(Diag::new("FDG0015", a.sp, m));
             }
             for (_, s) in &names {
                 self.attach(*s);

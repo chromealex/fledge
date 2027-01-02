@@ -1,0 +1,30 @@
+// Constant tables: numbers, long, bool, str; read by index, for, len, sum, copy and in parallel code.
+const SIZE = 4
+const PRIMES = [2, 3, 5, SIZE+3]
+const NAMES = ["red", "green"]
+const BIG: [long] = [1, 5000000000]
+const ON = [true, !true, SIZE>3]
+
+fn total() -> int {
+	var s = 0
+	for p in PRIMES {
+		s += p
+	}
+	return s
+}
+
+fn main() {
+	print(total(), len(NAMES), NAMES[1], BIG[1], ON[1], ON[2])
+	var mine = copy(PRIMES)
+	mine[0] = 100
+	print(mine[0], PRIMES[0], sum(PRIMES))
+	var out = array(4, 0)
+	parallel for i in 0..4 {
+		out[i] = PRIMES[i]*2
+	}
+	print(out[3])
+}
+
+test "tables" {
+	assert PRIMES[3]==7
+}

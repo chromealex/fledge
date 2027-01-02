@@ -44,10 +44,13 @@ pub struct Names<V> {
     at: usize,
     /// all visible names, once somebody asks
     seen: OnceLock<Vec<String>>,
+    /// In a function of the shader prelude, which stands in the main file but sees no name of the program: its `min` is
+    /// the built-in one, also if the program has one of its own.
+    pub prelude: bool,
 }
 impl<V> Names<V> {
     pub fn new(links: &Links) -> Names<V> {
-        Names { all: Arc::new(links.iter().map(|_| HashMap::default()).collect()), links: links.clone(), own: Arc::default(), all_seeing: Arc::default(), at: 0, seen: OnceLock::new() }
+        Names { all: Arc::new(links.iter().map(|_| HashMap::default()).collect()), links: links.clone(), own: Arc::default(), all_seeing: Arc::default(), at: 0, seen: OnceLock::new(), prelude: false }
     }
     pub fn enter(&mut self, file: usize) {
         self.at = file;
@@ -73,7 +76,7 @@ impl<V> Names<V> {
     }
     pub fn get(&self, n: &str) -> Option<&V> {
         let (f, n) = self.place(n)?;
-        if self.hidden(f, n) {
+        if self.hidden(f, n) || self.prelude && !crate::shader::everywhere(n) {
             return None;
         }
         // the vector types and their functions (src/shader/prelude.rs) are in the main file, for all files; the

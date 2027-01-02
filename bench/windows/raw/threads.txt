@@ -1,0 +1,24 @@
+
+## threads
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; median of 5 runs.
+
+### Run time, seconds
+
+<!-- chart: threads-run-time unit=" s" title="Run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.2" -->
+| | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, 1 thread | rust std::thread | rust std mpsc | rust crossbeam | go |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| psum | 0.138 | 🔴 2.5 | 0.185 | 0.105 | 2.41 | 🟢 **0.101** | – | – | – |
+| pmap | 0.0382 | 0.169 | 0.04 | 0.0432 | 🔴 0.17 | 🟢 **0.0343** | – | – | – |
+| pipe | 🟢 **0.271** | 🔴 0.665 | 0.285 | – | – | – | 0.639 | 0.299 | – |
+| ptree | 🟢 **0.0933** | 0.991 | 0.126 | 🔴 1.2 | 0.852 | 0.231 | – | – | – |
+
+### Peak memory, MB
+
+<!-- chart: threads-memory unit=" MB" title="Peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, 1 thread | rust std::thread | rust std mpsc | rust crossbeam | go |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| psum | 7.3 | 6.6 | 🔴 7.4 | 5.9 | 🟢 **4.4** | 🟢 **4.4** | – | – | – |
+| pmap | 🔴 388.9 | 388.1 | 🔴 388.9 | 387.1 | 🟢 **385.4** | 385.9 | – | – | – |
+| pipe | 🔴 6.9 | 🔴 6.9 | 🔴 6.9 | – | – | – | 🟢 **4.4** | 🟢 **4.4** | – |
+| ptree | 🔴 98.3 | 78.7 | 97.3 | 39.1 | 🟢 **36.4** | 37.5 | – | – | – |
