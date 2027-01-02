@@ -310,4 +310,7 @@ test "a module-level long is a long, also in a table" {
 	assert wider==WIDE[1]&&f32(wide)==3000000000.0
 	assert u32(same)==a&&u32(bigs[0])==a-u32(1)&&u32(either)==a&&u32(bigs[1])==u32(2)
 	assert u32(mixed[1])==a&&u32(4294967295)+small==u32(0)
+	// beside a u32 it stays one
+	let local: long = 3000000000
+	assert u32(4000000000)+wide==7000000000&&local+u32(4000000000)==7000000000&&u32(1)-local==-2999999999
 }

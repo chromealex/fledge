@@ -2326,7 +2326,9 @@ impl Lower<'_> {
                 B1
             } else if ta == G::Other || tb == G::Other {
                 G::Other
-            } else if !shift && (ta == U1 || tb == U1) {
+            } else if !shift && wide(&tb) {
+                tb.clone() // `u+far` outside of GPU code: a long, as in the shader
+            } else if !shift && (ta == U1 || tb == U1) && !wide(&ta) {
                 U1
             } else {
                 ta.clone()
