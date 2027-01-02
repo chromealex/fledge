@@ -1703,7 +1703,8 @@ impl C<'_> {
             let work = std::mem::replace(&mut self.o, body);
             self.top += &format!("{c}}};\n{w}{work}}}\n");
 
-            let mode = short as i32 + 2 * (info.cost.is_none() && info.fails) as i32;
+            // 4: the items hold what they made (TN_PAR_KEEPS)
+            let mode = short as i32 + 2 * (info.cost.is_none() && info.fails) as i32 + 4 * (info.makes && !clean) as i32;
             let call = format!("tn_par(w{n}, &c{n}, sizeof c{n}, n{n}, {}, {mode})", info.cost.map_or(0, |c| c.max(1)));
             if floats {
                 self.line(format!("{oct} *f{n} = n{n} > 1 && tn_threads() > 1 ? tn_tmp((size_t)n{n} * 8) : 0;"));

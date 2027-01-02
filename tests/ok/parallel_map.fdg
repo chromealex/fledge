@@ -1,0 +1,46 @@
+// A long `map` runs on several threads in a release build. What they made belongs to the program as if one thread had
+// made it.
+struct Node {
+	key: int
+	tags: {str: int}
+}
+
+struct Row {
+	name: str
+	tags: {str: int}
+}
+
+test "items made on other threads can be deleted" {
+	var total: long = 0
+	let nodes = map(range(0, 60000), i => Node { key: i, tags: {"a": i} })
+	for i in 0..len(nodes) {
+		total += nodes[i].key
+		delete nodes[i]
+	}
+	assert total==1799970000
+}
+
+// each text that is kept is looked up in what the other threads made, which lists every map: this must not take minutes
+test "texts of many rows with maps are kept" {
+	let seen: {str: int} = {}
+	for round in 0..2 {
+		let rows = map(range(0, 100000), i => Row { name: $"row {i} {round}", tags: {"a": i} })
+		for r in rows { seen[r.name] = r.tags["a"] }
+	}
+	assert len(seen)==200000&&seen["row 77777 1"]==77777
+}
+
+test "long texts and large arrays of items" {
+	let long_ = join(map(range(0, 20000), i => "word"), " ")
+	var kept: [int] = []
+	var word = ""
+	for round in 0..3 {
+		let texts = map(range(0, 60), i => replace(long_, "o", str(i+round)))
+		let grids = map(range(0, 60), i => map(range(0, 30000), k => k*i+round))
+		kept = grids[59]
+		word = texts[59]
+	}
+	assert kept[29999]==29999*59+2&&len(word)==99999+20000&&starts_with(word, "w61rd")
+}
+
+fn main() {}

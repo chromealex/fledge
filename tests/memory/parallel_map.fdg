@@ -1,0 +1,43 @@
+// A release build runs a long `map` on several threads. What the other threads make for the items is freed with the
+// items, and what they need only for a while goes at once. When it stays with those threads, this takes 660 MB.
+struct Row {
+	name: str
+	cells: [int]
+}
+
+struct Table {
+	rows: [Row]
+}
+
+fn arrays(n: int) -> int {
+	let rows = map(range(0, n), i => [i, i+1])
+	var total = 0
+	for r in rows { total = (total+r[0]+r[1])%1000003 }
+	return total
+}
+
+fn structs(n: int) -> int {
+	let rows = map(range(0, n), i => Row { name: $"row number {i}", cells: [i, i, i] })
+	var total = 0
+	for r in rows { total += len(r.name)+len(r.cells) }
+	return total
+}
+
+// rows that outlive the round
+fn keep(t: Table, n, round: int) {
+	t.rows = map(range(0, n), i => Row { name: $"row number {i+round}", cells: [i, i, round] })
+}
+
+fn main() {
+	let t = Table { rows: [] }
+	let words = map(range(0, 100000), i => $"word {i}")
+	var total = 0
+	for round in 0..40 {
+		total = (total+arrays(400000))%1000003
+		total = (total+structs(100000))%1000003
+		keep(t, 100000, round)
+		if any(words, w => upper(w)=="WORD 77777") { total += 1 }
+	}
+	let r = t.rows[50000]
+	print(total, len(t.rows), r.name, sum(r.cells))
+}

@@ -1,0 +1,23 @@
+// A helper thread of a `map` begins with small pieces of memory. What the loops in `busy` give back of them is too
+// small for a text of 40 KB in the `sum` that comes next
+fn busy(i: int) -> int {
+	var s = 0
+	for r in 0..2000 {
+		let a = map(range(0, 300), k => k*i%7)
+		s = (s+a[r%300])%1000
+	}
+	return s
+}
+
+test "texts of some KB after items that needed little" {
+	let text = join(array(8000, "word"), " ")
+	for _ in 0..3 {
+		let rows = map(range(0, 40), i => str(busy(i)))
+		assert len(rows)==40&&rows[1]==str(busy(1))
+		assert sum(map(range(0, 40000), i => len(upper(text))))==39999*40000
+	}
+}
+
+fn main() {
+	print("ok")
+}

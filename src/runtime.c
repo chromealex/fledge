@@ -1569,7 +1569,7 @@ TN_TLS(tn_arena_state, tn_ar, )
 #define tn_loaning (tn_ar.loaning)
 #define tn_loans (tn_ar.loans)
 // Chunks that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena and for
-// loans: [0] of 1 MB, [1] of 256 KB, [2] of 64 KB (the sizes a loan grows by, see tn_alloc_slow).
+// loans: [0] of 1 MB, [1] of 256 KB, [2] of 64 KB (sizes a loan grows by; the smaller ones of a helper's loan are freed, see tn_alloc_slow).
 TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_chunk *tn_gspare[3];
 TN_VAR int tn_gspare_n[3];
@@ -1670,7 +1670,8 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
     }
     // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
     // by 256 KB, and from 16 MB on by 1 MB: most loans keep a few hundred KB, and what is left of their last
-    // chunk is lost while they live (binary trees built in parallel took twice their size)
+    // chunk is lost while they live (binary trees built in parallel took twice their size). That of a helper thread
+    // (tn_helper_parts) begins with 512 bytes, then 4 KB, 32 KB
     size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
     int large = !tn_loaning && now >= (1 << 20), few = tn_loaning && now < (1 << 20);
     if (few) {
@@ -1678,17 +1679,19 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
         for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
         few = chunks < 64;
     }
-    size_t size = large ? (size_t)32 << 20 : few ? TN_LOAN_FIRST * 4 : (size_t)1 << 20;
-    // In a loan only a spare chunk with room for n that is no larger than the one it would get anew: what a loop in the
-    // same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
+    size_t size = large ? (size_t)32 << 20 : !few ? (size_t)1 << 20 : !tn_now_chunk && n < 1 << 15 ? TN_LOAN_FIRST : TN_LOAN_FIRST * 4;
+    if (few && now && now < TN_LOAN_FIRST / 2)
+        for (size_t s = now * 8; s < TN_LOAN_FIRST * 4; s *= 8)
+            if ((size_t)n + sizeof(tn_chunk) <= s) { size = s; break; }
+    // Only a spare chunk with room for n: those of a helper's loan are small. In a loan also none that is larger than the
+    // one it would get anew: what a loop in the same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
     tn_chunk **at = &tn_spare;
-    if (tn_loaning)
-        while (*at && ((size_t)((*at)->end - (char *)*at) > size || (*at)->end - (char *)(*at + 1) < n)) at = &(*at)->before;
+    while (*at && ((*at)->end - (char *)(*at + 1) < n || (tn_loaning && (size_t)((*at)->end - (char *)*at) > size))) at = &(*at)->before;
     tn_chunk *c = *at;
     if (c) *at = c->before;
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
     else {
-        int k = size == (size_t)1 << 20 ? 0 : size == TN_LOAN_FIRST * 4 ? 1 : -1;
+        int k = size == (size_t)1 << 20 ? 0 : size == TN_LOAN_FIRST * 4 ? 1 : size == TN_LOAN_FIRST ? 2 : -1;
         if ((!tn_now_chunk || tn_loaning) && k >= 0 && (c = tn_gspare_take(k))) goto got;
         c = large ? tn_big(size) : malloc(size);
         if (!c) c = malloc(size = (size_t)1 << 17);
@@ -1699,6 +1702,9 @@ got:
     c->before = tn_now_chunk;
     tn_now_chunk = c;
     char *p = (char *)(c + 1);
+#ifdef TN_ASAN
+    if (n > c->end - p) abort(); // the next line would hide it
+#endif
     TN_POISON(p, c->end - p);
     TN_UNPOISON(p, n);
     tn_cur = p + n;
@@ -2035,22 +2041,62 @@ static tn_bigrec *tn_own_big(void *owner, int64_t size) { return tn_own_big_rs(o
 // What parts of `parallel` made on other threads lies in arenas on loan (see tn_conc), in no chunk of this thread's
 // own: tn_loans, the newest first. Such a loan is as old as its record.
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; struct tn_lent *loans; struct tn_dels *dels; } tn_arena;
-typedef struct tn_lent { tn_arena a; tn_bigrec *rec; struct tn_lent *up; } tn_lent;
+// at: its chunks by address, then the records of its blocks of their own; null: not listed, look at all.
+typedef struct tn_lent { tn_arena a; tn_bigrec *rec; struct tn_lent *up; void **at; int64_t chunks, blocks; } tn_lent;
 TN_FAR void tn_arena_free(tn_arena *a);
 static void tn_dels_free(struct tn_dels *d);
 TN int64_t tn_del_open(void);
 TN void tn_del_close(int64_t i);
+static int tn_lent_has(const tn_lent *l, const void *p);
 // whether p is in this arena, in a block of its own that the arena lists, or in a loan to it
 static int tn_arena_has(const tn_arena *a, const void *p) {
     for (tn_chunk *c = a->chunk; c; c = c->before) if ((const char *)p > (const char *)c && (const char *)p < c->end) return 1;
     for (tn_bigrec *r = a->bigs; r; r = r->next)
         if (r->owner && TN_OWN_BLOCK(r) && (const char *)p >= (const char *)r->owner && (const char *)p - (const char *)r->owner < -r->size) return 1;
-    for (tn_lent *l = a->loans; l; l = l->up) if (tn_arena_has(&l->a, p)) return 1;
+    for (tn_lent *l = a->loans; l; l = l->up) if (tn_lent_has(l, p)) return 1;
     return 0;
 }
+// The same for a loan. A loop may ask for each of a million items, so this walks neither all chunks nor all records:
+// there is one for each map.
+static int tn_lent_has(const tn_lent *l, const void *p) {
+    if (!l->at) return tn_arena_has(&l->a, p);
+    int64_t lo = 0, hi = l->chunks;
+    while (lo < hi) { // the first chunk behind p
+        int64_t mid = lo + (hi - lo) / 2;
+        if ((char *)l->at[mid] < (const char *)p) lo = mid + 1; else hi = mid;
+    }
+    if (lo && (const char *)p < ((tn_chunk *)l->at[lo - 1])->end) return 1;
+    for (int64_t i = 0; i < l->blocks; i++) {
+        tn_bigrec *r = l->at[l->chunks + i];
+        if (r->owner && TN_OWN_BLOCK(r) && (const char *)p >= (const char *)r->owner && (const char *)p - (const char *)r->owner < -r->size) return 1;
+    }
+    for (tn_lent *k = l->a.loans; k; k = k->up) if (tn_lent_has(k, p)) return 1;
+    return 0;
+}
+static int tn_by_address(const void *a, const void *b) {
+    const char *x = *(char *const *)a, *y = *(char *const *)b;
+    return x < y ? -1 : x > y;
+}
+// The arena of l, in which nothing is made any more, belongs to the current arena from now on.
+static void tn_lend(tn_lent *l) {
+    int64_t n = 0;
+    l->chunks = l->blocks = 0;
+    for (tn_chunk *c = l->a.chunk; c; c = c->before) l->chunks++;
+    for (tn_bigrec *r = l->a.bigs; r; r = r->next) l->blocks += r->owner && TN_OWN_BLOCK(r);
+    l->at = malloc((size_t)(l->chunks + l->blocks + 1) * sizeof(void *));
+    if (l->at) {
+        for (tn_chunk *c = l->a.chunk; c; c = c->before) l->at[n++] = c;
+        qsort(l->at, (size_t)n, sizeof(void *), tn_by_address);
+        for (tn_bigrec *r = l->a.bigs; r; r = r->next) if (r->owner && TN_OWN_BLOCK(r)) l->at[n++] = r;
+    }
+    l->rec = tn_own_big(l, TN_LOAN);
+    l->up = tn_loans;
+    tn_loans = l;
+}
+static void tn_lent_free(tn_lent *l) { tn_arena_free(&l->a); free(l->at); free(l); }
 // whether p is in a loan that is younger than the side arena s
 TN_COLD TN_FAR int tn_young_lent(const void *p, tn_side *s) {
-    for (tn_lent *l = tn_loans; l && tn_young(l->rec, s); l = l->up) if (tn_arena_has(&l->a, p)) return 1;
+    for (tn_lent *l = tn_loans; l && tn_young(l->rec, s); l = l->up) if (tn_lent_has(l, p)) return 1;
     return 0;
 }
 // The last block of more than TN_SMALL bytes (from malloc) that this thread freed, kept for the next one of the same
@@ -3674,8 +3720,9 @@ TN_SORT(tn_sort_by8, int64_t, TN_LTU)
 typedef void tn_work(void *ctx, int64_t lo, int64_t hi, int64_t *acc, int64_t base);
 #define TN_PARTS 64
 // FIRST: later parts are not needed once *acc is not 0. AWAY: an item may take forever and another may fail. Then the
-// main thread only waits, so that it can report the failure.
-enum { TN_PAR_ALL, TN_PAR_FIRST, TN_PAR_AWAY };
+// main thread only waits, so that it can report the failure. KEEPS: the items hold what a helper makes. It lies in an
+// arena on loan (see tn_conc), which the thread that waits for the loop then owns.
+enum { TN_PAR_ALL, TN_PAR_FIRST, TN_PAR_AWAY, TN_PAR_KEEPS = 4 };
 TN_VAR struct {
     pthread_mutex_t lock;
     pthread_cond_t go, ended;
@@ -3688,6 +3735,7 @@ TN_VAR struct {
     int parts, mode, failed;
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
+    tn_lent *loans;             // what helpers made for this job
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
 } tn_pool TN_INIT_SYNC({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
 
@@ -3751,6 +3799,37 @@ static void tn_part_run(int p) {
 static void tn_part_loop(void) {
     for (int p; (p = __atomic_fetch_add(&tn_pool.next, 1, __ATOMIC_RELAXED)) < tn_pool.parts;) tn_part_run(p);
 }
+static void tn_arena_get(tn_arena *a);
+static void tn_arena_give(tn_arena *a, const tn_bigrec *until);
+static void tn_arena_set(const tn_arena *a);
+// The parts that a helper takes. Nothing that they make stays with the helper, which never frees it: it is given back
+// here, or goes to the thread that waits.
+static tn_lent *tn_helper_parts(void) {
+    if (!(tn_pool.mode & TN_PAR_KEEPS)) {
+        char *m = tn_mark();
+        int64_t dels = tn_del_open();
+        tn_part_loop();
+        tn_release(m);
+        tn_del_close(dels);
+        return 0;
+    }
+    tn_lent *l = calloc(1, sizeof *l);
+    if (!l) { tn_part_loop(); return 0; } // no memory for a loan: it stays with this thread
+    // small at first: the results of a few slow calls may be kept for long, and each `map` has a loan for each helper
+    tn_chunk *c = malloc(512);
+    if (c) { c->before = 0; c->end = (char *)c + 512; l->a.chunk = c; l->a.cur = (char *)(c + 1); l->a.end = c->end; }
+    tn_arena mine;
+    tn_arena_get(&mine);
+    tn_arena_set(&l->a);
+    tn_loaning++;
+    tn_part_loop();
+    tn_loaning--;
+    tn_arena_give(&l->a, 0);
+    tn_arena_set(&mine);
+    if (l->a.chunk && (l->a.chunk != c || l->a.cur > (char *)(c + 1))) return l;
+    tn_lent_free(l); // it may have a list for `delete`
+    return 0;
+}
 static void *tn_helper(void *alt) {
     int spare = *(int *)alt; // runs only instead of the main thread
 #ifdef _WIN32
@@ -3770,8 +3849,9 @@ static void *tn_helper(void *alt) {
         if (spare && !(tn_pool.mode & TN_PAR_AWAY)) continue;
         tn_pool.busy++;
         pthread_mutex_unlock(&tn_pool.lock);
-        tn_part_loop();
+        tn_lent *l = tn_helper_parts();
         pthread_mutex_lock(&tn_pool.lock);
+        if (l) { l->up = tn_pool.loans; tn_pool.loans = l; }
         tn_pool.busy--;
         pthread_cond_signal(&tn_pool.ended);
     }
@@ -3827,6 +3907,7 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode, int64_t wan
     memset(tn_pool.ready, 0, sizeof tn_pool.ready);
     tn_pool.mode = mode;
     tn_pool.failed = tn_pool.next = 0;
+    tn_pool.loans = 0;
     tn_pool.grain = INT64_MAX / 2; // more than any loop has, and safe to add
     tn_pool.parts = 0;
     tn_pool.stop = TN_PARTS;
@@ -3842,7 +3923,13 @@ static int64_t tn_par_go(void) {
         if (tn_pool.ready[p]) p++; else pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     while (!tn_pool.failed && tn_pool.busy) pthread_cond_wait(&tn_pool.ended, &tn_pool.lock); // parts after `stop`
     int ok = !tn_pool.failed;
+    tn_lent *l = ok ? tn_pool.loans : 0;
+    tn_pool.loans = 0; // after an error they are never freed: a helper may still write into the items
     pthread_mutex_unlock(&tn_pool.lock);
+    for (tn_lent *up; l; l = up) {
+        up = l->up;
+        tn_lend(l);
+    }
     return ok;
 }
 // The monotonic clock in nanoseconds, the only one of the runtime and of the standard modules. It never goes back;
@@ -4554,7 +4641,7 @@ TN_COLD TN_FAR tn_side *tn_home(const void *p, tn_side *or) {
         if ((const char *)p > (const char *)c && (const char *)p < c->end) return home;
         if (sd && c == sd->bottom) { home = sd; sd = sd->up; }
     }
-    for (tn_lent *l = tn_loans; l; l = l->up) if (tn_arena_has(&l->a, p)) return tn_home(l->rec, or);
+    for (tn_lent *l = tn_loans; l; l = l->up) if (tn_lent_has(l, p)) return tn_home(l->rec, or);
     return or;
 }
 // Large data that no region lists. A callback of C (tn_cb_enter) may grow an array or map of the code that it
@@ -4694,8 +4781,7 @@ static void tn_drop(tn_bigrec *r) {
     case TN_LOAN: {
         tn_lent *t = r->owner;
         for (tn_lent **q = &tn_loans; *q; q = &(*q)->up) if (*q == t) { *q = t->up; break; }
-        tn_arena_free(&t->a);
-        free(t);
+        tn_lent_free(t);
         return;
     }
     case TN_OBJC: case TN_POOL: tn_objc_drop(r); return;
@@ -5269,7 +5355,7 @@ TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
     tn_dregion *r = d->id && h->self == p && (h->mark & ~TN_DEL_REGIONS) == d->id && i < TN_DEL_REGIONS && i < d->n ? &d->v[i] : tn_del_region(p);
     if (!r) {
         int lent = 0; // made by a part of `parallel` that ended: it stays with its loan, and only gets the mark
-        for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_arena_has(&l->a, p);
+        for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_lent_has(l, p);
         if (!lent) tn_panic(35, line, 2, 0);
     }
     h->mark = TN_DELETED;
@@ -5358,7 +5444,7 @@ static tn_dregion *tn_del_check(void *p, int dead, int64_t line) {
     if (dead) tn_panic(35, line, 1, 0);
     tn_dregion *r = tn_del_region(p);
     if (r) return r;
-    for (tn_lent *l = tn_loans; l; l = l->up) if (tn_arena_has(&l->a, p)) return 0;
+    for (tn_lent *l = tn_loans; l; l = l->up) if (tn_lent_has(l, p)) return 0;
     tn_panic(35, line, 2, 0);
 }
 // before something is added to an array or map of a type that the program deletes: growth stops too, but knows no line
@@ -6776,7 +6862,7 @@ TN_FAR void tn_arena_free(tn_arena *a) {
     if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) for (tn_chunk *c = a->chunk; c; c = c->before) tn_loose_range((char *)(c + 1), c->end);
     for (tn_bigrec *r = a->bigs, *n; r; r = n) { // the records lie in the chunks
         n = r->next;
-        if (r->size == TN_LOAN) { tn_arena_free(&((tn_lent *)r->owner)->a); free(r->owner); } else tn_drop(r);
+        if (r->size == TN_LOAN) tn_lent_free(r->owner); else tn_drop(r);
     }
     for (tn_chunk *c = a->chunk, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     if (a->dels) tn_dels_free(a->dels);
@@ -7704,9 +7790,7 @@ static void tn_group_run(tn_group *g) {
         tn_lent *l = malloc(sizeof *l);
         if (!l) tn_panic(10, 0, 0, 0);
         l->a = g->loans[i];
-        l->rec = tn_own_big(l, TN_LOAN);
-        l->up = tn_loans;
-        tn_loans = l;
+        tn_lend(l);
     }
     free(g->loans);
     if (!g->err) return;
