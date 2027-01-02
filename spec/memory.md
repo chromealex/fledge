@@ -119,9 +119,11 @@ Memory is given back by regions, never one value at a time:
 - **Replaced in a called function.** A function that stores into its parameters' data
   (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
-  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
-  nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
-  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
+  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function.
+  Types of values that the loop also stores into other older data stay: `push(hist, all.cur)` before the call keeps every
+  `Node`, and the function still frees what it replaces of other types. The loop tells it which types stay (`tn_ksd`). Only what
+  a loop of the function made itself is freed there also when its type is one of them.
+  See tests/memory/kept_elsewhere.fdg. Not under `--hot`. Called from elsewhere, the function stores as before.
   A function that changes a text with an operator outside its loops (`all.log += line`, `all.names[k] += "x"` in a map)
   frees nothing this way.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls
@@ -133,7 +135,9 @@ Memory is given back by regions, never one value at a time:
   checks what it gives to such a parameter: only data from before the round (`aim(u, g.units[k])`, not `aim(u, make(i))`, for
   which the loop frees nothing). This is for the calls that stay: where the body can stand in place of the call, it does (see
   below). As for a store in the loop, the value then has two places, so nothing frees values of its
-  type there, except one that `pop` or `remove` takes out for the store: it moves. See tests/ok/lent_values.fdg and
+  type there, except one that `pop` or `remove` takes out of an array for the store: it moves, also through a variable
+  (`let u = pop(g.units)`, then `push(g.pool, u)` in the same block, or `if k<len(g.units) { g.units[k] = u }` right
+  after it; tests/memory/taken_in_functions.fdg). See tests/ok/lent_values.fdg and
   tests/memory/lent_values.fdg.
   `let b = [..]`, stored once after that in the same block (`all.cur = b`), and otherwise only read, changed or filled
   with new values, is made in the loop's arena at once, so it counts like a value that a call made. Nothing in it may come
@@ -169,8 +173,12 @@ Memory is given back by regions, never one value at a time:
   The new text can read the previous value. A helper that saves the text elsewhere still keeps it.
   See tests/rounds/frame_replace.fdg. Hot reload and embedding keep the original call.
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
-  moves, when it is stored into one other place. In `let x = pop(a)` followed by `if keep { push(b, x) }`, when
-  that push is the only use of x, the item moves on the true branch and is discarded on the false branch.
+  moves, when it is stored into one other place. In `let x = pop(a)` directly followed by `if keep { push(b, x) }`, when
+  that push is the only use of x, the item moves on the true branch and is discarded on the false branch. The same for
+  `if k<len(a) { a[k] = x }`, which puts the last item in the place of another one (tests/memory/swap_out.fdg). The
+  branches may do more, but nothing before the store may leave them.
+  `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it (only a `let` without
+  calls may stand between them) or `if k<n` or `if k!=n` around the store. k is a number, a variable or a field there.
   Texts of more than 4 KB are not freed this way.
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,

@@ -1,0 +1,232 @@
+// A loop keeps an item elsewhere too, and the function that it calls replaces the list with that item and other things: the item
+// stays as it is (spec/memory.md, "Replaced in a called function").
+struct Unit[T] { id: int, name: str, tags: [int], none: [T], kids: [Unit[T]] }
+struct World[T] { units: [Unit[T]], rows: [[Unit[T]]], by: {str: Unit[T]}, one: Unit[T]?, target: Unit[T], log: [Unit[T]], logs: [[Unit[T]]], path: [int], lines: [str], h: int }
+
+fn unit[T](i: int) -> Unit[T] = Unit[T] { id: i, name: $"unit {i}", tags: [i, i%9], none: [], kids: [Unit[T] { id: i+1, name: $"kid {i}", tags: [], none: [], kids: [] }] }
+fn world[T]() -> World[T] = World[T] { units: [unit[T](0)], rows: [[unit[T](1)], []], by: {}, one: none, target: unit[T](2), log: [], logs: [], path: [], lines: [], h: 0 }
+fn sum[T](u: Unit[T]) -> int {
+	var n = u.id*7+len(u.name)+len(u.tags)
+	for t in u.tags { n += t }
+	for k in u.kids { n = n*3+sum(k) }
+	return n%1000003
+}
+fn read[T](w: World[T]) {
+	var n = sum(w.target)+len(w.path)
+	for u in w.log { n = (n*31+sum(u))%1000003 }
+	for l in w.logs { for u in l { n = (n*31+sum(u))%1000003 } }
+	for l in w.lines { n += len(l) }
+	w.h = (w.h*31+n)%1000003
+}
+// new values that would take the place of freed ones
+fn others[T](w: World[T], i: int) {
+	w.path = range(i, i+5+i%7)
+	w.lines = [$"line {i}", $"another line {i*3}"]
+}
+fn lists[T](w: World[T], i: int) {
+	w.units = [unit[T](i), unit[T](i+1)]
+	others(w, i)
+}
+fn places[T](w: World[T], i: int) {
+	w.by["a"] = unit[T](i)
+	w.one = unit[T](i+3)
+	w.rows[i%2] = [unit[T](i+4)]
+	others(w, i)
+}
+fn looped[T](w: World[T], i: int) {
+	for k in 0..3 {
+		w.units = [unit[T](i+k)]
+		others(w, i+k)
+	}
+}
+fn between[T](w: World[T], i: int) {
+	lists(w, i)
+	w.lines = [$"between {i}"]
+}
+fn keeps[T](w: World[T], i: int) {
+	for k in 0..2 {
+		lists(w, i+k)
+		if k==0 { w.target = w.units[1] }
+	}
+}
+// calls itself, and one that calls it back
+fn down[T](w: World[T], i: int) {
+	w.units = [unit[T](i)]
+	w.path = range(0, i%9)
+	if i%4>0 { down(w, i-1) }
+}
+fn ping[T](w: World[T], i: int) {
+	w.units = [unit[T](i)]
+	if i%5>0 { pong(w, i-1) }
+}
+fn pong[T](w: World[T], i: int) {
+	w.path = range(i, i+6)
+	if i%5>0 { ping(w, i-1) }
+}
+fn takes[T](w: World[T], i: int) -> int {
+	push(w.units, unit[T](i))
+	let u = remove(w.units, 0)
+	w.lines = [$"took {u.id}"]
+	return u.id
+}
+fn runs[T](name: str, f: fn(World[T], int)) {
+	let w = world[T]()
+	for i in 0..40 {
+		f(w, i)
+		if i%3==0 { push(w.log, w.units[0]) }
+		read(w)
+	}
+	print(name, w.h)
+}
+
+// loops of the function itself: what an earlier call left there stays, as the loop that calls it keeps it
+fn rounds[T](w: World[T], i: int) {
+	for k in 0..3 { w.units = [unit[T](i+k), unit[T](i)] }
+	others(w, i)
+}
+fn each[T](w: World[T], i: int) {
+	for u in w.units {
+		u.kids = [unit[T](i)]
+		u.tags = [i, i+2]
+		u.name = $"each {i}"
+	}
+}
+fn counted[T](w: World[T], i: int) {
+	for k in 0..len(w.units) {
+		w.units[k] = unit[T](i+k)
+		w.units[k].kids = [unit[T](i)]
+	}
+}
+fn pops[T](w: World[T], i: int) {
+	for k in 0..3 {
+		push(w.units, unit[T](i+k))
+		if len(w.units)>2 { pop(w.units) }
+	}
+	others(w, i)
+}
+// a new array with an item that was there before
+fn carries[T](w: World[T], i: int) {
+	for k in 0..3 {
+		push(w.units, unit[T](i+k))
+		w.rows[0] = [remove(w.units, 0)]
+	}
+	others(w, i)
+}
+fn through[T](w: World[T], i: int) {
+	for k in 0..2 { rounds(w, i+k) }
+}
+fn main() {
+	let a = world[u8]()
+	for i in 0..40 {
+		lists(a, i)
+		if i%3==0 { push(a.log, a.units[1]) }
+		read(a)
+	}
+	print("lists", a.h)
+	let b = world[u8]() // the same function, and nothing is kept
+	for i in 0..40 {
+		lists(b, i)
+		read(b)
+	}
+	print("lists alone", b.h)
+	let c = world[u16]()
+	for i in 0..40 {
+		places(c, i)
+		if i%3==0 { push(c.log, c.by["a"]) }
+		if i%3==1 { if let u = c.one { push(c.log, u) } }
+		if i%3==2 { push(c.log, c.rows[i%2][0]) }
+		read(c)
+	}
+	print("places", c.h)
+	let d = world[i16]()
+	for i in 0..40 {
+		looped(d, i)
+		if i%3==0 { d.target = d.units[0].kids[0] }
+		read(d)
+	}
+	print("looped", d.h)
+	let e = world[i8]()
+	for i in 0..40 {
+		between(e, i)
+		if i%3==0 { push(e.logs, e.units) }
+		read(e)
+	}
+	print("between", e.h)
+	let f = world[u32]()
+	for i in 0..40 {
+		keeps(f, i)
+		read(f)
+	}
+	print("keeps", f.h)
+	let g = world[long]()
+	for i in 0..40 {
+		down(g, i)
+		if i%3==0 { push(g.log, g.units[0]) }
+		read(g)
+	}
+	print("down", g.h)
+	let h = world[f32]()
+	for i in 0..40 {
+		ping(h, i)
+		if i%3==0 { push(h.log, h.units[0]) }
+		read(h)
+	}
+	print("ping", h.h)
+	let k = world[float]()
+	for i in 0..40 {
+		if i%3==0 { push(k.log, k.units[0]) }
+		k.h += takes(k, i)
+		read(k)
+	}
+	print("takes", k.h)
+	let l = world[i64]()
+	for i in 0..40 {
+		rounds(l, i)
+		push(l.log, l.units[0])
+		read(l)
+	}
+	print("rounds", l.h)
+	let m = world[u64]()
+	m.units = [unit[u64](1), unit[u64](2), unit[u64](3)]
+	for i in 0..40 {
+		each(m, i)
+		if i%3==0 { push(m.logs, m.units[i%2].kids) }
+		read(m)
+	}
+	print("each", m.h)
+	let n = world[i128]()
+	n.units = [unit[i128](1), unit[i128](2), unit[i128](3)]
+	for i in 0..40 {
+		counted(n, i)
+		push(n.log, n.units[i%3])
+		if i%3==0 { push(n.logs, n.units[1].kids) }
+		read(n)
+	}
+	print("counted", n.h)
+	let o = world[u128]()
+	for i in 0..40 {
+		pops(o, i)
+		push(o.log, o.units[0])
+		if len(o.units)>1 { remove(o.units, 0) }
+		read(o)
+	}
+	print("pops", o.h)
+	let q = world[bool]()
+	for i in 0..40 {
+		through(q, i)
+		push(q.log, q.units[1])
+		read(q)
+	}
+	print("through", q.h)
+	let r = world[str]()
+	r.units = [unit[str](1), unit[str](2), unit[str](3)]
+	for i in 0..40 {
+		for u in r.units { if u.id%2==0 { push(r.log, u) } }
+		carries(r, i)
+		push(r.log, r.rows[0][0])
+		read(r)
+	}
+	print("carries", r.h)
+	runs[int]("a function value", lists)
+	runs[int]("an inline one", (w, i) => lists(w, i))
+}

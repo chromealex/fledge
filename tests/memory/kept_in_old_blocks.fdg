@@ -1,0 +1,28 @@
+// The loop makes the effects of a frame anew, and keeps the best target now and then. `aim` looks for it in a loop of its own, which takes
+// the blocks of the old effects: targets that it replaces there are its own all the same (`tn_reuse_below` in src/runtime.c)
+struct Target { id: int, name: str, way: [int] }
+struct Effect { kind: int, name: str, way: [int] }
+struct Game { best: Target, seen: [Target], effects: [Effect], path: [int], score: int }
+fn target(i: int) -> Target = Target { id: i, name: "target", way: [i, i+1] }
+fn aim(g: Game, f: int) {
+	for k in 0..60 {
+		if (k*7+f)%5!=1 { g.best = target(k+f) }
+	}
+	g.path = range(f, f+6)
+}
+fn effects(f: int) -> [Effect] {
+	let l: [Effect] = []
+	for i in 0..60 { push(l, Effect { kind: i%4, name: "spark", way: [f, i] }) }
+	return l
+}
+fn main() {
+	let g = Game { best: target(0), seen: [], effects: [], path: [], score: 0 }
+	for f in 0..100000 {
+		aim(g, f)
+		g.effects = effects(f)
+		if f%1000==0 { push(g.seen, g.best) }
+		g.score = (g.score+g.effects[5].way[1]+g.path[2]+g.best.id)%1000003
+	}
+	for t in g.seen { g.score = (g.score*31+t.id+t.way[1])%1000003 }
+	print(g.score)
+}

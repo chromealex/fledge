@@ -2386,6 +2386,9 @@ impl<'a> C<'a> {
                     self.test(c, a);
                     self.block(a);
                     self.line(format!("goto past{n}; }}"));
+                    if let Some((v, t)) = self.keep.of_skip(s) {
+                        self.drop_old(s, Some(t), &format!("v{v}"));
+                    }
                 }
                 SK::Match(m) => self.matching(m, "", Some(n)),
                 _ => unreachable!(),
@@ -2599,9 +2602,10 @@ impl<'a> C<'a> {
             SK::If(c, a, b) => {
                 self.test(c, a);
                 self.block(a);
-                if let Some(&(v, t, _)) = self.keep.discard.get(&(s as *const Stmt)) {
+                if let Some((v, t)) = self.keep.of_skip(s) {
                     self.line("} else {".into());
                     self.drop_old(s, Some(t), &format!("v{v}"));
+                    self.block(b);
                 } else if !b.is_empty() {
                     self.line("} else {".into());
                     self.block(b);
@@ -3336,9 +3340,10 @@ impl<'a> C<'a> {
                     } else {
                         // the arena of the caller only when that one lets this function too
                         let d = match (self.keep.lets_drop(e), t) {
-                            (false, _) => "0",
-                            (_, Target::Loop(_)) => "1",
-                            _ => leave(t),
+                            (0, _) => "0".into(),
+                            (d, Target::Loop(_)) => d.to_string(),
+                            (1, _) => leave(t).into(),
+                            (d, _) => format!("({0}) ? ({0}) | {d} : 0", leave(t)),
                         };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }

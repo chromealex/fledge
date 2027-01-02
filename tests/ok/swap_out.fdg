@@ -1,0 +1,174 @@
+// An item that `pop` or `remove` takes out and a branch stores again moves there (spec/memory.md).
+struct Unit { id: int, name: str, path: [int], hp: int }
+
+struct World { units: [Unit], old: [Unit], best: Unit, sel: Unit?, by: {int: Unit}, grid: [float], n: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i*2], hp: i%4 }
+
+fn world() -> World = World { units: map(range(0, 5), i => unit(i)), old: [unit(8), unit(9)], best: unit(20), sel: none, by: {}, grid: [], n: 0 }
+
+fn text(all: [Unit]) -> str = join(map(all, u => $"{u.id} {u.name} {u.path[1]} {u.hp}"), ", ")
+
+fn kill(w: World, k: int) {
+	let last = pop(w.units)
+	if k<len(w.units) { w.units[k] = last }
+}
+
+test "the last one in the place of another" {
+	let w = world()
+	for i in 0..60 {
+		let k = i*3%len(w.units)
+		kill(w, k)
+		if k<len(w.units) { w.units[k].name += "!" }
+		push(w.units, unit(i))
+		let last = pop(w.units)
+		if i%5!=4 {
+			w.n += last.hp
+			w.units[i%4] = last
+		} else {
+			w.n += 1000
+			w.units[0].name += "?"
+		}
+		push(w.units, unit(i+100))
+	}
+	assert text(w.units)=="56 unit 56? 112 0, 57 unit 57 114 1, 158 unit 158! 316 2, 155 unit 155! 310 3, 159 unit 159 318 3"
+	assert w.n==12072
+}
+
+test "other places" {
+	let w = world()
+	for i in 0..30 {
+		let a = remove(w.units, i%5)
+		if i%2==0 { w.best = a }
+		push(w.units, unit(i))
+		let b = pop(w.units)
+		if i%3==0 { w.by[i%7] = b }
+		push(w.units, unit(i+50))
+		let c = remove(w.units, 0)
+		if i%4==0 { w.sel = c } else { w.n += 1 }
+		push(w.units, unit(i+70))
+		w.best.name += "."
+		if let s = w.sel { s.name += "," }
+	}
+	var s = ""
+	for k in 0..7 { if has(w.by, k) { s += $"{k} {w.by[k].name}, " } }
+	if let u = w.sel { s += u.name }
+	assert text(w.units)=="96 unit 96 192 0, 97 unit 97 194 1, 78 unit 78 156 2, 79 unit 79 158 3, 99 unit 99 198 3"
+	assert w.best.name=="unit 77.."
+	assert s=="0 unit 21, 1 unit 15, 2 unit 9, 3 unit 24, 4 unit 18, 5 unit 12, 6 unit 27, unit 75,,"
+	assert w.n==22
+}
+
+test "a branch that leaves before the store, and an item with two names" {
+	let w = world()
+	for i in 0..40 {
+		push(w.units, unit(i))
+		let a = pop(w.units)
+		if i%2==0 {
+			if i%3==0 { continue }
+			w.units[i%5] = a
+		}
+		let b = w.units[i%5]
+		push(w.units, b)
+		let c = pop(w.units)
+		if i%4==1 { w.units[(i+1)%5] = c }
+		b.name += "+"
+	}
+	assert text(w.units)=="14 unit 14++++ 28 2, 26 unit 26++ 52 2, 32 unit 32++ 64 0, 38 unit 38+ 76 2, 34 unit 34++ 68 2"
+}
+
+fn drop(all: [Unit], k: int) {
+	all[k] = all[len(all)-1]
+	pop(all)
+}
+
+test "the last one is stored before it is taken out" {
+	let w = world()
+	let first = w.units[0]
+	for i in 0..50 {
+		drop(w.units, i*3%len(w.units))
+		push(w.units, unit(i))
+		let n = len(w.units)-1
+		let k = i%5
+		w.units[k] = w.units[n]
+		pop(w.units)
+		if k<len(w.units) { w.units[k].name += "." }
+		push(w.units, unit(i+50))
+		let m = (i*3)%5
+		if m<len(w.units)-1 { w.units[m] = w.units[len(w.units)-1] }
+		pop(w.units)
+		push(w.units, unit(i+70))
+		first.name += "!"
+	}
+	assert text(w.units)=="95 unit 95 190 3, 97 unit 97 194 1, 99 unit 99 198 3, 48 unit 48. 96 0, 119 unit 119 238 3"
+	assert len(first.name)==56
+}
+
+fn step(w: World, i: int) {
+	let held = w.units[i%3]
+	for k in 0..3 {
+		let last = pop(w.units)
+		if k<len(w.units) { w.units[k] = last } else { w.n += 1 }
+		let old = remove(w.units, 0)
+		push(w.old, old)
+		old.name += "-"
+		push(w.units, unit(i+k+20))
+		let next = pop(w.units)
+		if i%3==k { w.old[k] = next }
+		push(w.units, unit(i+k))
+		push(w.units, unit(i+k+10))
+	}
+	held.name += "!"
+	push(w.units, unit(i+len(held.name)))
+	if len(w.old)>9 { w.old = w.old[6..] }
+}
+
+test "a function with a loop takes out and stores through a let" {
+	let w = world()
+	for i in 0..40 { step(w, i) }
+	assert text(w.units)=="29 unit 29 58 1, 50 unit 50 100 2, 31 unit 31 62 3, 41 unit 41 82 1, 30 unit 30 60 2, 31 unit 31 62 3, 32 unit 32 64 0, 42 unit 42 84 2, 31 unit 31 62 3, 32 unit 32 64 0, 33 unit 33 66 1, 43 unit 43 86 3, 32 unit 32 64 0, 33 unit 33 66 1, 34 unit 34 68 2, 44 unit 44 88 0, 33 unit 33 66 1, 34 unit 34 68 2, 35 unit 35 70 3, 45 unit 45 90 1, 34 unit 34 68 2, 35 unit 35 70 3, 36 unit 36 72 0, 46 unit 46 92 2, 35 unit 35 70 3, 36 unit 36 72 0, 37 unit 37 74 1, 47 unit 47 94 3, 36 unit 36 72 0, 37 unit 37 74 1, 38 unit 38 76 2, 48 unit 48 96 0, 37 unit 37 74 1, 38 unit 38 76 2, 39 unit 39 78 3, 49 unit 49 98 1, 38 unit 38 76 2, 39 unit 39 78 3, 40 unit 40 80 0, 50 unit 50 100 2, 39 unit 39 78 3, 40 unit 40 80 0, 41 unit 41 82 1, 51 unit 51 102 3, 47 unit 47 94 3"
+	assert text(w.old)=="59 unit 59 118 3, 47 unit 47- 94 3, 46 unit 46- 92 2, 48 unit 48- 96 0, 48 unit 48- 96 0, 46 unit 46- 92 2, 49 unit 49- 98 1, 49 unit 49- 98 1"
+}
+
+fn level(w: World, from: int) {
+	for k in from..from+3 {
+		push(w.units, unit(k+1000))
+		let first = w.units[len(w.units)-1]
+		for i in 0..40 {
+			w.grid = [float(i), 1.0, 2.0]
+			w.n += len($"garbage {i}")
+			let x = remove(w.units, 0)
+			if i<0 { push(w.old, x) }
+			push(w.units, unit(i))
+		}
+		assert first.name==$"unit {k+1000}"&&first.path[1]==2*(k+1000)
+	}
+}
+
+test "a level holds what its frames take out and do not store" {
+	let w = world()
+	for i in 0..3 { level(w, i*3) }
+	assert len(w.old)==2&&w.units[len(w.units)-1].name=="unit 39"
+}
+
+struct Node { id: int, kids: [Node] }
+
+fn leaf(i: int) -> Node = Node { id: i, kids: [] }
+
+test "the store changes which array the pop takes from" {
+	let g = [[[0], [5], [1]], [[7], [8]]]
+	g[g[0][0][0]][0] = g[g[0][0][0]][len(g[g[0][0][0]])-1]
+	pop(g[g[0][0][0]])
+	assert len(g[0])==3&&len(g[1])==1
+	let n = leaf(0)
+	push(n.kids, n)
+	push(n.kids, leaf(1))
+	push(n.kids, Node { id: 2, kids: [leaf(3)] })
+	n.kids[0].kids[0] = n.kids[0].kids[len(n.kids[0].kids)-1]
+	pop(n.kids[0].kids)
+	assert join(map(n.kids, k => $"{k.id}:{len(k.kids)}"), " ")=="2:0 1:0 2:0"
+}
+
+fn main() {
+	print("ok")
+}

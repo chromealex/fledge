@@ -1,0 +1,102 @@
+// A loop keeps units elsewhere, and the functions that it calls leave those alone (spec/memory.md, "Replaced in a called function").
+// They take units out of maps, filter lists of them, and replace what a name of the loop still has
+struct Unit { id: int, name: str, tags: [int] }
+struct World { units: [Unit], by: {int: Unit}, rows: [[int]], log: [Unit], path: [int], n: int }
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", tags: [i, i+1] }
+fn world() -> World = World { units: [unit(0), unit(1)], by: {}, rows: [], log: [], path: [1, 2], n: 0 }
+fn sum(w: World) {
+	var n = len(w.path)
+	for u in w.log { n = (n*31+u.id+len(u.name)+u.tags[0]+u.tags[1])%1000003 }
+	for u in w.units { n = (n*31+u.id+len(u.name)+u.tags[1])%1000003 }
+	w.n = (w.n*31+n)%1000003
+}
+fn takes(w: World, f: int) {
+	w.by[f%3] = unit(f)
+	remove(w.by, (f+1)%3)
+	w.path = range(f, f+4)
+}
+fn takes_in_loop(w: World, f: int) {
+	for k in 0..3 {
+		remove(w.by, k)
+		if k!=f%3 { w.by[k] = unit(f+k) }
+	}
+	w.path = range(f, f+4)
+}
+fn filters(w: World, f: int) {
+	push(w.units, unit(f))
+	push(w.units, unit(f+1))
+	w.units = filter(w.units, u => (u.id+f)%3!=0)
+	w.path = range(f, f+4)
+}
+fn filters_in_loop(w: World, f: int) {
+	for k in 0..3 {
+		push(w.units, unit(f+k))
+		w.units = filter(w.units, u => (u.id+f+k)%3!=0)
+	}
+	w.path = range(f, f+4)
+}
+fn paths(w: World, f: int) {
+	for k in 0..4 {
+		w.units = [unit(f+k)]
+		w.path = range(f+k, f+k+4)
+	}
+}
+fn cut(w: World) {
+	if len(w.log)>9 { w.log = [] }
+	sum(w)
+}
+fn a() {
+	let w = world()
+	for f in 0..200 {
+		takes(w, f)
+		for k in keys(w.by) { push(w.log, w.by[k]) }
+		cut(w)
+	}
+	print("takes", w.n)
+}
+fn b() {
+	let w = world()
+	for f in 0..200 {
+		takes_in_loop(w, f)
+		for k in keys(w.by) { push(w.log, w.by[k]) }
+		cut(w)
+	}
+	print("takes in a loop", w.n)
+}
+fn c() {
+	let w = world()
+	for f in 0..200 {
+		filters(w, f)
+		for u in w.units { push(w.log, u) }
+		cut(w)
+	}
+	print("filters", w.n)
+}
+fn d() {
+	let w = world()
+	for f in 0..200 {
+		filters_in_loop(w, f)
+		for u in w.units { push(w.log, u) }
+		cut(w)
+	}
+	print("filters in a loop", w.n)
+}
+fn e() {
+	let w = world()
+	for f in 0..200 {
+		let old = w.path
+		let lines = w.units
+		paths(w, f)
+		push(w.log, w.units[0])
+		w.n = (w.n*7+old[0]+old[1]+lines[0].id+len(lines))%1000003
+		cut(w)
+	}
+	print("paths", w.n)
+}
+fn main() {
+	a()
+	b()
+	c()
+	d()
+	e()
+}

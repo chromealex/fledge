@@ -1,0 +1,29 @@
+// A function with a loop takes units out of older data and stores each into one other place, through a `let`.
+// What it replaces, and the units that it does not store, are freed. The peak must stay flat.
+struct Unit { id: int, name: str, path: [int] }
+
+struct World { units: [Unit], dead: [Unit], slots: [Unit], n: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i+1, i+2] }
+
+fn step(w: World, i: int) {
+	for k in 0..3 {
+		let last = pop(w.units)
+		if k<len(w.units) { w.units[k] = last }
+		let old = remove(w.units, k)
+		push(w.dead, old)
+		let next = pop(w.units)
+		w.slots[k] = next
+	}
+	if len(w.dead)>20 { w.dead = [] }
+	while len(w.units)<20 { push(w.units, unit(i+len(w.units))) }
+}
+
+fn main() {
+	let w = World { units: map(range(0, 20), i => unit(i)), dead: [], slots: map(range(0, 3), i => unit(i)), n: 0 }
+	for i in 0..300000 {
+		step(w, i)
+		w.n = (w.n+w.units[i%20].path[1]+len(w.slots[1].name))%1000
+	}
+	print(w.n)
+}
