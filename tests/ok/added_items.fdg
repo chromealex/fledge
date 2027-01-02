@@ -1,0 +1,149 @@
+// A function that makes an item, stores it into data of its parameters and gives it back: the caller gets what is there.
+struct Unit { id: int, name: str, path: [int] }
+struct World { units: [Unit], old: [Unit], cur: Unit, best: Unit?, by_id: {int: Unit}, rows: [[int]], next: int, sum: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i*2] }
+fn world() -> World = World { units: [], old: [], cur: unit(0), best: none, by_id: {}, rows: [], next: 0, sum: 0 }
+fn waste(w: World, i: int) {
+	let junk = map(range(0, 40), k => Unit { id: k, name: $"junk {i} {k}", path: [k, i] })
+	w.sum += junk[3].path[1]
+}
+fn show(u: Unit) -> str = $"{u.id} {u.name} {u.path[0]} {u.path[1]}"
+fn all(a: [Unit]) -> str = join(map(a, u => show(u)), ", ")
+
+fn add(w: World) -> Unit {
+	let u = unit(w.next)
+	w.next += 1
+	push(w.units, u)
+	u.path[1] += 1
+	return u
+}
+fn add_by_id(w: World, i: int) -> Unit {
+	let u = unit(i)
+	w.by_id[i] = u
+	return u
+}
+fn replace(w: World, i: int) -> Unit {
+	let u = unit(i)
+	w.cur = u
+	waste(w, i)
+	u.name = $"replaced {i}"
+	return u
+}
+// what it gives back is gone from the world already
+fn lost(w: World, i: int) -> Unit {
+	let u = unit(i)
+	push(w.units, u)
+	w.units = []
+	for k in 0..3 {
+		waste(w, k)
+		w.cur = unit(i+k)
+	}
+	return u
+}
+fn row(w: World, i: int) -> [int] {
+	let r = map(range(0, i%5+1), k => k+i)
+	push(w.rows, r)
+	push(r, 7)
+	return r
+}
+// only at times
+fn maybe(w: World, i: int) -> Unit {
+	let u = unit(i)
+	if i%3==0 { return u }
+	push(w.old, u)
+	return u
+}
+
+test "the caller gets the item that is in the world" {
+	let w = world()
+	for i in 0..60 {
+		let u = add(w)
+		waste(w, i)
+		u.id += 1000
+		u.name = $"new {i}"
+		push(u.path, i)
+		assert w.units[len(w.units)-1].id==u.id&&len(w.units[len(w.units)-1].path)==3
+		let v = add_by_id(w, i)
+		v.path = [i, 5]
+		waste(w, i)
+		assert w.by_id[i].path[1]==5
+		remove(w.by_id, i-3)
+		let c = replace(w, i)
+		c.id += 1
+		assert w.cur.id==i+1
+		let r = row(w, i)
+		push(r, i)
+		assert len(w.rows[len(w.rows)-1])==i%5+3
+		if len(w.units)>5 { w.units = w.units[3..] }
+		if len(w.rows)>5 { w.rows = [] }
+	}
+	assert all(w.units)=="1057 new 57 57 115, 1058 new 58 58 117, 1059 new 59 59 119"
+	assert show(w.cur)=="60 replaced 59 59 118"
+	assert join(map(keys(w.by_id), k => show(w.by_id[k])), ", ")=="57 unit 57 57 5, 58 unit 58 58 5, 59 unit 59 59 5"
+}
+
+test "it is stored again, or is gone" {
+	let w = world()
+	for i in 0..60 {
+		push(w.old, add(w))
+		waste(w, i)
+		w.best = lost(w, i)
+		waste(w, i)
+		if let b = w.best { b.path[0] += w.cur.id }
+		let m = maybe(w, i)
+		m.id += 1
+		waste(w, i)
+		w.sum += len(m.name)
+		w.cur = maybe(w, i+1)
+		if len(w.old)>7 { w.old = w.old[4..] }
+	}
+	assert all(w.old)=="59 unit 58 58 116, 59 unit 59 59 118, 59 unit 59 59 119, 60 unit 59 59 118"
+	assert show(w.cur)=="60 unit 60 60 120"
+	if let b = w.best { assert show(b)=="59 unit 59 120 118" }
+}
+
+// A text as key: the caller's own, one made here, and one from the item itself.
+struct Cache { items: {str: Unit}, last: Unit, sum: int }
+fn load(c: Cache, key: str, i: int) -> Unit {
+	if has(c.items, key) { return c.items[key] }
+	let u = unit(i)
+	c.items[key] = u
+	return u
+}
+fn load_made(c: Cache, i: int) -> Unit {
+	let u = unit(i)
+	c.items[$"made {i%7}"] = u
+	u.id += 1
+	return u
+}
+fn load_named(c: Cache, i: int) -> Unit {
+	let u = unit(i%11)
+	c.items[u.name] = u
+	u.name = $"was {i}"
+	return u
+}
+
+test "a cache with texts as keys" {
+	let c = Cache { items: {}, last: unit(0), sum: 0 }
+	for i in 0..300 {
+		let junk = map(range(0, 40), k => $"junk {i} {k}")
+		let a = load(c, $"key {i%13}", i)
+		a.name = $"used {i}"
+		load(c, "same", i).path[0] += 1
+		if i%5==0 { c.last = load_made(c, i) }
+		let b = load_named(c, i)
+		push(b.path, len(junk[3]))
+		if i%4==0 { remove(c.items, $"key {(i+5)%13}") }
+		if i%50==49 { c.items = {} }
+		for k in keys(c.items) {
+			let u = c.items[k]
+			c.sum = (c.sum*3+len(k)+len(u.name)+u.id+u.path[0]+len(u.path)+len(c.last.name))%1000003
+		}
+	}
+	assert c.sum==805214
+}
+
+fn main() {
+	print("ok")
+}

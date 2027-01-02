@@ -1,0 +1,47 @@
+// `let u = unit(i)`, `push(w.units, u)`, `return u`: a loop that calls such a function frees each round, and what other
+// lines take out.
+struct Unit { id: int, name: str, path: [int] }
+struct Timer { at: int, name: str, done: bool }
+struct World { units: [Unit], timers: [Timer], by_id: {int: Unit}, cache: {str: Unit}, next: int }
+
+fn spawn_at(w: World, x: int) -> Unit {
+	w.next += 1
+	let u = Unit { id: w.next, name: $"unit {w.next}", path: [x, w.next] }
+	push(w.units, u)
+	return u
+}
+fn after(w: World, at: int, name: str) -> Timer {
+	let t = Timer { at: at, name: name, done: false }
+	push(w.timers, t)
+	return t
+}
+fn known(w: World, id: int) -> Unit {
+	let u = Unit { id: id, name: $"known {id}", path: [id] }
+	w.by_id[id] = u
+	return u
+}
+fn load(w: World, key: str, id: int) -> Unit {
+	if has(w.cache, key) { return w.cache[key] }
+	let u = Unit { id: id, name: key, path: [id] }
+	w.cache[key] = u
+	return u
+}
+
+fn main() {
+	let w = World { units: [], timers: [], by_id: {}, cache: {}, next: 0 }
+	var n = 0
+	for frame in 0..1000000 {
+		let u = spawn_at(w, frame)
+		u.name = $"spawned {frame}"
+		if len(w.units)>8 { w.units = filter(w.units, u => u.id%2==0&&u.id>frame-6) }
+		after(w, frame+3, $"timer {frame}")
+		for t in w.timers { if t.at<=frame { t.done = true } }
+		w.timers = filter(w.timers, t => !t.done)
+		known(w, frame).id += 1
+		remove(w.by_id, frame-4)
+		load(w, $"file {frame/2}", frame).path[0] += 1
+		remove(w.cache, $"file {frame/2-3}")
+		n = (n+len(u.name)+len(w.units)+len(w.timers)+len(w.by_id)+len(w.cache))%1000003
+	}
+	print(n)
+}

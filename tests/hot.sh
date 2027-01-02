@@ -283,6 +283,38 @@ for flag in "" --interpret; do
     edit 'gives other values a second place than before' 'push(all, Node { name: "node number "+str(i) })' $'push(all, Node { name: "node number "+str(i) })\n\tall[0] = all[len(all)-1]'
     edit 'stores into other arguments than before' 'push(more, Node { name: "node number "+str(i) })' 'push(all, Node { name: "node number "+str(i) })'
 done
+# and for a function that gives back what is there already
+for flag in "" --interpret; do
+    cat > e.fdg <<'F'
+use time
+
+struct Node {
+	name: str
+}
+
+fn node(i: int) -> Node = Node { name: "node number "+str(i) }
+
+fn found(all: [Node], i: int) -> Node = all[i%3]
+
+fn main() {
+	let all = map(range(0, 3), i => node(i))
+	for i in 1..2000 {
+		all[i%3] = found(all, i+1)
+		let waste = split("a b c "+str(i), " ")
+		time.sleep(5)
+		assert starts_with(all[i%3].name, "node number ")&&len(waste)==4
+		if i==3 { write_file("running", "") }
+	}
+}
+F
+    "$fledge" run --hot $flag e.fdg > out 2> err &
+    watcher=$!
+    for _ in $(seq 100); do [ -e running ] && break; sleep 0.1; done; rm -f running
+    sed 's/= all\[i%3\]$/= i>0 ? node(i) : all[0]/' e.fdg > e2 && mv e2 e.fdg
+    wait $watcher; code=$?
+    watcher=
+    [ $code = 75 ] && grep -qF 'now may give something else' err || fail "run --hot $flag, a function that finds may make one: exit $code, $(head -c 600 err)"
+done
 # the same for what `filter` leaves out, and for function values in a struct
 cat > base.fdg <<'F'
 use time

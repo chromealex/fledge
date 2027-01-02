@@ -1,0 +1,367 @@
+// Functions that give back what they found in the data of their parameters, alone or in a new value, next to ones that give
+// something new. Loops store what they give, and replace what is there.
+struct Unit { id: int, hp: int, name: str, target: Unit?, near: [Unit] }
+struct Hit { unit: Unit, at: int, text: str }
+enum Order {
+	Rest
+	Attack(Unit)
+	Help(Unit, str)
+}
+struct World { units: [Unit], sel: Unit, seen: [Unit], hit: Hit?, order: Order }
+
+fn unit(i: int) -> Unit = Unit { id: i, hp: i*7%11, name: $"u{i}", target: none, near: [] }
+fn at(w: World, i: int) -> Unit = w.units[i%len(w.units)]
+fn weakest(w: World) -> Unit {
+	var best = w.units[0]
+	for u in w.units { if u.hp<best.hp { best = u } }
+	return best
+}
+fn find(w: World, id: int) -> Unit? {
+	for u in w.units { if u.id==id { return u } }
+	return none
+}
+fn last_strong(w: World, hp: int) -> Unit? {
+	var best: Unit? = none
+	for u in w.units { if u.hp>hp { best = u } }
+	return best
+}
+fn strong(w: World, hp: int) -> [Unit] {
+	var out: [Unit] = []
+	for u in w.units { if u.hp>hp { push(out, u) } }
+	return out
+}
+fn hit(w: World, i: int) -> Hit = Hit { unit: at(w, i), at: i, text: $"hit {i}" }
+fn order(w: World, i: int) -> Order {
+	if i%3==0 { return Rest }
+	if i%3==1 { return Attack(at(w, i)) }
+	return Help(weakest(w), $"help {i}")
+}
+// these give a new value, or one that may be new
+fn find_or_new(w: World, id: int) -> Unit = find(w, id)??unit(id)
+fn with_new(w: World, i: int) -> [Unit] {
+	var out = strong(w, 5)
+	push(out, unit(i))
+	return out
+}
+fn fresh(w: World, i: int) -> Unit {
+	w.sel = unit(i)
+	return w.sel
+}
+fn shared(w: World) -> [Unit] {
+	var out: [Unit] = []
+	w.seen = out
+	push(out, w.units[0])
+	return out
+}
+
+fn think(w: World, u: Unit, i: int) {
+	if let t = find(w, (u.id+i)%9) { u.target = t }
+	u.near = strong(w, i%11)
+	for n in u.near { n.hp = (n.hp+1)%11 }
+	u.name = $"t{i}.{u.id}"
+}
+
+fn show(w: World) -> str {
+	var t = $"{w.sel.name}/{w.sel.id}"
+	for u in w.units {
+		t += $" {u.name}:{u.hp}:{len(u.near)}"
+		if let x = u.target { t += ">"+x.name }
+	}
+	for u in w.seen { t += $" {u.name}" }
+	if let h = w.hit { t += $" {h.unit.name}@{h.at} {h.text}" }
+	match w.order {
+		Rest => t += " rest"
+		Attack(u) => t += $" attack {u.name}"
+		Help(u, s) => t += $" {s} {u.name}"
+	}
+	return t
+}
+
+fn play(rounds: int) -> str {
+	let w = World { units: map(range(0, 6), i => unit(i)), sel: unit(6), seen: [], hit: none, order: Rest }
+	var sum = 0
+	for i in 0..rounds {
+		let line = $"round {i}"
+		w.sel = at(w, i)
+		w.units[i%6].target = find(w, i%9)
+		w.sel.target = last_strong(w, i%11)
+		w.hit = hit(w, i)
+		w.order = order(w, i)
+		w.seen = strong(w, i%7)
+		w.units[(i+3)%6] = unit(i)
+		for u in strong(w, 4) { u.target = w.units[i%6] }
+		let near = strong(w, i%5)
+		push(near, w.sel)
+		w.sel.near = near
+		if i%4==0 { w.units[1] = find_or_new(w, i%13) }
+		if i%5==0 { w.seen = with_new(w, i) }
+		if i%7==0 { w.units[2] = fresh(w, i) }
+		if i%9==0 {
+			let a = shared(w)
+			w.units[0].near = a
+			push(a, w.units[1])
+			sum += len(w.seen)
+		}
+		for u in w.units { think(w, u, i) }
+		let h = hit(w, i+1)
+		w.sel = h.unit
+		var low = w.units[0]
+		for u in w.units { if u.hp<low.hp { low = u } }
+		w.sel.target = low
+		sum += len(line)+len(show(w))
+	}
+	return $"{sum} {show(w)}"
+}
+
+test "what a function found stays, and what it made new too" {
+	assert play(20)=="2593 t19.17/17 t19.15:0:0 t19.3:0:0 t19.17:0:0>t19.15 t19.18:5:0>t19.3 t19.19:1:0 t19.14:0:0 t19.3@19 hit 19 attack t19.3"
+	assert play(60)=="8378 t59.57/57 t59.57:0:1>t59.57 t59.58:0:1>t59.55 t59.59:0:1>t59.56 t59.54:0:1 t59.55:0:1>t59.57 t59.56:0:0 t59.56@59 hit 59 help 59 t59.57"
+}
+
+// A new value around units may stand in one that has more of the same type, which was there before
+struct Pair { units: [Unit] }
+struct Camp { all: [Unit], pair: Pair, pairs: [Pair], hits: [Hit], old: [Hit], next: Order, tree: Tree, sum: int }
+struct Tree { unit: Unit, kids: [Tree] }
+
+fn two(c: Camp, i: int) -> Pair { return Pair { units: [c.all[i%4], c.all[(i+1)%4]] } }
+fn whole(c: Camp) -> Pair { return Pair { units: c.all } }
+fn either(c: Camp, i: int) -> Pair {
+	if i%3!=0 { return two(c, i) }
+	return whole(c)
+}
+fn each(c: Camp, i: int) -> [Pair] {
+	let out: [Pair] = []
+	for u in c.all { if (u.id+i)%2==0 { push(out, Pair { units: [u] }) } }
+	return out
+}
+fn hits(c: Camp, i: int) -> [Hit] {
+	let out: [Hit] = []
+	for u in c.all { if (u.id+i)%2==0 { push(out, Hit { unit: u, at: i, text: "new" }) } }
+	return out
+}
+fn first(c: Camp, i: int) -> [Hit] {
+	let out = hits(c, i)
+	return out[..1]
+}
+// gives the order that was there, or a new one
+fn after(c: Camp, o: Order, i: int) -> Order {
+	match o {
+		Rest => return Attack(c.all[i%4])
+		Attack(u) => {
+			if i%5==0 { return Help(u, $"help {i}") }
+			return o
+		}
+		Help(u, _) => return u.hp>3 ? Rest : Attack(u)
+	}
+}
+fn seek(t: Tree, id: int) -> Unit? {
+	if t.unit.id==id { return t.unit }
+	for k in t.kids {
+		if let u = seek(k, id) { return u }
+	}
+	return none
+}
+
+fn camp() -> Camp {
+	let all = map(range(0, 4), i => unit(i))
+	let kids = map(range(1, 4), i => Tree { unit: all[i], kids: [] })
+	let old = map(range(0, 60), i => Hit { unit: all[i%4], at: i, text: "old" })
+	return Camp { all: all, pair: Pair { units: [] }, pairs: [], hits: [], old: old, next: Rest, tree: Tree { unit: all[0], kids: kids }, sum: 0 }
+}
+fn waste(c: Camp, i: int) {
+	let rows = map(range(0, 40), k => [k, i, k+i])
+	c.sum += rows[3][2]+len(rows)
+}
+fn order_name(o: Order) -> str = match o {
+	Rest => "rest"
+	Attack(u) => u.name
+	Help(u, s) => u.name+s
+}
+
+test "a new value next to an older one of the same type" {
+	let c = camp()
+	for i in 0..60 {
+		waste(c, i)
+		for p in c.pairs { for u in p.units { c.sum += u.id+len(u.name) } }
+		for u in c.pair.units { c.sum += u.id+len(u.name) }
+		c.pair = either(c, i)
+		let pairs = each(c, i)
+		push(pairs, c.pair)
+		c.pairs = pairs
+		waste(c, i)
+	}
+	assert c.sum==10218&&len(c.pairs)==3&&c.pairs[2].units[0].name==c.pair.units[0].name
+}
+
+test "an item that was there stays the same item" {
+	let c = camp()
+	let keep = copy(c.old)
+	for i in 0..50 {
+		waste(c, i)
+		let new = hits(c, i)
+		push(new, pop(c.old))
+		c.hits = new
+		c.hits[len(c.hits)-1].at = 500+i
+		assert keep[len(c.old)].at==500+i&&len(c.hits)==3
+		c.hits = first(c, i)
+		assert len(c.hits)==1&&c.hits[0].at==i
+	}
+}
+
+test "states and a search in a tree" {
+	let c = camp()
+	var names = ""
+	for i in 0..40 {
+		waste(c, i)
+		c.next = after(c, c.next, i)
+		c.all[i%4].target = seek(c.tree, i%6)
+		waste(c, i)
+		if i%4==3 { names += order_name(c.next)+" " }
+	}
+	assert names=="u0 u0 u0 u0help 15 u0 u0 u0 u0 u0help 35 u0 "
+	if let t = c.all[3].target { assert t.name=="u3" } else { assert false }
+}
+
+// a function stores an enum with a new part and changes that part: the place has it too
+struct Blow { by: int }
+enum Event {
+	Struck(Blow)
+	Seen(Unit)
+	Path([int])
+}
+struct Log { units: [Unit], last: Event }
+fn strike(g: Log, i: int, more: int) {
+	for u in g.units { if u.id==more { return } }
+	var e = Struck(Blow { by: i })
+	if i==900 { e = Seen(g.units[0]) }
+	g.last = e
+	match e {
+		Struck(b) => b.by += 100
+		_ => {}
+	}
+}
+fn walk(g: Log, i: int) {
+	for u in g.units { if u.id==i { return } }
+	var e = Path([i])
+	if i==900 { e = Seen(g.units[0]) }
+	g.last = e
+	match e {
+		Path(p) => push(p, 7)
+		_ => {}
+	}
+}
+fn told(e: Event) -> int = match e {
+	Struck(b) => b.by
+	Seen(u) => u.id
+	Path(p) => len(p)*1000+p[0]
+}
+
+test "a stored enum and the variable have one new part" {
+	let g = Log { units: [unit(5000)], last: Path([]) }
+	for i in 0..40 {
+		let rows = map(range(0, 9), k => [k, i])
+		strike(g, i, 1)
+		assert told(g.last)==100+i&&rows[1][0]==1
+		walk(g, i)
+		assert told(g.last)==2000+i
+	}
+}
+
+// an option that was made just now, next to what a pattern takes out of it
+struct Man { hp: int, boss: Man? }
+struct Team { men: [Man], sel: Man?, seen: Row }
+enum Row { End, Cons(Man, Row) }
+fn man(i: int) -> Man = Man { hp: i, boss: none }
+fn look(t: Team, i: int) -> Man? {
+	for m in t.men { if m.hp==i { return m } }
+	return none
+}
+fn leader(t: Team, i: int) -> Man? {
+	let found = look(t, i%3)
+	var r: Man? = none
+	if let m = found { r = m.boss }
+	if i%2==0 { r = found }
+	return r
+}
+fn act(t: Team, i: int) {
+	let found = look(t, i%3)
+	var r: Man? = none
+	if let m = found { r = m.boss }
+	if i%2==0 { r = found }
+	for m in t.men { if m.hp>90 { return } }
+	t.sel = r
+}
+fn which(a: Man?, b: Man?, i: int) -> Man? = i%2==0?b:a
+fn leader2(t: Team, i: int) -> Man? {
+	let found = look(t, i%3)
+	if let m = found { return which(m.boss, found, i) }
+	return none
+}
+fn rest(t: Team) -> Row {
+	var l = t.seen
+	for m in t.men { l = Cons(m, l) }
+	match l {
+		Cons(_, x) => { return x }
+		End => { return End }
+	}
+}
+fn new_man(t: Team, i: int) -> Man {
+	let m = man(i)
+	push(t.men, m)
+	return m
+}
+fn row(t: Team, i: int) -> Row {
+	var l = Cons(new_man(t, i), End)
+	match l {
+		Cons(_, x) => { if i>900 { l = x } }
+		End => {}
+	}
+	return l
+}
+fn total(l: Row) -> int = match l {
+	Cons(m, x) => m.hp+total(x)
+	End => 0
+}
+fn team() -> Team = Team { men: [man(0), man(1), man(2)], sel: none, seen: End }
+fn chosen(way: int) -> int {
+	let t = team()
+	var sum = 0
+	for i in 0..100 {
+		let a = map(range(0, i*7%20), k => [k, i])
+		if let m = t.sel { sum += m.hp }
+		match way {
+			0 => t.sel = leader(t, i)
+			1 => act(t, i)
+			_ => t.sel = leader2(t, i)
+		}
+		sum += len(a)
+	}
+	return sum
+}
+
+test "an option around a found value is new, what is in it is not" {
+	assert chosen(0)==1000
+	assert chosen(1)==1000
+	assert chosen(2)==1000
+}
+
+test "so is a list made in the function" {
+	let t = team()
+	var sum = 0
+	for _ in 0..10 {
+		let a = map(range(0, 20), k => [k])
+		sum += total(t.seen)+len(a)
+		t.seen = rest(t)
+	}
+	assert sum==245
+	let u = team()
+	for i in 0..50 {
+		let a = map(range(0, 20), k => [k, i])
+		u.seen = row(u, i)
+		assert total(u.seen)==i&&len(a)==20
+	}
+}
+
+fn main() {
+	print("ok")
+}
