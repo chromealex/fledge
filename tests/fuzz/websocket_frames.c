@@ -15,7 +15,9 @@
 // ---- the runtime and std/http.c, as far as websocket.c needs them ----
 static void *kept[4096];
 static int nkept;
-static void *keep(void *p) { if (!p) abort(); if (nkept == 4096) abort(); kept[nkept++] = p; return p; }
+// tests/run.sh shows the lines of a failed script that have FAIL
+static void stop(const char *what, int err) { fprintf(stderr, "FAIL %s, error %d\n", what, err); abort(); }
+static void *keep(void *p) { if (!p || nkept == 4096) stop("no memory, or more than 4096 blocks for one input", 0); kept[nkept++] = p; return p; }
 static void drop_all(void) { while (nkept) free(kept[--nkept]); }
 char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
@@ -57,14 +59,22 @@ static int socketpair(int domain, int type, int proto, int sv[2]) {
     int al = sizeof in;
     if (l != INVALID_SOCKET && bind(l, (struct sockaddr *)&in, sizeof in) == 0 && listen(l, 1) == 0 && getsockname(l, (struct sockaddr *)&in, &al) == 0 &&
         (a = socket(AF_INET, SOCK_STREAM, 0)) != INVALID_SOCKET && connect(a, (struct sockaddr *)&in, sizeof in) == 0) b = accept(l, 0, 0);
+    int err = b == INVALID_SOCKET ? WSAGetLastError() : 0;
     if (l != INVALID_SOCKET) closesocket(l);
-    if (b == INVALID_SOCKET) { if (a != INVALID_SOCKET) closesocket(a); return -1; }
+    if (b == INVALID_SOCKET) { if (a != INVALID_SOCKET) closesocket(a); WSASetLastError(err); return -1; }
     sv[0] = (int)a; sv[1] = (int)b;
     return 0;
 }
+// Each input takes a connection, and Windows keeps the port of about every second one for two minutes: a fast machine, or a
+// second run at once, uses all 16384 of them up
+static int sock_err(void) { return WSAGetLastError(); }
+static int no_ports(int err) { return err == WSAEADDRINUSE || err == WSAENOBUFS; }
 #define write(fd, p, n) nc_send((fd), (p), (n))
 #define read(fd, p, n) nc_recv((fd), (p), (n))
 #define close(fd) nc_close(fd)
+#else
+static int sock_err(void) { return errno; }
+static int no_ports(int err) { (void)err; return 0; }
 #endif
 
 static uint64_t rng = 88172645463325252ull;
@@ -84,20 +94,24 @@ static size_t frame(unsigned char *o, int fin, int op, const unsigned char *p, s
     return k + n;
 }
 
-// Gives the bytes to the server side of a connection and reads messages until it is closed.
-static void run(const unsigned char *d, size_t n) {
+// Gives the bytes to the server side of a connection and reads messages until it is closed. 0: there is no port left
+static int run(const unsigned char *d, size_t n) {
     int sv[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) abort();
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+        int err = sock_err();
+        if (no_ports(err)) return 0;
+        stop("no pair of sockets", err);
+    }
     int big = 1 << 22;
     setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big);
     setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, (const char *)&big, sizeof big);
     setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big);
-    if (n && write(sv[0], d, n) != (ssize_t)n) abort();
+    if (n && write(sv[0], d, n) != (ssize_t)n) stop("the input does not go into the socket", sock_err());
     shutdown(sv[0], SHUT_WR);
     w_io io;
     w_io_init(&io, sv[1], 0);
     int64_t id = w_add(&io, 0);
-    if (!id) abort();
+    if (!id) stop("w_add takes no socket", 0);
     for (int i = 0; i < 10000; i++) {
         void *m = fdg_websocket_receive(id);
         void *e;
@@ -108,20 +122,21 @@ static void run(const unsigned char *d, size_t n) {
         if (en) break; // closed, or a protocol error
     }
     w_sock *s = w_get(id);
-    if (!s) abort();
+    if (!s) stop("w_get has no socket", 0);
     w_drop(s);
     w_put(id, s);
     // what the server sent back: whole unmasked frames
     unsigned char back[65536];
     ssize_t k = read(sv[0], back, sizeof back);
     for (ssize_t at = 0; k > 0 && at < k;) {
-        if (k - at < 2 || (back[at + 1] & 0x80)) { fprintf(stderr, "bad frame back\n"); abort(); }
+        if (k - at < 2 || (back[at + 1] & 0x80)) stop("bad frame back", 0);
         size_t len = back[at + 1] & 127, h = 2;
         if (len == 126) { len = (size_t)back[at + 2] << 8 | back[at + 3]; h = 4; }
         else if (len == 127) break; // pongs are at most 125 bytes; nothing larger comes back
         at += (ssize_t)(h + len);
     }
     close(sv[0]);
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -131,6 +146,7 @@ int main(int argc, char **argv) {
     unsigned char *d = malloc(CAP), *pay = malloc(70000);
     for (int i = 0; i < 70000; i++) pay[i] = (unsigned char)rnd();
     int64_t t0 = tn_monotonic();
+    int ports = 1;
     long runs = 0;
     for (;; runs++) {
         if ((runs & 63) == 0 && (double)(tn_monotonic() - t0) / 1e9 > seconds) break;
@@ -155,9 +171,13 @@ int main(int argc, char **argv) {
             case 3: if (at + 1 < n) d[at + 1] = 0xff; break; // a huge length
             }
         }
-        run(d, n);
+        if (!run(d, n)) {
+            if (!runs) stop("no port left for the first input", 0);
+            ports = 0;
+            break;
+        }
     }
     free(d); free(pay);
-    printf("fuzz websocket: %ld inputs\n", runs);
+    printf("fuzz websocket: %ld inputs%s\n", runs, ports ? "" : " (no port left)");
     return 0;
 }
