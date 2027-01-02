@@ -76,6 +76,12 @@ fn loops(@builtin(global_invocation_id) id: uvec3, spans: [vec2], pairs: [uvec2]
 		}
 		last = k
 	}
+	// loops that need no index
+	for _ in 0..2 {
+		for _ in 0..i {
+			last += 1
+		}
+	}
 	out[i*8+6] = last
 	out[i*8+7] = int(quads[i].y+pairs[i].x)
 }

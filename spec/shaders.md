@@ -518,7 +518,8 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
 
 FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 a struct of a buffer whose layout
 would differ between targets. FDG0015 a wrong attribute, entry point, builtin or location. FDG0023 `fledge shader`
-for a target that lacks a feature the shaders use (ray queries, mesh shaders, 64-bit integers, f16 buffers).
+for a target that lacks a feature the shaders use (ray queries, mesh shaders, 64-bit integers, f16 buffers). Only MSL takes
+a constant without a finite value, as `1.0/0.0` or `sqrt(-1.0)`: elsewhere it is FDG0023.
 
 SPIR-V, HLSL and GLSL ES come from the WGSL through naga (the translator of wgpu), which also validates it.
 
