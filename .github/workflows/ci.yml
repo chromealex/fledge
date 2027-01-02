@@ -61,7 +61,7 @@ jobs:
     concurrency:
       group: test-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-arm64":"windows-11-arm","windows-arm64-std":"windows-11-arm","windows-arm64-graphics":"windows-11-arm"}')[matrix.name] || 'windows-latest' }}
-    timeout-minutes: 80 # linux-x86-64 was cancelled at 60 on 28 Dec, with all tests passed # linux-x86-64 took 46 minutes on 22 Dec, when tests/memory.sh reached its 900 s
+    timeout-minutes: 120 # linux-x86-64 took 71 minutes on 1 Jan, tests/memory.sh 924 s of it with 75 programs in tests/memory
     strategy:
       fail-fast: false
       matrix:
@@ -70,8 +70,9 @@ jobs:
       # the part of tests/parts that the job runs; none: all of them
       PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics","windows-arm64":"language","windows-arm64-std":"std","windows-arm64-graphics":"graphics"}')[matrix.name] }}
       # Intel Macs are slow: tests/memory.sh took 599 to 860 s there on main on 28 Dec, and once more than the 900 s of
-      # tests/run.sh. So was tests/debug.sh --second on Windows x64 on 29 Dec, at the last programs.
-      TEST_LIMIT: ${{ (startsWith(matrix.name, 'macos-x86-64') || startsWith(matrix.name, 'windows-x64')) && 1800 || 900 }}
+      # tests/run.sh. So was tests/debug.sh --second on Windows x64 on 29 Dec, at the last programs. tests/memory.sh took
+      # 586 to 924 s on linux-x86-64 on 1 Jan, with 75 programs in tests/memory, 362 to 539 s on linux-arm64 and 1047 s on macos-arm64.
+      TEST_LIMIT: ${{ (startsWith(matrix.name, 'macos') || startsWith(matrix.name, 'windows-x64') || startsWith(matrix.name, 'linux')) && 1800 || 900 }}
     defaults: &test-defaults
       run:
         shell: bash # Git Bash on Windows
@@ -136,10 +137,11 @@ jobs:
         timeout-minutes: 10
         working-directory: editors/vscode
         run: npm run package && xvfb-run -a node test/run.js ../../target/release/fledge
-      # macOS: stopped 5 minutes before its job, so that tests.log, whose last "run" line names what hung, is kept
+      # macOS: stopped before its job ends, so that tests.log is kept: its last "run" line names what hung. The steps before this
+      # one take about 10 minutes.
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: ${{ runner.os == 'macOS' && 85 || 300 }}
+        timeout-minutes: ${{ runner.os == 'macOS' && 105 || 300 }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh 2>&1 | tee tests.log
       # the log as a file too: a runner that hangs later never uploads the logs of its steps (seen on Intel Macs)
       - uses: actions/upload-artifact@v4
@@ -209,8 +211,8 @@ jobs:
     concurrency:
       group: test-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ matrix.name == 'macos-arm64' && 'macos-latest' || 'macos-15-intel' }}
-    timeout-minutes: 90 # the whole suite took 44 to 47 minutes on macos-latest on 21 Dec (tests/memory.sh 7 to 11), 56 on 24 Dec
-    # and then over 60, with tests/memory.sh at 6 to 9 minutes and the steps before the tests at 4 to 6
+    timeout-minutes: 120 # the whole suite took 44 to 47 minutes on macos-latest on 21 Dec (tests/memory.sh 7 to 11), 56 on 24 Dec
+    # and then over 60, with tests/memory.sh at 6 to 9 minutes and the steps before the tests at 4 to 6; on 1 Jan 84, with 10 before them and 5 after
     strategy:
       fail-fast: false
       matrix:
@@ -230,7 +232,10 @@ jobs:
     runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     # 90, not 60: the same commit takes 36 to over 60 minutes here depending on the machine GitHub gives (23 Dec:
     # 3f4fff4d 39 min; 0b4f242a every test 1.5x slower, linux-x86-64 of 27d0ca46 faster than of 3f4fff4d)
-    timeout-minutes: 90
+    # 120, not 90: with 75 programs in tests/memory x86-64 was stopped at 90 on 1 Jan, after tests/memory.sh had reached its 900 s.
+    timeout-minutes: 120
+    env:
+      TEST_LIMIT: 1800
     strategy:
       fail-fast: false
       matrix:
