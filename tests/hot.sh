@@ -276,7 +276,7 @@ open("e.fdg", "w").write(s.replace("\t" + sys.argv[1] + "\n", "\t" + sys.argv[2]
 PY
     wait $watcher; code=$?
     watcher=
-    [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
+    [ $code = ${exits:-75} ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
 }
 for flag in "" --interpret; do
     edit 'now stores something into its arguments that was made earlier' 'push(all, Node { name: "node number "+str(i) })' 'push(all, all[0])'
@@ -315,23 +315,97 @@ fn main() {
 	}
 }
 F
-change() { # what the reason must say, the line before, after
+change() { # what the reason must say, then pairs of what stands there before and after; $exits: the exit code if it is not 75
     cp base.fdg e.fdg
     "$fledge" run --hot $flag e.fdg > out 2> err &
     watcher=$!
     for _ in $(seq 100); do [ -e running ] && break; sleep 0.1; done; rm -f running
-    python3 - "$2" "$3" <<'PY'
+    python3 - "${@:2}" <<'PY'
 import sys
 s = open("e.fdg").read()
-assert s.count(sys.argv[1]) == 1
-open("e.fdg", "w").write(s.replace(sys.argv[1], sys.argv[2]))
+for a, b in zip(sys.argv[1::2], sys.argv[2::2]):
+    assert s.count(a) == 1, a
+    s = s.replace(a, b)
+open("e.fdg", "w").write(s)
 PY
     wait $watcher; code=$?
     watcher=
-    [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
+    [ $code = ${exits:-75} ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
 }
 for flag in "" --interpret; do
     change 'gives an array a second name or place' 'for s in g.shots { s.left -= 1 }' $'let l = g.shots\n\tfor s in l { s.left -= 1 }'
     change 'captures values in a function value' 'x => x+1' 'x => x+i-i+1'
+done
+# and for a function that only read what the loop stores after the call
+cat > base.fdg <<'F'
+use time
+
+struct Game {
+	near: [int]
+}
+
+fn look(near: [int]) -> int {
+	let n = 1
+	return near[n-1]
+}
+
+fn frame(g: Game) -> int {
+	let all = [[1, 2], [3]]
+	return len(g.near)+len(all[0])
+}
+
+fn main() {
+	let g = Game { near: [] }
+	for i in 0..600 {
+		let near = [i, i+1]
+		assert look(near)==i
+		g.near = near
+		assert frame(g)==4
+		time.sleep(5)
+		if i==3 { write_file("running", "") }
+	}
+}
+F
+for flag in "" --interpret; do
+    change 'may keep what it gets' 'let n = 1' $'let n = 1\n\tlet all = [near, near]'
+    # no loop relies on that for the world itself
+    exits=0 change '"hot":"reloaded"' '[[1, 2], [3]]' '[g.near, [3]]'
+done
+# also when the edit takes the function away that the loop calls: the running one goes on with what that calls
+cat > base.fdg <<'F'
+use time
+
+struct Item { a: [int] }
+
+struct Game { near: [Item], old: [Item] }
+
+fn fix(a: [Item], old: [Item], i: int) {
+	let n = 1
+	old[0] = old[n]
+	a[n] = Item { a: [i] }
+}
+
+fn mend(a: [Item], old: [Item], i: int) {
+	fix(a, old, i)
+}
+
+fn make(old: [Item], i: int) -> [Item] {
+	let a = [Item { a: [i] }, Item { a: [0] }]
+	mend(a, old, i)
+	return a
+}
+
+fn main() {
+	let g = Game { near: [], old: [Item { a: [1] }, Item { a: [2] }] }
+	for i in 0..600 {
+		let near = make(g.old, i)
+		g.near = near
+		time.sleep(5)
+		if i==3 { write_file("running", "") }
+	}
+}
+F
+for flag in "" --interpret; do
+    change 'may keep what it gets' 'let n = 1' $'let n = 1\n\ta[0] = a[n]' 'fn mend(' 'fn other(' 'mend(a, old, i)' 'fix(a, old, i)' 'fn make(' 'fn another(' 'let near = make(g.old, i)' 'let near = [Item { a: [i] }]'
 done
 exit $bad

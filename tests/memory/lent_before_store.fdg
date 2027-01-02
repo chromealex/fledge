@@ -1,0 +1,80 @@
+// Each round makes an array or map, gives it to functions that read, sort, fill or shorten it, and then stores it:
+// what the store replaces is freed, and so is each round.
+struct Unit {
+	n: int
+	path: [int]
+}
+
+struct Game {
+	near: [int]
+	units: [Unit]
+	names: [str]
+	seen: {int: int}
+	tags: {str: str}
+	tick: int
+}
+
+fn total(a: [int]) -> int {
+	var s = 0
+	for x in a { s += x }
+	return s
+}
+
+fn order(a: [int]) {
+	sort(a)
+	a[0] += 1
+}
+
+fn add(units: [Unit], n: int) {
+	let u = Unit { n: n, path: [n] }
+	push(u.path, n+1)
+	push(units, u)
+}
+
+fn shorten(units: [Unit]) -> int {
+	pop(units)
+	let u = units[0]
+	u.n += 1
+	return len(u.path)
+}
+
+fn name(names: [str], n: int) {
+	push(names, $"unit {n}")
+	names[0] = $"first {n}"
+}
+
+fn forget(seen: {int: int}, n: int) {
+	for k in keys(seen) {
+		if k==n%3 { remove(seen, k) }
+	}
+}
+
+fn tagged(tags: {str: str}) -> bool {
+	return has(tags, "b")
+}
+
+fn main() {
+	let g = Game { near: [], units: [], names: [], seen: {}, tags: {}, tick: 0 }
+	for i in 0..1000000 {
+		let near = [i, i%7, 3]
+		order(near)
+		g.tick += total(near)%5
+		g.near = near
+		let units: [Unit] = []
+		for k in 0..3 { add(units, k) }
+		g.tick += shorten(units)
+		g.units = units
+		let names = ["a"]
+		name(names, i)
+		g.names = names
+		let seen: {int: int} = {}
+		for k in 0..3 { seen[k] = i }
+		forget(seen, i)
+		g.seen = seen
+		let tags: {str: str} = {}
+		tags["a"] = $"tag {i}"
+		if tagged(tags) { g.tick += 1 }
+		g.tags = tags
+	}
+	print($"{g.tick} {g.near[0]} {len(g.units)} {g.units[0].n} {g.names[1]} {len(g.seen)} "+g.tags["a"])
+}
