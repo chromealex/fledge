@@ -556,7 +556,12 @@ impl Parser {
             let ty = if self.eat(":") { Some(self.ty()?) } else { None };
             self.expect("=", "and a value")?;
             let val = self.expr()?;
-            p.consts.push(Const { name, sp, ty, val });
+            // a table of constants is a global that nothing changes (check/global.rs)
+            if matches!(val.k, EK::Array(_)) {
+                p.globals.push(Global { name, sp, ty, val, mutable: false, table: true });
+            } else {
+                p.consts.push(Const { name, sp, ty, val });
+            }
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -582,7 +587,7 @@ impl Parser {
             self.expect("=", "and a value: a global needs one")?;
             let from = self.i;
             let val = self.expr()?;
-            p.globals.push(Global { name, sp, ty, val, mutable });
+            p.globals.push(Global { name, sp, ty, val, mutable, table: false });
             if self.in_branch == 0 {
                 self.top_lets.push((self.script.len(), p.globals.len() - 1, word, (from, self.i)));
             }

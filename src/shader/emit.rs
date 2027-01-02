@@ -534,6 +534,8 @@ struct E<'a> {
     /// the functions that fragment shaders run, and whether the current one is among them
     frag: HashSet<usize>,
     auto: bool,
+    /// constant tables by the number of the global: their names in the target
+    consts: HashMap<usize, String>,
     /// resources of the entry being written: Fledge name to global name
     rename: HashMap<String, String>,
     /// Array parameter names in this function to the entry parameters they refer to.
@@ -799,7 +801,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             }
         }
     }
-    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
+    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), consts: HashMap::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -935,6 +937,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
     e.fnames = names(p, all.into_iter().chain(own).chain(others), t);
     e.globs.extend(e.fnames.values().cloned());
+    e.const_tables(&order);
     if t != Target::Msl {
         e.inline = e.inlined(&order, &es.iter().map(|en| en.func).collect());
     }
@@ -1119,6 +1122,32 @@ impl E<'_> {
         }
         self.globs.insert(n.clone());
         n
+    }
+    /// Writes the constant tables that the functions `order` read, `const DISK = [vec2(0.0, 1.0), ...]`.
+    fn const_tables(&mut self, order: &[usize]) {
+        let p = self.p;
+        let mut used = HashSet::new();
+        for &f in order {
+            used.extend(crate::check::global::named_in(&p.funcs[f].body).into_iter().filter(|g| p.globals[*g].table));
+        }
+        // their values are what the functions that set the globals store
+        for f in p.funcs.iter().filter(|f| f.name.starts_with("0init")) {
+            for s in &f.body {
+                let SK::Assign(to, None, v) = &s.k else { continue };
+                let (Some(g), EK::Array(items)) = (crate::check::global::global_of(to).filter(|g| used.contains(g)), &v.k) else { continue };
+                let Ty::Arr(t) = &to.ty else { continue };
+                let mut name = self.fid(&p.globals[g].name);
+                while self.taken(&name) {
+                    name.push_str("_table");
+                }
+                self.globs.insert(name.clone());
+                let (t, n) = (self.ty(t), items.len());
+                let vals: Vec<String> = items.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+                let vals = vals.join(", ");
+                let _ = if self.msl() { writeln!(self.out, "constant {t} {name}[{n}] = {{{vals}}};\n") } else { writeln!(self.out, "const {name} = array<{t}, {n}>({vals});\n") };
+                self.consts.insert(g, name);
+            }
+        }
     }
     fn id(&self, n: &str) -> String {
         if let Some(r) = self.rename.get(n) {
@@ -2320,6 +2349,7 @@ impl E<'_> {
             }
             EK::Not(x) => format!("(!{})", self.ex(x)),
             EK::Inv(x) => format!("(~{})", self.ex(x)),
+            EK::Field(..) if crate::check::global::global_of(e).is_some_and(|g| self.consts.contains_key(&g)) => self.consts[&crate::check::global::global_of(e).unwrap()].clone(),
             EK::Field(x, f, _, k) => {
                 let base = self.ex(x);
                 // a column of a matrix
