@@ -102,8 +102,11 @@ What the measurement closes in ACCEPTANCE.json (the other outputs are in bench/w
 
 ## In flight on 2 Jan
 
-- The owner, 2 Jan: one agent does the release, another one the shaders (claude/shader-small-faults-2). By the rule of 31 Dec that
-  branch waits for 1.1: a change of the compiler after 9fcc9b9d means that the checks run again on the new commit.
+- **The freeze is now 2cac177e.** On 2 Jan the owner let two repairs of shaders in before the tag: `for _ in` in shaders works on every target,
+  and `@workgroup(64) a, b: [T]` is an error (FDG0015). A third commit changes documents only. The checks made on 9fcc9b9d run again on the new commit:
+  full CI, the rehearsal, and the random programs with http and websocket.
+  The tables of 1 Jan (bench/windows) were measured on 9fcc9b9d. For all 101 programs of bench/ with a `main`, both compilers write the same C
+  (`build --release --emit-c`, Linux x64), and the repairs touch only src/shader/emit.rs and an error in src/parser.rs.
 - claude/release-1.0 comes into main without the lines of README.md that name the tag. They belong to the release commit
   (RELEASE-1.0.md, "The release commit"), as each push to main deploys the website.
 - Then: full CI by hand on main, the evidence, the readiness report, and the owner's written yes.
