@@ -645,6 +645,7 @@ fn main() {
             fledge::own::stream_values(&mut prog);
             // a debugger shows the calls as they are written
             if !debug {
+                fledge::splice::last_in_place(&mut prog);
                 fledge::splice::splice(&mut prog);
             }
             fledge::splice::rebox(&mut prog);

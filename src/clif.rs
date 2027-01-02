@@ -2266,7 +2266,7 @@ impl<'a> G<'_, 'a> {
                     self.b.switch_to_block(blk);
                     self.b.seal_block(blk);
                     if blk == e {
-                        if let Some(&(v, arena, _)) = self.keep.discard.get(&(s as *const Stmt)) {
+                        if let Some((v, arena)) = self.keep.of_skip(s) {
                             let old = self.b.use_var(self.vars[v]);
                             self.drop_old(s, Some(arena), old);
                         }
