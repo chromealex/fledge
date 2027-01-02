@@ -43,6 +43,11 @@ Memory is given back by regions, never one value at a time:
   - a struct, array or enum literal is made there directly, and its parts are kept the same way;
   - a value read from older data is old enough already, also under a name of the round: `let x = w.b`, the item of a
     `for x in`, or a name of a pattern as in `if let n = w.top { w.top = n.next }`. See tests/memory/named_store.fdg;
+  - so is what a function finds in the data of its parameters: `u.target = nearest(w, u)`, where each `return` of `nearest`
+    gives such a value. It may give it in a new value: `Unit?`, `Hit { unit: u, at: p }`, an array that it fills with
+    `push(out, u)`. Then only the new part moves, and no type in it may be that of a value from before. An enum moves as a
+    copy, so a function may give a new one or the old one: `g.state = next(g, g.state)`. A function that sometimes gives a
+    unit that it made is not one of these: the loop frees nothing then. See tests/memory/found_values.fdg;
   - a push, an `insert`, a map store or a text that grows with `+=` takes its new memory from that arena;
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.

@@ -268,6 +268,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
         if na && !nb {
             return Err(why("fn", &new.funcs[i].name, "may give back something that was made earlier, unlike before; loops of running code free memory by that (spec/memory.md)"));
         }
+        if fo.finds[i].is_some() && fo.finds[i] != fnew.finds[i] {
+            return Err(why("fn", &new.funcs[i].name, "gave back what is in the data of its parameters, and now may give something else; loops of running code free memory by that (spec/memory.md)"));
+        }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
         }

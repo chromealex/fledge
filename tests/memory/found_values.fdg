@@ -1,0 +1,99 @@
+// A frame loop stores what a function found in older data: a target, the units that are near, a hit. The texts and arrays of
+// a frame, and the option, array or struct around what was found that the next frame replaces, are freed.
+struct Unit {
+	id: int
+	hp: int
+	target: Unit?
+	near: [Unit]
+}
+
+struct Hit {
+	unit: Unit
+	at: int
+	text: str
+}
+
+enum State {
+	Idle
+	Chase(Unit)
+	Flee(Unit, str)
+}
+
+struct Game {
+	units: [Unit]
+	sel: Unit
+	hit: Hit?
+	log: str
+	state: State
+}
+
+fn weakest(g: Game) -> Unit {
+	var best = g.units[0]
+	for u in g.units {
+		if u.hp<best.hp { best = u }
+	}
+	return best
+}
+
+fn find(g: Game, id: int) -> Unit? {
+	for u in g.units {
+		if u.id==id { return u }
+	}
+	return none
+}
+
+fn strong(g: Game, hp: int) -> [Unit] {
+	var out: [Unit] = []
+	for u in g.units {
+		if u.hp>hp { push(out, u) }
+	}
+	return out
+}
+
+fn hit(g: Game, i: int) -> Hit = Hit { unit: g.units[i%len(g.units)], at: i, text: $"hit {i}" }
+
+// gives the state that was there, or a new one
+fn next(g: Game, s: State, i: int) -> State {
+	match s {
+		Idle => return Chase(g.units[i%8])
+		Chase(u) => {
+			if u.hp>i%9 { return Flee(u, $"from {i}") }
+			return s
+		}
+		_ => return Idle
+	}
+}
+
+fn think(g: Game, u: Unit, i: int) {
+	u.target = find(g, (u.id+i)%9)
+	u.near = strong(g, i%7)
+	var best: Unit? = none
+	for o in g.units {
+		if o.hp>u.hp { best = o }
+	}
+	if i%3==0 { u.target = best }
+	u.hp = (u.hp+i)%11
+}
+
+fn main() {
+	let units = map(range(0, 8), i => Unit { id: i, hp: i, target: none, near: [] })
+	let g = Game { units: units, sel: units[0], hit: none, log: "", state: Idle }
+	var n = 0
+	for i in 0..1000000 {
+		g.log = $"frame {i} of the game"
+		g.sel = weakest(g)
+		g.hit = hit(g, i)
+		if let t = find(g, i%12) { g.sel = t }
+		for u in strong(g, 8) { u.target = g.sel }
+		let near = strong(g, 4)
+		push(near, g.sel)
+		g.sel.near = near
+		think(g, g.units[i%8], i)
+		g.state = next(g, g.state, i)
+		let other = find(g, i%10)
+		g.units[(i+3)%8].target = other
+		if let o = other { n += o.id }
+		if let h = g.hit { n = (n+h.unit.hp+len(h.text)+len(g.log))%1000003 }
+	}
+	print(n)
+}
