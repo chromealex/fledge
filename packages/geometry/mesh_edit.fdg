@@ -1,0 +1,398 @@
+// Changes to the triangles of a mesh: joins vertices, gives a surface thickness, pulls faces out. For tools
+// that build models, not for every frame.
+//
+// Vertices on one place of a grid are one point, so that the seams of texture and shading stay closed. A slot is a
+// corner of a triangle, numbered as in the list of corners; slot s also stands for the edge from its corner to the next
+// one of the triangle.
+
+use math
+use solids
+
+const _MOST_POINTS = 500000
+const _MOST_CORNERS = 1500000
+
+// A place on a grid.
+value struct Cell {
+	x, y, z: long
+}
+
+value struct Vertex {
+	at, normal: solids.Vec3
+	u, v: f32
+}
+
+struct Surface {
+	points: [Vertex]
+	corners: [int]
+}
+
+// A vertex of a result. It takes what is not here from the vertex `source` of the input; -1: there is none.
+value struct Laid {
+	at, normal: solids.Vec3
+	source: int
+}
+
+// Which triangles to take: those that face along `axis`, those with their middle in the box, or both.
+value struct Choice {
+	axis: solids.Vec3
+	cosine: f32 // of the widest angle to `axis`
+	facing, inside: int // 1: use this rule
+	low, high: solids.Vec3
+}
+
+value struct Pull {
+	along: solids.Vec3 // used if `fixed` is 1, else every region moves along its own normal
+	distance, scale: f32
+	fixed: int
+}
+
+struct Edited {
+	points: [Laid]
+	corners: [int]
+}
+
+// The points of a mesh and what is next to each.
+struct Net {
+	first: [int] // the first vertex of each point
+	point: [int] // of each vertex
+	offsets: [int] // the neighbours of point p are those from offsets[p] to offsets[p+1]
+	neighbours: [int] // in rising order
+	border: [bool] // of each point: it is on an edge of one triangle only
+	normals: [solids.Vec3]
+}
+
+fn plus(a, b: solids.Vec3) -> solids.Vec3 {
+	return solids.Vec3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+
+fn zero() -> solids.Vec3 {
+	return solids.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+fn after(s: int) -> int {
+	return s%3==2 ? s-2 : s+1
+}
+
+// Numbers the different cells in the order in which they come. `firsts` gets where each comes first.
+fn number(cells: [Cell], firsts: [int]) -> [int] {
+	let known: {long: int} = {} // the first number of the cells that mix to this key
+	let others: [int] = [] // the next one, or -1
+	let out: [int] = []
+	for at in 0..len(cells) {
+		let c = cells[at]
+		let mixed = (c.x&0xffffffff)*73856093^(c.y&0xffffffff)*19349663^(c.z&0xffffffff)*83492791
+		let first = get(known, mixed, -1)
+		var i = first
+		while i>=0&&(cells[firsts[i]].x!=c.x||cells[firsts[i]].y!=c.y||cells[firsts[i]].z!=c.z) { i = others[i] }
+		if i<0 {
+			i = len(firsts)
+			push(firsts, at)
+			push(others, first)
+			known[mixed] = i
+		}
+		push(out, i)
+	}
+	return out
+}
+
+fn coarse(x: f32) -> long {
+	return long(math.round(f64(x*100000.0)))
+}
+
+// Points nearer than about a hundredth of a millimetre are one.
+fn near(places: [solids.Vec3], firsts: [int]) -> [int] {
+	return number(map(places, p => Cell { x: coarse(p.x), y: coarse(p.y), z: coarse(p.z) }), firsts)
+}
+
+// Joins the vertices in one cell of a grid with this step. `kept` gets the vertices that stay. Triangles without an area
+// go.
+fn weld(places: [solids.Vec3], corners: [int], step: f32, kept: [int]) -> [int] {
+	let size = f64(step)
+	let cells = map(places, p => Cell { x: long(math.round(f64(p.x)/size)), y: long(math.round(f64(p.y)/size)), z: long(math.round(f64(p.z)/size)) })
+	return _joined(number(cells, kept), corners)
+}
+
+// The same, but a cell starts at a whole number of steps and so may part two near points. For fewer triangles.
+fn coarsen(places: [solids.Vec3], corners: [int], step: f32, kept: [int]) -> [int] {
+	let cells = map(places, p => Cell { x: long(math.floor(f64(p.x/step))), y: long(math.floor(f64(p.y/step))), z: long(math.floor(f64(p.z/step))) })
+	return _joined(number(cells, kept), corners)
+}
+
+fn _joined(id, corners: [int]) -> [int] {
+	let out: [int] = []
+	for t in 0..len(corners)/3 {
+		let a = id[corners[t*3]]
+		let b = id[corners[t*3+1]]
+		let c = id[corners[t*3+2]]
+		if a==b||b==c||a==c { continue }
+		push(out, a)
+		push(out, b)
+		push(out, c)
+	}
+	return out
+}
+
+fn _whole(id: [int], t: int) -> bool {
+	return id[t*3]!=id[t*3+1]&&id[t*3+1]!=id[t*3+2]&&id[t*3]!=id[t*3+2]
+}
+
+fn _area(places: [solids.Vec3], a, b, c: int) -> solids.Vec3 {
+	return solids.cross(solids.less(places[b], places[a]), solids.less(places[c], places[a]))
+}
+
+fn net(places: [solids.Vec3], corners: [int]) -> Net {
+	let first: [int] = []
+	let point = near(places, first)
+	let id = map(corners, c => point[c])
+	let n = len(first)
+	let normals = array(n, zero())
+	let ends = array(n+1, 0) // where the edges at each point end; first how many there are
+	for t in 0..len(id)/3 {
+		if !_whole(id, t) { continue }
+		let normal = _area(places, first[id[t*3]], first[id[t*3+1]], first[id[t*3+2]])
+		for s in t*3..t*3+3 {
+			normals[id[s]] = plus(normals[id[s]], normal)
+			ends[id[s]] += 2
+		}
+	}
+	for p in 0..n { normals[p] = solids.unit(normals[p]) }
+	for p in 1..n+1 { ends[p] += ends[p-1] }
+	// The other end of each edge at each point, in any order.
+	let starts = copy(ends)
+	let loose = array(ends[n], 0)
+	for t in 0..len(id)/3 {
+		if !_whole(id, t) { continue }
+		for s in t*3..t*3+3 {
+			let a = id[s]
+			let b = id[after(s)]
+			starts[a]--
+			loose[starts[a]] = b
+			starts[b]--
+			loose[starts[b]] = a
+		}
+	}
+	// Going through the points in order gives every list in order.
+	let fill = copy(starts)
+	let sorted = array(ends[n], 0)
+	for p in 0..n {
+		for i in starts[p]..ends[p] {
+			let q = loose[i]
+			sorted[fill[q]] = p
+			fill[q]++
+		}
+	}
+	let offsets = [0]
+	let neighbours: [int] = []
+	let border = array(n, false)
+	for p in 0..n {
+		var i = starts[p]
+		while i<ends[p] {
+			var same = i+1
+			while same<ends[p]&&sorted[same]==sorted[i] { same++ }
+			if same==i+1 { border[p] = true }
+			push(neighbours, sorted[i])
+			i = same
+		}
+		push(offsets, len(neighbours))
+	}
+	return Net { first: first, point: point, offsets: offsets, neighbours: neighbours, border: border, normals: normals }
+}
+
+// How often the edge of each slot is used, in either direction. `of` are the slots that count; others get 0.
+fn _uses(id: [int], of: [bool]) -> [int] {
+	let count: {long: int} = {}
+	let key: fn(int) -> long = s => long(min(id[s], id[after(s)]))<<32|long(max(id[s], id[after(s)]))
+	for s in 0..len(id) {
+		if of[s/3] { count[key(s)] = get(count, key(s), 0)+1 }
+	}
+	return map(range(0, len(id)), s => of[s/3] ? get(count, key(s), 0) : 0)
+}
+
+fn _add(out: Edited, at, normal: solids.Vec3, source: int) {
+	push(out.corners, len(out.points))
+	push(out.points, Laid { at: at, normal: normal, source: source })
+}
+
+fn _checked(out: Edited, what: str) -> Edited! {
+	if len(out.points)>_MOST_POINTS||len(out.corners)>_MOST_CORNERS { fail(what+" exceeds the geometry budget") }
+	return out
+}
+
+// Adds a second surface `thickness` below the first, turned over, and closes the gap along open edges.
+fn solidify(places, normals: [solids.Vec3], corners: [int], thickness: f32) -> Edited! {
+	let n = net(places, corners)
+	let outer = map(n.first, i => places[i])
+	let inner = map(range(0, len(outer)), p => plus(outer[p], solids.times(n.normals[p], -thickness)))
+	let out = Edited { points: [], corners: [] }
+	for i in 0..len(places) { push(out.points, Laid { at: places[i], normal: normals[i], source: i }) }
+	for i in 0..len(places) { push(out.points, Laid { at: inner[n.point[i]], normal: solids.times(normals[i], -1.0), source: i }) }
+	for c in corners { push(out.corners, c) }
+	for t in 0..len(corners)/3 {
+		push(out.corners, len(places)+corners[t*3])
+		push(out.corners, len(places)+corners[t*3+2])
+		push(out.corners, len(places)+corners[t*3+1])
+	}
+	let id = map(corners, c => n.point[c])
+	let uses = _uses(id, array(len(corners)/3, true))
+	for s in 0..len(id) {
+		let a = id[s]
+		let b = id[after(s)]
+		if a==b||uses[s]!=1 { continue }
+		_wall(out, outer[a], inner[a], inner[b])
+		_wall(out, outer[a], inner[b], outer[b])
+	}
+	return _checked(out, "solidify")
+}
+
+fn _wall(out: Edited, a, b, c: solids.Vec3) {
+	let normal = solids.unit(solids.cross(solids.less(b, a), solids.less(c, a)))
+	_add(out, a, normal, -1)
+	_add(out, b, normal, -1)
+	_add(out, c, normal, -1)
+}
+
+fn choose(places: [solids.Vec3], corners: [int], by: Choice) -> [bool] {
+	let out: [bool] = []
+	for t in 0..len(corners)/3 {
+		let a = places[corners[t*3]]
+		let b = places[corners[t*3+1]]
+		let c = places[corners[t*3+2]]
+		var ok = true
+		if by.facing==1 {
+			let normal = solids.cross(solids.less(b, a), solids.less(c, a))
+			ok = solids.length(normal)>0.000000000001&&solids.dot(solids.unit(normal), by.axis)>=by.cosine-0.000001
+		}
+		if ok&&by.inside==1 {
+			let m = solids.times(plus(plus(a, b), c), 1.0/3.0)
+			ok = m.x>=by.low.x&&m.y>=by.low.y&&m.z>=by.low.z&&m.x<=by.high.x&&m.y<=by.high.y&&m.z<=by.high.z
+		}
+		push(out, ok)
+	}
+	return out
+}
+
+// The first of all that are joined with `point`.
+fn root(up: [int], point: int) -> int {
+	var p = point
+	while up[p]!=p {
+		up[p] = up[up[p]]
+		p = up[p]
+	}
+	return p
+}
+
+// Moves each connected region of the chosen triangles and joins its border to where it was by walls.
+fn extrude(places, normals: [solids.Vec3], corners, chosen: [int], pull: Pull) -> Edited! {
+	let first: [int] = []
+	let point = near(places, first)
+	let id = map(corners, c => point[c])
+	let at = map(first, i => places[i])
+	let taken = map(chosen, c => c!=0)
+	let up = range(0, len(at))
+	let moves = array(len(at), false)
+	for t in 0..len(taken) {
+		if !taken[t] { continue }
+		for s in t*3..t*3+3 {
+			moves[id[s]] = true
+			up[root(up, id[s])] = root(up, id[t*3])
+		}
+	}
+	// Of each region, at its root: the sum of the normals, that of the points, and how many there are.
+	let normal = array(len(at), zero())
+	let sum = array(len(at), zero())
+	let count = array(len(at), 0)
+	for t in 0..len(taken) {
+		if !taken[t] { continue }
+		let r = root(up, id[t*3])
+		normal[r] = plus(normal[r], _area(at, id[t*3], id[t*3+1], id[t*3+2]))
+	}
+	for p in 0..len(at) {
+		if !moves[p] { continue }
+		let r = root(up, p)
+		sum[r] = plus(sum[r], at[p])
+		count[r]++
+	}
+	let moved = copy(at)
+	for p in 0..len(at) {
+		if !moves[p] { continue }
+		let r = root(up, p)
+		let middle = solids.times(sum[r], 1.0/f32(count[r]))
+		let along = pull.fixed==1 ? pull.along : solids.unit(normal[r])
+		moved[p] = plus(plus(middle, solids.times(solids.less(at[p], middle), pull.scale)), solids.times(along, pull.distance))
+	}
+	let out = Edited { points: [], corners: [] }
+	let kept = array(len(places), -1) // where the vertices of the other triangles are now
+	for s in 0..len(corners) {
+		let v = corners[s]
+		if taken[s/3] { continue }
+		if kept[v]<0 {
+			kept[v] = len(out.points)
+			push(out.points, Laid { at: places[v], normal: normals[v], source: v })
+		}
+		push(out.corners, kept[v])
+	}
+	let uses = _uses(id, taken)
+	for t in 0..len(taken) {
+		if !taken[t] { continue }
+		for s in t*3..t*3+3 { _add(out, moved[id[s]], normals[corners[s]], corners[s]) }
+		for s in t*3..t*3+3 {
+			if uses[s]!=1 { continue }
+			let a = id[s]
+			let b = id[after(s)]
+			_wall_if_any(out, at[a], at[b], moved[b])
+			_wall_if_any(out, at[a], moved[b], moved[a])
+		}
+	}
+	return _checked(out, "extrude")
+}
+
+fn _wall_if_any(out: Edited, a, b, c: solids.Vec3) {
+	if solids.length(solids.cross(solids.less(b, a), solids.less(c, a)))>=0.000000000001 { _wall(out, a, b, c) }
+}
+
+// ---- Tests ----
+
+fn _row(a: [int]) -> str {
+	return join(map(a, x => str(x)), " ")
+}
+
+fn _vec(x, y, z: f32) -> solids.Vec3 {
+	return solids.Vec3 { x: x, y: y, z: z }
+}
+
+// A square of two triangles in y = 0 that looks up. Each triangle has its own three vertices.
+fn _square() -> [solids.Vec3] {
+	return [_vec(0.0, 0.0, 0.0), _vec(0.0, 0.0, 1.0), _vec(1.0, 0.0, 1.0), _vec(0.0, 0.0, 0.0), _vec(1.0, 0.0, 1.0), _vec(1.0, 0.0, 0.0)]
+}
+
+fn _open_edges(e: Edited) -> int {
+	let first: [int] = []
+	let point = near(map(e.points, p => p.at), first)
+	return len(filter(_uses(map(e.corners, c => point[c]), array(len(e.corners)/3, true)), n => n==1))
+}
+
+test "vertices on one place are one point" {
+	let kept: [int] = []
+	assert _row(weld(_square(), range(0, 6), 0.001, kept))=="0 1 2 0 2 3"&&_row(kept)=="0 1 2 5"
+	let few: [int] = []
+	assert len(coarsen(_square(), range(0, 6), 4.0, few))==0&&len(few)==1
+	let n = net(_square(), range(0, 6))
+	assert _row(n.neighbours[n.offsets[0]..n.offsets[1]])=="1 2 3"
+	assert all(n.border, b => b)&&n.normals[0].y==1.0
+}
+
+test "a square gets a thickness" {
+	let up = array(6, _vec(0.0, 1.0, 0.0))
+	let body = solidify(_square(), up, range(0, 6), 0.25)?
+	assert len(body.corners)==36&&_open_edges(body)==0
+	assert min(map(body.points, p => p.at.y))==-0.25
+}
+
+test "a face moves and gets walls" {
+	let up = array(6, _vec(0.0, 1.0, 0.0))
+	let wide = choose(_square(), range(0, 6), Choice { axis: _vec(0.0, 1.0, 0.0), cosine: 0.9, facing: 1, inside: 0, low: zero(), high: zero() })
+	assert len(wide)==2&&all(wide, x => x)
+	let pulled = extrude(_square(), up, range(0, 6), [1, 1], Pull { along: zero(), distance: 2.0, scale: 1.0, fixed: 0 })?
+	assert len(pulled.corners)==30&&_open_edges(pulled)==4
+	for p in pulled.points { assert p.source<0||p.at.y==2.0 } // the walls have no vertex of the input
+}

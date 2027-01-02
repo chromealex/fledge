@@ -1,0 +1,448 @@
+// Prepares flat outlines, such as those of text and logos, to become solid: finds which are holes, cuts what is inside
+// into triangles and moves the outlines inwards for a bevel. For tools, not for every frame.
+
+use curves
+use math
+
+// A point of an outline with what a wall along it needs.
+value struct Rimmed {
+	point: curves.Flat
+	target: curves.Flat // the point at the inner end of the bevel; points of short edges can share one
+	before, after: curves.Flat // the directions out of the edges next to it
+	smooth: int // 1: the outline bends so little here that both sides share a direction
+}
+
+// Rings of points one after the other: first the outside against the clock, then the holes with it.
+struct _Region {
+	points: [curves.Flat]
+	starts: [int] // of each ring, and the end of the last
+	triangles: [int]
+	out: [Rimmed]
+	inwards: [curves.Flat] // how far each point moves for a bevel of 1
+	caps: [int] // the triangles between the targets
+}
+
+struct Plan {
+	points: [Rimmed]
+	ring_ends: [int]
+	region_rings: [int] // for each region the number of rings up to its end
+	caps: [int] // into `points`
+	region_caps: [int] // for each region the length of `caps` up to its end
+	holes: int
+	bevel: f32 // smaller than asked if the shape is too thin
+}
+
+fn _flat(x, y: f32) -> curves.Flat {
+	return curves.Flat { x: x, y: y }
+}
+
+fn _same(a, b: curves.Flat) -> bool {
+	return a.x==b.x&&a.y==b.y
+}
+
+// Above 0 if a, b, c go against the clock.
+fn _turn(a, b, c: curves.Flat) -> f64 {
+	return (f64(b.x)-f64(a.x))*(f64(c.y)-f64(a.y))-(f64(b.y)-f64(a.y))*(f64(c.x)-f64(a.x))
+}
+
+fn _area(p: [curves.Flat]) -> f64 {
+	var a = 0.0
+	for i in 0..len(p) {
+		let q = p[i+1==len(p) ? 0 : i+1]
+		a += f64(p[i].x)*f64(q.y)-f64(q.x)*f64(p[i].y)
+	}
+	return a*0.5
+}
+
+fn _inside(p: curves.Flat, c: [curves.Flat]) -> bool {
+	var inside = false
+	var b = c[len(c)-1]
+	for a in c {
+		if (a.y>p.y)!=(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x { inside = !inside }
+		b = a
+	}
+	return inside
+}
+
+// Without points that come twice or lie in a straight line.
+fn _clean(c: [curves.Flat], eps: f32) -> [curves.Flat] {
+	let out: [curves.Flat] = []
+	for p in c {
+		if len(out)==0||abs(p.x-out[len(out)-1].x)>eps||abs(p.y-out[len(out)-1].y)>eps { push(out, p) }
+	}
+	while len(out)>1&&abs(out[0].x-out[len(out)-1].x)<=eps&&abs(out[0].y-out[len(out)-1].y)<=eps { pop(out) }
+	let small = f64(eps)
+	var changed = true
+	while changed&&len(out)>=3 {
+		changed = false
+		var i = 0
+		while i<len(out)&&len(out)>=3 {
+			let a = out[(i+len(out)-1)%len(out)]
+			let c = out[(i+1)%len(out)]
+			let long = math.hypot(f64(c.x)-f64(a.x), f64(c.y)-f64(a.y))
+			if abs(_turn(a, out[i], c))<=small*max(long, small)*0.5 {
+				remove(out, i)
+				changed = true
+			} else {
+				i++
+			}
+		}
+	}
+	return out
+}
+
+// The point furthest to the right.
+fn _right(p: [curves.Flat], from, to: int) -> int {
+	var best = from
+	for k in from+1..to {
+		if p[k].x>p[best].x { best = k }
+	}
+	return best
+}
+
+// A hole joins the outline `poly` by a cut from its rightmost point, as D. Eberly describes. None if nothing is there.
+fn _bridge(p: [curves.Flat], poly: [int], from, to: int) -> [int]? {
+	let n = len(poly)
+	let start = _right(p, from, to)
+	let m = p[start]
+	var far = 0.0
+	var edge = -1
+	for k in 0..n {
+		let a = p[poly[k]]
+		let b = p[poly[k+1==n ? 0 : k+1]]
+		if a.y==b.y||m.y<min(a.y, b.y)||m.y>max(a.y, b.y) { continue }
+		let x = f64(a.x)+(f64(m.y)-f64(a.y))*(f64(b.x)-f64(a.x))/(f64(b.y)-f64(a.y))
+		if x>=f64(m.x)-0.000000001&&(edge<0||x<far) {
+			far = x
+			edge = k
+		}
+	}
+	if edge<0 { return none }
+	let next = (edge+1)%n
+	var chosen = p[poly[edge]].x>p[poly[next]].x ? edge : next
+	// Points in the way, where the outline bends inwards, come first: the one nearest to straight right.
+	let hit = _flat(f32(far), m.y)
+	let end = p[poly[chosen]]
+	var least = math.INF
+	for k in 0..n {
+		let q = p[poly[k]]
+		if k==chosen||q.x<m.x { continue }
+		if _turn(p[poly[k==0 ? n-1 : k-1]], q, p[poly[k+1==n ? 0 : k+1]])>0.0 { continue }
+		let d1 = _turn(m, hit, q)
+		let d2 = _turn(hit, end, q)
+		let d3 = _turn(end, m, q)
+		if (d1<0.0||d2<0.0||d3<0.0)&&(d1>0.0||d2>0.0||d3>0.0) { continue }
+		let angle = math.atan2(abs(f64(q.y)-f64(m.y)), f64(q.x)-f64(m.x))
+		if angle<least {
+			least = angle
+			chosen = k
+		}
+	}
+	let out = poly[..chosen+1]
+	for k in start..to { push(out, k) }
+	for k in from..start+1 { push(out, k) }
+	for k in chosen..n { push(out, poly[k]) }
+	return out
+}
+
+// Whether the corner with this number can be cut off: it bends outwards and no other point is in it.
+fn _is_ear(p: [curves.Flat], ids: [int], k: int) -> bool {
+	let n = len(ids)
+	let i = ids[k==0 ? n-1 : k-1]
+	let j = ids[k]
+	let l = ids[k+1==n ? 0 : k+1]
+	let a = p[i]
+	let b = p[j]
+	let c = p[l]
+	if !(_turn(a, b, c)>0.0) { return false }
+	for at in 0..n {
+		let id = ids[at]
+		if id==i||id==j||id==l { continue }
+		let q = p[id]
+		if !(_turn(a, b, q)>=0.0&&_turn(b, c, q)>=0.0&&_turn(c, a, q)>=0.0) { continue }
+		if _same(q, a)||_same(q, b)||_same(q, c) { continue }
+		// Only points where the outline bends inwards can be the first in a corner.
+		if _turn(p[ids[at==0 ? n-1 : at-1]], q, p[ids[at+1==n ? 0 : at+1]])>0.0 { continue }
+		return false
+	}
+	return true
+}
+
+// Triangles against the clock. None if a hole lies outside.
+fn _triangles(p: [curves.Flat], starts: [int]) -> [int]? {
+	let holes = range(1, len(starts)-1)
+	sort_by(holes, h => -p[_right(p, starts[h], starts[h+1])].x)
+	var ids = range(0, starts[1])
+	for h in holes {
+		let more = _bridge(p, ids, starts[h], starts[h+1])
+		if let joined = more { ids = joined } else { return none }
+	}
+	let out: [int] = []
+	var k = 0
+	var misses = 0
+	while len(ids)>3 {
+		let n = len(ids)
+		k = k%n
+		if _is_ear(p, ids, k) {
+			_cut(out, ids, k)
+			if k>0 { k-- }
+			misses = 0
+			continue
+		}
+		misses++
+		if misses<=n {
+			k++
+			continue
+		}
+		// Outlines that touch or that were rounded: the largest corner that bends outwards goes.
+		var best = -1
+		var area = 0.0
+		for j in 0..n {
+			let t = _turn(p[ids[(j+n-1)%n]], p[ids[j]], p[ids[(j+1)%n]])
+			if t>area {
+				area = t
+				best = j
+			}
+		}
+		if best<0 { break }
+		_cut(out, ids, best)
+		misses = 0
+	}
+	if len(ids)==3&&_turn(p[ids[0]], p[ids[1]], p[ids[2]])>0.0 {
+		for i in ids { push(out, i) }
+	}
+	return out
+}
+
+fn _cut(out, ids: [int], k: int) {
+	push(out, ids[(k+len(ids)-1)%len(ids)])
+	push(out, ids[k])
+	push(out, ids[(k+1)%len(ids)])
+	remove(ids, k)
+}
+
+fn _outwards(a, b: curves.Flat) -> curves.Flat {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let l = math.sqrt(x*x+y*y)
+	return l>0.0 ? _flat(y/l, -x/l) : _flat(0.0, 0.0)
+}
+
+fn _region(rings: [[curves.Flat]], smooth: f32) -> _Region! {
+	let r = _Region { points: [], starts: [0], triangles: [], out: [], inwards: [], caps: [] }
+	for ring in rings {
+		for i in 0..len(ring) {
+			let a = ring[(i+len(ring)-1)%len(ring)]
+			let b = ring[i]
+			let c = ring[(i+1)%len(ring)]
+			let before = _outwards(a, b)
+			let after = _outwards(b, c)
+			let straight = before.x*after.x+before.y*after.y
+			// The solid is on the left of every ring. Where it bends to the right the moved edges have to meet, so the way is
+			// long; at a tip it is cut at about 5.6, which only makes the tip blunt.
+			let hollow = (b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<0.0
+			let share = max(1.0+straight, hollow ? 1.0/2048.0 : 0.0625)
+			push(r.points, b)
+			push(r.inwards, _flat(-(before.x+after.x)/share, -(before.y+after.y)/share))
+			push(r.out, Rimmed { point: b, target: b, before: before, after: after, smooth: straight>=smooth ? 1 : 0 })
+		}
+		push(r.starts, len(r.points))
+	}
+	if let t = _triangles(r.points, r.starts) { r.triangles = t } else { fail("cannot connect a hole to its outline") }
+	return r
+}
+
+// Edges that would turn round, as in a corner rounder than the bevel, shrink to one point between them. False if a whole
+// ring goes.
+fn _collapse(r: _Region, start, n: int) -> bool {
+	let out = r.out
+	for pass in 0..64 {
+		let bad = array(n, false)
+		var count = 0
+		for k in 0..n {
+			let a = out[start+k]
+			let b = out[start+(k+1)%n]
+			if (b.point.x-a.point.x)*(b.target.x-a.target.x)+(b.point.y-a.point.y)*(b.target.y-a.target.y)<0.0 {
+				bad[k] = true
+				count++
+			}
+		}
+		if count==0 { return true }
+		if count+1>=n { return false }
+		var good = 0
+		while bad[good] { good++ }
+		var step = 0
+		while step<n {
+			if !bad[(good+step)%n] {
+				step++
+				continue
+			}
+			var run = 0
+			while step+run<n&&bad[(good+step+run)%n] { run++ }
+			var x: f32 = 0.0
+			var y: f32 = 0.0
+			for j in 0..run+1 {
+				let t = out[start+(good+step+j)%n].target
+				x += t.x
+				y += t.y
+			}
+			let middle = _flat(x/f32(run+1), y/f32(run+1))
+			for j in 0..run+1 { out[start+(good+step+j)%n].target = middle }
+			step += run
+		}
+	}
+	return false
+}
+
+// Moves every outline inwards by `width` and cuts the inside into triangles again. False if the shape is too thin.
+fn _inset(regions: [_Region], width: f32) -> bool {
+	for r in regions {
+		for i in 0..len(r.out) { r.out[i].target = _flat(r.points[i].x+r.inwards[i].x*width, r.points[i].y+r.inwards[i].y*width) }
+		if width<=0.0 { r.caps = r.triangles }
+	}
+	if width<=0.0 { return true }
+	var all = 0.0
+	var wrong = 0.0
+	for r in regions {
+		let points: [curves.Flat] = []
+		let from: [int] = [] // where each comes from
+		let starts = [0]
+		var wanted = 0.0
+		for h in 0..len(r.starts)-1 {
+			if !_collapse(r, r.starts[h], r.starts[h+1]-r.starts[h]) { return false }
+		}
+		for h in 0..len(r.starts)-1 {
+			let first = len(points)
+			for i in r.starts[h]..r.starts[h+1] {
+				let t = r.out[i].target
+				if len(points)>first&&_same(points[len(points)-1], t) { continue }
+				push(points, t)
+				push(from, i)
+			}
+			var end = len(points)
+			while end-first>1&&_same(points[first], points[end-1]) { end-- }
+			if end-first<3 { return false }
+			while len(points)>end {
+				pop(points)
+				pop(from)
+			}
+			let area = _area(points[first..])
+			if h==0 ? area<=0.0 : area>=0.0 { return false }
+			wanted += area
+			push(starts, end)
+		}
+		if let triangles = _triangles(points, starts) {
+			var got = 0.0
+			for t in 0..len(triangles)/3 { got += 0.5*_turn(points[triangles[t*3]], points[triangles[t*3+1]], points[triangles[t*3+2]]) }
+			r.caps = map(triangles, i => from[i])
+			all += wanted
+			wrong += abs(got-wanted)
+		} else {
+			return false
+		}
+	}
+	return wrong<=all*0.01
+}
+
+// `ends` are where the outlines in `points` end. `eps` is the smallest length that counts, `smooth` the cosine of the
+// widest bend with one direction for both sides.
+fn plan(points: [curves.Flat], ends: [int], eps, bevel, smooth: f32) -> Plan! {
+	let rings: [[curves.Flat]] = []
+	var start = 0
+	for end in ends {
+		let c = _clean(points[start..end], eps)
+		start = end
+		if len(c)>=3&&abs(_area(c))>f64(eps)*f64(eps) { push(rings, c) }
+	}
+	if len(rings)==0 { fail("outline has no area") }
+	// A ring in an odd number of others is a hole of the smallest of them.
+	let area = map(rings, c => abs(_area(c)))
+	let members: [[[curves.Flat]]] = []
+	let region = array(len(rings), -1)
+	let around = array(len(rings), -1)
+	for i in 0..len(rings) {
+		let c = rings[i]
+		let probe = _flat((c[0].x+c[1].x)*0.5, (c[0].y+c[1].y)*0.5)
+		var depth = 0
+		for j in 0..len(rings) {
+			if area[j]<=area[i]||!_inside(probe, rings[j]) { continue }
+			depth++
+			if around[i]<0||area[j]<area[around[i]] { around[i] = j }
+		}
+		if depth%2==0 {
+			around[i] = -1
+			region[i] = len(members)
+			push(members, [])
+		}
+	}
+	for i in 0..len(rings) {
+		if (region[i]<0)==(_area(rings[i])>0.0) { reverse(rings[i]) }
+	}
+	let out = Plan { points: [], ring_ends: [], region_rings: [], caps: [], region_caps: [], holes: 0, bevel: bevel }
+	for i in 0..len(rings) {
+		if region[i]>=0 { push(members[region[i]], rings[i]) }
+	}
+	for i in 0..len(rings) {
+		if region[i]<0&&around[i]>=0&&region[around[i]]>=0 {
+			push(members[region[around[i]]], rings[i])
+			out.holes++
+		}
+	}
+	let regions: [_Region] = []
+	for m in members { push(regions, _region(m, smooth)?) }
+	var fits = _inset(regions, out.bevel)
+	for t in 0..10 {
+		if fits { break }
+		out.bevel = out.bevel*0.5
+		fits = _inset(regions, out.bevel)
+	}
+	if !fits {
+		out.bevel = 0.0
+		_inset(regions, 0.0)
+	}
+	for r in regions {
+		let base = len(out.points)
+		for p in r.out { push(out.points, p) }
+		for h in 1..len(r.starts) { push(out.ring_ends, base+r.starts[h]) }
+		push(out.region_rings, len(out.ring_ends))
+		for i in r.caps { push(out.caps, base+i) }
+		push(out.region_caps, len(out.caps))
+	}
+	return out
+}
+
+// ---- Tests ----
+
+fn _row(a: [int]) -> str {
+	return join(map(a, x => str(x)), " ")
+}
+
+fn _ring(low, high: f32) -> [curves.Flat] {
+	return [_flat(low, low), _flat(high, low), _flat(high, high), _flat(low, high)]
+}
+
+// Of the triangles between the points at the inner end of the bevel.
+fn _covered(p: Plan) -> f64 {
+	var sum = 0.0
+	for t in 0..len(p.caps)/3 { sum += 0.5*_turn(p.points[p.caps[t*3]].target, p.points[p.caps[t*3+1]].target, p.points[p.caps[t*3+2]].target) }
+	return sum
+}
+
+test "a square with a hole and an island in it" {
+	let points = _ring(0.0, 10.0)
+	for p in _ring(2.0, 8.0) { push(points, p) }
+	for p in _ring(4.0, 6.0) { push(points, p) }
+	let flat = plan(points, [4, 8, 12], 0.0001, 0.0, 0.9)?
+	assert flat.holes==1&&_row(flat.region_rings)=="2 3"&&len(flat.points)==12
+	assert abs(_covered(flat)-68.0)<0.0001
+	let bevelled = plan(points, [4, 8, 12], 0.0001, 0.5, 0.9)?
+	assert bevelled.bevel==0.5&&abs(_covered(bevelled)-(81.0-49.0+1.0))<0.0001
+	assert plan(points, [4, 8, 12], 0.0001, 3.0, 0.9)?.bevel<1.0
+}
+
+test "lines have no inside" {
+	match plan([_flat(0.0, 0.0), _flat(1.0, 0.0), _flat(2.0, 0.0)], [3], 0.0001, 0.0, 0.9) {
+		ok(_) => assert false
+		err(e) => assert contains(str(e), "no area")
+	}
+}

@@ -2,7 +2,7 @@
 
 Geometry in [Fledge](https://github.com/chromealex/fledge): hulls, triangulation, clipping, Voronoi cells, rays,
 shapes that meet or move, how far apart or how deep in each other convex bodies are, and meshes cut or broken to pieces.
-The results are the same on every machine, also those with f64. The package requests no capabilities.
+The results are the same on every machine, also those with f64, except where it says so below. The package requests no capabilities.
 
 ```fdg
 use geometry
@@ -139,6 +139,40 @@ fn main() {
 `use geometry/outline`: `around(seen, w, h, corners, saving, units)` gives a convex polygon with few corners around the pixels of a
 picture that can be seen, and `area(polygon)` its area.
 
-Points nearer to each other than 0.00001 count as one. A cut may leave flat triangles, which keep the edges matched. `glass` uses `math.cos`: its last bits may differ between systems.
+`use geometry/solids`, and the modules below it: tools that build models. They have `Vec3 { x, y, z }` with f32, as graphics
+cards have it, and triangles as three corners or three indices each. They are not for every frame.
 
-Run `fledge test` on `geometry.fdg`, `plane.fdg`, `space.fdg`, `convex.fdg`, `mesh.fdg` and `outline.fdg` to check the package. MIT license.
+| | Result |
+|---|---|
+| `solids.combine(a, b, operation)` | two closed bodies together (0), the first without the second (1), what they share (2) |
+| `solids.half(corners, axis, at, side, slack)` | the part on one side of a plane, ready to be joined with its mirror image |
+| `solids.cells(low, high, sites)` | the Voronoi cells of a box, with the neighbour behind each side |
+| `mesh_edit.weld`, `coarsen`, `net` | joins vertices that are near; the neighbours, border and normals of each point |
+| `mesh_edit.choose`, `extrude`, `solidify` | picks triangles, pulls them out with walls, gives a surface a thickness |
+| `bevel.bevel(places, uv, corners, style)` | sharp edges become flat or round strips |
+| `rounding.subdivide(places, corners, levels)` | a smooth surface (Loop) |
+| `rounding.chamfer(places, corners, amount)` | a convex body without its edges |
+| `curves.curve(points, style)` | lines with round corners, Catmull-Rom, Bezier, circles; at equal distances, or beside the curve |
+| `curves.sweep`, `loft`, `lathe` | the surface of an outline that moves along a path, blends into others or turns around y |
+| `contours.drawing(tolerance)` | collects closed outlines from `line`, `quadratic`, `cubic` and `arc`, moved by an `Affine` |
+| `svg.outlines_of(svg, width, height, tolerance, skipped)` | the filled shapes of an SVG document; `skipped` counts what was left out |
+| `caps.plan(points, ends, eps, bevel, smooth)` | which outlines are holes, the triangles inside, and the outlines moved inwards for a bevel |
+
+```fdg
+use geometry/caps
+use geometry/svg
+
+fn main() -> ! {
+	let skipped = array(svg.KINDS, 0)
+	let logo = svg.outlines_of("<svg><path d='M0 0h9v9H0zM3 3v3h3V3z'/></svg>", 0.0, 1.0, 0.001, skipped)?
+	let plan = caps.plan(logo.points, logo.ends, 0.00001, 0.0, 0.9)?
+	print($"{plan.holes} hole, {len(plan.caps)/3} triangles") // 1 hole, 8 triangles
+}
+```
+
+A body that is too large for them, or is not closed where it must be, is an error.
+
+In `geometry/mesh`, points nearer to each other than 0.00001 count as one. A cut may leave flat triangles, which keep the edges matched. `glass`, `curves`, `contours` and `svg` use
+`math.cos` and others like it: their last bits may differ between systems.
+
+Run `fledge test` on each file to check the package. MIT license.

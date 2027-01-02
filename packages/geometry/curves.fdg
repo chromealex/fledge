@@ -1,0 +1,684 @@
+// Curves, and the surfaces that a flat outline makes when it moves along one, blends into others or turns around an
+// axis. For tools that build models, not for every frame.
+
+use math
+use mesh_edit
+use solids
+
+const _PI: f32 = 3.1415927
+const _MOST_SAMPLES = 4096
+const _MOST_POINTS = 500000
+const _MOST_CORNERS = 1500000
+
+const LINE = 0 // through the points, with round corners if `radius` is not 0
+const CATMULL_ROM = 1
+const BEZIER = 2 // anchor, handle, handle, anchor ...
+const CIRCLE = 3
+const POINTS = 4 // as they are; there is nothing else to do
+
+value struct CurveStyle {
+	kind: int
+	closed, flat: int // flat 1: in x and y, else what is flat lies in x and z
+	steps: int // of each piece
+	radius, arc: f32 // arc: in degrees
+	centre: solids.Vec3
+	mirrored: int // 1: an end on the axis x = 0 meets it at a right angle
+	resample: int // 0, or how many points at equal distances
+	offset: f32 // to the right
+	moved: int // 1: use `offset`
+}
+
+value struct Flat {
+	x, y: f32
+}
+
+// How an outline goes along a path. The size changes evenly from the first to the last.
+value struct Sweep {
+	twist: f32
+	first, last: Flat
+	up: solids.Vec3
+	fixed: int // 1: `up` gives the direction of the outline
+	open_outline, closed_path: int
+	smooth, caps: int
+}
+
+// Where a section of a loft is, with its direction as a quaternion.
+value struct Section {
+	at: solids.Vec3
+	x, y, z, w: f32
+	size: Flat
+	points: int // of its outline
+}
+
+value struct Loft {
+	samples, steps: int
+	open_outline: int
+	smooth, caps: int
+}
+
+value struct Lathe {
+	segments: int
+	angle: f32
+	full, open_outline: int
+	smooth, caps: int
+}
+
+fn _add(a, b: solids.Vec3) -> solids.Vec3 {
+	return mesh_edit.plus(a, b)
+}
+
+fn _vec(x, y, z: f32) -> solids.Vec3 {
+	return solids.Vec3 { x: x, y: y, z: z }
+}
+
+fn _knot(a, b: solids.Vec3) -> f32 {
+	return max(math.sqrt(solids.length(solids.less(b, a))), 0.0001)
+}
+
+fn _mix(a, b: solids.Vec3, from, to, t: f32) -> solids.Vec3 {
+	return _add(solids.times(a, (to-t)/(to-from)), solids.times(b, (t-from)/(to-from)))
+}
+
+// Between b and c at u from 0 to 1, by the way of Barry and Goldman with centripetal knots.
+fn _catmull_rom(a, b, c, d: solids.Vec3, u: f32) -> solids.Vec3 {
+	let t0: f32 = 0.0
+	let t1 = t0+_knot(a, b)
+	let t2 = t1+_knot(b, c)
+	let t3 = t2+_knot(c, d)
+	let t = t1+(t2-t1)*u
+	let p = _mix(a, b, t0, t1, t)
+	let q = _mix(b, c, t1, t2, t)
+	let r = _mix(c, d, t2, t3, t)
+	return _mix(_mix(p, q, t0, t2, t), _mix(q, r, t1, t3, t), t1, t2, t)
+}
+
+fn _bezier(a, b, c, d: solids.Vec3, t: f32) -> solids.Vec3 {
+	let s = 1.0-t
+	return _add(_add(_add(solids.times(a, s*s*s), solids.times(b, 3.0*s*s*t)), solids.times(c, 3.0*s*t*t)), solids.times(d, t*t*t))
+}
+
+// Every corner becomes an arc, of a smaller radius where the lines next to it are short.
+fn _round(p: [solids.Vec3], closed: bool, radius: f32, steps: int) -> [solids.Vec3] {
+	let out: [solids.Vec3] = []
+	let n = len(p)
+	for i in 0..n {
+		let here = p[i]
+		if !closed&&(i==0||i+1==n) {
+			push(out, here)
+			continue
+		}
+		let a = solids.less(here, p[(i+n-1)%n])
+		let b = solids.less(p[(i+1)%n], here)
+		let la = solids.length(a)
+		let lb = solids.length(b)
+		if la<0.000001||lb<0.000001 {
+			push(out, here)
+			continue
+		}
+		let da = solids.times(a, 1.0/la)
+		let db = solids.times(b, 1.0/lb)
+		let turn = math.acos(min(max(solids.dot(da, db), -1.0), 1.0))
+		if turn<0.001||turn>_PI-0.001 {
+			push(out, here)
+			continue
+		}
+		let half = math.tan(turn*0.5)
+		let r = min(radius, min(la, lb)*0.5/half)
+		let cut = r*half
+		let centre = _add(here, solids.times(solids.unit(solids.less(db, da)), r/math.cos(turn*0.5)))
+		let from = solids.less(solids.less(here, solids.times(da, cut)), centre)
+		let to = solids.less(_add(here, solids.times(db, cut)), centre)
+		let whole = math.sin(turn)
+		for k in 0..steps+1 {
+			let t = f32(k)/f32(steps)
+			push(out, _add(_add(centre, solids.times(from, math.sin((1.0-t)*turn)/whole)), solids.times(to, math.sin(t*turn)/whole)))
+		}
+	}
+	return out
+}
+
+// How far each point is along the curve; for a closed one also the way back to the first.
+fn lengths(p: [solids.Vec3], closed: bool) -> [f32] {
+	let out: [f32] = [0.0]
+	for i in 0..(closed ? len(p) : len(p)-1) {
+		push(out, out[i]+solids.length(solids.less(p[(i+1)%len(p)], p[i])))
+	}
+	return out
+}
+
+fn _resample(p: [solids.Vec3], closed: bool, count: int) -> [solids.Vec3]! {
+	if count<2||count>_MOST_SAMPLES { fail("resample count outside 2..4096") }
+	let far = lengths(p, closed)
+	let edges = len(far)-1
+	if !(far[edges]>0.000001) { fail("curve has zero length") }
+	let out: [solids.Vec3] = []
+	let steps = closed ? count : count-1
+	var e = 0
+	for k in 0..count {
+		let wanted = far[edges]*f32(k)/f32(steps)
+		while e+1<edges&&far[e+1]<wanted { e++ }
+		let span = far[e+1]-far[e]
+		let t = span>0.0 ? min(max((wanted-far[e])/span, 0.0), 1.0) : 0.0
+		push(out, solids.between(p[e], p[(e+1)%len(p)], t))
+	}
+	return out
+}
+
+// The points before the first and after the last of an open curve go on as the curve ends.
+fn _beyond(p: [solids.Vec3], i: int, s: CurveStyle) -> solids.Vec3 {
+	let n = len(p)
+	if s.closed==1 { return p[(i%n+n)%n] }
+	if i>=0&&i<n { return p[i] }
+	let end = i<0 ? p[0] : p[n-1]
+	let next = i<0 ? p[1] : p[n-2]
+	if s.mirrored==1&&abs(end.x)<0.000001 { return _vec(-next.x, next.y, next.z) }
+	return solids.less(solids.times(end, 2.0), next)
+}
+
+fn _shape(p: [solids.Vec3], s: CurveStyle) -> [solids.Vec3] {
+	let closed = s.closed==1
+	if s.kind==LINE { return s.radius>0.0 ? _round(p, closed, s.radius, s.steps) : p }
+	let out: [solids.Vec3] = []
+	if s.kind==CATMULL_ROM {
+		for i in 0..(closed ? len(p) : len(p)-1) {
+			for k in 0..s.steps {
+				push(out, _catmull_rom(_beyond(p, i-1, s), _beyond(p, i, s), _beyond(p, i+1, s), _beyond(p, i+2, s), f32(k)/f32(s.steps)))
+			}
+		}
+		if !closed { push(out, p[len(p)-1]) }
+	} else if s.kind==BEZIER {
+		for i in 0..(closed ? len(p)/3 : (len(p)-1)/3) {
+			for k in 0..s.steps { push(out, _bezier(p[i*3], p[i*3+1], p[i*3+2], p[(i*3+3)%len(p)], f32(k)/f32(s.steps))) }
+		}
+		if !closed { push(out, p[len(p)-1]) }
+	} else {
+		for k in 0..(s.arc>=360.0 ? s.steps : s.steps+1) {
+			let a = s.arc*_PI/180.0*f32(k)/f32(s.steps)
+			let x = s.radius*math.cos(a)
+			let y = s.radius*math.sin(a)
+			push(out, _add(s.centre, s.flat==1 ? _vec(x, y, 0.0) : _vec(x, 0.0, y)))
+		}
+	}
+	return out
+}
+
+fn _flat(p: solids.Vec3, s: CurveStyle) -> Flat {
+	return s.flat==1 ? Flat { x: p.x, y: p.y } : Flat { x: p.x, y: p.z }
+}
+
+fn _right(a, b: Flat) -> Flat {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let l = math.sqrt(x*x+y*y)
+	return l>0.000000000001 ? Flat { x: y/l, y: -x/l } : Flat { x: 0.0, y: 0.0 }
+}
+
+// The curve next to it. A corner moves no further than four times the offset.
+fn _beside(p: [solids.Vec3], s: CurveStyle) -> [solids.Vec3] {
+	let n = len(p)
+	let out: [solids.Vec3] = []
+	for i in 0..n {
+		let first = i==0&&s.closed!=1
+		let last = i+1==n&&s.closed!=1
+		let a = first ? _right(_flat(p[0], s), _flat(p[1], s)) : _right(_flat(p[(i+n-1)%n], s), _flat(p[i], s))
+		let b = last ? _right(_flat(p[n-2], s), _flat(p[n-1], s)) : _right(_flat(p[i], s), _flat(p[(i+1)%n], s))
+		var x = a.x+b.x
+		var y = a.y+b.y
+		let l = math.sqrt(x*x+y*y)
+		var k = s.offset
+		if l>0.000001 {
+			x = x/l
+			y = y/l
+			k = s.offset/max(x*a.x+y*a.y, 0.25)
+		} else {
+			x = a.x
+			y = a.y
+		}
+		push(out, s.flat==1 ? _vec(p[i].x+x*k, p[i].y+y*k, p[i].z) : _vec(p[i].x+x*k, p[i].y, p[i].z+y*k))
+	}
+	return out
+}
+
+fn curve(points: [solids.Vec3], s: CurveStyle) -> [solids.Vec3]! {
+	var p = s.kind==POINTS ? points : _shape(points, s)
+	if s.resample!=0 { p = _resample(p, s.closed==1, s.resample)? }
+	// Round corners and ends can meet, so that a point comes twice.
+	let clean: [solids.Vec3] = []
+	for q in p {
+		if len(clean)==0||solids.length(solids.less(q, clean[len(clean)-1]))>0.000001 { push(clean, q) }
+	}
+	if s.closed==1&&len(clean)>1&&solids.length(solids.less(clean[0], clean[len(clean)-1]))<=0.000001 { pop(clean) }
+	if len(clean)<2||len(clean)>_MOST_SAMPLES { fail("curve needs 2..4096 samples") }
+	return s.moved==1 ? _beside(clean, s) : clean
+}
+
+fn _turn(a, b, c: Flat) -> f32 {
+	return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+}
+
+fn _area(p: [Flat]) -> f32 {
+	var a: f32 = 0.0
+	for i in 0..len(p) {
+		let q = p[(i+1)%len(p)]
+		a += p[i].x*q.y-p[i].y*q.x
+	}
+	return a*0.5
+}
+
+// Cuts an outline, given against the clock, into triangles, ear by ear. A point in a straight line that no ear takes is
+// left out.
+fn _triangles(p: [Flat]) -> [int]! {
+	let n = len(p)
+	for i in 0..n {
+		let a = p[i]
+		let b = p[(i+1)%n]
+		for j in i+1..n {
+			if (i+1)%n==j||(j+1)%n==i { continue }
+			let c = p[j]
+			let d = p[(j+1)%n]
+			if _turn(a, b, c)*_turn(a, b, d)<0.0&&_turn(c, d, a)*_turn(c, d, b)<0.0 { fail("self-intersecting profile") }
+		}
+	}
+	let left = range(0, n)
+	let out: [int] = []
+	while len(left)>3 {
+		var ear = _ear(p, left)
+		if ear>=0 {
+			push(out, left[(ear+len(left)-1)%len(left)])
+			push(out, left[ear])
+			push(out, left[(ear+1)%len(left)])
+		} else {
+			for k in 0..len(left) {
+				if abs(_turn(p[left[(k+len(left)-1)%len(left)]], p[left[k]], p[left[(k+1)%len(left)]]))<=0.0000001 {
+					ear = k
+					break
+				}
+			}
+			if ear<0 { fail("cannot triangulate profile (duplicate or overlapping edges)") }
+		}
+		remove(left, ear)
+	}
+	if abs(_turn(p[left[0]], p[left[1]], p[left[2]]))>0.000000000001 {
+		for i in left { push(out, i) }
+	}
+	return out
+}
+
+// The first corner that can be cut off, or -1.
+fn _ear(p: [Flat], left: [int]) -> int {
+	let n = len(left)
+	for k in 0..n {
+		let i = left[(k+n-1)%n]
+		let j = left[k]
+		let l = left[(k+1)%n]
+		let a = p[i]
+		let b = p[j]
+		let c = p[l]
+		if _turn(a, b, c)<=0.000000001 { continue }
+		var free = true
+		for v in left {
+			if v!=i&&v!=j&&v!=l&&_turn(a, b, p[v])>=0.0&&_turn(b, c, p[v])>=0.0&&_turn(c, a, p[v])>=0.0 {
+				free = false
+				break
+			}
+		}
+		if free { return k }
+	}
+	return -1
+}
+
+fn _same(a, b: solids.Vec3) -> bool {
+	return a.x==b.x&&a.y==b.y&&a.z==b.z
+}
+
+// Without an area, as at the pole of a turned shape.
+fn _empty(a, b, c: solids.Vec3) -> bool {
+	return _same(a, b)||_same(b, c)||_same(a, c)||solids.length(solids.cross(solids.less(b, a), solids.less(c, a)))<0.0000000001
+}
+
+fn _budget(m: mesh_edit.Surface) -> ! {
+	if len(m.points)>_MOST_POINTS||len(m.corners)>_MOST_CORNERS { fail("geometry budget exceeded") }
+}
+
+fn _face(m: mesh_edit.Surface, a, b, c: solids.Vec3, ua, ub, uc: Flat) {
+	if _empty(a, b, c) { return }
+	let normal = solids.unit(solids.cross(solids.less(b, a), solids.less(c, a)))
+	for i in 0..3 { push(m.corners, len(m.points)+i) }
+	push(m.points, mesh_edit.Vertex { at: a, normal: normal, u: ua.x, v: ua.y })
+	push(m.points, mesh_edit.Vertex { at: b, normal: normal, u: ub.x, v: ub.y })
+	push(m.points, mesh_edit.Vertex { at: c, normal: normal, u: uc.x, v: uc.y })
+}
+
+// Rings of `across` points each, one after the other.
+struct _Grid {
+	points: [solids.Vec3]
+	across: int
+	closed_rings, open_outline: bool
+	turned: bool // the faces look to the other side
+	smooth: bool
+}
+
+fn _at(g: _Grid, ring, k: int) -> int {
+	let start = ring*g.across
+	return (start==len(g.points) ? 0 : start)+(k==g.across ? 0 : k)
+}
+
+// The faces between the rings. u is the way across, from 0 to 1, and v the way from the first ring in metres.
+fn _cover(m: mesh_edit.Surface, g: _Grid) -> ! {
+	let p = g.points
+	let rings = len(p)/g.across
+	let along = g.closed_rings ? rings : rings-1
+	let wide = g.open_outline ? g.across-1 : g.across
+	let u: [f32] = [0.0]
+	for k in 0..wide {
+		var d: f32 = 0.0
+		for j in 0..rings { d += solids.length(solids.less(p[_at(g, j, k+1)], p[_at(g, j, k)])) }
+		push(u, u[k]+d/f32(rings))
+	}
+	let whole = u[wide]
+	if whole>0.000000001 {
+		for k in 0..wide+1 { u[k] = u[k]/whole }
+	}
+	let v: [f32] = [0.0]
+	for j in 0..along {
+		var d: f32 = 0.0
+		for k in 0..g.across { d += solids.length(solids.less(p[_at(g, j+1, k)], p[_at(g, j, k)])) }
+		push(v, v[j]+d/f32(g.across))
+	}
+	let normals = g.smooth ? _normals(g, along, wide) : []
+	// A smooth surface has one vertex for each point, and one more where the ends of u or v meet.
+	let shared = array(g.smooth ? (along+1)*(wide+1) : 0, -1)
+	for j in 0..along {
+		for k in 0..wide {
+			let ring = [j, g.turned ? j+1 : j, j+1, g.turned ? j : j+1]
+			let place = [k, g.turned ? k : k+1, k+1, g.turned ? k+1 : k]
+			for t in 1..3 {
+				let a = p[_at(g, ring[0], place[0])]
+				let b = p[_at(g, ring[t], place[t])]
+				let c = p[_at(g, ring[t+1], place[t+1])]
+				if !g.smooth {
+					_face(m, a, b, c, Flat { x: u[place[0]], y: v[ring[0]] }, Flat { x: u[place[t]], y: v[ring[t]] }, Flat { x: u[place[t+1]], y: v[ring[t+1]] })
+					continue
+				}
+				if _empty(a, b, c) { continue }
+				for i in 0..3 {
+					let c = i==0 ? 0 : t+i-1
+					let key = ring[c]*(wide+1)+place[c]
+					if shared[key]<0 {
+						shared[key] = len(m.points)
+						let from = _at(g, ring[c], place[c])
+						push(m.points, mesh_edit.Vertex { at: p[from], normal: normals[from], u: u[place[c]], v: v[ring[c]] })
+					}
+					push(m.corners, shared[key])
+				}
+			}
+		}
+		_budget(m)?
+	}
+}
+
+fn _normals(g: _Grid, along, wide: int) -> [solids.Vec3] {
+	let p = g.points
+	let out = array(len(p), mesh_edit.zero())
+	for j in 0..along {
+		for k in 0..wide {
+			let a = _at(g, j, k)
+			let b = _at(g, j, k+1)
+			let c = _at(g, j+1, k+1)
+			let d = _at(g, j+1, k)
+			let ac = solids.less(p[c], p[a])
+			var n = _add(solids.cross(solids.less(p[b], p[a]), ac), solids.cross(ac, solids.less(p[d], p[a])))
+			if g.turned { n = solids.times(n, -1.0) }
+			out[a] = _add(out[a], n)
+			out[b] = _add(out[b], n)
+			out[c] = _add(out[c], n)
+			out[d] = _add(out[d], n)
+		}
+	}
+	for i in 0..len(out) { out[i] = solids.unit(out[i]) }
+	return out
+}
+
+// Closes an end. `outline` lies flat, `world` are the same points in space, and the faces look to `outward`.
+fn _close(m: mesh_edit.Surface, outline: [Flat], triangles: [int], world: [solids.Vec3], outward: solids.Vec3) -> ! {
+	var low = outline[0]
+	var high = low
+	for p in outline {
+		low = Flat { x: min(low.x, p.x), y: min(low.y, p.y) }
+		high = Flat { x: max(high.x, p.x), y: max(high.y, p.y) }
+	}
+	let size = max(max(high.x-low.x, high.y-low.y), 0.000001)
+	let uv = map(outline, p => Flat { x: (p.x-low.x)/size, y: (p.y-low.y)/size })
+	for t in 0..len(triangles)/3 {
+		let a = triangles[t*3]
+		var b = triangles[t*3+1]
+		var c = triangles[t*3+2]
+		if solids.dot(solids.cross(solids.less(world[b], world[a]), solids.less(world[c], world[a])), outward)<0.0 {
+			let other = b
+			b = c
+			c = other
+		}
+		_face(m, world[a], world[b], world[c], uv[a], uv[b], uv[c])
+	}
+	_budget(m)?
+}
+
+fn _surface() -> mesh_edit.Surface {
+	return mesh_edit.Surface { points: [], corners: [] }
+}
+
+fn sweep(outline: [Flat], path: [solids.Vec3], far: [f32], s: Sweep) -> mesh_edit.Surface! {
+	let n = len(path)
+	let closed = s.closed_path==1
+	let forward: [solids.Vec3] = []
+	let side: [solids.Vec3] = []
+	var last = _vec(1.0, 0.0, 0.0)
+	for j in 0..n {
+		let to = closed ? path[(j+1)%n] : path[min(j+1, n-1)]
+		let from = closed ? path[(j+n-1)%n] : path[max(j-1, 0)]
+		let step = solids.less(to, from)
+		if !(solids.length(step)>0.000001) { fail("duplicate path points") }
+		let t = solids.unit(step)
+		var u = solids.less(last, solids.times(t, solids.dot(last, t)))
+		if s.fixed==1 {
+			let w = solids.cross(s.up, t)
+			if !(solids.length(w)<0.0001) { u = w }
+		}
+		if solids.length(u)<0.0001 { u = solids.cross(abs(t.y)<0.9 ? _vec(0.0, 1.0, 0.0) : _vec(1.0, 0.0, 0.0), t) }
+		last = solids.unit(u)
+		push(forward, t)
+		push(side, last)
+	}
+	// On a closed path the outline comes back turned by this angle. Every ring takes its part of it.
+	var closure: f32 = 0.0
+	if closed&&s.fixed!=1 {
+		let u = solids.less(side[n-1], solids.times(forward[0], solids.dot(side[n-1], forward[0])))
+		if solids.length(u)>0.000001 {
+			let w = solids.unit(u)
+			closure = math.atan2(solids.dot(solids.cross(w, side[0]), forward[0]), solids.dot(w, side[0]))
+		}
+	}
+	let whole = far[len(far)-1]
+	let points: [solids.Vec3] = []
+	for j in 0..n {
+		let f = whole>0.0 ? far[j]/whole : 0.0
+		let angle = s.twist*f+closure*f
+		let x = s.first.x+(s.last.x-s.first.x)*f
+		let y = s.first.y+(s.last.y-s.first.y)*f
+		let up = solids.cross(forward[j], side[j])
+		let u = _add(solids.times(side[j], math.cos(angle)), solids.times(up, math.sin(angle)))
+		let v = solids.less(solids.times(up, math.cos(angle)), solids.times(side[j], math.sin(angle)))
+		for q in outline { push(points, _add(_add(path[j], solids.times(u, q.x*x)), solids.times(v, q.y*y))) }
+	}
+	let m = _surface()
+	if s.caps==1&&s.open_outline!=1&&!closed {
+		let triangles = _triangles(outline)?
+		_close(m, outline, triangles, points[..len(outline)], solids.times(forward[0], -1.0))?
+		_close(m, outline, triangles, points[len(points)-len(outline)..], forward[n-1])?
+	}
+	_cover(m, _Grid { points: points, across: len(outline), closed_rings: closed, open_outline: s.open_outline==1, turned: false, smooth: s.smooth==1 })?
+	return m
+}
+
+// `p` turned by the quaternion of the section.
+fn _rotate(s: Section, p: solids.Vec3) -> solids.Vec3 {
+	let u = _vec(s.x, s.y, s.z)
+	let t = solids.times(solids.cross(u, p), 2.0)
+	return _add(_add(p, solids.times(t, s.w)), solids.cross(u, t))
+}
+
+// The same number of points at equal distances for every outline. A closed one starts at the point nearest to +X from
+// its middle, so that the points of all sections belong together.
+fn _even(outline: [Flat], count: int, open: bool, size: Flat) -> [Flat]! {
+	var q = map(outline, p => _vec(p.x, p.y, 0.0))
+	if !open {
+		var c = mesh_edit.zero()
+		for p in q { c = _add(c, p) }
+		c = solids.times(c, 1.0/f32(len(q)))
+		var best = 0
+		var least: f32 = 1000000000.0
+		for k in 0..len(q) {
+			let a = abs(math.atan2(q[k].y-c.y, q[k].x-c.x))
+			if a<least-0.000001 {
+				least = a
+				best = k
+			}
+		}
+		let turned = q[best..]
+		for p in q[..best] { push(turned, p) }
+		q = turned
+	}
+	return map(_resample(q, !open, count)?, p => Flat { x: p.x*size.x, y: p.y*size.y })
+}
+
+fn loft(outlines: [Flat], sections: [Section], s: Loft) -> mesh_edit.Surface! {
+	let n = len(sections)
+	let local: [[Flat]] = []
+	let placed: [[solids.Vec3]] = []
+	var start = 0
+	for i in 0..n {
+		let section = sections[i]
+		let flat = _even(outlines[start..start+section.points], s.samples, s.open_outline==1, section.size)?
+		push(local, flat)
+		push(placed, map(flat, p => _add(section.at, _rotate(section, _vec(p.x, p.y, 0.0)))))
+		start += section.points
+	}
+	let points: [solids.Vec3] = []
+	let beyond: fn(int, int) -> solids.Vec3 = (i, c) => i<0 ? solids.less(solids.times(placed[0][c], 2.0), placed[1][c]) : i>=n ? solids.less(solids.times(placed[n-1][c], 2.0), placed[n-2][c]) : placed[i][c]
+	for i in 0..n-1 {
+		for k in 0..s.steps {
+			let t = f32(k)/f32(s.steps)
+			for c in 0..s.samples {
+				push(points, s.steps==1 ? placed[i][c] : _catmull_rom(beyond(i-1, c), beyond(i, c), beyond(i+1, c), beyond(i+2, c), t))
+			}
+		}
+	}
+	for p in placed[n-1] { push(points, p) }
+	let up = _vec(0.0, 0.0, 1.0)
+	let turned = solids.dot(_rotate(sections[0], up), solids.less(sections[n-1].at, sections[0].at))<0.0
+	let m = _surface()
+	if s.caps==1&&s.open_outline!=1 {
+		let sign: f32 = turned ? -1.0 : 1.0
+		_close(m, local[0], _triangles(local[0])?, placed[0], solids.times(solids.times(_rotate(sections[0], up), sign), -1.0))?
+		_close(m, local[n-1], _triangles(local[n-1])?, placed[n-1], solids.times(_rotate(sections[n-1], up), sign))?
+	}
+	_cover(m, _Grid { points: points, across: s.samples, closed_rings: false, open_outline: s.open_outline==1, turned: turned, smooth: s.smooth==1 })?
+	return m
+}
+
+fn _around(q: Flat, t: f32) -> solids.Vec3 {
+	return _vec(q.x*math.cos(t), q.y, -q.x*math.sin(t))
+}
+
+fn lathe(outline: [Flat], s: Lathe) -> mesh_edit.Surface! {
+	let points: [solids.Vec3] = []
+	for k in 0..(s.full==1 ? s.segments : s.segments+1) {
+		let t = s.angle*f32(k)/f32(s.segments)
+		for q in outline { push(points, _around(q, t)) }
+	}
+	let m = _surface()
+	if s.full!=1&&s.caps==1 {
+		// The outline closed along the axis.
+		let all = copy(outline)
+		if s.open_outline==1 {
+			let last = outline[len(outline)-1]
+			if last.x>0.000001 { push(all, Flat { x: 0.0, y: last.y }) }
+			if outline[0].x>0.000001 { push(all, Flat { x: 0.0, y: outline[0].y }) }
+		}
+		let clean: [Flat] = []
+		for q in all {
+			if len(clean)==0||abs(q.x-clean[len(clean)-1].x)+abs(q.y-clean[len(clean)-1].y)>0.0000001 { push(clean, q) }
+		}
+		let area = _area(clean)
+		if len(clean)>=3&&abs(area)>0.000000001 {
+			if area<0.0 { reverse(clean) }
+			let triangles = _triangles(clean)?
+			for end in 0..2 {
+				let t: f32 = end==0 ? 0.0 : s.angle
+				let motion = _vec(-math.sin(t), 0.0, -math.cos(t))
+				_close(m, clean, triangles, map(clean, q => _around(q, t)), end==0 ? solids.times(motion, -1.0) : motion)?
+			}
+		}
+	}
+	_cover(m, _Grid { points: points, across: len(outline), closed_rings: s.full==1, open_outline: s.open_outline==1, turned: true, smooth: s.smooth==1 })?
+	return m
+}
+
+// ---- Tests ----
+
+fn _style(kind: int, closed: int) -> CurveStyle {
+	return CurveStyle { kind: kind, closed: closed, flat: 1, steps: 8, radius: 0.0, arc: 360.0, centre: mesh_edit.zero(), mirrored: 0, resample: 0, offset: 0.0, moved: 0 }
+}
+
+// 6 times the volume, as the sum of the tetrahedra below each triangle.
+fn _volume(m: mesh_edit.Surface) -> f32 {
+	var sum: f32 = 0.0
+	for t in 0..len(m.corners)/3 {
+		sum += solids.dot(m.points[m.corners[t*3]].at, solids.cross(m.points[m.corners[t*3+1]].at, m.points[m.corners[t*3+2]].at))
+	}
+	return sum
+}
+
+fn _square() -> [Flat] {
+	return [Flat { x: -1.0, y: -1.0 }, Flat { x: 1.0, y: -1.0 }, Flat { x: 1.0, y: 1.0 }, Flat { x: -1.0, y: 1.0 }]
+}
+
+test "curves go through their points" {
+	let p = [_vec(0.0, 0.0, 0.0), _vec(1.0, 1.0, 0.0), _vec(2.0, 0.0, 0.0), _vec(3.0, 1.0, 0.0)]
+	let smooth = curve(p, _style(CATMULL_ROM, 0))?
+	assert len(smooth)==25
+	for i in 0..4 { assert solids.length(solids.less(smooth[i*8], p[i]))<0.00001 }
+	let bent = curve(p, _style(BEZIER, 0))?
+	assert len(bent)==9&&_same(bent[0], p[0])&&_same(bent[8], p[3])
+	var s = _style(CIRCLE, 1)
+	s.radius = 2.0
+	let circle = curve([], s)?
+	assert len(circle)==8
+	for q in circle { assert abs(solids.length(q)-2.0)<0.00001 }
+	s = _style(LINE, 0)
+	s.resample = 5
+	let even = curve([p[0], _vec(4.0, 0.0, 0.0)], s)?
+	for i in 0..5 { assert even[i].x==f32(i) }
+	match curve([p[0], p[0]], _style(LINE, 0)) {
+		ok(_) => assert false
+		err(e) => assert contains(str(e), "2..4096")
+	}
+}
+
+test "a square that moves, blends and turns" {
+	let path = [_vec(0.0, 0.0, 0.0), _vec(0.0, 0.0, 3.0)]
+	let one = Flat { x: 1.0, y: 1.0 }
+	let bar = sweep(_square(), path, lengths(path, false), Sweep { twist: 0.0, first: one, last: one, up: mesh_edit.zero(), fixed: 0, open_outline: 0, closed_path: 0, smooth: 0, caps: 1 })?
+	assert abs(_volume(bar)-72.0)<0.001
+	let low = Section { at: mesh_edit.zero(), x: 0.0, y: 0.0, z: 0.0, w: 1.0, size: one, points: 4 }
+	var high = low
+	high.at = _vec(0.0, 0.0, 3.0)
+	let outlines = _square()
+	for q in _square() { push(outlines, q) }
+	let same = loft(outlines, [low, high], Loft { samples: 8, steps: 1, open_outline: 0, smooth: 0, caps: 1 })?
+	assert abs(_volume(same)-72.0)<0.001
+	// A cylinder of 64 sides.
+	let line = [Flat { x: 0.0, y: 0.0 }, Flat { x: 1.0, y: 0.0 }, Flat { x: 1.0, y: 2.0 }, Flat { x: 0.0, y: 2.0 }]
+	let drum = lathe(line, Lathe { segments: 64, angle: 2.0*_PI, full: 1, open_outline: 1, smooth: 0, caps: 0 })?
+	assert abs(_volume(drum)/6.0-6.283)<0.02
+}

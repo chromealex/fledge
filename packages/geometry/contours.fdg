@@ -1,0 +1,184 @@
+// Draws flat outlines from lines, curves and arcs, as short straight lines. For tools, not for every frame.
+
+use curves
+use math
+
+const _PI: f32 = 3.1415927
+const _MOST_POINTS = 200000
+
+// Closed outlines, one after the other. What comes after the last end is not closed yet.
+struct Drawing {
+	points: [curves.Flat]
+	ends: [int]
+	tolerance: f32 // how far the lines may be away from a curve
+	drawn: int // points, also those of outlines without an area
+}
+
+// Moves, turns and scales: x' = a x+c y+e, y' = b x+d y+f.
+value struct Affine {
+	a, b, c, d, e, f: f32
+}
+
+fn flat(x, y: f32) -> curves.Flat {
+	return curves.Flat { x: x, y: y }
+}
+
+fn drawing(tolerance: f32) -> Drawing {
+	return Drawing { points: [], ends: [], tolerance: tolerance, drawn: 0 }
+}
+
+fn still() -> Affine {
+	return Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+}
+
+fn moved(x, y: f32) -> Affine {
+	return Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: x, f: y }
+}
+
+fn apply(m: Affine, p: curves.Flat) -> curves.Flat {
+	return flat(m.a*p.x+m.c*p.y+m.e, m.b*p.x+m.d*p.y+m.f)
+}
+
+// First n, then m.
+fn after(m, n: Affine) -> Affine {
+	return Affine { a: m.a*n.a+m.c*n.b, b: m.b*n.a+m.d*n.b, c: m.a*n.c+m.c*n.d, d: m.b*n.c+m.d*n.d, e: m.a*n.e+m.c*n.f+m.e, f: m.b*n.e+m.d*n.f+m.f }
+}
+
+fn _start(d: Drawing) -> int {
+	return len(d.ends)==0 ? 0 : d.ends[len(d.ends)-1]
+}
+
+fn is_empty(d: Drawing) -> bool {
+	return len(d.points)==_start(d)
+}
+
+fn _near(a, b: curves.Flat) -> bool {
+	return abs(a.x-b.x)<=0.000000001&&abs(a.y-b.y)<=0.000000001
+}
+
+fn line(d: Drawing, p: curves.Flat) -> ! {
+	if !is_empty(d)&&_near(p, d.points[len(d.points)-1]) { return }
+	d.drawn++
+	if d.drawn>_MOST_POINTS { fail("outline has more than 200000 points (raise tolerance)") }
+	push(d.points, p)
+}
+
+fn close(d: Drawing) {
+	let start = _start(d)
+	if len(d.points)-start>=2&&_near(d.points[start], d.points[len(d.points)-1]) { pop(d.points) }
+	if len(d.points)-start>=3 {
+		push(d.ends, len(d.points))
+	} else {
+		while len(d.points)>start { pop(d.points) }
+	}
+}
+
+fn _middle(a, b: curves.Flat) -> curves.Flat {
+	return flat((a.x+b.x)*0.5, (a.y+b.y)*0.5)
+}
+
+// How far c is from the line from a to b.
+fn _away(a, b, c: curves.Flat) -> f32 {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let long = math.sqrt(x*x+y*y)
+	if long<0.000000000001 { return math.sqrt((c.x-a.x)*(c.x-a.x)+(c.y-a.y)*(c.y-a.y)) }
+	return abs((c.x-a.x)*y-(c.y-a.y)*x)/long
+}
+
+fn cubic(d: Drawing, from, a, b, to: curves.Flat, depth: int) -> ! {
+	if depth>=12||max(_away(from, to, a), _away(from, to, b))<=d.tolerance { return line(d, to) }
+	let p = _middle(from, a)
+	let q = _middle(a, b)
+	let r = _middle(b, to)
+	let s = _middle(p, q)
+	let t = _middle(q, r)
+	let half = _middle(s, t)
+	cubic(d, from, p, s, half, depth+1)?
+	cubic(d, half, t, r, to, depth+1)?
+}
+
+fn quadratic(d: Drawing, from, a, to: curves.Flat) -> ! {
+	let p = flat(from.x+(a.x-from.x)*2.0/3.0, from.y+(a.y-from.y)*2.0/3.0)
+	let q = flat(to.x+(a.x-to.x)*2.0/3.0, to.y+(a.y-to.y)*2.0/3.0)
+	cubic(d, from, p, q, to, 0)?
+}
+
+fn _angle(a, b, x, y: f32) -> f32 {
+	return math.atan2(a*y-b*x, a*x+b*y)
+}
+
+// Part of an ellipse as SVG describes it (F.6 of its notes): from `from` to `to`, the long way round if `large`, with
+// growing angles if `sweep`. `m` applies to the result.
+fn arc(d: Drawing, m: Affine, from: curves.Flat, width, height, turn: f32, large, sweep: bool, to: curves.Flat) -> ! {
+	if width==0.0||height==0.0 { return line(d, apply(m, to)) }
+	var rx = abs(width)
+	var ry = abs(height)
+	let phi = turn*_PI/180.0
+	let cp = math.cos(phi)
+	let sp = math.sin(phi)
+	let dx = (from.x-to.x)*0.5
+	let dy = (from.y-to.y)*0.5
+	let x = cp*dx+sp*dy
+	let y = -sp*dx+cp*dy
+	let lambda = x*x/(rx*rx)+y*y/(ry*ry)
+	if lambda>1.0 {
+		rx = rx*math.sqrt(lambda)
+		ry = ry*math.sqrt(lambda)
+	}
+	let over = rx*rx*ry*ry-rx*rx*y*y-ry*ry*x*x
+	let under = rx*rx*y*y+ry*ry*x*x
+	var k: f32 = under>0.0 ? math.sqrt(max(0.0, over/under)) : 0.0
+	if large==sweep { k = -k }
+	let mx = k*rx*y/ry
+	let my = -k*ry*x/rx
+	let cx = cp*mx-sp*my+(from.x+to.x)*0.5
+	let cy = sp*mx+cp*my+(from.y+to.y)*0.5
+	let start = _angle(1.0, 0.0, (x-mx)/rx, (y-my)/ry)
+	var way = _angle((x-mx)/rx, (y-my)/ry, (-x-mx)/rx, (-y-my)/ry)
+	if !sweep&&way>0.0 { way = way-2.0*_PI }
+	if sweep&&way<0.0 { way = way+2.0*_PI }
+	let radius = max(rx, ry)*math.sqrt(abs(m.a*m.d-m.b*m.c))
+	let step = 2.0*math.acos(min(max(1.0-d.tolerance/max(radius, 0.000000001), -1.0), 1.0))
+	// At least 8 for a full turn. Half a turn is just 4 of these steps: the last bit of an angle, which differs between systems, must not make it 5.
+	let n = min(max(int(math.ceil(abs(way)/max(min(step, _PI*0.25), 0.001)-0.001)), 1), 512)
+	for i in 1..n {
+		let t = start+way*f32(i)/f32(n)
+		let ex = rx*math.cos(t)
+		let ey = ry*math.sin(t)
+		line(d, apply(m, flat(cp*ex-sp*ey+cx, sp*ex+cp*ey+cy)))?
+	}
+	line(d, apply(m, to))?
+}
+
+// ---- Tests ----
+
+test "curves and arcs become lines" {
+	let d = drawing(0.01)
+	line(d, flat(1.0, 0.0))?
+	arc(d, still(), flat(1.0, 0.0), 1.0, 1.0, 0.0, false, true, flat(-1.0, 0.0))?
+	arc(d, still(), flat(-1.0, 0.0), 1.0, 1.0, 0.0, false, true, flat(1.0, 0.0))?
+	close(d)
+	assert len(d.ends)==1&&d.ends[0]==len(d.points)&&len(d.points)>=8
+	for p in d.points { assert abs(p.x*p.x+p.y*p.y-1.0)<0.0001 }
+	line(d, flat(0.0, 0.0))?
+	quadratic(d, flat(0.0, 0.0), flat(1.0, 2.0), flat(2.0, 0.0))?
+	for p in d.points[d.ends[0]..] { assert abs(p.y-p.x*(2.0-p.x))<0.03 }
+	close(d)
+	assert len(d.ends)==2&&is_empty(d)
+}
+
+test "lines without an area go" {
+	let d = drawing(0.01)
+	line(d, flat(0.0, 0.0))?
+	line(d, flat(1.0, 0.0))?
+	line(d, flat(1.0, 0.0))?
+	close(d)
+	assert len(d.points)==0&&len(d.ends)==0
+}
+
+test "first one, then the other" {
+	let m = after(moved(1.0, 0.0), Affine { a: 2.0, b: 0.0, c: 0.0, d: 2.0, e: 0.0, f: 0.0 })
+	let p = apply(m, flat(3.0, 4.0))
+	assert p.x==7.0&&p.y==8.0
+}

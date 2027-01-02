@@ -1,0 +1,486 @@
+// Joins, cuts and breaks closed meshes of triangles, with f32 as graphics cards have it: `use geometry/solids`. For tools that build
+// models, not for every frame.
+
+use exact
+use math
+
+const _NEAR: f32 = 0.00001
+const _MOST_SPLITS = 2000000
+const _MOST_DEPTH = 256
+const _MOST_POINTS = 500000
+
+value struct Vec3 {
+	x, y, z: f32
+}
+
+// A corner of a triangle. `source` is the corner of the input that gives what is not mixed at a cut.
+value struct Corner {
+	at, normal: Vec3
+	u, v: f32
+	source: int
+}
+
+fn less(a, b: Vec3) -> Vec3 {
+	return Vec3 { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+}
+
+fn times(a: Vec3, s: f32) -> Vec3 {
+	return Vec3 { x: a.x*s, y: a.y*s, z: a.z*s }
+}
+
+fn dot(a, b: Vec3) -> f32 {
+	return a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+fn cross(a, b: Vec3) -> Vec3 {
+	return Vec3 { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+}
+
+fn length(a: Vec3) -> f32 {
+	return math.sqrt(dot(a, a))
+}
+
+fn unit(a: Vec3) -> Vec3 {
+	let long = length(a)
+	return long>0.00000001 ? times(a, 1.0/long) : Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+fn between(a, b: Vec3, t: f32) -> Vec3 {
+	return Vec3 { x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t, z: a.z+(b.z-a.z)*t }
+}
+
+fn _mix(a, b: Corner, t: f32) -> Corner {
+	return Corner { at: between(a.at, b.at, t), normal: unit(between(a.normal, b.normal, t)), u: a.u+(b.u-a.u)*t, v: a.v+(b.v-a.v)*t, source: a.source }
+}
+
+// Too small to have a direction.
+fn _flat(a, b, c: Corner) -> bool {
+	return length(cross(less(b.at, a.at), less(c.at, a.at)))<_NEAR*_NEAR
+}
+
+// A flat convex piece of a surface on the plane where `normal` times a point is `far`. It never changes.
+struct _Piece {
+	corners: [Corner]
+	normal: Vec3
+	far: f32
+}
+
+fn _turned(p: _Piece) -> _Piece {
+	let corners: [Corner] = []
+	for i in 0..len(p.corners) {
+		var c = p.corners[len(p.corners)-1-i]
+		c.normal = times(c.normal, -1.0)
+		push(corners, c)
+	}
+	return _Piece { corners: corners, normal: times(p.normal, -1.0), far: -p.far }
+}
+
+// How much work is done, and room for the sides of the corners of one piece.
+struct _Work {
+	splits: int
+	far: [f32]
+}
+
+// A tree of planes. Each node holds the pieces on its plane.
+struct _Tree {
+	set: bool
+	normal: Vec3
+	far: f32
+	pieces: [_Piece]
+	front, back: _Tree?
+}
+
+fn _tree() -> _Tree {
+	return _Tree { set: false, normal: Vec3 { x: 0.0, y: 0.0, z: 0.0 }, far: 0.0, pieces: [], front: none, back: none }
+}
+
+// Puts a piece, or its two parts, in front of the plane of the node or behind it. One on the plane goes to `same` or
+// `opposite`, by its direction.
+fn _split(t: _Tree, p: _Piece, same, opposite, front, back: [_Piece], w: _Work) -> ! {
+	w.splits++
+	if w.splits>=_MOST_SPLITS { fail("CSG work budget exceeded") }
+	while len(w.far)<len(p.corners) { push(w.far, 0.0) }
+	var before = false
+	var behind = false
+	for i in 0..len(p.corners) {
+		let d = dot(t.normal, p.corners[i].at)-t.far
+		w.far[i] = d
+		if d<-_NEAR { behind = true } else if d>_NEAR { before = true }
+	}
+	if !before&&!behind {
+		push(dot(t.normal, p.normal)>0.0 ? same : opposite, p)
+		return
+	}
+	if !behind {
+		push(front, p)
+		return
+	}
+	if !before {
+		push(back, p)
+		return
+	}
+	let a: [Corner] = []
+	let b: [Corner] = []
+	let n = len(p.corners)
+	for i in 0..n {
+		let j = i+1==n ? 0 : i+1
+		let c = p.corners[i]
+		let di = w.far[i]
+		let dj = w.far[j]
+		if !(di<-_NEAR) { push(a, c) }
+		if !(di>_NEAR) { push(b, c) }
+		if (di>_NEAR&&dj<-_NEAR)||(di<-_NEAR&&dj>_NEAR) {
+			let next = p.corners[j]
+			let cut = _mix(c, next, (t.far-dot(t.normal, c.at))/dot(t.normal, less(next.at, c.at)))
+			push(a, cut)
+			push(b, cut)
+		}
+	}
+	if len(a)>=3 { push(front, _Piece { corners: a, normal: p.normal, far: p.far }) }
+	if len(b)>=3 { push(back, _Piece { corners: b, normal: p.normal, far: p.far }) }
+}
+
+fn _build(t: _Tree, list: [_Piece], depth: int, w: _Work) -> ! {
+	if depth>=_MOST_DEPTH { fail("CSG depth budget exceeded") }
+	if len(list)==0 { return }
+	if !t.set {
+		t.set = true
+		t.normal = list[0].normal
+		t.far = list[0].far
+	}
+	let front: [_Piece] = []
+	let back: [_Piece] = []
+	for p in list { _split(t, p, t.pieces, t.pieces, front, back, w)? }
+	if len(front)>0 {
+		let node = t.front??_tree()
+		t.front = node
+		_build(node, front, depth+1, w)?
+	}
+	if len(back)>0 {
+		let node = t.back??_tree()
+		t.back = node
+		_build(node, back, depth+1, w)?
+	}
+}
+
+// Adds the parts of `list` that are not inside the body of the tree to `out`.
+fn _clip(t: _Tree, list, out: [_Piece], w: _Work) -> ! {
+	if !t.set {
+		for p in list { push(out, p) }
+		return
+	}
+	let front: [_Piece] = []
+	let back: [_Piece] = []
+	for p in list { _split(t, p, front, back, front, back, w)? }
+	if let node = t.front {
+		_clip(node, front, out, w)?
+	} else {
+		for p in front { push(out, p) }
+	}
+	if let node = t.back { _clip(node, back, out, w)? }
+}
+
+fn _clip_to(t, other: _Tree, w: _Work) -> ! {
+	let kept: [_Piece] = []
+	_clip(other, t.pieces, kept, w)?
+	t.pieces = kept
+	if let node = t.front { _clip_to(node, other, w)? }
+	if let node = t.back { _clip_to(node, other, w)? }
+}
+
+fn _invert(t: _Tree) {
+	t.pieces = map(t.pieces, _turned)
+	t.normal = times(t.normal, -1.0)
+	t.far = -t.far
+	if let node = t.front { _invert(node) }
+	if let node = t.back { _invert(node) }
+	let front = t.front
+	t.front = t.back
+	t.back = front
+}
+
+fn _all(t: _Tree, out: [_Piece]) {
+	for p in t.pieces { push(out, p) }
+	if let node = t.front { _all(node, out) }
+	if let node = t.back { _all(node, out) }
+}
+
+fn _pieces(corners: [Corner]) -> [_Piece] {
+	let out: [_Piece] = []
+	for i in 0..len(corners)/3 {
+		let a = corners[i*3]
+		let b = corners[i*3+1]
+		let c = corners[i*3+2]
+		if _flat(a, b, c) { continue }
+		let normal = unit(cross(less(b.at, a.at), less(c.at, a.at)))
+		push(out, _Piece { corners: [a, b, c], normal: normal, far: dot(normal, a.at) })
+	}
+	return out
+}
+
+fn _add(t, other: _Tree, w: _Work) -> ! {
+	let all: [_Piece] = []
+	_all(other, all)
+	_build(t, all, 0, w)?
+}
+
+// The surface of both bodies together (operation 0), of the first without the second (1) or of what they share (2).
+// Three corners for each triangle, in the input too.
+fn combine(first, second: [Corner], operation: int) -> [Corner]! {
+	let w = _Work { splits: 0, far: [] }
+	let a = _tree()
+	let b = _tree()
+	_build(a, _pieces(first), 0, w)?
+	_build(b, _pieces(second), 0, w)?
+	if operation==2 {
+		_invert(a)
+		_clip_to(b, a, w)?
+		_invert(b)
+		_clip_to(a, b, w)?
+		_clip_to(b, a, w)?
+	} else {
+		if operation==1 { _invert(a) }
+		_clip_to(a, b, w)?
+		_clip_to(b, a, w)?
+		_invert(b)
+		_clip_to(b, a, w)?
+		_invert(b)
+	}
+	_add(a, b, w)?
+	if operation!=0 { _invert(a) }
+	let all: [_Piece] = []
+	_all(a, all)
+	let out: [Corner] = []
+	for p in all {
+		for i in 1..len(p.corners)-1 {
+			if _flat(p.corners[0], p.corners[i], p.corners[i+1]) { continue }
+			push(out, p.corners[0])
+			push(out, p.corners[i])
+			push(out, p.corners[i+1])
+			if len(out)>_MOST_POINTS { fail("CSG output budget exceeded") }
+		}
+	}
+	return out
+}
+
+fn _part(p: Vec3, axis: int) -> f32 {
+	return axis==0 ? p.x : axis==1 ? p.y : p.z
+}
+
+fn _with(p: Vec3, axis: int, value: f32) -> Vec3 {
+	return Vec3 { x: axis==0 ? value : p.x, y: axis==1 ? value : p.y, z: axis==2 ? value : p.z }
+}
+
+// What lies in front of the plane where the axis is `at`: on its higher side if `side` is 1, on the lower if it is -1.
+// What is nearer than `slack` counts as on the plane. At the plane a normal that is nearly in it is put into it, so
+// that the part and its mirror image join without an edge.
+fn half(corners: [Corner], axis: int, at, side, slack: f32) -> [Corner] {
+	let out: [Corner] = []
+	let far: [f32] = array(3, 0.0)
+	let piece: [Corner] = []
+	for t in 0..len(corners)/3 {
+		for k in 0..3 {
+			let d = side*(_part(corners[t*3+k].at, axis)-at)
+			far[k] = abs(d)<=slack ? 0.0 : d
+		}
+		if far[0]<=0.0&&far[1]<=0.0&&far[2]<=0.0 { continue }
+		while len(piece)>0 { pop(piece) }
+		for k in 0..3 {
+			let next = (k+1)%3
+			var c = corners[t*3+k]
+			if far[k]>0.0 {
+				push(piece, c)
+			} else if far[k]==0.0 {
+				c.at = _with(c.at, axis, at)
+				push(piece, c)
+			}
+			if (far[k]>0.0&&far[next]<0.0)||(far[k]<0.0&&far[next]>0.0) {
+				var cut = _mix(corners[t*3+k], corners[t*3+next], far[k]/(far[k]-far[next]))
+				cut.at = _with(cut.at, axis, at)
+				push(piece, cut)
+			}
+		}
+		for k in 1..len(piece)-1 {
+			push(out, piece[0])
+			push(out, piece[k])
+			push(out, piece[k+1])
+		}
+	}
+	for i in 0..len(out) {
+		var c = out[i]
+		if _part(c.at, axis)!=at||abs(_part(c.normal, axis))>=0.5 { continue }
+		c.normal = unit(_with(c.normal, axis, 0.0))
+		out[i] = c
+	}
+	return out
+}
+
+// A corner of a flat side of a cell. The corners of a side follow each other around it, the sides of a cell and the
+// cells as well. `neighbour` is the cell behind the side, or -1 where the box ends.
+value struct Rim {
+	at: exact.Spot
+	area: f64 // of the side
+	cell, side, neighbour: int
+}
+
+struct _Side {
+	spots: [exact.Spot]
+	neighbour: int
+}
+
+fn _plus64(a, b: exact.Spot) -> exact.Spot {
+	return exact.Spot { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+
+fn _times64(a: exact.Spot, s: f64) -> exact.Spot {
+	return exact.Spot { x: a.x*s, y: a.y*s, z: a.z*s }
+}
+
+fn _cross64(a, b: exact.Spot) -> exact.Spot {
+	return exact.Spot { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+}
+
+fn _length64(a: exact.Spot) -> f64 {
+	return math.sqrt(exact.dot(a, a))
+}
+
+fn _box(low, high: exact.Spot) -> [_Side] {
+	let at: fn(int) -> exact.Spot = i => exact.Spot { x: i&1!=0 ? high.x : low.x, y: i&2!=0 ? high.y : low.y, z: i&4!=0 ? high.z : low.z }
+	return map([[0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6], [0, 1, 3, 2], [4, 6, 7, 5]], s => _Side { spots: map(s, at), neighbour: -1 })
+}
+
+value struct _Around {
+	angle: f64
+	at: exact.Spot
+}
+
+// The part of the cell where `normal` times a place is at most `far`. The new side leads to `neighbour`.
+fn _halved(cell: [_Side], normal: exact.Spot, far: f64, neighbour: int) -> [_Side] {
+	let out: [_Side] = []
+	let cut: [exact.Spot] = []
+	for side in cell {
+		let kept: [exact.Spot] = []
+		let n = len(side.spots)
+		for i in 0..n {
+			let a = side.spots[i]
+			let b = side.spots[(i+1)%n]
+			let da = exact.dot(normal, a)-far
+			let db = exact.dot(normal, b)-far
+			if da<=0.0 { push(kept, a) }
+			if (da<0.0&&db>0.0)||(da>0.0&&db<0.0) {
+				let x = _plus64(a, _times64(exact.less(b, a), da/(da-db)))
+				push(kept, x)
+				push(cut, x)
+			} else if da==0.0 {
+				push(cut, a)
+			}
+		}
+		if len(kept)>=3 { push(out, _Side { spots: kept, neighbour: side.neighbour }) }
+	}
+	if len(cut)<3 { return out }
+	var middle = exact.Spot { x: 0.0, y: 0.0, z: 0.0 }
+	for p in cut { middle = _plus64(middle, p) }
+	middle = _times64(middle, 1.0/f64(len(cut)))
+	var u = _cross64(normal, abs(normal.x)<0.9 ? exact.Spot { x: 1.0, y: 0.0, z: 0.0 } : exact.Spot { x: 0.0, y: 1.0, z: 0.0 })
+	u = _times64(u, 1.0/_length64(u))
+	let v = _cross64(normal, u)
+	let around = map(cut, p => _Around { angle: math.atan2(exact.dot(exact.less(p, middle), v), exact.dot(exact.less(p, middle), u)), at: p })
+	sort_by(around, a => a.angle)
+	let lid: [exact.Spot] = []
+	for a in around {
+		if len(lid)==0||_length64(exact.less(a.at, lid[len(lid)-1]))>0.000000001 { push(lid, a.at) }
+	}
+	if len(lid)>2&&_length64(exact.less(lid[0], lid[len(lid)-1]))<=0.000000001 { pop(lid) }
+	if len(lid)>=3 { push(out, _Side { spots: lid, neighbour: neighbour }) }
+	return out
+}
+
+fn _area(spots: [exact.Spot]) -> f64 {
+	var sum = exact.Spot { x: 0.0, y: 0.0, z: 0.0 }
+	for i in 1..len(spots)-1 {
+		sum = _plus64(sum, _cross64(exact.less(spots[i], spots[0]), exact.less(spots[i+1], spots[0])))
+	}
+	return _length64(sum)*0.5
+}
+
+// For each site the part of the box that is nearer to it than to any other.
+fn cells(low, high: exact.Spot, sites: [exact.Spot]) -> [Rim] {
+	let out: [Rim] = []
+	for i in 0..len(sites) {
+		var cell = _box(low, high)
+		for j in 0..len(sites) {
+			if len(cell)<4 { break }
+			if i==j { continue }
+			let way = exact.less(sites[j], sites[i])
+			let long = _length64(way)
+			if long<0.000000001 { continue }
+			let normal = _times64(way, 1.0/long)
+			cell = _halved(cell, normal, exact.dot(normal, _times64(_plus64(sites[i], sites[j]), 0.5)), j)
+		}
+		for k in 0..len(cell) {
+			let area = _area(cell[k].spots)
+			for p in cell[k].spots { push(out, Rim { at: p, area: area, cell: i, side: k, neighbour: cell[k].neighbour }) }
+		}
+	}
+	return out
+}
+
+// ---- Tests ----
+
+fn _cube(x, y, z, half: f32) -> [Corner] {
+	let out: [Corner] = []
+	for side in 0..6 {
+		let sign: f32 = side<3 ? 1.0 : -1.0
+		for k in [0, 1, 2, 0, 2, 3] {
+			let a: f32 = k==0||k==3 ? -1.0 : 1.0
+			let b: f32 = k<2 ? -sign : sign
+			let at = side%3==0 ? Vec3 { x: sign, y: a, z: b } : side%3==1 ? Vec3 { x: b, y: sign, z: a } : Vec3 { x: a, y: b, z: sign }
+			let normal = side%3==0 ? Vec3 { x: sign, y: 0.0, z: 0.0 } : side%3==1 ? Vec3 { x: 0.0, y: sign, z: 0.0 } : Vec3 { x: 0.0, y: 0.0, z: sign }
+			push(out, Corner { at: Vec3 { x: x+at.x*half, y: y+at.y*half, z: z+at.z*half }, normal: normal, u: a, v: b, source: len(out) })
+		}
+	}
+	return out
+}
+
+// 6 times the volume, as the sum of the tetrahedra below each triangle.
+fn _volume(c: [Corner]) -> f32 {
+	var sum: f32 = 0.0
+	for t in 0..len(c)/3 { sum += dot(c[t*3].at, cross(c[t*3+1].at, c[t*3+2].at)) }
+	return sum
+}
+
+test "two cubes that share a quarter" {
+	let a = _cube(0.0, 0.0, 0.0, 1.0)
+	let b = _cube(1.0, 1.0, 0.0, 1.0)
+	assert _volume(a)==48.0
+	assert abs(_volume(combine(a, b, 0)?)-84.0)<0.001
+	assert abs(_volume(combine(a, b, 1)?)-36.0)<0.001
+	assert abs(_volume(combine(a, b, 2)?)-12.0)<0.001
+	for c in combine(a, b, 2)? { assert c.at.x>=-0.0001&&c.at.y>=-0.0001&&c.source>=0&&c.source<36 }
+	assert len(combine(a, _cube(5.0, 0.0, 0.0, 1.0), 2)?)==0
+	assert len(combine(a, [], 1)?)==36
+}
+
+test "half of a cube" {
+	let upper = half(_cube(0.0, 0.0, 0.0, 1.0), 1, 0.5, 1.0, 0.0001)
+	assert len(upper)>0
+	for c in upper { assert c.at.y>=0.5 }
+	let lower = half(_cube(0.0, 0.0, 0.0, 1.0), 1, 0.5, -1.0, 0.0001)
+	for c in lower { assert c.at.y<=0.5 }
+	assert len(half(_cube(0.0, 0.0, 0.0, 1.0), 0, 1.0, 1.0, 0.0001))==0
+}
+
+test "the cells of sites fill the box" {
+	let low = exact.Spot { x: 0.0, y: 0.0, z: 0.0 }
+	let high = exact.Spot { x: 4.0, y: 2.0, z: 2.0 }
+	let rims = cells(low, high, [exact.Spot { x: 1.0, y: 1.0, z: 1.0 }, exact.Spot { x: 3.0, y: 1.0, z: 1.0 }])
+	assert len(rims)==48
+	var between = 0
+	for r in rims {
+		assert r.cell==0 ? r.at.x<=2.0 : r.at.x>=2.0
+		if r.neighbour<0 { continue }
+		between++
+		assert r.neighbour==1-r.cell&&r.at.x==2.0&&abs(r.area-4.0)<0.000001
+	}
+	assert between==8
+}
