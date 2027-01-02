@@ -145,6 +145,10 @@ int main(int argc, char **argv) {
     compile(none, "use in a folder", "use ../../etc/secret as s\nfn f() -> int {\n    return 1\n}\n");
     fledge_context *some = granted("read:./data");
     compile(some, "use with read:./data", "use secret\nfn f() -> int {\n    return secret.x()\n}\n");
+    /* The host directory contains json.fdg. Only the standard module is visible here. */
+    const char *standard = "fn f() -> str = json.quote(\"test\")\n";
+    compile(none, "standard without read", standard);
+    compile(some, "standard with scoped read", standard);
     fledge_context_free(some);
     compile(none, "globals", "var n = 1\nfn f() -> int {\n    n += 1\n    return n\n}\n");
     /* `allow` lines of the program grant nothing, and the default context grants nothing either */

@@ -850,7 +850,13 @@ fn front(src: &str, hosts: &[Host], types: &[HostType], granted: &[Item]) -> Res
             }
         }
     }
-    let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
+    // Without unrestricted read, resolve standard modules in memory. The host
+    // working directory and its package lock do not belong to this program.
+    let mut files = if reads {
+        Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?
+    } else {
+        Files::in_memory(name, all, HashMap::new())
+    };
     if !reads {
         if let Some(f) = files.all.iter().skip(1).find(|f| !f.std) {
             return Err(denied(&f.path));
