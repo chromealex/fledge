@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (31 Dec 2026)
+# Fledge 1.0: handoff (2 Jan 2027)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is left until the tag, what needs a decision,
 the known limits, the owner's decisions, the rules, and how to resume. Older states of this file are in git
@@ -100,6 +100,14 @@ What the measurement closes in ACCEPTANCE.json (the other outputs are in bench/w
 | 17.1 100,000 and 1,000,000 lines | **open on Windows**: `check` and `build` work at both sizes; `build --release` fails at both, `run` of 1,000,000 lines in half of the runs |
 | 11.3 calls of Objective-C, 14.3 energy and shader compile time | **open**: only possible on a Mac |
 
+## In flight on 2 Jan
+
+- The owner, 2 Jan: one agent does the release, another one the shaders (claude/shader-small-faults-2). By the rule of 31 Dec that
+  branch waits for 1.1: a change of the compiler after 9fcc9b9d means that the checks run again on the new commit.
+- claude/release-1.0 comes into main without the lines of README.md that name the tag. They belong to the release commit
+  (RELEASE-1.0.md, "The release commit"), as each push to main deploys the website.
+- Then: full CI by hand on main, the evidence, the readiness report, and the owner's written yes.
+
 ## In flight on 30 Dec, evening
 
 - **CI on main**: full CI by hand (`gh workflow run ci.yml --ref main -f systems=all`) was green on eb87036a on 28 Dec (run 52268588653). Start
@@ -197,6 +205,13 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
 - Left for 1.1: #199 to #204, #206, #208 to #211, #213 and #217 (loops that free more, they only save memory) and #216 (a test on fast Windows).
 - 31 Dec, random programs on 6a4d8c4d (CI run 52981517513, Linux): about 59 core-hours of programs in all modes, 15 of races, 4 hours of
   http and websocket. New were only the race of the first `freeze` and a panic of `fledge check` on a wrong program (src/check/iface.rs:317, for 1.1).
+- 1 Jan, random programs on 9fcc9b9d (CI run 53091031395, Linux): 48 core-hours of programs in all modes, 15 of races, more than 4 hours of http and
+  websocket. The four jobs of programs are red with 125 findings, all looked at by 2 Jan; none is a wrong result of the compiler:
+  - 105: UBSan's "incorrect function type" at http and websocket handlers (below). Without that check each gives what `fledge run` gives.
+  - 17: the last digit of `sin` and `cos` of a constant in release (above); 16 of them were built with -fno-builtin and agree then.
+  - 1: a changed test that each mode refuses alike with FDG0030; only the line differs, as one mode has a comment line more.
+  - 1: "SELFCHECK failed", the fault of gen.py (below). 1 (seed 1798779489104): the program never closes its http streams and reaches the limit
+    of 256. What it prints there changes from run to run, under `fledge run` as often as in release. With `http.close` a small copy is stable.
 - Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
   the stack, src/shader/lower.rs:1037 panics in `fledge lsp` (#189 repairs it), and expressions with
   some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
