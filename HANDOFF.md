@@ -102,11 +102,11 @@ What the measurement closes in ACCEPTANCE.json (the other outputs are in bench/w
 
 ## In flight on 2 Jan
 
-- **The freeze is now 2cac177e.** On 2 Jan the owner let two repairs of shaders in before the tag: `for _ in` in shaders works on every target,
-  and `@workgroup(64) a, b: [T]` is an error (FDG0015). A third commit changes documents only. The checks made on 9fcc9b9d run again on the new commit:
-  full CI, the rehearsal, and the random programs with http and websocket.
-  The tables of 1 Jan (bench/windows) were measured on 9fcc9b9d. For all 101 programs of bench/ with a `main`, both compilers write the same C
-  (`build --release --emit-c`, Linux x64), and the repairs touch only src/shader/emit.rs and an error in src/parser.rs.
+- **The commit to check is f53be7f1.** On 2 Jan more came into main after the freeze of 1 Jan (9fcc9b9d): two repairs of shaders (2cac177e) and constant
+  tables, `const DISK = [vec2(0.0, 1.0), vec2(0.5, 0.25)]` (EXPERIMENTAL; it also changes src/check/global.rs). The checks made on 9fcc9b9d have to
+  run again: full CI, the rehearsal, the random programs, http and websocket.
+  The tables of 1 Jan (bench/windows) were measured on 9fcc9b9d. For all 101 programs of bench/ with a `main` and 238 of tests/ok, the compilers
+  of both commits write the same C (`build --release --emit-c`, Linux x64), and src/clif.rs, src/cgen.rs, the VM and the runtime did not change.
 - claude/release-1.0 comes into main without the lines of README.md that name the tag. They belong to the release commit
   (RELEASE-1.0.md, "The release commit"), as each push to main deploys the website.
 - Then: full CI by hand on main, the evidence, the readiness report, and the owner's written yes.
