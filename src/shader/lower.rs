@@ -458,10 +458,10 @@ pub fn rename_ty(t: &mut TyEx, gpu: bool) {
 /// GPU must have. The first statements of the entry point; the GPU code leaves them out (emit.rs `entry`).
 fn length_check(of: Expr, shown: &str, n: u32, what: &str, sp: Span) -> Stmt {
     let ex = |k| crate::parser::ex(k, sp);
-    let call = |f: &str, a| ex(EK::Call(f.into(), sp, a, Callee::Unresolved));
-    let len = || call("len", vec![of.clone()]);
+    // the built-in `len`, also if the program has one of its own
+    let len = || ex(EK::Call("len".into(), sp, vec![of.clone()], Callee::Builtin(B::Len)));
     let msg = format!("{what} needs an array of exactly {n} items");
-    let stop = call("?contract", vec![ex(EK::Str(msg)), ex(EK::Int(0)), ex(EK::Str(format!("len({shown})"))), len()]);
+    let stop = ex(EK::Call("?contract".into(), sp, vec![ex(EK::Str(msg)), ex(EK::Int(0)), ex(EK::Str(format!("len({shown})"))), len()], Callee::Unresolved));
     let cond = ex(EK::Bin(Op::Ne, Box::new(len()), Box::new(ex(EK::Int(n as i128)))));
     Stmt { k: SK::If(cond, vec![Stmt { k: SK::Expr(stop), sp }], vec![]), sp }
 }
@@ -1134,7 +1134,7 @@ impl Lower<'_> {
                     checks.push(match &first {
                         // an empty buffer has no item
                         Some(_) => {
-                            let len = mk(EK::Call("len".into(), sp, vec![var.clone()], Callee::Unresolved), sp);
+                            let len = mk(EK::Call("len".into(), sp, vec![var.clone()], Callee::Builtin(B::Len)), sp);
                             Stmt { k: SK::If(mk(EK::Bin(Op::Gt, Box::new(len), Box::new(mk(EK::Int(0), sp))), sp), vec![c], vec![]), sp }
                         }
                         None => c,
@@ -2004,7 +2004,7 @@ impl Lower<'_> {
                 } else if !is_int(&x) {
                     x = self.call("shader_low_63_u32".into(), x.sp, vec![x]);
                 }
-                b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
+                b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Builtin(B::Int)), sp);
                 (ta, I1)
             }
             _ => (ta, tb),
@@ -2996,7 +2996,7 @@ impl Lower<'_> {
                 if t == F1 && matches!(args[1].k, EK::Float(_)) {
                     let sp = args[1].sp;
                     let x = take(&mut args[1]);
-                    args[1] = mk(EK::Call("f32".into(), sp, vec![x], Callee::Unresolved), sp);
+                    args[1] = mk(EK::Call("f32".into(), sp, vec![x], Callee::Builtin(B::F32)), sp);
                 }
                 *a = args;
             }
@@ -3411,7 +3411,7 @@ fn lane_index(i: &mut Expr, ti: &G, of: &G) {
 fn u32_to_int(i: &mut Expr) {
     let sp = i.sp;
     let x = take(i);
-    *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Unresolved), sp);
+    *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Builtin(B::Int)), sp);
 }
 
 pub fn private_array(v: &Expr) -> bool {
