@@ -1,0 +1,126 @@
+// A f32 as text with nine digits that count, as "%.9g" of C: enough to read the same f32 back. The digits come from whole numbers, so that
+// every system gives the same text. Half goes to the even digit.
+use encoding
+use math
+
+const _LIMIT = 1000000000
+
+let _TENS: [f64] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12]
+
+fn _ten(n: int) -> u128 {
+	var v = u128(1)
+	for _ in 0..n { v = v*u128(10) }
+	return v
+}
+
+// mantissa*2^power/10^place, rounded. Only for places where nothing leaves 128 bits: see `_digits`.
+fn _scaled(mantissa: long, power, place: int) -> long {
+	var above = u128(mantissa)
+	var below = u128(1)
+	if power>=0 { above = above<<power } else { below = below<<(-power) }
+	if place>=0 { below = below*_ten(place) } else { above = above*_ten(-place) }
+	let whole = above/below
+	let rest = above-whole*below
+	let half = below-rest
+	let n = long(whole)
+	return rest>half||rest==half&&n%2==1 ? n+1 : n
+}
+
+// Tiny numbers: mantissa*5^-power has all digits of the number, the lowest first. `count` of them are kept.
+fn _long_way(mantissa: long, power, place: int) -> long {
+	let digits: [int] = []
+	var m = mantissa
+	while m>0 { push(digits, int(m%10)); m /= 10 }
+	for _ in 0..-power {
+		var carry = 0
+		for i in 0..len(digits) {
+			let x = digits[i]*5+carry
+			digits[i] = x%10
+			carry = x/10
+		}
+		if carry>0 { push(digits, carry) }
+	}
+	// The last digit stands at 10^power; that of the answer at 10^place.
+	let cut = place-power
+	var n = long(0)
+	var i = len(digits)-1
+	while i>=cut { n = n*10+(i>=0 ? digits[i] : 0); i -= 1 }
+	if cut<=0||cut>len(digits) { return n }
+	let next = digits[cut-1]
+	var more = false
+	for k in 0..cut-1 { more = more||digits[k]!=0 }
+	return next>5||next==5&&(more||n%2==1) ? n+1 : n
+}
+
+fn _digits(mantissa: long, power, place: int) -> long {
+	// 24 bits times 10^31 is less than 2^127
+	if place>=-31&&power>=-126 { return _scaled(mantissa, power, place) }
+	return _long_way(mantissa, power, place)
+}
+
+// `digits` has nine digits, or ten after rounding up to a power of ten; the first one stands at 10^first.
+fn _said(sign: str, digits: long, first: int) -> str {
+	var n = digits
+	var top = first
+	if n==_LIMIT { n /= 10; top += 1 }
+	var count = 9
+	while n%10==0 { n /= 10; count -= 1 }
+	let s = str(n)
+	if top<-4||top>=9 {
+		let size = abs(top)
+		return sign+s[..1]+(count>1 ? "."+s[1..] : "")+(top<0 ? "e-" : "e+")+(size<10 ? "0" : "")+str(size)
+	}
+	if top<0 { return sign+"0."+"0000"[..-top-1]+s }
+	if count<=top+1 { return sign+s+"00000000"[..top+1-count] }
+	return sign+s[..top+1]+"."+s[top+1..]
+}
+
+fn text(x: f32) -> str {
+	let bits = encoding.f32_bits(f64(x))
+	let sign = (bits>>31)!=0 ? "-" : ""
+	let raised = int((bits>>23)&255)
+	var mantissa = long(bits&8388607)
+	if raised==255 { return sign+(mantissa==0 ? "inf" : "nan") }
+	if mantissa==0&&raised==0 { return sign+"0" }
+	var power = -149
+	if raised>0 {
+		mantissa += 8388608
+		power = raised-150
+	}
+	let size = abs(f64(x))
+	if size>=1e-4&&size<1e9 {
+		// 24 bits times a power of ten up to 10^12 fit into a f64: nothing is rounded before the last step.
+		var top = 0
+		if size>=1.0 {
+			while size>=_TENS[top+1] { top += 1 }
+		} else {
+			top = -1
+			while size*_TENS[-top]<1.0 { top -= 1 }
+		}
+		let scaled = size*_TENS[8-top]
+		let n = long(scaled)
+		let rest = scaled-f64(n)
+		return _said(sign, rest>0.5||rest==0.5&&n%2==1 ? n+1 : n, top)
+	}
+	while mantissa%2==0 { mantissa /= 2; power += 1 }
+	var top = int(floor(math.log10(f64(mantissa))+f64(power)*0.30102999566398120))
+	var n = _digits(mantissa, power, top-8)
+	// The first digit was a guess; a number just below a power of ten can also round up to it.
+	if n<_LIMIT/10 {
+		top--
+		n = _digits(mantissa, power, top-8)
+	}
+	if n>=_LIMIT {
+		top++
+		n = _digits(mantissa, power, top-8)
+	}
+	return _said(sign, n, top)
+}
+
+test "nine digits as C writes them" {
+	let cases: [f32] = [0.0, 1.0, 0.1, -0.25, 100.0, 1e9, 1234567.0, 123456790.0, 1e-4, 1e-5, 16777216.0, 3.4028235e38, 1e-45, 1.1754944e-38, 1e10, 0.70710677]
+	let said = ["0", "1", "0.100000001", "-0.25", "100", "1e+09", "1234567", "123456792", "9.99999975e-05", "9.99999975e-06", "16777216", "3.40282347e+38",
+		"1.40129846e-45", "1.17549435e-38", "1e+10", "0.707106769"]
+	for i in 0..len(cases) { assert text(cases[i])==said[i] }
+	assert text(-cases[0])=="-0"
+}

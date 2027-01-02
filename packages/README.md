@@ -23,6 +23,7 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [text_direction](text_direction/README.md): right-to-left text: Arabic letters that join, the order of a line
 - [digests](digests/README.md): SHA-256, CRC-32, Adler-32, base64 and hex of bytes, without a library of C
 - [number_index](number_index/README.md): a table of numbers that is filled anew again and again without new memory
+- [short_float](short_float/README.md): an f32 as text with nine digits, as `%.9g` of C
 
 Install one from its folder of the repository of Fledge, which pins the commit in fledge.lock:
 
