@@ -88,7 +88,7 @@ fledge fix: yes
 
 ## FDG0004 defined twice
 
-Two functions, types, constants, fields or variables with one name in the same scope. An inner block may reuse a name, and `_` may stand any number of times.
+Two functions, types, constants, fields or variables with one name in the same scope. An inner block may reuse a name, and `_` may stand many times.
 
 ```wrong
 fn f() -> int {
@@ -492,8 +492,8 @@ fledge fix: no
 
 ## FDG0023 shader feature the target lacks
 
-WGSL, GLSL ES, `hlsl50/30` lack ray queries, mesh shaders, texture tables, 64-bit ints. Use `msl`, `spirv`, `hlsl` or a smaller type. All but
-`msl` refuse a constant without a finite value: `1.0/0.0`, `sqrt(-1.0)`.
+WGSL, GLSL ES, `hlsl50/30` lack ray queries, mesh shaders, texture tables, 64-bit ints. Only `msl` takes
+constants like `1.0/0.0`.
 
 ```wrong
 @compute(64)
