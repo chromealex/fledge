@@ -34,7 +34,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
     ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
-    ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
+    ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_put_made", &[I, I, I], Some(I)), ("tn_map_put_done", &[I, I, I], None), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
     ("tn_over_i128", &[W, W, I, I], Some(W)), ("tn_over_u128", &[W, W, I, I], Some(W)),
     ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
     ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
@@ -2166,6 +2166,7 @@ impl<'a> G<'_, 'a> {
                     }
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let t = self.p.place(l);
+                        let mark = if keep.is_none() && crate::values::made_key(self.p, a, k, r) { self.rt("tn_mark", &[]) } else { None };
                         let m = self.expr(a);
                         let kv = self.expr(k);
                         let Some(op) = op else {
@@ -2194,7 +2195,13 @@ impl<'a> G<'_, 'a> {
                                     let p = self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap();
                                     self.set_val(t, v, p);
                                 }
-                                None => self.map_put(m, kv, &k.ty, v, t),
+                                None => match mark {
+                                    Some(mark) => {
+                                        let p = self.rt("tn_map_put_made", &[m, kv, mark]).unwrap();
+                                        self.set_val(t, v, p);
+                                    }
+                                    None => self.map_put(m, kv, &k.ty, v, t),
+                                },
                             }
                             return;
                         };
@@ -2211,6 +2218,9 @@ impl<'a> G<'_, 'a> {
                             self.drop_old(s, keep, old);
                         }
                         self.set_val(t, v, p);
+                        if let Some(mark) = mark.filter(|_| scalar(t)) {
+                            self.rt("tn_release", &[mark]); // the key was there
+                        }
                     }
                     EK::Index(a, i) => {
                         let t = self.p.place(l);
@@ -3093,11 +3103,13 @@ impl<'a> G<'_, 'a> {
         if self.p.is_value(&t) {
             match &l.k {
                 EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                    let keep = self.keep.of_store(s);
+                    let mark = if keep.is_none() && op.is_none() && crate::values::made_box(self.p, a, k, r) { self.rt("tn_mark", &[]) } else { None };
                     let m = self.expr(a);
                     let kv = self.expr(k);
                     let vs = self.vexpr(r);
                     self.undeleted(&a.ty, m, ln);
-                    let keep = self.keep.of_store(s);
+                    let len = mark.map(|_| self.load(Mem::Header, types::I32, m, 0));
                     // over the value that is there (tn_map_put_box)
                     let frees = keep.is_some_and(|t| self.keep.frees(t) && !self.keep.asks_leave(t));
                     let how = frees as i64 + 2 * (self.p.deletes_boxes(&a.ty) != 0) as i64;
@@ -3105,6 +3117,10 @@ impl<'a> G<'_, 'a> {
                     let (sv, how) = (self.side(keep), self.int(how));
                     let b = self.rt("tn_map_put_box", &[m, kb, sk, n, sv, how]).unwrap();
                     self.vstore(Mem::Item, &t, &vs, b, 0);
+                    if let (Some(mark), Some(len)) = (mark, len) {
+                        let len = self.b.ins().uextend(I, len);
+                        self.rt("tn_map_put_done", &[m, len, mark]);
+                    }
                 }
                 EK::Index(a, i) => {
                     // the value first, then the check, as for other items

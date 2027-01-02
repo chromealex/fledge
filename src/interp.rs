@@ -92,6 +92,7 @@ extern "C" {
     fn tn_map_find(m: P, k: i64, s: i64) -> P;
     fn tn_map_at(m: P, k: i64, s: i64, line: i64) -> P;
     fn tn_map_put(m: P, k: i64, s: i64) -> P;
+    fn tn_map_put_made(m: P, k: i64, mark: P) -> P;
     fn tn_map_del(m: P, k: i64, s: i64);
     fn tn_map_keys(m: P, kind: i64, line: i64) -> P;
     fn tn_div_i128(a: i128, b: i128, op: i64, line: i64) -> i128;
@@ -2157,7 +2158,19 @@ impl<'a> C<'a> {
                 let ks = key_str(&k.ty);
                 let (mv, kv) = (self.expr(a), self.expr(k));
                 let (del, ln) = (self.p.deletes_data(&a.ty).is_some(), l.sp.line as i64);
+                let made = crate::values::made_key(self.p, a, k, r);
                 match op {
+                    None if made => {
+                        let v = self.stored(r, &t);
+                        Box::new(move |m| {
+                            let mark = unsafe { tn_mark() };
+                            let (mp, k) = (mv(m), kv(m));
+                            let v = v(m);
+                            leave!(m);
+                            unsafe { set_val(&t, tn_map_put_made(ptr(mp), bits(k), mark), v) };
+                            Flow::Next
+                        })
+                    }
                     None => {
                         let v = self.stored(r, &t);
                         Box::new(move |m| {
@@ -2174,7 +2187,9 @@ impl<'a> C<'a> {
                     Some(op) => {
                         let simple = r.is_simple();
                         let u = self.update(op, &t, r, ln);
+                        let made = made && scalar(&t);
                         Box::new(move |m| {
+                            let mark = if made { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                             let (mp, k) = (mv(m), kv(m));
                             let mut p = unsafe { tn_map_at(ptr(mp), bits(k), ks, ln) };
                             let old = unsafe { get_val(&t, p) };
@@ -2184,6 +2199,9 @@ impl<'a> C<'a> {
                                 p = unsafe { tn_map_at(ptr(mp), bits(k), ks, ln) };
                             }
                             unsafe { set_val(&t, p, v) };
+                            if made {
+                                unsafe { tn_release(mark) }; // the key was there
+                            }
                             Flow::Next
                         })
                     }

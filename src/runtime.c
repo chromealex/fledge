@@ -4827,6 +4827,15 @@ static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int6
     return &m->e[j].val;
 }
 TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k, s, 0); }
+// m[k] = ... where everything since the mark was made for this store, with the text k: it goes back when m has the key
+// already, so nothing of it stays (values.rs, made_key)
+TN void *tn_map_put_made(tn_map *m, int64_t k, char *mark) {
+    int64_t *p = tn_map_put_rs(m, k, 1, 0);
+    if (((tn_ent *)(void *)((char *)p - offsetof(tn_ent, val)))->key != k) tn_release(mark);
+    return p;
+}
+// the same after a store of another kind: n is the length of m before it
+TN void tn_map_put_done(tn_map *m, int64_t n, char *mark) { if (m->len == n) tn_release(mark); }
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
 TN tn_str *tn_keep_ks(tn_str *x, tn_side *s);

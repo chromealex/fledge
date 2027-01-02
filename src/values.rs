@@ -282,6 +282,42 @@ pub fn changes(p: &mut Prog) {
         f.has = f.has & !has::CHANGES | if bad { has::CHANGES } else if f.ext.is_some() { has::KNOWN } else { 0 };
     }
 }
+/// `m["unit "+str(i)] = n`: does the key take memory that nothing but a new entry of the map can keep? Then it goes back
+/// when the map has the key already (`tn_map_put_made`), so a loop that stores under the same keys does not grow.
+/// The map and a value that is no number must be there before; what else the statement makes is then only for it.
+/// Compiled code copies a value struct into the map, so there one of numbers will do too (`made_box`).
+pub fn made_key(p: &Prog, m: &Expr, key: &Expr, r: &Expr) -> bool {
+    /// a place or a literal, which takes no memory
+    fn there(e: &Expr, p: &Prog) -> bool {
+        match &e.k {
+            EK::Var(..) | EK::Str(_) => true,
+            EK::Field(x, ..) => there(x, p),
+            EK::Index(x, i) => there(x, p) && !matches!(x.ty, Ty::Str) && i.is_quiet(p),
+            _ => false,
+        }
+    }
+    let Ty::Map(_, t) = &m.ty else { return false };
+    let number = |t: &Ty| crate::fast::scalar(t) && !t.is_128() && *t != Ty::Ptr;
+    key.ty == Ty::Str && !there(key, p) && key.is_quiet(p) && there(m, p) && !p.is_value(t)
+        && (number(&r.ty) && number(t) && r.is_quiet(p) || !t.is_128() && there(r, p)) && !p.has_delete()
+}
+/// The same for `m["unit "+str(i)] = vec3(1.0)`
+pub fn made_box(p: &Prog, m: &Expr, key: &Expr, r: &Expr) -> bool {
+    fn flat(p: &Prog, t: &Ty) -> bool {
+        match t {
+            Ty::Struct(s) => p.is_value(t) && p.structs[*s].tys.iter().all(|t| flat(p, t)),
+            _ => crate::fast::scalar(t) && *t != Ty::Ptr,
+        }
+    }
+    let number = Expr { k: EK::Int(0), ty: Ty::Int, ..key.clone() };
+    let Ty::Map(k, t) = &m.ty else { return false };
+    let as_number = Expr { ty: Ty::Map(k.clone(), Box::new(Ty::Int)), ..m.clone() };
+    let quiet = match &r.k {
+        EK::Struct(_, v) => v.iter().all(|i| i.val.is_quiet(p)),
+        _ => r.is_quiet(p),
+    };
+    flat(p, t) && quiet && made_key(p, &as_number, key, &number)
+}
 /// The prelude functions that change a vector or matrix in place, see shader/lower.rs.
 fn in_place(name: &str) -> bool {
     ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|s| name.starts_with(s))

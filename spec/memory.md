@@ -116,6 +116,10 @@ Memory is given back by regions, never one value at a time:
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
     next round, with the parts it has then; values of the round are gone then, and functions it
     called keep nothing of it: they store only new values into older data, or values that were there before (below).
+- **Keys made for a store.** In `cool["unit "+str(i)] = n` the text of the key stays only when the map takes it as a new
+  key. When the map has the key already, the text and all that was made for the statement go back at once, in every mode and
+  also outside of loops. The key may call functions that change nothing; the value is a number, or a text, array, map or struct
+  that was there before, or in compiled code a value struct or vector. Not in a program with `delete`. See tests/memory/made_keys.fdg.
 - **Replaced in a called function.** A function that stores into its parameters' data
   (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what

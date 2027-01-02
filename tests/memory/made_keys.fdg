@@ -1,0 +1,12 @@
+// A table of cooldowns: the keys are the same in each round, so the text of a key that the map has already goes back at
+// once. Before, each store kept it: 390 MB.
+fn main() {
+	let cool: {str: int} = {}
+	let hits: {str: long} = {}
+	for k in 0..40 { hits["unit "+str(k)] = 0 }
+	for i in 0..10000000 {
+		cool[$"unit {i%40}: skill {i%3}"] = i
+		hits["unit "+str(i%40)] += 1
+	}
+	print($"{len(cool)} {cool["unit 39: skill 0"]} {hits["unit 7"]}")
+}

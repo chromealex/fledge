@@ -1,0 +1,114 @@
+// `m["unit "+str(i)] = n`: the text of the key goes back when the map has the key already (spec/memory.md, "Keys made for a
+// store"). What the statement reads besides stays as it is.
+struct World {
+	cool: {str: int}
+	names: {str: str}
+	lists: {str: [int]}
+	at: {str: vec3}
+	big: {str: i128}
+	last: str
+	words: [str]
+}
+
+fn world() -> World = World { cool: {}, names: {}, lists: {}, at: {}, big: {}, last: "", words: ["fire", "Ice", "wind"] }
+
+// gives a text that others have, or a new one
+fn word(w: World, i: int) -> str = i%2==0 ? w.words[i%3] : $"word {i%5}"
+
+// makes texts on the way, and changes something that others see
+fn noted(w: World, i: int) -> str {
+	w.last = $"noted {i%4}"
+	return w.last
+}
+
+fn size(i: int) -> int {
+	let parts = split($"{i},{i+1},{i+2}", ",")
+	return len(parts)+i
+}
+
+test "numbers under keys that are made" {
+	let w = world()
+	for i in 0..200 {
+		w.cool[$"unit {i%7}:{i%3}"] = i
+		w.cool[str(i%50)] = size(i)
+		w.cool[word(w, i)] = i
+		w.cool[noted(w, i)] = i
+		w.cool[upper(w.words[i%3])] = len(str(i))
+		assert w.last==$"noted {i%4}"&&w.words[1]=="Ice"
+	}
+	assert len(w.cool)==21+50+3+5+4+3
+	assert w.cool["unit 3:1"]==199&&w.cool["unit 2:1"]==184
+	assert w.cool["49"]==202&&w.cool["fire"]==198&&w.cool["word 4"]==199&&w.cool["noted 0"]==196&&w.cool["ICE"]==3
+	assert join(keys(w.cool)[..3], ",")=="unit 0:0,0,fire"
+}
+
+test "a change with an operator" {
+	let w = world()
+	for i in 0..4 { w.cool[$"n {i}"] = 0 }
+	for i in 0..400 {
+		w.cool["n "+str(i%4)] += size(i)-3
+		w.names[str(i%3)] = "a"
+		w.names[str(i%3)] += str(i)
+	}
+	assert w.cool["n 0"]==19800&&w.cool["n 3"]==20100
+	assert w.names["0"]=="a399"&&w.names["2"]=="a398"
+}
+
+test "values that were there before, and new ones" {
+	let w = world()
+	let old = "old "+str(len(w.words))
+	let list = [1, 2, 3]
+	for i in 0..200 {
+		w.names[$"key {i%9}"] = i%2==0 ? old : "literal"
+		w.names[$"key {i%9} b"] = w.words[i%3]
+		w.names[$"key {i%9} c"] = $"value {i}"
+		w.names[$"key {i%9} d"] = old
+		w.lists[$"list {i%4}"] = list
+		w.lists[$"new {i%4}"] = [i]
+		w.at[$"at {i%5}"] = vec3(float(i))
+		w.big[$"big {i%5}"] = i128(i)<<70
+	}
+	assert len(w.names)==36&&w.names["key 1"]=="literal"&&w.names["key 0"]==old&&old=="old 3"
+	assert w.names["key 1 b"]=="Ice"&&w.names["key 1 c"]=="value 199"&&w.names["key 8 d"]==old
+	push(list, 4)
+	assert len(w.lists["list 2"])==4&&w.lists["list 2"][3]==4&&w.lists["new 3"][0]==199
+	assert w.at["at 4"].y==199.0&&w.big["big 4"]==i128(199)<<70
+}
+
+value struct Pair {
+	a: vec2
+	n: int
+}
+
+test "value structs" {
+	let at: {str: vec3} = {}
+	let pairs: {str: Pair} = {}
+	let old = Pair { a: vec2(7.0), n: 7 }
+	for i in 0..200 {
+		at[$"at {i%5}"] = vec3(float(i))*2.0
+		at[$"at {i%5} b"] = vec3(float(len(str(i))))
+		pairs[$"p {i%7}"] = Pair { a: vec2(float(i)), n: i }
+		pairs[$"p {i%7} b"] = old
+	}
+	assert len(at)==10&&at["at 4"].z==398.0&&at["at 3 b"].x==3.0
+	assert len(pairs)==14&&pairs["p 3"].a.y==199.0&&pairs["p 3"].n==199&&pairs["p 6 b"].n==7
+}
+
+test "the key text stays valid for who has it" {
+	let m: {str: int} = {}
+	var seen = ""
+	for i in 0..60 {
+		let k = $"name {i%6}"
+		m[k] = i
+		m[k+"!"] = i
+		m[lower(k)] = i+1
+		seen = k
+		let ks = keys(m)
+		assert ks[len(ks)-1]==$"name {min(i, 5)}!"&&seen==$"name {i%6}"
+	}
+	assert len(m)==12&&m["name 5"]==60&&m["name 5!"]==59
+}
+
+fn main() {
+	print("ok")
+}
