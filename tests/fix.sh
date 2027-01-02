@@ -479,6 +479,33 @@ bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return
 bad_file 'fn first[T](a: [T]) -> T? {\n    return none\n}\nfn main() {\n    let a: [int?] = []\n    let x = first(a)\n}' FDG0006 'int? cannot be wrapped again; use an enum of your own, in the types of first[int?]'
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
 bad_file 'struct N[T] {\n    x: N[[T]]?\n}\nfn main() {\n    let n: N[int] = N { x: none }\n}' FDG0016 'holds itself with ever larger types'
+# a generic function as a value, with a wrong type in it
+bad_file 'fn same[T](x: T) -> Itm {\n    return x\n}\nfn main() {\n    let f: fn(int) -> int = same\n}' FDG0005 'unknown type `Itm`'
+# no lanes of a matrix column whose number is computed
+bad_file 'fn main() {\n    var m = mat3(vec3(1.0), vec3(2.0), vec3(3.0))\n    let i = len(args())\n    m[i].x2 += 2.0\n    print(m[0].x)\n}' FDG0005 'a vec3 has no `x2`; its lanes are x, y, z'
+bad_file 'fn main() {\n    var m = mat3(vec3(1.0), vec3(2.0), vec3(3.0))\n    let i = len(args())\n    m[i].zw += vec2(1.0, 2.0)\n    print(m[0].x)\n}' FDG0005 'a vec3 has no `zw`; its lanes are x, y, z'
+# a struct that holds itself, next to a shader: it overflowed the stack; it is right as long as no shader uses it
+bad_file 'struct P {\n    a: f32\n    next: P\n}\n@compute(1)\nfn cs(ps: [P], out: [float]) {\n    out[0] = ps[0].a\n}\nfn main() {\n}' FDG0014 'cannot be in a GPU buffer'
+printf 'struct N {\n    a: int\n    next: N?\n    same: N\n}\n@fragment\nfn fs(@builtin(position) p: vec4) -> vec4 {\n    return p\n}\nfn main() {\n}\n' > n.fdg
+out=$("$fledge" check n.fdg 2>&1)
+[ "$out" = '{"ok":true}' ] || { echo "FAIL a struct that holds itself next to a shader: $out"; bad=1; }
+# more than 2000 instances, and a chain of 60 functions with a short way to its middle: right, no type gets larger
+{
+    for k in $(seq 0 39); do printf 'struct Q%d {\n    n: int\n}\n' $k; done
+    for k in $(seq 0 50); do printf 'fn u%d[T](x: T) -> int {\n    return len([x]) * %d\n}\n' $k $k; done
+    printf 'fn w0[T](x: T) -> int {\n    return mid(x) + w1(x)\n}\nfn mid[T](x: T) -> int {\n    return w30(x)\n}\nfn w60[T](x: T) -> int {\n    return 1\n}\n'
+    for k in $(seq 1 59); do printf 'fn w%d[T](x: T) -> int {\n    return w%d(x) + 1\n}\n' $k $((k + 1)); done
+    printf 'fn main() {\n    var n = 0\n'
+    for q in $(seq 0 39); do printf '    let q%d = Q%d { n: 1 }\n' $q $q; for k in $(seq 0 50); do printf '    n += u%d(q%d)\n' $k $q; done; done
+    printf '    print(n, w0(1))\n}\n'
+} > n.fdg
+out=$("$fledge" run n.fdg 2>&1)
+[ "$out" = '51000 91' ] || { echo "FAIL generics with many instances: $(echo "$out" | head -c 300)"; bad=1; }
+# also when each of them makes two, or types of twice the size: the first one ends it
+bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1) + f({1: x}, n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
+bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f[A, B](x: A, y: B, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f(P { a: x, b: y }, P { a: y, b: x }, n - 1)\n}\nfn main() {\n    print(f(1, "a", 3))\n}' FDG0016 'calls itself with ever larger types'
+bad_file 'struct N[T] {\n    l: N[[T]]?\n    r: N[{int: T}]?\n}\nfn main() {\n    let n: N[int] = N { l: none, r: none }\n}' FDG0016 'holds itself with ever larger types'
+bad_file 'struct N[A, B] {\n    next: N[[A], N[B, A]]?\n}\nfn main() {\n    let n: N[int, str] = N { next: none }\n}' FDG0016 'holds itself with ever larger types'
 bad_file 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    print(f[int, str](1))\n}' FDG0016 '`f` takes 1 type argument(s): f[T], got 2'
 bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f(p: P[int]) {\n}' FDG0016 '`P` takes 2 type argument(s): P[A, B], got 1'
 bad_file 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    let g = f\n}' FDG0016 '`f` is generic, so it is no value by itself; call it in an inline function: (x) => f(x)'

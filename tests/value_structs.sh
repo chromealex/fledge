@@ -88,6 +88,12 @@ grep -q '"code":"FDG0022"' out || { echo "FAIL no FDG0022 for a plain struct"; c
 printf 'value struct Pair[A] {\n\ta: A\n}\nfn main() {\n\tlet p = Pair[str] { a: "x" }\n\tprint(p.a)\n}\n' > a.fdg
 "$fledge" check a.fdg > out 2>&1 && { echo "FAIL accepted generic value struct of str"; bad=1; }
 grep -q '"code":"FDG0022"' out || { echo "FAIL no FDG0022 for Pair[str]"; cat out; bad=1; }
+# a value struct in itself has no end, directly, through another one, or through a generic one
+for t in 'value struct V {\n\ta: int\n\tv: V\n}' 'value struct V {\n\ta: W\n}\nvalue struct W {\n\tb: V\n}' 'value struct V {\n\ta: G[int]\n}\nvalue struct G[T] {\n\tv: V\n\tt: T\n}'; do
+	printf "$t"'\nfn main() {\n\tlet l: [V] = []\n\tprint(len(l))\n}\n' > a.fdg
+	"$fledge" check a.fdg > out 2>&1 && { echo "FAIL accepted a value struct in itself"; cat a.fdg; bad=1; }
+	grep -q '"code":"FDG0022".*so it has no end' out || { echo "FAIL no FDG0022 for a value struct in itself"; cat out; bad=1; }
+done
 # the fix of a `let` is `var`
 printf 'value struct P {\n\tx: int\n}\nfn main() {\n\tlet p = P { x: 1 }\n\tp.x = 2\n\tprint(p.x)\n}\n' > a.fdg
 "$fledge" fix a.fdg > out 2>&1 || { echo "FAIL fix"; cat out; bad=1; }

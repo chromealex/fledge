@@ -125,6 +125,8 @@ pub struct Checker<'a> {
     /// how many instances led to the one being checked, and struct instances being made inside each other
     depth: usize,
     sdepth: usize,
+    /// letters of the longest list of type arguments of a function, see generic::MANY
+    longest: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
     /// module-level variables by name: their number in `Prog::globals`
@@ -607,6 +609,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         nfuncs: p.funcs.len(),
         depth: 0,
         sdepth: 0,
+        longest: 0,
         grow: true,
         warns: vec![],
         f32_at: None,
@@ -721,6 +724,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.value_fields(&s.name, &fs, &s.fields.iter().map(|f| f.1).collect::<Vec<_>>());
         }
         s.at = if s.c { Layout::c(&s.tys) } else { Layout::new(&s.tys, 0) };
+    }
+    for (i, s) in p.structs.iter().enumerate().filter(|s| s.1.by_value) {
+        c.value_ends(i, &s.fields.iter().map(|f| f.1).collect::<Vec<_>>());
     }
     let mut syms = HashMap::new();
     // functions of impls and dispatch, and operators, are found by the types of their arguments, not by name
@@ -1683,6 +1689,25 @@ impl<'a> Checker<'a> {
                 let sp = sps.get(k).copied().unwrap_or_default();
                 let m = format!("field `{n}` of value struct `{name}` is {}: a value struct holds numbers, bool, enums without values, vectors and other value structs; drop `value` to share it instead", self.name(t));
                 self.err("FDG0022", sp, m);
+            }
+        }
+    }
+    /// The value struct `i` does not hold itself, in a field or in one of a value struct there: it would have no end.
+    /// `sps`: the places of the fields, or one for all.
+    fn value_ends(&mut self, i: usize, sps: &[Span]) {
+        for k in 0..self.structs[i].1.len() {
+            let (mut todo, mut seen) = (vec![self.structs[i].1[k].1.clone()], HashSet::new());
+            while let Some(t) = todo.pop() {
+                let Ty::Struct(j) = t else { continue };
+                if j == i {
+                    let sp = sps.get(k).or(sps.first()).copied().unwrap_or_default();
+                    let m = format!("field `{}` of value struct `{}` holds a `{1}` again, so it has no end; drop `value`: other structs are shared, and can refer to one of their own type", self.structs[i].1[k].0, self.structs[i].0);
+                    self.err("FDG0022", sp, m);
+                    break;
+                }
+                if self.structs[j].2 && seen.insert(j) {
+                    todo.extend(self.structs[j].1.iter().map(|f| f.1.clone()));
+                }
             }
         }
     }

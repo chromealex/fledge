@@ -1,0 +1,81 @@
+// Generics that end, though they need many instances or have types with long names
+struct Pair[A, B] {
+	a: A
+	b: B
+}
+
+/// All orders of five types: 120 instances, each one made by another.
+fn orders[P, Q, R, S, T](p: P, q: Q, r: R, s: S, t: T, n: int) -> int {
+	if n==0 { return 1 }
+	return orders(q, r, s, t, p, n-1)+orders(q, p, r, s, t, n-1)
+}
+
+test "all orders of five types" {
+	assert orders(1, "a", 2.5, true, long(4), 6)==64
+}
+
+// each one has a type of twice the size
+fn p0[T](x: T) -> int = p1(Pair { a: x, b: x })+1
+fn p1[T](x: T) -> int = p2(Pair { a: x, b: x })+1
+fn p2[T](x: T) -> int = p3(Pair { a: x, b: x })+1
+fn p3[T](x: T) -> int = p4(Pair { a: x, b: x })+1
+fn p4[T](x: T) -> int = p5(Pair { a: x, b: x })+1
+fn p5[T](x: T) -> int = p6(Pair { a: x, b: x })+1
+fn p6[T](x: T) -> int = p7(Pair { a: x, b: x })+1
+fn p7[T](x: T) -> int = p8(Pair { a: x, b: x })+1
+fn p8[T](x: T) -> int = p9(Pair { a: x, b: x })+1
+fn p9[T](x: T) -> int = p10(Pair { a: x, b: x })+1
+fn p10[T](x: T) -> int = p11(Pair { a: x, b: x })+1
+fn p11[T](x: T) -> int = p12(Pair { a: x, b: x })+1
+fn p12[T](x: T) -> int = p13(Pair { a: x, b: x })+1
+fn p13[T](x: T) -> int = 1
+
+// ever longer types, and a second way to a function in the middle
+fn g0[T](x: T) -> int = g1([x])+1
+fn g1[T](x: T) -> int = g2([x])+1
+fn g2[T](x: T) -> int = g3([x])+1
+fn g3[T](x: T) -> int = g4([x])+1
+fn g4[T](x: T) -> int = g5([x])+1
+fn g5[T](x: T) -> int = g30(x)+g6([x])+1
+fn g6[T](x: T) -> int = g7([x])+1
+fn g7[T](x: T) -> int = g8([x])+1
+fn g8[T](x: T) -> int = g9([x])+1
+fn g9[T](x: T) -> int = g10([x])+1
+fn g10[T](x: T) -> int = g11([x])+1
+fn g11[T](x: T) -> int = g12([x])+1
+fn g12[T](x: T) -> int = g13([x])+1
+fn g13[T](x: T) -> int = g14([x])+1
+fn g14[T](x: T) -> int = g15([x])+1
+fn g15[T](x: T) -> int = g16([x])+1
+fn g16[T](x: T) -> int = g17([x])+1
+fn g17[T](x: T) -> int = g18([x])+1
+fn g18[T](x: T) -> int = g19([x])+1
+fn g19[T](x: T) -> int = g20([x])+1
+fn g20[T](x: T) -> int = g21([x])+1
+fn g21[T](x: T) -> int = g22([x])+1
+fn g22[T](x: T) -> int = g23([x])+1
+fn g23[T](x: T) -> int = g24([x])+1
+fn g24[T](x: T) -> int = g25([x])+1
+fn g25[T](x: T) -> int = g26([x])+1
+fn g26[T](x: T) -> int = g27([x])+1
+fn g27[T](x: T) -> int = g28([x])+1
+fn g28[T](x: T) -> int = g29([x])+1
+fn g29[T](x: T) -> int = g30([x])+1
+fn g30[T](x: T) -> int = g31([x])+1
+fn g31[T](x: T) -> int = g32([x])+1
+fn g32[T](x: T) -> int = g33([x])+1
+fn g33[T](x: T) -> int = g34([x])+1
+fn g34[T](x: T) -> int = g35([x])+1
+fn g35[T](x: T) -> int = g36([x])+1
+fn g36[T](x: T) -> int = g37([x])+1
+fn g37[T](x: T) -> int = g38([x])+1
+fn g38[T](x: T) -> int = 1
+
+test "chains of generic functions" {
+	assert p0(1)==14&&p0("a")==14
+	assert g0(1)==48
+}
+
+fn main() {
+	print("ok")
+}

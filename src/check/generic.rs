@@ -26,6 +26,21 @@ pub struct Inst {
 
 /// More instances inside each other than this is a generic that calls itself with ever larger types.
 const DEEP: usize = 40;
+/// So is a generic whose types have names with more letters than this: `f(Pair { a: x, b: x })` doubles them each time.
+const LONG: usize = 1000000;
+/// With more instances than this the last one made is checked next, and not the first: a generic that makes several more
+/// each time has 2^40 of them before the first one is DEEP. In that order a generic that ends can be DEEP too, by a longer
+/// way than the first one: it is an error only when its types have longer names than those of the first MANY.
+const MANY: usize = 2000;
+const LARGER: &str = " with ever larger types";
+
+/// Type names for a message, not more than fits a line.
+fn cut(s: String) -> String {
+    match s.char_indices().nth(200) {
+        Some((i, _)) => format!("{}...", &s[..i]),
+        None => s,
+    }
+}
 
 /// Constraints of a type parameter, as bits.
 fn bits(p: &TParam) -> u8 {
@@ -332,9 +347,13 @@ impl<'a> Checker<'a> {
         }
         let g = self.gen.clone();
         let (tps, f) = &g.funcs[t];
-        if self.depth >= DEEP {
-            let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
-            self.err("FDG0016", sp, format!("`{}` calls itself with ever larger types, here {}[{}]; generics are made for each type, so this never ends", f.name, f.name, shown.join(", ")));
+        let name = args.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", ");
+        let many = self.finst.len() > MANY;
+        if !many {
+            self.longest = self.longest.max(name.len().min(1000));
+        }
+        if self.depth >= DEEP && (!many || name.len() > self.longest) || name.len() > LONG {
+            self.err("FDG0016", sp, format!("`{}` calls itself{LARGER}, here {}[{}]; generics are made for each type, so this never ends", f.name, f.name, cut(name)));
             return None;
         }
         let home = self.files.at(f.sp.s);
@@ -346,7 +365,7 @@ impl<'a> Checker<'a> {
             for d in &mut self.errs[n..] {
                 d.span = sp;
                 d.fix = None;
-                d.msg += &format!(", in the types of {}[{}]", f.name, shown.join(", "));
+                d.msg += &format!(", in the types of {}[{}]", f.name, cut(shown.join(", ")));
             }
             return None;
         }
@@ -361,14 +380,17 @@ impl<'a> Checker<'a> {
         }
         let g = self.gen.clone();
         let (tps, s) = &g.structs[t];
-        if self.sdepth >= DEEP {
-            self.err("FDG0016", sp, format!("struct `{}` holds itself with ever larger types; generics are made for each type, so this never ends", s.name));
+        let shown = args.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", ");
+        if self.sdepth > 0 && self.errs.iter().any(|d| d.msg.contains(LARGER)) {
+            return Ty::Err; // the first one says it
+        }
+        if self.sdepth >= DEEP || shown.len() > LONG {
+            self.err("FDG0016", sp, format!("struct `{}` holds itself{LARGER}; generics are made for each type, so this never ends", s.name));
             return Ty::Err;
         }
         let home = self.files.at(s.sp.s);
         let idx = self.structs.len();
-        let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
-        self.structs.push((format!("{}[{}]", s.name, shown.join(", ")), vec![], s.by_value));
+        self.structs.push((format!("{}[{shown}]", s.name), vec![], s.by_value));
         self.homes.0.push(home);
         self.sinst.push(Inst { t, args: args.clone(), idx, ps: vec![], ret: Ty::Void, depth: 0 });
         self.sdepth += 1;
@@ -379,6 +401,9 @@ impl<'a> Checker<'a> {
             self.value_fields(&name, &fields, &vec![sp; fields.len()]);
         }
         self.structs[idx].1 = fields;
+        if s.by_value && !self.errs.iter().any(|d| d.msg.contains(LARGER)) {
+            self.value_ends(idx, &[sp]);
+        }
         Ty::Struct(idx)
     }
 
@@ -634,8 +659,10 @@ impl<'a> Checker<'a> {
         if !self.fits(tps, &b, n, sp) || !self.errors_fit(tps, &b, f.params.iter().map(|p| &p.2).chain(&f.ret), n, sp) {
             return Some((usize::MAX, vec![], Ty::Err));
         }
-        let i = self.inst_func(t, b, sp)?;
-        Some((i.idx, i.ps, i.ret))
+        Some(match self.inst_func(t, b, sp) {
+            Some(i) => (i.idx, i.ps, i.ret),
+            None => (usize::MAX, vec![], Ty::Err), // its error is there
+        })
     }
 
     /// After the functions of the program: check each generic for itself, then the instances, which may make
@@ -709,11 +736,24 @@ impl<'a> Checker<'a> {
             self.errs.append(&mut errs);
         }
         // the instances of generic functions, which may need more instances
-        let mut k = 0;
-        while k < self.finst.len() {
+        let mut made: Vec<Option<Func>> = vec![];
+        let mut next = 0;
+        let mut larger = false;
+        while next < self.finst.len() {
+            made.resize_with(self.finst.len(), || None);
+            if made[next].is_some() {
+                next += 1;
+                continue;
+            }
+            // in the order in which they were made, but see MANY
+            let k = if made.len() > MANY { (next..made.len()).rev().find(|k| made[*k].is_none()).unwrap() } else { next };
             let i = self.finst[k].clone();
             let (tps, tf) = &g.funcs[i.t];
             let mut f = tf.clone();
+            if larger {
+                made[k] = Some(f); // there is an error already, and the rest may double without end
+                continue;
+            }
             let shown: Vec<String> = i.args.iter().map(|t| self.name(t)).collect();
             f.name = format!("{}[{}]", f.name, shown.join(", "));
             f.ret_ty = i.ret.clone();
@@ -726,18 +766,19 @@ impl<'a> Checker<'a> {
             self.depth = 0;
             // an error in an instance that the generic function itself does not have: show the types
             let new = self.errs.split_off(n);
+            larger |= new.iter().any(|d| d.msg.contains(LARGER));
             if !bad.contains(&i.t) {
                 for mut d in new {
                     if !self.errs.iter().any(|x| x.span == d.span && x.msg.starts_with(&d.msg)) {
-                        d.msg += &format!(" (in {}, where {})", f.name, tps.iter().zip(&shown).map(|(p, t)| format!("{} is {t}", p.name)).collect::<Vec<_>>().join(", "));
+                        d.msg += &format!(" (in {}, where {})", cut(f.name.clone()), tps.iter().zip(&shown).map(|(p, t)| format!("{} is {}", p.name, cut(t.clone()))).collect::<Vec<_>>().join(", "));
                         d.fix = None;
                         self.errs.push(d);
                     }
                 }
             }
-            p.funcs.push(f);
-            k += 1;
+            made[k] = Some(f);
         }
+        p.funcs.extend(made.into_iter().flatten());
         // the instances of generic structs, named for C
         for i in nstructs..self.structs.len() {
             let si = self.sinst.iter().find(|x| x.idx == i).unwrap();

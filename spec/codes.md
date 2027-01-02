@@ -472,7 +472,7 @@ fledge fix: no
 
 ## FDG0022 value struct field
 
-A `value struct` holds only numbers, bool, enums without values, vectors and other value structs. Drop `value` to share the data instead.
+A `value struct` holds only numbers, bool, enums without values, vectors and other value structs. Drop `value` to share the data instead. It cannot hold itself, also not through another value struct.
 
 ```wrong
 value struct Name {
