@@ -17,6 +17,7 @@ machine. The package requests no capabilities.
 | `navigation/volume_field` | the next cell in such a space for many agents with the same goals |
 | `navigation/volume_regions` | long ways through such a space |
 | `navigation/sphere` | ways over a planet |
+| `navigation/geodesic` | the cells of a planet alone: middles, neighbours, areas |
 | `navigation/sphere_route` | smooth routes over a planet, and agents that follow them |
 | `navigation/circles` | the shortest ways between round obstacles, at any angle |
 | `navigation/crowd` | agents in the plane that follow ways, keep apart and go around each other, formations |
@@ -203,6 +204,8 @@ fn main() {
   0 is blocked; links are added to `s.grid`
 - `cube(n)` has n*n square cells on each of six sides, for a world that is made of square pieces. All below works on it too. A
   diagonal step needs both cells beside it open
+- `navigation/geodesic` has the cells of `sphere` alone, in whole numbers: `sphere(n)` with the middles, neighbours and areas,
+  `cell_under` for a direction, `chord` between two of them
 - `path`, `distances`, `next`, `sight`, `pull`: as on a grid; `walk` gives the cells on the shortest arc. `levels` and
   `far_path` find long ways faster, call `refresh` after a change
 - `sphere_route`: `route` makes round turns of a radius where there is space, `at` gives a place on it, `follow` tells an

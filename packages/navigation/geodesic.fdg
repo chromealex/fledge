@@ -1,0 +1,298 @@
+// A sphere of nearly equal cells: the points of an icosahedron whose edges are cut into `n` parts, on the sphere. All in
+// whole numbers, so it is the same on every platform. Lengths have 16 bits after the point.
+
+use math
+
+const _ONE: long = 65536
+const _PHI: long = 106040
+
+value struct Point {
+	x, y, z: int
+}
+
+value struct _Wide {
+	x, y, z: long
+}
+
+struct Sphere {
+	centres: [Point]
+	first: [int] // the neighbours of cell c are next[first[c]] .. next[first[c+1]], in rising order
+	next: [int]
+	areas: [long] // in steradians, with 32 bits after the point
+	face_centres: [Point] // of the 20 sides
+	face_starts: [int] // a cell near the middle of each
+}
+
+fn _root(v: i128) -> long {
+	var r = long(math.sqrt(f64(v)))
+	while i128(r)*i128(r)>v { r-- }
+	while i128(r+1)*i128(r+1)<=v { r++ }
+	return r
+}
+
+fn _length(x, y, z: long) -> long {
+	return _root(i128(x)*i128(x)+i128(y)*i128(y)+i128(z)*i128(z))
+}
+
+fn _share(v, long_: long) -> int {
+	let n = v*_ONE*2
+	return int(n>=0 ? (n+long_)/(2*long_) : -((-n+long_)/(2*long_)))
+}
+
+fn _unit(p: _Wide) -> Point {
+	let far = _length(p.x, p.y, p.z)
+	return Point { x: _share(p.x, far), y: _share(p.y, far), z: _share(p.z, far) }
+}
+
+fn _twice_area(a, b, c: Point) -> long {
+	let ux = long(b.x)-a.x
+	let uy = long(b.y)-a.y
+	let uz = long(b.z)-a.z
+	let vx = long(c.x)-a.x
+	let vy = long(c.y)-a.y
+	let vz = long(c.z)-a.z
+	return _length(uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx)
+}
+
+fn _corners() -> [_Wide] {
+	let out: [_Wide] = []
+	for a in [-_ONE, _ONE] {
+		for b in [-_PHI, _PHI] {
+			push(out, _Wide { x: 0, y: a, z: b })
+			push(out, _Wide { x: a, y: b, z: 0 })
+			push(out, _Wide { x: b, y: 0, z: a })
+		}
+	}
+	return out
+}
+
+fn _near(a, b: _Wide) -> bool {
+	let x = a.x-b.x
+	let y = a.y-b.y
+	let z = a.z-b.z
+	return x*x+y*y+z*z<6*_ONE*_ONE
+}
+
+struct _Grid {
+	n: int
+	corners: [_Wide]
+	at: [_Wide] // of each cell, before it is on the sphere
+	of_corner: [int] // the cell at each corner, or -1
+	of_edge: [int] // the cells between two corners: at (a*12+b)*(n+1)+t with t steps from a, which is the lower one
+	next: [int] // six places for each cell
+	count: [int]
+}
+
+fn _new(g: _Grid, p: _Wide) -> int {
+	push(g.at, p)
+	push(g.count, 0)
+	for i in 0..6 { push(g.next, 0) }
+	return len(g.at)-1
+}
+
+// The cell i steps towards corner b and j towards corner c from corner a. Sides share those on their edges.
+fn _cell(g: _Grid, a, b, c, i, j: int, inner: [int]) -> int {
+	let k = g.n-i-j
+	let slot = j*(g.n+1)+i
+	if inner[slot]>=0 { return inner[slot] }
+	let p = g.corners[a]
+	let q = g.corners[b]
+	let r = g.corners[c]
+	let at = _Wide { x: p.x*k+q.x*i+r.x*j, y: p.y*k+q.y*i+r.y*j, z: p.z*k+q.z*i+r.z*j }
+	let known = i==g.n||j==g.n||k==g.n ? g.of_corner : g.of_edge
+	var key = -1
+	if k==g.n {
+		key = a
+	} else if i==g.n {
+		key = b
+	} else if j==g.n {
+		key = c
+	} else if j==0 {
+		key = (a*12+b)*(g.n+1)+i
+	} else if i==0 {
+		key = (a*12+c)*(g.n+1)+j
+	} else if k==0 {
+		key = (b*12+c)*(g.n+1)+j
+	}
+	if key<0 {
+		inner[slot] = _new(g, at)
+	} else {
+		if known[key]<0 { known[key] = _new(g, at) }
+		inner[slot] = known[key]
+	}
+	return inner[slot]
+}
+
+fn _link(g: _Grid, a, b: int) {
+	for i in a*6..a*6+g.count[a] {
+		if g.next[i]==b { return }
+	}
+	g.next[a*6+g.count[a]] = b
+	g.count[a]++
+}
+
+fn sphere(n: int) -> Sphere {
+	let g = _Grid { n: n, corners: _corners(), at: [], of_corner: array(12, -1), of_edge: array(144*(n+1), -1), next: [], count: [] }
+	let out = Sphere { centres: [], first: [0], next: [], areas: [], face_centres: [], face_starts: [] }
+	let triangles: [int] = []
+	let v = g.corners
+	for a in 0..12 {
+		for b in a+1..12 {
+			for c in b+1..12 {
+				if !_near(v[a], v[b])||!_near(v[b], v[c])||!_near(v[a], v[c]) { continue }
+				let inner = array((n+1)*(n+1), -1)
+				for j in 0..n+1 {
+					for i in 0..n+1-j {
+						let p = _cell(g, a, b, c, i, j, inner)
+						if i+j==n { continue }
+						let q = _cell(g, a, b, c, i+1, j, inner)
+						let r = _cell(g, a, b, c, i, j+1, inner)
+						push(triangles, p)
+						push(triangles, q)
+						push(triangles, r)
+						if i+j+1==n { continue }
+						push(triangles, q)
+						push(triangles, _cell(g, a, b, c, i+1, j+1, inner))
+						push(triangles, r)
+					}
+				}
+				push(out.face_centres, _unit(_Wide { x: v[a].x+v[b].x+v[c].x, y: v[a].y+v[b].y+v[c].y, z: v[a].z+v[b].z+v[c].z }))
+				push(out.face_starts, _cell(g, a, b, c, n/3, n/3, inner))
+			}
+		}
+	}
+	for p in g.at { push(out.centres, _unit(p)) }
+	let twice = array(len(g.at), long(0))
+	for t in 0..len(triangles)/3 {
+		let a = triangles[t*3]
+		let b = triangles[t*3+1]
+		let c = triangles[t*3+2]
+		let area = _twice_area(out.centres[a], out.centres[b], out.centres[c])
+		for x in t*3..t*3+3 {
+			for y in t*3..t*3+3 {
+				if x!=y { _link(g, triangles[x], triangles[y]) }
+			}
+			twice[triangles[x]] += area
+		}
+	}
+	for c in 0..len(g.at) {
+		let around = g.next[c*6..c*6+g.count[c]]
+		sort(around)
+		for d in around { push(out.next, d) }
+		push(out.first, len(out.next))
+		push(out.areas, twice[c]/6) // each triangle gives a third to each corner
+	}
+	return out
+}
+
+// The length of the straight way between each cell and its neighbours, rounded down.
+fn chords(centres: [Point], first, next, out: [int]) {
+	for c in 0..len(centres) {
+		let a = centres[c]
+		for i in first[c]..first[c+1] {
+			let b = centres[next[i]]
+			out[i] = int(_length(long(a.x)-b.x, long(a.y)-b.y, long(a.z)-b.z))
+		}
+	}
+}
+
+test "the cells cover the sphere" {
+	let s = sphere(8)
+	assert len(s.centres)==642
+	assert len(s.next)==3840
+	assert len(s.face_starts)==20
+	let whole = f64(sum(s.areas))/4294967296.0
+	assert whole>12.49&&whole<12.57
+}
+
+// ---- questions to a sphere
+
+fn _dot(p: Point, x, y, z: long) -> long = p.x*x+p.y*y+p.z*z
+
+// How far a walk goes at most: the GPU has loops with a fixed end.
+fn walk_limit(cells: long) -> int {
+	var r = long(math.sqrt(f64(cells)))
+	while r*r>cells { r-- }
+	while (r+1)*(r+1)<=cells { r++ }
+	return int(r/2)+16
+}
+
+// The cell under a direction of any length: from the middle of the nearest side to the neighbour that is nearer, until none is; the first of equal
+// ones.
+fn cell_under(s: Sphere, x0, y0, z0: long) -> int {
+	var x = x0
+	var y = y0
+	var z = z0
+	while max(max(x, y), z)>=16777216||min(min(x, y), z)<=-16777216 {
+		x >>= 1
+		y >>= 1
+		z >>= 1
+	}
+	var face = 0
+	for f in 1..20 {
+		if _dot(s.face_centres[f], x, y, z)>_dot(s.face_centres[face], x, y, z) { face = f }
+	}
+	var cell = s.face_starts[face]
+	var best = _dot(s.centres[cell], x, y, z)
+	for _ in 0..walk_limit(len(s.centres)) {
+		var to = cell
+		for k in s.first[cell]..s.first[cell+1] {
+			let n = s.next[k]
+			let d = _dot(s.centres[n], x, y, z)
+			if d>best||d==best&&n<to {
+				to = n
+				best = d
+			}
+		}
+		if to==cell { break }
+		cell = to
+	}
+	return cell
+}
+
+// The area of each cell with 4 corners, as `Sphere.areas`.
+fn quad_area(a,b,c,d: Point) -> long = (_twice_area(a,b,c)+_twice_area(a,c,d))/2
+
+fn quad_areas(corners: [Point]) -> [long] {
+	return map(range(0, len(corners)/4), i => quad_area(corners[4*i], corners[4*i+1], corners[4*i+2], corners[4*i+3]))
+}
+
+// The straight way between two points, rounded down.
+fn chord(a, b: Point) -> long = _length(long(a.x)-b.x, long(a.y)-b.y, long(a.z)-b.z)
+
+test "a walk ends at the nearest cell" {
+	let s = sphere(5)
+	for i in 0..200 {
+		let x: long = i*7919%400-200
+		let y: long = i*104729%400-200
+		let z: long = (i*1299709%400-200)*1000000
+		var best = 0
+		let small = walk_limit(100)
+		assert small==21
+		var sx = x*1000000
+		var sy = y*1000000
+		var sz = z
+		let got = cell_under(s, sx, sy, sz)
+		while max(max(sx, sy), sz)>=16777216||min(min(sx, sy), sz)<=-16777216 {
+			sx >>= 1
+			sy >>= 1
+			sz >>= 1
+		}
+		for c in 1..len(s.centres) {
+			if _dot(s.centres[c], sx, sy, sz)>_dot(s.centres[best], sx, sy, sz) { best = c }
+		}
+		assert got==best
+	}
+}
+
+test "roots are whole and never too large" {
+	for i in 0..64 {
+		for d in -1..2 {
+			let v = (i128(1)<<i128(i))+d
+			let r = i128(_root(v))
+			assert r*r<=v&&(r+1)*(r+1)>v
+		}
+	}
+	let s = Point { x: 3, y: 4, z: 0 }
+	assert chord(s, Point { x: 0, y: 0, z: 0 })==5
+}
