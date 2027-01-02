@@ -3253,8 +3253,7 @@ fn movable(p: &Prog, values: &Vals, t: &Ty) -> bool {
         }
         match t {
             Ty::Arr(x) => go(p, values, x, seen),
-            // unsigned keys are not in the shape
-            Ty::Map(k, x) => **k != Ty::U64 && go(p, values, k, seen) && go(p, values, x, seen),
+            Ty::Map(k, x) => go(p, values, k, seen) && go(p, values, x, seen),
             Ty::Struct(s) => p.structs[*s].tys.iter().all(|x| go(p, values, x, seen)),
             Ty::Enum(e, 0) => p.enums[*e].variants.iter().all(|v| v.tys.iter().all(|x| go(p, values, x, seen))),
             Ty::Fn(..) => fixed_fn(values, t),

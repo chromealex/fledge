@@ -5849,6 +5849,14 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     }
     case 4: {
         tn_map *m = p, *r = tn_map_new_in(s);
+        if (m->len) {
+            // room for all at once: the tables that it would outgrow on the way would stay in s
+            int64_t cap = TN_MAP_FIRST;
+            while (cap < m->len) cap *= 2;
+            tn_use(s);
+            tn_map_grow_rs(r, cap, s->f > TN_FREES_ON ? s : 0, d[i + 1], 0);
+            tn_unuse(s);
+        }
         for (int64_t j = 0; j < m->n; j++) {
             tn_ent *x = tn_map_nth(m, j);
             if (!x) continue;

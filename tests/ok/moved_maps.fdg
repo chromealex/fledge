@@ -1,0 +1,145 @@
+// A loop that stores a map from a call moves it with its table: maps of all sizes and kinds of keys, with what was removed
+value struct Spot {
+	x: f64
+	n: int
+}
+
+struct Unit {
+	id: int
+	tags: {u64: str}
+}
+
+struct All {
+	texts: {str: int}
+	ints: {int: int}
+	ids: {u64: str}
+	spots: {u64: Spot}
+	big: {long: i128}
+	units: {u64: Unit}
+	deep: {str: {u64: int}}
+	list: [{u64: int}]
+}
+
+fn texts(n: int, r: int) -> {str: int} {
+	let m: {str: int} = {}
+	for i in 0..n { m[$"{r} {i}"] = i }
+	return m
+}
+
+fn ints(n: int, r: int) -> {int: int} {
+	let m: {int: int} = {}
+	for i in 0..n { m[i-n/2] = i+r }
+	return m
+}
+
+fn ids(n: int, r: int) -> {u64: str} {
+	let m: {u64: str} = {}
+	for i in 0..n { m[~u64(0)-u64(i)] = $"{r} {i}" }
+	m[u64(0)] = "none"
+	return m
+}
+
+fn spots(n: int, r: int) -> {u64: Spot} {
+	let m: {u64: Spot} = {}
+	for i in 0..n { m[u64(i)<<40] = Spot { x: f64(i)+0.5, n: r } }
+	return m
+}
+
+fn big(n: int, r: int) -> {long: i128} {
+	let m: {long: i128} = {}
+	for i in 0..n { m[long(i)<<33] = (i128(i)<<80)+i128(r) }
+	return m
+}
+
+fn units(n: int, r: int) -> {u64: Unit} {
+	let m: {u64: Unit} = {}
+	for i in 0..n { m[u64(i)] = Unit { id: i+r, tags: ids(i, r) } }
+	return m
+}
+
+fn numbers(n: int, r: int) -> {u64: int} {
+	let m: {u64: int} = {}
+	for i in 0..n { m[u64(i)*u64(4096)] = i+r }
+	return m
+}
+
+fn deep(n: int, r: int) -> {str: {u64: int}} {
+	let m: {str: {u64: int}} = {}
+	for i in 0..n { m[$"part {i}"] = numbers(i*3, r) }
+	return m
+}
+
+// most of the entries are gone again
+fn few(n: int, r: int) -> {u64: int} {
+	let m = numbers(n, r)
+	for i in 0..n {
+		if i%5!=3 { remove(m, u64(i)*u64(4096)) }
+	}
+	return m
+}
+
+fn sum(m: {u64: int}) -> int {
+	var n = 0
+	for k in keys(m) { n += m[k]+int(k/u64(4096)) }
+	return n
+}
+
+fn empty() -> All {
+	return All { texts: {}, ints: {}, ids: {}, spots: {}, big: {}, units: {}, deep: {}, list: [{}, {}] }
+}
+
+test "the moved map has every entry" {
+	let a = empty()
+	for r in 0..3 {
+		for n in [0, 1, 4, 5, 8, 9, 33, 200] {
+			a.texts = texts(n, r)
+			a.ints = ints(n, r)
+			a.ids = ids(n, r)
+			a.spots = spots(n, r)
+			a.big = big(n, r)
+			assert len(a.texts)==n&&len(a.ints)==n&&len(a.ids)==n+1&&len(a.spots)==n&&len(a.big)==n
+			assert a.ids[u64(0)]=="none"
+			for i in 0..n {
+				assert a.texts[$"{r} {i}"]==i
+				assert a.ints[i-n/2]==i+r
+				assert a.ids[~u64(0)-u64(i)]==$"{r} {i}"
+				let s = a.spots[u64(i)<<40]
+				assert s.x==f64(i)+0.5&&s.n==r
+				assert a.big[long(i)<<33]==(i128(i)<<80)+i128(r)
+			}
+			// the order stays, and the map can grow on
+			let ks = keys(a.texts)
+			for i in 0..n { assert ks[i]==$"{r} {i}" }
+			for i in 0..9 { a.texts[$"more {i}"] = i }
+			assert len(a.texts)==n+9&&a.texts["more 8"]==8
+		}
+	}
+}
+
+test "maps in maps, in structs and in arrays" {
+	let a = empty()
+	var n = 0
+	for r in 0..40 {
+		a.units = units(12, r)
+		a.deep = deep(6, r)
+		a.list[r%2] = numbers(20, r)
+		n += len(a.units[u64(11)].tags)+sum(a.deep["part 5"])+sum(a.list[0])
+	}
+	assert a.units[u64(11)].tags[~u64(0)-u64(10)]=="39 10"
+	assert n==40*12+(105*2*40+15*780)+(190*2*40+20*(2*(20*19)))
+}
+
+test "a map with gaps" {
+	let a = empty()
+	for r in 0..20 {
+		a.list[0] = few(100, r)
+		assert len(a.list[0])==20
+		assert sum(a.list[0])==2*(5*190+60)+20*r
+		a.list[0][u64(1)] = 4
+		assert len(a.list[0])==21&&a.list[0][u64(98*4096)]==98+r
+	}
+}
+
+fn main() {
+	print("ok")
+}

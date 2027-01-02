@@ -1,0 +1,44 @@
+// A game loop that replaces the maps of a world by new ones from calls: each moves with its table, and what it replaces
+// is freed. The tables that a map outgrew while it moved stayed before (2 KB for 40 entries), and maps with keys of
+// u64 were not freed at all: 260 MB.
+struct World {
+	near: {str: int}
+	seen: {u64: int}
+	parts: {int: {u64: int}}
+}
+
+fn near(r: int) -> {str: int} {
+	let m: {str: int} = {}
+	for k in 0..40 {
+		m[$"unit {r} {k}"] = k
+	}
+	return m
+}
+
+fn seen(r: int, n: int) -> {u64: int} {
+	let m: {u64: int} = {}
+	for k in 0..n {
+		m[u64(k*7+r)] = k
+	}
+	return m
+}
+
+fn parts(r: int) -> {int: {u64: int}} {
+	let m: {int: {u64: int}} = {}
+	for k in 0..6 {
+		m[k] = seen(r, 6)
+	}
+	return m
+}
+
+fn main() {
+	let w = World { near: {}, seen: {}, parts: {} }
+	var n = 0
+	for i in 0..20000 {
+		w.near = near(i)
+		w.seen = seen(i, 40)
+		w.parts = parts(i)
+		n = (n+len(w.near)+w.seen[u64(i+7)]+len(w.parts[5]))%1000003
+	}
+	print(n)
+}
