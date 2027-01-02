@@ -162,11 +162,18 @@ cards have it, and triangles as three corners or three indices each. They are no
 use geometry/caps
 use geometry/svg
 
-fn main() -> ! {
+fn show() -> ! {
 	let skipped = array(svg.KINDS, 0)
 	let logo = svg.outlines_of("<svg><path d='M0 0h9v9H0zM3 3v3h3V3z'/></svg>", 0.0, 1.0, 0.001, skipped)?
 	let plan = caps.plan(logo.points, logo.ends, 0.00001, 0.0, 0.9)?
 	print($"{plan.holes} hole, {len(plan.caps)/3} triangles") // 1 hole, 8 triangles
+}
+
+fn main() {
+	match show() {
+		ok(_) => {}
+		err(e) => print(e)
+	}
 }
 ```
 
