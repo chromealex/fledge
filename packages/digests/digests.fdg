@@ -1,0 +1,349 @@
+// Checks and codes of bytes: SHA-256 (FIPS 180-4), CRC-32 of PNG and zlib, Adler-32, base64 (RFC 4648), PNG files without
+// compression. All in Fledge: unlike `crypto` of the standard library it brings no libsodium, and SHA-256
+// takes the bytes in pieces.
+
+const _LOW: u64 = 0xffffffff
+
+fn _rounds() -> [u32] {
+	return [
+		0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+		0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+		0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+		0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+		0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+		0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+		0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+		0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+	]
+}
+
+// Numbers have 32 bits in the low half of a u64. Two of the same number, one in each half, turn by a shift.
+fn _twice(x: u64) -> u64 {
+	return x|x<<32
+}
+
+// A SHA-256 that takes its bytes in pieces: eight numbers, the bytes of a block that is not full yet, how many bytes there
+// were. sha_start() is the first `state`.
+fn sha_add(state: [u32], kept: [u8], count: long, data: [u8]) {
+	let used = int(count%64)
+	let first = used==0 ? 0 : min(64-used, len(data)) // what goes to the kept bytes
+	for i in 0..first { kept[used+i] = data[i] }
+	if used>0&&used+first==64 { _blocks(state, kept, 0, 1) }
+	if used+first<64&&used>0 { return }
+	let whole = (len(data)-first)/64
+	_blocks(state, data, first, whole)
+	let rest = first+whole*64
+	for i in rest..len(data) { kept[i-rest] = data[i] }
+}
+
+fn sha_start() -> [u32] {
+	return [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+}
+
+// The 32 bytes of the digest.
+fn sha_end(state: [u32], kept: [u8], count: long) -> [u8] {
+	let used = int(count%64)
+	let last: [u8] = array(used<56 ? 64 : 128, 0)
+	for i in 0..used { last[i] = kept[i] }
+	last[used] = 0x80
+	for i in 0..8 { last[len(last)-1-i] = int(count*8>>i*8&255) }
+	_blocks(state, last, 0, len(last)/64)
+	let out: [u8] = array(32, 0)
+	for i in 0..32 { out[i] = int(long(state[i/4])>>(3-i%4)*8&255) }
+	return out
+}
+
+fn sha256(data: [u8]) -> [u8] {
+	let state = sha_start()
+	let kept: [u8] = array(64, 0)
+	sha_add(state, kept, 0, data)
+	return sha_end(state, kept, len(data))
+}
+
+// RFC 2104
+fn hmac_sha256(key, message: [u8]) -> [u8] {
+	let k = len(key)>64 ? sha256(key) : key
+	let inner: [u8] = array(64, 0x36)
+	let outer: [u8] = array(64, 0x5c)
+	for i in 0..len(k) {
+		inner[i] = k[i]^0x36
+		outer[i] = k[i]^0x5c
+	}
+	for c in message { push(inner, c) }
+	for c in sha256(inner) { push(outer, c) }
+	return sha256(outer)
+}
+
+fn _blocks(state: [u32], data: [u8], start, count: int) {
+	if count==0 { return }
+	let k = _rounds()
+	let w: [u64] = array(64, 0)
+	for block in 0..count {
+		let from = start+block*64
+		for i in 0..16 {
+			let at = from+i*4
+			w[i] = u64(data[at])<<24|u64(data[at+1])<<16|u64(data[at+2])<<8|u64(data[at+3])
+		}
+		for i in 16..64 {
+			let x = _twice(w[i-15])
+			let y = _twice(w[i-2])
+			let s0 = (x>>7^x>>18)&_LOW^w[i-15]>>3
+			let s1 = (y>>17^y>>19)&_LOW^w[i-2]>>10
+			w[i] = (w[i-16]+s0+w[i-7]+s1)&_LOW
+		}
+		var a = u64(state[0])
+		var b = u64(state[1])
+		var c = u64(state[2])
+		var d = u64(state[3])
+		var e = u64(state[4])
+		var f = u64(state[5])
+		var g = u64(state[6])
+		var h = u64(state[7])
+		for i in 0..64 {
+			let x = _twice(e)
+			let y = _twice(a)
+			let one = h+((x>>6^x>>11^x>>25)&_LOW)+(e&f^(e^_LOW)&g)+u64(k[i])+w[i]
+			let two = ((y>>2^y>>13^y>>22)&_LOW)+(a&b^a&c^b&c)
+			h = g
+			g = f
+			f = e
+			e = (d+one)&_LOW
+			d = c
+			c = b
+			b = a
+			a = (one+two)&_LOW
+		}
+		_plus(state, 0, a)
+		_plus(state, 1, b)
+		_plus(state, 2, c)
+		_plus(state, 3, d)
+		_plus(state, 4, e)
+		_plus(state, 5, f)
+		_plus(state, 6, g)
+		_plus(state, 7, h)
+	}
+}
+
+fn _plus(state: [u32], i: int, x: u64) {
+	state[i] = long((u64(state[i])+x)&_LOW)
+}
+
+// What a byte does to the check, and in the next seven tables what it does with one to seven bytes after it.
+fn _crc_tables() -> [int] {
+	let out = array(8*256, 0)
+	for i in 0..256 {
+		var x = long(i)
+		for _ in 0..8 { x = x>>1^((x&1)==1 ? 0xedb88320 : 0) }
+		out[i] = unchecked(int(x))
+	}
+	for i in 256..8*256 {
+		let x = out[i-256]
+		out[i] = x>>8&0xffffff^out[x&255]
+	}
+	return out
+}
+
+fn crc32(data: [u8]) -> int = crc32_start(data, len(data))
+
+// Of the first `count` bytes, eight at a time.
+fn crc32_start(data: [u8], count: int) -> int {
+	let t = _crc_tables()
+	var x = -1
+	var i = 0
+	while i+8<=count {
+		let a = x^(data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24)
+		x = t[7*256+(a&255)]^t[6*256+(a>>8&255)]^t[5*256+(a>>16&255)]^t[4*256+(a>>24&255)]^t[3*256+data[i+4]]^t[2*256+data[i+5]]^t[256+data[i+6]]^t[data[i+7]]
+		i += 8
+	}
+	while i<count {
+		x = x>>8&0xffffff^t[(x^data[i])&255]
+		i++
+	}
+	return ~x
+}
+
+fn adler32(data: [u8]) -> int {
+	var a: long = 1
+	var b: long = 0
+	var i = 0
+	while i<len(data) {
+		let end = min(i+5552, len(data)) // no overflow and no division in between
+		while i<end {
+			a += data[i]
+			b += a
+			i++
+		}
+		a = a%65521
+		b = b%65521
+	}
+	return unchecked(int(b<<16|a))
+}
+
+const _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+// `url`: with - and _ for + and /. `pad`: with = up to a whole group.
+fn base64(data: [u8], url, pad: bool) -> [u8] {
+	let letters = _LETTERS+(url ? "-_" : "+/")
+	let n = len(data)
+	let out: [u8] = array((n+2)/3*4, '=')
+	for group in 0..(n+2)/3 {
+		let i = group*3
+		let at = group*4
+		let x = data[i]<<16|(i+1<n ? data[i+1]<<8 : 0)|(i+2<n ? int(data[i+2]) : 0)
+		out[at] = letters[x>>18&63]
+		out[at+1] = letters[x>>12&63]
+		if i+1<n { out[at+2] = letters[x>>6&63] }
+		if i+2<n { out[at+3] = letters[x&63] }
+	}
+	return pad||n%3==0 ? out : out[0..len(out)-3+n%3]
+}
+
+// 0 to 63 for a letter of either alphabet, or -1.
+fn _digit(c: int) -> int {
+	if c>='A'&&c<='Z' { return c-'A' }
+	if c>='a'&&c<='z' { return c-'a'+26 }
+	if c>='0'&&c<='9' { return c-'0'+52 }
+	if c=='+'||c=='-' { return 62 }
+	return c=='/'||c=='_' ? 63 : -1
+}
+
+// The bytes before the first `=` or wrong letter, `ok[0]` says if there was none. `strict`: nothing but one or two `=` may
+// follow, and no part of a byte. `gaps`: spaces and ends of lines do not count.
+fn from_base64(text: [u8], strict, gaps: bool, ok: [int]) -> [u8] {
+	let out: [u8] = array(len(text)/4*3+3, 0)
+	var size = 0
+	var bits = 0
+	var held = 0
+	var i = 0
+	ok[0] = 0
+	while i<len(text)&&text[i]!='=' {
+		let c = int(text[i])
+		i++
+		if gaps&&(c=='\n'||c=='\r'||c==' ') { continue }
+		let x = _digit(c)
+		if x<0 { return out[0..size] }
+		held = held<<6&0xfff|x
+		bits += 6
+		if bits>=8 {
+			bits -= 8
+			out[size] = held>>bits&255
+			size++
+		}
+	}
+	let marks = len(text)-i
+	if strict {
+		for c in text[i..] {
+			if c!='=' { return out[0..size] }
+		}
+		if marks>2||bits>=6 { return out[0..size] }
+	}
+	ok[0] = 1
+	return out[0..size]
+}
+
+fn _put32(out: [u8], at, x: int) {
+	for i in 0..4 { out[at+i] = x>>(24-i*8)&255 }
+}
+
+// A part of a PNG file from `at` on: `size` bytes, which are there already after the name of four letters. Gives its end.
+fn _part(out: [u8], at: int, name: str, size: int) -> int {
+	_put32(out, at, size)
+	for i in 0..4 { out[at+4+i] = name[i] }
+	_put32(out, at+8+size, crc32(out[at+4..at+8+size]))
+	return at+12+size
+}
+
+// A PNG file of RGBA pixels, rows from the top, without compression. The caller has checked the sizes.
+fn png(rgba: [u8], width, height: int) -> [u8] {
+	let row = width*4
+	let rows: [u8] = array((row+1)*height, 0) // each after a 0: it is stored as it is
+	for y in 0..height {
+		let to = y*(row+1)+1
+		for x in 0..row { rows[to+x] = rgba[y*row+x] }
+	}
+	let blocks = (len(rows)+65534)/65535
+	let packed = 2+blocks*5+len(rows)+4
+	let out: [u8] = array(8+25+12+packed+12, 0)
+	let first: [u8] = [137, 80, 78, 71, 13, 10, 26, 10]
+	for i in 0..8 { out[i] = first[i] }
+	_put32(out, 16, width)
+	_put32(out, 20, height)
+	out[24] = 8 // bits
+	out[25] = 6 // RGBA
+	let data = _part(out, 8, "IHDR", 13)
+	var at = data+8
+	out[at] = 0x78 // zlib without compression
+	out[at+1] = 1
+	at += 2
+	for block in 0..blocks {
+		let from = block*65535
+		let size = min(65535, len(rows)-from)
+		out[at] = block==blocks-1 ? 1 : 0
+		out[at+1] = size&255
+		out[at+2] = size>>8
+		out[at+3] = size&255^255
+		out[at+4] = size>>8^255
+		at += 5
+		for i in 0..size { out[at+i] = rows[from+i] }
+		at += size
+	}
+	_put32(out, at, adler32(rows))
+	let _ = _part(out, _part(out, data, "IDAT", packed), "IEND", 0)
+	return out
+}
+
+fn hex(data: [u8], upper: bool) -> [u8] {
+	let digits = upper ? "0123456789ABCDEF" : "0123456789abcdef"
+	let out: [u8] = array(len(data)*2, 0)
+	for i in 0..len(data) {
+		out[i*2] = digits[data[i]>>4]
+		out[i*2+1] = digits[data[i]&15]
+	}
+	return out
+}
+
+// Looks at every byte whatever the answer is, so the time does not tell how much of a signature is right.
+fn equal(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	var found = 0
+	for i in 0..len(a) { found = found|a[i]^b[i] }
+	return found==0
+}
+
+fn _nibble(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	return c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+// Pairs of digits, small or not; `ok[0]` says if there is nothing else.
+fn from_hex(text: [u8], ok: [int]) -> [u8] {
+	let out: [u8] = array(len(text)/2, 0)
+	ok[0] = 0
+	if len(text)%2!=0 { return [] }
+	for i in 0..len(out) {
+		let high = _nibble(int(text[i*2]))
+		let low = _nibble(int(text[i*2+1]))
+		if high<0||low<0 { return [] }
+		out[i] = high<<4|low
+	}
+	ok[0] = 1
+	return out
+}
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = []
+	for c in s { push(out, c) }
+	return out
+}
+
+test "known answers" {
+	assert crc32(_bytes("123456789"))==-873187034
+	assert adler32(_bytes("Wikipedia"))==0x11e60398
+	assert str(base64(_bytes("foob"), false, true))=="Zm9vYg=="&&str(base64(_bytes("foob"), false, false))=="Zm9vYg"
+	let ok = [0]
+	assert str(from_base64(_bytes("Zm9vYg=="), true, false, ok))=="foob"&&ok[0]==1
+	assert str(hex(sha256([]), false))=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	assert str(hex(sha256(_bytes("abc")), false))=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	assert starts_with(str(hex(hmac_sha256(_bytes("Jefe"), _bytes("what do ya want for nothing?")), true)), "5BDCC146BF60754E")
+}

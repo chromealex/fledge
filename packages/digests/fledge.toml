@@ -1,0 +1,4 @@
+[package]
+name = "digests"
+version = "0.1.0"
+capabilities = ""
