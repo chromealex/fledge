@@ -150,9 +150,10 @@ Memory is given back by regions, never one value at a time:
   `fn bury(w: World, u: Unit) { push(w.dead, u) }`, or what `remove(w.alive, 0)` gives. So a loop that calls such a function
   is compiled with its body in place of the call, also when it calls more of them, and then follows the rules above. A
   runtime error names the same line. This is done when
-  - the call is a statement of its own, or the whole value of a `let` or of an assignment to a variable;
-  - a function that gives nothing has its `return`s in branches of `if` and `match`, not in a loop; one that gives a value
-    has one `return`, at its end;
+  - the call is a statement of its own, or the whole value of a `let` or of an assignment to a variable (`n += f(w)` too, for
+    numbers);
+  - a function that gives a text or an object has one `return`, at its end. One that gives nothing, an int, a long or a
+    bool may have more, also in its loops (`fn place(w: World, u: Unit)` looks for a free place, stores u there and returns);
   - it has at most 40 statements, or 400 when the program calls it in one place, and does not call itself;
   - it has no parallel code, no `requires` clause that is checked, no Objective-C object and no `delete`, and no loop that
     frees its rounds by itself.
@@ -184,7 +185,14 @@ Memory is given back by regions, never one value at a time:
   - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
     tests/memory/stream_values.fdg;
   - a variable that nothing uses after the store, also when the store stands in an `if`: `let near = find(u)`, then
-    `if len(near)>0 { u.near = near }`. Only new values may have gone into it. Each branch may have a store of its own. It
+    `if len(near)>0 { u.near = near }`. Only new values may have gone into it. A function of the program may get it before
+    the store when it only goes through it with loops and indexes, sets or sorts it, takes items out or puts new values in:
+    `order(near)`. Not one that stores it or a part of it elsewhere, gives an item in it a second place or gives it back, nor
+    one with `match` or `if let` on a part of it or with `sort_by`. See
+    tests/memory/lent_before_store.fdg. Each branch may have a store of its own. A store in an inner loop counts when
+    `break` or `return` follows on every way, as in the search for a free place, also with `done = true` before the
+    `break` and `if !done { push(w.units, u) }` after the loop (tests/memory/pool_stores.fdg). Not with a `continue`, and
+    not in a loop over what the value itself holds (`for p in u.parts { all[0] = u  break }`). It
     may be a part of a literal, and the statement may also read a number or text of it: `Room { size: len(tiles), tiles:
     tiles }`. With `let r = Room { tiles: tiles }`, then a store of r, both move;
   - a function of the program whose every `return` gives a new value or a variable of that kind;

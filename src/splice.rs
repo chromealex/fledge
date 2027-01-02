@@ -44,12 +44,18 @@ pub fn splice(p: &mut Prog) {
     let all = everything();
     let bad: Vec<bool> = (0..p.funcs.len()).map(|i| p.funcs[i].ext.is_none() && (all && could[i] || facts.info(i).0.keeps && !facts.pkeep[i])).collect();
     // a loop of the function that frees its rounds by itself would free less as a part of another loop
+    let mut extra: Vec<Vec<Ty>> = vec![vec![]; p.funcs.len()];
     let mut bodies: Vec<Option<Vec<Stmt>>> = (0..p.funcs.len()).map(|i| {
         let f = &p.funcs[i];
-        if !could[i] || !bad[i] || !all && loops(&f.body) && !crate::own::plan(p, &facts, f, i).loops.is_empty() {
+        // (a body far over the limit of `sizes` is not even rewritten)
+        if !could[i] || !bad[i] || size(&f.body) > 2 * ONCE || !all && loops(&f.body) && !crate::own::plan(p, &facts, f, i).loops.is_empty() {
             return None;
         }
-        straight(f)
+        straight(f).or_else(|| {
+            let (body, more) = flagged(f)?;
+            extra[i] = more;
+            Some(body)
+        })
     }).collect();
     let bad: Vec<bool> = bad.iter().zip(&calls).map(|(b, c)| *b && !*c).collect();
     // it helps only when nothing else in the function stops the freeing
@@ -71,7 +77,7 @@ pub fn splice(p: &mut Prog) {
             bodies[i] = None;
         }
     }
-    let from: Vec<From> = p.funcs.iter().zip(bodies).map(|(f, body)| From { body, set: set(&f.body), locals: if f.ext.is_some() { vec![] } else { f.locals.clone() }, nparams: f.nparams, names: f.params.iter().map(|p| p.0.clone()).collect(), has: f.has }).collect();
+    let from: Vec<From> = p.funcs.iter().zip(bodies).zip(extra).map(|((f, body), extra)| From { body, set: set(&f.body), locals: if f.ext.is_some() { vec![] } else { f.locals.iter().cloned().chain(extra).collect() }, nparams: f.nparams, names: f.params.iter().map(|p| p.0.clone()).collect(), has: f.has }).collect();
     let values: Vec<bool> = (0..p.structs.len()).map(|s| p.is_value(&Ty::Struct(s))).collect();
     let venums: Vec<bool> = (0..p.enums.len()).map(|e| p.is_value(&Ty::Enum(e, 0))).collect();
     let value = |t: &Ty| match t {
@@ -209,7 +215,7 @@ fn called(s: &Stmt) -> Option<(usize, &[Expr])> {
     let e = match &s.k {
         SK::Expr(e) if e.ty == Ty::Void => e,
         SK::Let(.., e, _) if e.ty != Ty::Void => e,
-        SK::Assign(l, None, e) if var(l).is_some() => e,
+        SK::Assign(l, op, e) if var(l).is_some() && (op.is_none() || scalar(&l.ty)) => e,
         _ => return None,
     };
     match &e.k {
@@ -325,6 +331,94 @@ fn straight(f: &Func) -> Option<Vec<Stmt>> {
         return (matches!(&last.k, SK::Return(Some(e)) if e.ty == f.ret_ty && !matches!(e.k, EK::Match(_))) && !before.iter().any(returns)).then(|| f.body.clone());
     }
     flat(f.body.clone()).map(|b| b.0)
+}
+/// The body without its `return`s, when some stand in a loop: one sets `done` and leaves the loop, and what follows
+/// stands in `if !done { .. }`. The result waits in a variable, so only an int, a long or a bool (src/own.rs knows `done`,
+/// see `after`). Gives the types of these variables too, which come after those of the function. None: a `return` stands in
+/// an expression.
+fn flagged(f: &Func) -> Option<(Vec<Stmt>, Vec<Ty>)> {
+    let zero = match f.ret_ty {
+        Ty::Void => None,
+        Ty::Int | Ty::Long => Some(EK::Int(0)),
+        Ty::Bool => Some(EK::Bool(false)),
+        _ => return None,
+    };
+    let sp = f.body.first()?.sp;
+    let (done, ret) = (f.locals.len(), f.locals.len() + 1);
+    let var = |n: &str, v, ty| expr(EK::Var(n.to_string(), v), ty, sp);
+    let on = || var("done", done, Ty::Bool);
+    let new = |k| Stmt { k, sp };
+    let go = Flag { on: &on, ret: &|| var("result", ret, f.ret_ty.clone()), new: &new };
+    let mut out = vec![new(SK::Let("done".to_string(), sp, sp, true, None, expr(EK::Bool(false), Ty::Bool, sp), done))];
+    if let Some(k) = zero {
+        out.push(new(SK::Let("result".to_string(), sp, sp, true, None, expr(k, f.ret_ty.clone(), sp), ret)));
+        out.extend(go.block(f.body.clone(), false)?);
+        out.push(new(SK::Return(Some((go.ret)()))));
+    } else {
+        out.extend(go.block(f.body.clone(), false)?);
+        return Some((out, vec![Ty::Bool]));
+    }
+    Some((out, vec![Ty::Bool, f.ret_ty.clone()]))
+}
+fn expr(k: EK, ty: Ty, sp: Span) -> Expr {
+    Expr { k, sp, ty, paren: false, height: 1, rg: ANY }
+}
+struct Flag<'a> {
+    on: &'a dyn Fn() -> Expr,
+    ret: &'a dyn Fn() -> Expr,
+    new: &'a dyn Fn(SK) -> Stmt,
+}
+impl Flag<'_> {
+    fn block(&self, b: Vec<Stmt>, in_loop: bool) -> Option<Vec<Stmt>> {
+        let mut out = vec![];
+        let mut it = b.into_iter();
+        while let Some(mut s) = it.next() {
+            if !returns(&s) {
+                out.push(s);
+                continue;
+            }
+            let looped = matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..));
+            let inside = match &mut s.k {
+                SK::Return(e) => {
+                    if let Some(e) = e.take() {
+                        if inner(&e) || matches!(e.k, EK::Match(_)) || e.ty != (self.ret)().ty {
+                            return None;
+                        }
+                        out.push((self.new)(SK::Assign((self.ret)(), None, e)));
+                    }
+                    out.push((self.new)(SK::Assign((self.on)(), None, expr(EK::Bool(true), Ty::Bool, s.sp))));
+                    if in_loop {
+                        out.push((self.new)(SK::Break));
+                    }
+                    return Some(out); // nothing after it runs
+                }
+                SK::If(c, x, y) if !inner(c) => vec![x, y],
+                SK::Match(m) if !inner(&m.on) => m.arms.iter_mut().map(|a| &mut a.body).collect(),
+                SK::While(c, x) if !inner(c) => vec![x],
+                SK::For(_, _, a, b, x, _) if !inner(a) && !inner(b) => vec![x],
+                SK::Each(_, _, a, x, _) if !inner(a) => vec![x],
+                _ => return None, // in an expression
+            };
+            for x in inside {
+                *x = self.block(std::mem::take(x), in_loop || looped)?;
+            }
+            let s_sp = s.sp;
+            out.push(s);
+            let rest: Vec<Stmt> = it.collect();
+            if in_loop && !looped {
+                // a `return` in a branch has left the loop
+                out.extend(self.block(rest, true)?);
+            } else if in_loop {
+                out.push((self.new)(SK::If((self.on)(), vec![(self.new)(SK::Break)], vec![])));
+                out.extend(self.block(rest, true)?);
+            } else if !rest.is_empty() {
+                let not = expr(EK::Not(Box::new((self.on)())), Ty::Bool, s_sp);
+                out.push((self.new)(SK::If(not, self.block(rest, false)?, vec![])));
+            }
+            return Some(out);
+        }
+        Some(out)
+    }
 }
 fn returns(s: &Stmt) -> bool {
     // an expression may have a `return` too: `let x = f()? `

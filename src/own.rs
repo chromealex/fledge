@@ -11,6 +11,7 @@
 use crate::ast::*;
 use crate::names::Quickly;
 use crate::fast::{match_of, Ids, blocks, chain, declared, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -548,6 +549,8 @@ struct Walk<'a> {
     born: HashSet<usize>,
     /// those of them made in the arena of the caller (`born_outer`)
     outer: HashSet<usize>,
+    /// the variables that a call stores into and whose value moves with a later store (`moves_out`)
+    ending: HashSet<usize>,
     /// An item that moves only when a condition holds, by address of the pop.
     conditional: HashMap<*const Expr, (*const Stmt, usize)>,
     /// every `pop` and `remove`, as a site whose value is the call
@@ -612,7 +615,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), within: within(p, f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), within: within(p, f), outer: HashSet::new(), ending: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
     set_later(&f.body, &mut w.set);
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
@@ -626,6 +629,8 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
         w.born_outer(f, &own);
     }
     w.moved = w.sites.iter().filter(|s| s.call.is_none() && !w.born.iter().any(|v| stores(s.value, *v)) && ends(p, &facts.values, f, s.value)).map(|s| s.value as *const Expr).collect();
+    let given: HashSet<usize> = w.sites.iter().flat_map(|s| &s.args).filter_map(|x| root(x)).filter(|v| own.contains(v)).collect();
+    w.ending = given.into_iter().filter(|v| moves_out(p, &facts.values, f, *v, 0)).collect();
     // candidates: loops that only keep through stores, and make something else that can be freed
     let mut keep: Vec<*const Stmt> = vec![];
     fn split_loops(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
@@ -978,6 +983,16 @@ fn only_reads(b: &B, a: &[Expr], values: &Vals) -> bool {
     match b {
         B::Len | B::Join | B::Contains | B::Has => true,
         B::Sum => a.len() == 1 || matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)),
+        _ => false,
+    }
+}
+/// Does a call of built-in b with arguments a look at the numbers and texts in a[0], and give a number or something new?
+fn reads_out(b: &B, a: &[Expr], values: &Vals) -> bool {
+    let one = |t: &Ty| *t == Ty::Str || plain(t, values);
+    match (b, a.first().map(|x| &x.ty)) {
+        (B::Keys, _) => true,
+        (B::Copy, Some(Ty::Map(k, t))) => one(k) && one(t),
+        (B::Copy | B::Slice | B::Unique | B::Filter | B::Map | B::Any | B::All | B::Count | B::Find, Some(Ty::Arr(t))) => one(t),
         _ => false,
     }
 }
@@ -2432,8 +2447,11 @@ impl<'a> Walk<'a> {
             let a: Vec<_> = a.collect();
             keep.iter().filter(|k| self.body.get(k).is_some_and(|b| a.contains(b))).count()
         });
+        // Data that a store moves to older data later (`moves_out`) is of its round until then, though links.rs, which
+        // knows no order, says that the two are connected.
+        let level_at_call = |x: &Expr| root(x).filter(|v| self.ending.contains(v)).map(level_of).or_else(|| level_at(x));
         let (level, outer) = if site.call.is_some() {
-            match site.args.iter().map(|x| level_at(x)).collect::<Option<Vec<usize>>>().and_then(|v| v.into_iter().min()) {
+            match site.args.iter().map(|x| level_at_call(x)).collect::<Option<Vec<usize>>>().and_then(|v| v.into_iter().min()) {
                 Some(l) => (l, false),
                 None => (0, true),
             }
@@ -2506,7 +2524,7 @@ impl<'a> Walk<'a> {
                 let Some(body) = loops.iter().find(|l| Some(&l.0) == around.last()).and_then(|l| block_of(l.2, *s)) else { return false };
                 let place = |x: &Stmt| body.iter().position(|y| std::ptr::eq(x, y));
                 let order = place(s).zip(body.iter().position(|y| std::ptr::eq(site.stmt, y)));
-                if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
+                if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !used_there(self.p, self.facts.values(), &f.body, *v, site.stmt, &self.facts.pkeep) {
                     return false;
                 }
                 if called(site.value, self.facts.values()) && ends(self.p, self.facts.values(), f, site.value) { return false; }
@@ -2943,7 +2961,7 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         _ => return None,
     };
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
+    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && used_there(p, values, &f.body, *v, at, &[]) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
@@ -2963,15 +2981,52 @@ fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
         blocks(s).into_iter().for_each(|b| reads(b, n));
     }
 }
+/// What `only_used` knows besides the variable.
+#[derive(Clone, Copy)]
+struct Uses<'a> {
+    values: &'a Vals,
+    /// the statements that store or return the value of the variable
+    at: &'a [*const Stmt],
+    calls: Lends<'a>,
+}
+/// One question of `gives_back` and those that it leads to
+#[derive(Default)]
+struct Seen {
+    /// the parameters that were looked into, as (function, parameter)
+    of: RefCell<HashSet<(usize, usize)>>,
+    /// how many functions deep this is. Past DEEP the answer is no, for the stack of the compiler
+    level: Cell<usize>,
+    /// how often a parameter came up again, which counts as a yes until the first one is done
+    again: Cell<usize>,
+    /// the answer was no because of DEEP: another way to this function may be shorter
+    deep: Cell<bool>,
+    /// only collect the questions that an answer stands on (`asked`)
+    below: Option<RefCell<Vec<Ask>>>,
+}
+const DEEP: usize = 200;
+#[derive(Clone, Copy)]
+struct Lends<'a> {
+    p: &'a Prog,
+    seen: &'a Seen,
+    /// variables that name a part of the data for a while: they must be used so too
+    names: &'a RefCell<Vec<usize>>,
+    depth: usize,
+    /// the data is older than the round: functions may read it and change numbers and the order in it, but put nothing
+    /// into it and take nothing out
+    reads: bool,
+    /// but these functions (`Facts::pkeep`) may fill it: they get the arena for that
+    fills: &'a [bool],
+}
 /// Is variable `v` used only in these ways, apart from the statements `at`, which store or return its value: a number, text or other plain value is
 /// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
 /// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
-fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
+/// A function of the program may get it too when it only uses it so (`gives_back`), and a loop may name its items.
+fn only_used(b: &[Stmt], v: usize, u: Uses) -> bool {
     /// the indices of a place
-    fn inside(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
+    fn inside(e: &Expr, v: usize, u: Uses) -> bool {
         match &e.k {
-            EK::Field(x, ..) => inside(x, v, at, values),
-            EK::Index(x, i) => inside(x, v, at, values) && uses(i, v, at, values),
+            EK::Field(x, ..) => inside(x, v, u),
+            EK::Index(x, i) => inside(x, v, u) && uses(i, v, u),
             _ => true,
         }
     }
@@ -2980,26 +3035,57 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         count(e, &mut n);
         !n.contains_key(&v)
     }
-    fn uses(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
+    fn uses(e: &Expr, v: usize, u: Uses) -> bool {
         let mine = |e: &Expr| root(e) == Some(v);
+        let one = |e: &Expr| e.ty == Ty::Str || plain(&e.ty, u.values);
         match &e.k {
             EK::Var(_, x) => *x != v,
-            EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
+            EK::Field(..) | EK::Index(..) if mine(e) => one(e) && inside(e, v, u),
             EK::Fun(..) => none(e, v),
-            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Push | B::Insert | B::Sort | B::Reverse) => {
-                a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, u.values) || reads_out(b, a, u.values) || matches!(b, B::Push | B::Insert) && !fixed(u) || matches!(b, B::Sort | B::Reverse) => {
+                a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, u) } else { uses(x, v, u) })
+            }
+            EK::Call(_, _, _, Callee::Builtin(B::Pop | B::Remove)) if !u.calls.reads && one(e) => taken_out(e, v, u),
+            EK::Call(_, _, a, Callee::User(g)) => {
+                // each call in the function that owns the data is a question of its own, so that its answer is known from then on
+                let (own, c) = (Seen::default(), u.calls);
+                let seen = if u.at.is_empty() { c.seen } else { &own };
+                let gives = |i: usize| {
+                    let (how, more) = ((c.depth, c.reads), (c.depth, false));
+                    let how = if gives_back(c.p, u.values, *g, i, how, seen) { how } else if c.fills.get(*g) == Some(&true) && gives_back(c.p, u.values, *g, i, more, &Default::default()) { more } else { return false };
+                    if !u.at.is_empty() {
+                        u.values.6.lock().unwrap().insert((*g, i, how));
+                    }
+                    true
+                };
+                a.iter().enumerate().all(|(i, x)| if mine(x) && !one(x) { inside(x, v, u) && gives(i) } else { uses(x, v, u) })
             }
             _ => {
                 let mut ok = true;
-                parts(e, &mut |x| ok &= uses(x, v, at, values));
+                parts(e, &mut |x| ok &= uses(x, v, u));
                 if let EK::Match(m) = &e.k {
-                    ok &= m.arms.iter().all(|a| only_used(&a.body, v, at, values)); // `map(s, x => ..)` of a stream has a loop here
+                    ok &= m.arms.iter().all(|a| only_used(&a.body, v, u)); // `map(s, x => ..)` of a stream has a loop here
                 }
                 ok
             }
         }
     }
-    let here = |s: &Stmt| at.iter().any(|x| std::ptr::eq(s, *x));
+    /// in a function that gets data older than the round
+    fn fixed(u: Uses) -> bool {
+        u.at.is_empty() && u.calls.reads
+    }
+    /// `pop(a)`, `remove(a, i)` and `remove(m, k)`
+    fn taken_out(e: &Expr, v: usize, u: Uses) -> bool {
+        let EK::Call(_, _, a, _) = &e.k else { return false };
+        a.iter().enumerate().all(|(i, x)| if i == 0 && root(x) == Some(v) { inside(x, v, u) } else { uses(x, v, u) })
+    }
+    let takes = |e: &Expr| !u.calls.reads && matches!(&e.k, EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)) if root(&a[0]) == Some(v));
+    let here = |s: &Stmt| u.at.iter().any(|x| std::ptr::eq(s, *x));
+    // variable x names a part of the data from here on
+    let name = |x: usize| {
+        u.calls.names.borrow_mut().push(x);
+        !u.calls.reads || u.at.is_empty()
+    };
     b.iter().all(|s| {
         let good = match &s.k {
             // the store itself, whose value holds v once: its place must not
@@ -3013,33 +3099,171 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
             _ if here(s) => false,
             // plain items and texts are read out of the data
-            SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
-            SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, at, values) && uses(r, v, at, values),
-            _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, at, values)),
+            // (an item names a part of it still when the loop itself stores it)
+            SK::Each(_, _, a, body, _) if root(a) == Some(v) && !matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, u.values)) && has_store(body, u.at) => false,
+            SK::Each(_, _, a, _, x) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, u.values) || name(*x)) && inside(a, v, u),
+            // in a function that gets the data the name ends before the data goes elsewhere
+            SK::Expr(e) if takes(e) => taken_out(e, v, u), // nothing gets the item
+            SK::Let(.., e, x) if u.at.is_empty() && takes(e) => (e.ty == Ty::Str || plain(&e.ty, u.values) || name(*x)) && taken_out(e, v, u),
+            SK::Let(.., e, x) if u.at.is_empty() && root(e) == Some(v) && e.ty != Ty::Str && !plain(&e.ty, u.values) => name(*x) && inside(e, v, u),
+            SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && !(fixed(u) && !scalar(&l.ty)) && !matches!(&l.k, EK::Index(m, _) if fixed(u) && matches!(m.ty, Ty::Map(..))) && inside(l, v, u) && uses(r, v, u),
+            _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, u)),
         };
-        good && blocks(s).into_iter().all(|b| only_used(b, v, at, values))
+        good && blocks(s).into_iter().all(|b| only_used(b, v, u))
     })
 }
+/// Does function `g` only use the data of its parameter `i` as `only_used` says, and put only new values into it? Then the
+/// data has no other name and no part that something else has after the call either.
+fn gives_back(p: &Prog, values: &Vals, g: usize, i: usize, how: (usize, bool), seen: &Seen) -> bool {
+    if let Some(b) = &seen.below {
+        b.borrow_mut().push((g, i, how));
+        return gives_back(p, values, g, i, how, &Default::default());
+    }
+    if let Some(x) = values.5.lock().unwrap().get(&(g, i, how)) {
+        return *x;
+    }
+    let (first, again) = (seen.of.borrow().is_empty(), seen.again.get());
+    // one that calls itself: the rest of it says
+    if !seen.of.borrow_mut().insert((g, i)) {
+        seen.again.set(again + 1);
+        return true;
+    }
+    let f = &p.funcs[g];
+    seen.level.set(seen.level.get() + 1);
+    if seen.level.get() > DEEP {
+        seen.deep.set(true);
+    }
+    let x = !seen.deep.get() && f.ext.is_none() && i < f.nparams && !f.name.contains(" parallel ") && used_alone(p, values, f, i, &[], how, seen);
+    seen.level.set(seen.level.get() - 1);
+    if !x && seen.deep.get() {
+        return false;
+    }
+    if !x || seen.again.get() == again {
+        values.5.lock().unwrap().insert((g, i, how), x);
+    } else if first {
+        // each of the others said yes if the others do, so now it is a yes for all
+        values.5.lock().unwrap().extend(seen.of.borrow().iter().map(|&(g, i)| ((g, i, how), true)));
+    }
+    x
+}
+/// Do variable `v` of `f` and the names that parts of its data get keep that data `alone`, up to the statements `at`?
+fn used_alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], (depth, reads): (usize, bool), seen: &Seen) -> bool {
+    let names = RefCell::new(vec![v]);
+    let mut n = 0;
+    while let Some(v) = { let v = names.borrow().get(n).copied(); v } {
+        if !names.borrow()[..n].contains(&v) && !only_used(&f.body, v, Uses { values, at, calls: Lends { p, seen, names: &names, depth, reads, fills: &[] } }) {
+            return false;
+        }
+        n += 1;
+    }
+    let names = names.into_inner();
+    let mut stores = vec![];
+    collect(&f.body, &mut stores);
+    stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place).is_some_and(|v| names.contains(&v))).all(|(.., value, _, _)| depth < 20 && parts_new(p, values, f, value, depth + 1))
+}
 
+/// `only_used` for a variable whose data is made where the store `at` keeps it. Functions may only read it, except those
+/// of `fills`.
+fn used_there(p: &Prog, values: &Vals, b: &[Stmt], v: usize, at: *const Stmt, fills: &[bool]) -> bool {
+    let (seen, names) = Default::default();
+    only_used(b, v, Uses { values, at: &[at], calls: Lends { p, seen: &seen, names: &names, depth: 0, reads: true, fills } })
+}
+/// Is one of the statements `at` that do not return in this block?
+fn has_store(b: &[Stmt], at: &[*const Stmt]) -> bool {
+    b.iter().any(|s| !matches!(s.k, SK::Return(_)) && at.iter().any(|x| std::ptr::eq(s, *x)) || blocks(s).into_iter().any(|b| has_store(b, at)))
+}
 /// Is variable v not named in a block?
 fn unused(b: &[Stmt], v: usize) -> bool {
     let mut n = HashMap::new();
     reads(b, &mut n);
     !n.contains_key(&v)
 }
-/// Does nothing use variable v after statement `at` of the body b? None: `at` is not in b. After it comes what follows in
-/// its blocks, and in a loop around it the next round.
-fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
+/// The ways in which a block may end.
+#[derive(Clone, Copy, Default)]
+struct Ways {
+    falls: bool, // comes to its end
+    breaks: bool,
+    continues: bool,
+    returns: bool,
+}
+impl Ways {
+    fn or(self, w: Ways) -> Ways {
+        Ways { falls: self.falls || w.falls, breaks: self.breaks || w.breaks, continues: self.continues || w.continues, returns: self.returns || w.returns }
+    }
+    /// How `b` may leave the block that it stands in, or what it is part of, before its end
+    fn out(b: &[Stmt]) -> Ways {
+        b.iter().fold(Ways::default(), |w, s| {
+            w.or(match &s.k {
+                SK::Break => Ways { breaks: true, ..w },
+                SK::Continue => Ways { continues: true, ..w },
+                SK::Return(_) => Ways { returns: true, ..w },
+                _ => {
+                    // (`let x = match k { 0 => continue, _ => 2 }` too)
+                    let x = blocks(s).into_iter().map(|b| Ways::out(b)).fold(w, Ways::or);
+                    if matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..)) { Ways { returns: x.returns, ..w } } else { x }
+                }
+            })
+        })
+    }
+}
+/// Does nothing use variable v after statement `at` of the body b, and how may the block end then? None: `at` is not in b.
+/// After it comes what follows in its blocks, and in a loop around it the next round, if no `break` or `return` comes first.
+/// `on`: the variables that are true from there on, so that `if !done { .. }` does not run.
+fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool, on: &mut Vec<usize>) -> Option<(bool, Ways)> {
     for (i, s) in b.iter().enumerate() {
         if std::ptr::eq(s, at) {
-            return Some(declared && unused(&b[i + 1..], v));
+            let (ok, w) = rest(&b[i + 1..], v, on, Ways::default());
+            return Some((declared && ok, w));
         }
-        if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
-            return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
+        if let Some((ok, w)) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared, on)) {
+            if !declared || !ok {
+                return Some((ok, w)); // v ends in there
+            }
+            let (on_goes, left) = match &s.k {
+                SK::If(..) | SK::Match(_) => (w.falls, Ways { falls: false, ..w }),
+                SK::While(..) | SK::For(..) | SK::Each(..) if !w.falls && !w.continues => (w.breaks, Ways { returns: w.returns, ..Ways::default() }),
+                _ => return Some((false, w)), // the next round
+            };
+            return Some(if on_goes { rest(&b[i + 1..], v, on, left) } else { (true, left) });
         }
         declared |= matches!(s.k, SK::Let(.., x) if x == v);
     }
     None
+}
+/// `after` for the statements that follow. `left`: how the block may have ended before them.
+fn rest(b: &[Stmt], v: usize, on: &mut Vec<usize>, mut left: Ways) -> (bool, Ways) {
+    fn sets(s: &Stmt, x: usize) -> bool {
+        matches!(&s.k, SK::Assign(l, ..) if var(l) == Some(x)) || blocks(s).into_iter().any(|b| b.iter().any(|s| sets(s, x)))
+    }
+    for s in b {
+        // `if done { .. }` or `if !done { .. }`: which of its blocks runs
+        let runs = match &s.k {
+            SK::If(Expr { k: EK::Not(c), .. }, _, no) if var(c).is_some_and(|x| on.contains(&x)) => Some(no),
+            SK::If(c, yes, _) if var(c).is_some_and(|x| on.contains(&x)) => Some(yes),
+            _ => None,
+        };
+        if let Some(b) = runs {
+            let (ok, w) = rest(b, v, on, left);
+            if !ok || !w.falls {
+                return (ok, w);
+            }
+            left = Ways { falls: false, ..w };
+            continue;
+        }
+        if !unused(std::slice::from_ref(s), v) {
+            return (false, left);
+        }
+        left = left.or(Ways::out(std::slice::from_ref(s)));
+        if matches!(s.k, SK::Break | SK::Continue | SK::Return(_)) {
+            return (true, left);
+        }
+        on.retain(|x| !sets(s, *x));
+        // (a `break` before it has left the loop without it)
+        if let (SK::Assign(l, None, Expr { k: EK::Bool(true), .. }), false) = (&s.k, left.breaks) {
+            on.extend(var(l));
+        }
+    }
+    (true, Ways { falls: true, ..left })
 }
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
@@ -3052,16 +3276,13 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
-    let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
     let [e] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) || !only_used(&f.body, v, at, values) {
+    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) {
         return false;
     }
-    let mut stores = vec![];
-    collect(&f.body, &mut stores);
-    stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place) == Some(v)).all(|(.., value, _, _)| new(value))
+    used_alone(p, values, f, v, at, (depth, false), &Default::default())
 }
 /// Is every statement that stores, returns or names the value of variable `v` of `f` the last one to use it (each in a
 /// branch of its own if there are more), and is v `alone` up to there? Then its value moves.
@@ -3079,7 +3300,7 @@ fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool 
     }
     let mut sites = vec![];
     find(&f.body, v, &mut sites);
-    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false) == Some(true);
+    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false, &mut vec![]).is_some_and(|x| x.0);
     let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
     depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
 }
@@ -3121,13 +3342,38 @@ pub fn once(p: &Prog, facts: &Facts) -> HashSet<String> {
     facts.seconds.get_or_init(|| Seconds::new(p, facts)).once.clone()
 }
 /// What the loops that call function `g` rely on besides `Facts`: the types of the values to which it gives a second place
-/// (`within`, `Lent`), and whether it gives back only new values. `--hot` puts no function in its place that differs there (hot.rs).
+/// (`within`, `Lent`), and whether it gives back only new values. `--hot` puts no function in its place that differs there
+/// (hot.rs).
 pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
     let mut items = facts.seconds.get_or_init(|| Seconds::new(p, facts)).refills(g);
     items.sort();
     items.dedup();
     (items, gives_new(p, facts.values(), g, 0))
 }
+/// A question of `gives_back`: function, parameter, depth and `Lends::reads`
+pub type Ask = (usize, usize, (usize, bool));
+/// What the code of the program relies on about the functions that it calls: these only use the data that they get. With
+/// the answers that such an answer stands on: a function that waits while the reload comes goes on with its old body.
+pub fn asked(p: &Prog) -> HashSet<Ask> {
+    let facts = Facts::new(p).closed_calls(p, false);
+    p.funcs.iter().enumerate().filter(|(_, f)| f.ext.is_none()).for_each(|(i, f)| { plan(p, &facts, f, i); });
+    let mut all = facts.values().6.lock().unwrap().clone();
+    let mut todo: Vec<Ask> = all.iter().copied().collect();
+    while let Some((g, i, how)) = todo.pop() {
+        let seen = Seen { below: Some(Default::default()), ..Default::default() };
+        used_alone(p, facts.values(), &p.funcs[g], i, &[], how, &seen);
+        todo.extend(seen.below.unwrap().into_inner().into_iter().filter(|a| all.insert(*a)));
+    }
+    all
+}
+/// Is the answer still yes in this program?
+pub fn still(p: &Prog, facts: &Facts, (g, i, how): Ask) -> bool {
+    gives_back(p, facts.values(), g, i, how, &Default::default())
+}
+/// The questions of `gives_back` with a yes on which a plan stands
+pub type Asked = Arc<Mutex<HashSet<Ask>>>;
+/// The answers of `gives_back` so far, by function, parameter, depth and `Lends::reads`.
+pub type Backs = Arc<Mutex<HashMap<Ask, bool>>>;
 /// The answers of `gives_new` so far, by function and depth: one that calls itself in many places is looked into once.
 pub type Known = Arc<Mutex<HashMap<(usize, usize), bool>>>;
 /// Does every `return` of function `g` give a value that this call made, with no part that something else has?

@@ -238,6 +238,13 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     if fields(old).iter().any(|t| crate::own::fixed_fn(fo.values(), t) && !crate::own::fixed_fn(fnew.values(), t)) {
         return Err(why("fn", "", "captures values in a function value of a type that a struct holds, where no function did before; loops of running code free memory by that (spec/memory.md)"));
     }
+    // what the loops rely on that run now, also those of an earlier version
+    let mut relied = crate::own::asked(old);
+    relied.extend(&old.relied);
+    // (one that the new program lacks runs on with what it calls)
+    if let Some(a) = relied.iter().filter(|a| !crate::own::still(&new, &fnew, **a)).min_by_key(|a| (!kept.contains(&a.0), **a)) {
+        return Err(why("fn", &new.funcs[a.0].name, "may keep what it gets, or give something in it a second place, unlike before; loops of running code free memory by that (spec/memory.md)"));
+    }
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {
@@ -272,6 +279,7 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
         }
     }
+    new.relied = relied;
     let changed = kept.iter().filter(|&&i| fingerprint(&old.funcs[i].body) != fingerprint(&new.funcs[i].body)).map(|&i| new.funcs[i].name.clone()).collect();
     let gone: Vec<usize> = was.iter().filter(|(n, _)| !now.contains_key(*n)).map(|(_, &i)| i).collect();
     let mut removed: Vec<String> = gone.iter().map(|&i| old.funcs[i].name.clone()).collect();

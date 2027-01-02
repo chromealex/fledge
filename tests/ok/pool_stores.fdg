@@ -1,0 +1,327 @@
+// A new value that a function stores in a loop, and then leaves it, moves there (spec/memory.md).
+struct U { id: int, name: str, hp: int }
+
+struct W { us: [U], old: [U], best: U?, n: int }
+
+fn put(w: W, u: U) {
+	for i in 0..len(w.us) {
+		if w.us[i].hp==0 {
+			w.us[i] = u
+			return
+		}
+	}
+	push(w.us, u)
+}
+
+fn place(w: W, u: U) -> int {
+	var i = 0
+	while i<len(w.us) {
+		for k in 0..2 {
+			if w.us[i].hp==k {
+				if k==1 {
+					w.us[i].hp = 0
+					return 0-i
+				}
+				w.us[i] = u
+				return i
+			}
+		}
+		i += 1
+	}
+	if len(w.us)>6 { return 100 }
+	push(w.us, u)
+	return len(w.us)-1
+}
+
+fn twice(w: W, u: U) {
+	for i in 0..2 { w.us[i] = u }
+}
+
+fn again(w: W, u: U) {
+	for i in 0..len(w.us) {
+		if w.us[i].hp==0 {
+			w.us[i] = u
+			break
+		}
+	}
+	w.old = [u]
+}
+
+fn world() -> W = W { us: map(range(0, 4), i => U { id: i, name: $"first {i}", hp: i%2 }), old: [], best: none, n: 0 }
+
+fn unit(i: int) -> U = U { id: i, name: $"unit {i}", hp: i%3 }
+
+fn text(w: W) -> str {
+	var s = ""
+	for u in w.us { s += $"{u.id}:{u.name}:{u.hp} " }
+	for u in w.old { s += $"old {u.name}" }
+	return s
+}
+
+test "a function with a return in its loop" {
+	let w = world()
+	for i in 0..200 {
+		put(w, unit(i))
+		w.us[i%len(w.us)].hp = 0
+	}
+	assert text(w)=="197:unit 197:2 199:unit 199:1 196:unit 196:0 3:first 3:0 "
+}
+
+test "it gives a number back" {
+	let w = world()
+	var n = 0
+	for i in 0..200 {
+		let at = place(w, unit(i))
+		n += at
+		n += place(w, U { id: 0-i, name: $"second {i}", hp: 2 })
+		if at>=0&&at<100 { w.us[at].name += "!" }
+		w.us[i%len(w.us)].hp = i%3
+	}
+	assert n==247
+	assert text(w)=="-197:second 197!:2 -195:second 195!:2 199:unit 199!:0 -198:second 198!:1 "
+}
+
+test "two places, and a use after the loop" {
+	let w = world()
+	for i in 0..50 {
+		twice(w, unit(i))
+		w.us[0].name += "?"
+		again(w, unit(i+100))
+		w.us[1].hp = 0
+		w.us[3].hp = 0
+	}
+	assert text(w)=="49:unit 49?:0 49:unit 49?:0 101:unit 101:2 149:unit 149:0 old unit 149"
+}
+
+test "written in the loop itself" {
+	let w = world()
+	for i in 0..200 {
+		let u = unit(i)
+		var done = false
+		for k in 0..len(w.us) {
+			if w.us[k].hp==0 {
+				w.us[k] = u
+				done = true
+				break
+			}
+		}
+		if !done { push(w.us, u) }
+		if done&&i%7==0 { w.us[0].name = "seven" }
+		w.us[i%len(w.us)].hp = 0
+	}
+	assert text(w)=="197:unit 197:2 199:unit 199:1 196:unit 196:0 3:first 3:0 "
+}
+
+test "the next round still uses it" {
+	let w = world()
+	for i in 0..100 {
+		let u = unit(i)
+		for k in 0..len(w.us) {
+			if w.us[k].hp==0 {
+				w.us[k] = u
+				if k%2==0 { continue }
+				break
+			}
+			w.n += u.id
+		}
+		w.us[i%4].hp = 0
+	}
+	assert text(w)=="98:unit 98:2 98:unit 98:2 99:unit 99:0 99:unit 99:0 "
+}
+
+// every free place, up to the first unit that lives
+fn fill(w: W, u: U) -> int {
+	for i in 0..len(w.us) {
+		if w.us[i].hp==0 {
+			w.us[i] = u
+			continue
+		}
+		return i
+	}
+	return len(w.us)
+}
+
+test "one value in several places" {
+	let w = world()
+	for i in 0..9 {
+		w.us[i%4].hp = 0
+		w.us[(i+1)%4].hp = 0
+		let n = fill(w, unit(i))
+		w.us[0].name += str(n)
+	}
+	assert text(w)=="8:unit 84:2 8:unit 84:2 8:unit 84:2 8:unit 84:2 "
+	for i in 0..5 {
+		let u = unit(i+10)
+		for k in 0..3 {
+			if k<2 {
+				w.us[k] = u
+				continue
+			}
+			break
+		}
+		w.us[0].name += "!"
+	}
+	assert text(w)=="14:unit 14!:2 14:unit 14!:2 8:unit 84:2 8:unit 84:2 "
+}
+
+test "the flag is not set in every way out" {
+	let w = world()
+	for i in 0..6 {
+		let u = unit(i+20)
+		var done = false
+		for k in 0..1 {
+			if w.us[1].hp>0 {
+				w.us[0] = u
+				if i%3==0 { break }
+				done = true
+			}
+			break
+		}
+		if !done { w.us[3] = u }
+		w.us[0].name += "!"
+		if i==3 { assert w.us[3].name==w.us[0].name }
+	}
+	assert text(w)=="25:unit 25!:1 1:first 1:1 2:first 2:0 23:unit 23!:2 "
+}
+
+struct Part { hp: int }
+
+struct Tank { parts: [Part] }
+
+fn swap(all: [Tank], t: Tank) -> int {
+	for p in t.parts {
+		all[0] = t
+		p.hp += 7
+		return p.hp
+	}
+	return 0
+}
+
+test "an item of the value is used after the store" {
+	let all = [Tank { parts: [] }]
+	for i in 0..5 {
+		let t = Tank { parts: [Part { hp: i }, Part { hp: 0 }] }
+		for p in t.parts {
+			all[0] = t
+			p.hp = 7
+			break
+		}
+		assert all[0].parts[0].hp==7
+		let hp = swap(all, Tank { parts: [Part { hp: i }] })
+		assert hp==i+7&&all[0].parts[0].hp==hp
+	}
+}
+
+// a grid: two loops
+fn seat(rows: [[U]], u: U) -> int {
+	for r in rows {
+		for k in 0..len(r) {
+			if r[k].hp==0 {
+				r[k] = u
+				return k
+			}
+		}
+	}
+	return -1
+}
+
+test "a place in a grid" {
+	let w = world()
+	let rows = [[unit(0), unit(1)], [unit(2), unit(3)]]
+	var n = 0
+	for i in 0..50 {
+		rows[i%2][i%3%2].hp = 0
+		let u = unit(i)
+		n += seat(rows, u)
+		if i%5==0 { rows[0][1].name += "." }
+	}
+	assert n==8
+	assert text(W { us: rows[0], old: [], best: none, n: 0 })=="49:unit 49:1 46:unit 46:1 "
+	assert text(W { us: rows[1], old: [], best: none, n: 0 })=="47:unit 47:2 3:unit 3:0 "
+}
+
+test "a continue in a match that is a value" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..2 {
+		let u = unit(i)
+		for k in 0..2 {
+			us[k] = u
+			let x = match k { 0 => continue, _ => 2 }
+			n += x
+			break
+		}
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 1!, "
+}
+
+test "a break in one" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..2 {
+		let u = unit(i)
+		var done = false
+		for k in 0..2 {
+			us[0] = u
+			let x = match i { 0 => break, _ => 2 }
+			n += x
+			done = true
+			break
+		}
+		if !done { us[1] = u }
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 0!, "
+}
+
+test "a continue before a flag that is known" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..2 {
+		let u = unit(i)
+		var done = false
+		for k in 0..2 {
+			us[k] = u
+			done = true
+			if k<1 { continue }
+			if done { break } else { n += 1 }
+		}
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 1!, "
+}
+
+test "a break before one" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..4 {
+		let u = unit(i)
+		var done = false
+		var two = false
+		for k in 0..2 {
+			us[0] = u
+			done = true
+			if i%2==0 { break }
+			if done {
+				two = true
+				break
+			}
+		}
+		if two { n += 1 } else { us[1] = u }
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 0!, unit 2! unit 2!, unit 3! unit 2!, "
+}
+
+fn main() {
+	print("ok")
+}

@@ -1,0 +1,37 @@
+// Every map and every array of more than 4 KB has a record in its region. A loop that replaces many of them finds the record of
+// each at once: with a search through all of them this program would run for minutes.
+
+struct Row { name: str, tags: {str: int}, k: int }
+
+struct Table { rows: [Row], grid: {int: {int: int}} }
+
+struct Chunk { cells: [int] }
+
+fn row(i, r: int) -> Row = Row { name: str(i), tags: {"a": i, "b": r}, k: i }
+
+// a function with a loop of its own frees in the region of its caller
+fn renew(t: Table, r: int) {
+	for x in t.rows { x.tags = {"a": x.k, "c": r} }
+}
+
+fn main() {
+	let n = 15000
+	let t = Table { rows: [], grid: {} }
+	for r in 0..40 {
+		t.rows = map(range(0, n), i => row(i, r)) // a whole table of maps
+	}
+	for r in 0..40 {
+		renew(t, r)
+		for x in t.rows { x.tags = {"a": x.k, "b": r} } // one map after the other
+		for i in 0..n { t.grid[i] = {i: r} }
+		for i in 0..n { if i%2==r%2 { remove(t.grid, i) } }
+	}
+	var sum = 0
+	for x in t.rows { sum += x.tags["a"]%7+x.tags["b"]+len(x.tags) }
+	for i in 0..n { if has(t.grid, i) { sum += t.grid[i][i] } }
+	print(sum, len(t.grid))
+
+	let chunks = map(range(0, 1500), i => Chunk { cells: array(1100, i) })
+	for r in 0..60000 { chunks[r*7%1500].cells = array(1100, r) }
+	print(chunks[3].cells[1099], len(chunks))
+}

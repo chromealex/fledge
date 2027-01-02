@@ -1,0 +1,63 @@
+// A pool: a function looks for a free place, stores the new unit there and returns from its loop.
+struct Unit { id: int, name: str, path: [int], hp: int }
+struct World { units: [Unit], shots: [Unit], bosses: [Unit], made: int }
+
+fn place(w: World, u: Unit) {
+	for i in 0..len(w.units) {
+		if w.units[i].hp==0 {
+			w.units[i] = u
+			return
+		}
+	}
+	push(w.units, u)
+}
+
+fn shoot(shots: [Unit], u: Unit) -> int {
+	for i in 0..len(shots) {
+		if shots[i].hp==0 {
+			shots[i] = u
+			return i
+		}
+	}
+	push(shots, u)
+	return len(shots)-1
+}
+
+// two loops
+fn seat(rows: [[Unit]], u: Unit) -> int {
+	for r in rows {
+		for k in 0..len(r) {
+			if r[k].hp==0 {
+				r[k] = u
+				return k
+			}
+		}
+	}
+	return 0
+}
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i], hp: 1 }
+
+fn main() {
+	let w = World { units: [], shots: [], bosses: [unit(0), unit(0)], made: 0 }
+	var n = 0
+	let rows = [[unit(0), unit(1)], [unit(2), unit(3)]]
+	for i in 0..1000000 {
+		place(w, Unit { id: i, name: $"unit {i}", path: [i, i+1], hp: 1 })
+		if i>20 { w.units[i%20].hp = 0 }
+		let at = shoot(w.shots, unit(i))
+		w.made = (w.made+at)%1000003
+		if i>20 { w.shots[i%20].hp = 0 }
+		rows[i%2][i%3%2].hp = 0
+		n += seat(rows, unit(i))
+		let boss = unit(i)
+		w.bosses[i%2].hp = 0
+		for k in 0..len(w.bosses) {
+			if w.bosses[k].hp==0 {
+				w.bosses[k] = boss
+				break
+			}
+		}
+	}
+	print(n, w.made, len(w.units), len(w.shots))
+}

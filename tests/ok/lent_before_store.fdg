@@ -1,0 +1,209 @@
+// A loop makes an array or map, gives it to functions and then stores it. What the store replaces is freed only when no
+// function kept the value, or gave something in it a second place. See tests/memory/lent_before_store.fdg.
+struct Unit {
+	n: int
+	path: [int]
+}
+
+struct Game {
+	near: [int]
+	units: [Unit]
+	dict: {int: [int]}
+	hist: [[int]]
+	old: [int]
+	last: Unit
+	seen: {int: int}
+	tick: int
+}
+
+fn game() -> Game {
+	return Game { near: [], units: [], dict: {}, hist: [], old: [], last: Unit { n: 0, path: [] }, seen: {}, tick: 0 }
+}
+
+// uses only numbers, so that freed memory is used again at once
+fn noise(i: int) -> int {
+	let a = [i, i, i, i]
+	push(a, i)
+	return a[4]
+}
+
+fn total(a: [int]) -> int {
+	var s = 0
+	for x in a { s += x }
+	return s
+}
+
+fn same_items(a: [int], b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+fn keep(g: Game, a: [int]) {
+	if len(a)>2 { push(g.hist, a) }
+}
+
+fn keep_deeper(g: Game, a: [int], n: int) {
+	if n>0 { keep_deeper(g, a, n-1) } else { g.old = a }
+}
+
+fn keep_in(all: [[int]], a: [int]) -> int {
+	push(all, a)
+	return len(a)
+}
+
+fn same(a: [int]) -> [int] = a
+
+fn keep_item(g: Game, units: [Unit]) {
+	for u in units { if u.n%5==0 { g.last = u } }
+}
+
+fn keep_part(g: Game, units: [Unit]) {
+	let u = units[0]
+	g.old = u.path
+}
+
+fn twice(units: [Unit]) {
+	push(units, units[0])
+}
+
+fn first(units: [Unit]) -> Unit = units[0]
+
+fn add(units: [Unit], n: int) {
+	push(units, Unit { n: n, path: [n, n+1] })
+}
+
+fn take(units: [Unit]) -> int {
+	let u = pop(units)
+	return u.n+len(u.path)
+}
+
+fn put(m: {int: [int]}, k: int, a: [int]) {
+	m[k] = a
+}
+
+test "a function keeps the array" {
+	let g = game()
+	for i in 0..200 {
+		let a = [i, i+1]
+		if i%10==0 { push(a, i+2) }
+		keep(g, a)
+		g.near = a
+		assert noise(i)==i
+	}
+	assert len(g.hist)==20
+	for i in 0..20 { assert same_items(g.hist[i], [i*10, i*10+1, i*10+2]) }
+}
+
+test "one that calls itself keeps it" {
+	let g = game()
+	for i in 0..100 {
+		let a = [i, i+1]
+		if i%7==0 { keep_deeper(g, a, 3) }
+		g.near = a
+		assert noise(i)==i
+		assert same_items(g.old, [i/7*7, i/7*7+1])
+	}
+}
+
+test "a function gives the array back" {
+	let g = game()
+	for i in 0..100 {
+		let a = [i, i+1]
+		let b = same(a)
+		if i%9==0 { g.old = b }
+		g.near = a
+		assert noise(i)==i
+		assert g.old[1]==i/9*9+1
+	}
+}
+
+test "a function keeps an item, or a part of one" {
+	let g = game()
+	for i in 1..100 {
+		let units: [Unit] = []
+		add(units, i)
+		add(units, i+1)
+		keep_item(g, units)
+		if i%3==1 { keep_part(g, units) }
+		g.units = units
+		assert noise(i)==i
+		assert same_items(g.old, [(i-1)/3*3+1, (i-1)/3*3+2])
+		assert i<5||g.last.n==(i+1)/5*5&&g.last.path[1]==g.last.n+1
+	}
+}
+
+test "a function gives an item a second place" {
+	let g = game()
+	var kept: [Unit] = []
+	for i in 0..100 {
+		let units: [Unit] = []
+		add(units, i)
+		twice(units)
+		if i%8==0 { push(kept, first(units)) }
+		g.units = units
+		assert noise(i)==i
+		assert same_items(g.units[1].path, [i, i+1])
+	}
+	assert len(kept)==13
+	for i in 0..13 { assert kept[i].path[1]==i*8+1 }
+}
+
+test "functions that only read, sort, fill and shorten" {
+	let g = game()
+	for i in 0..300 {
+		let units: [Unit] = []
+		for k in 0..i%6+1 { add(units, i+k) }
+		assert take(units)==i+i%6+2
+		add(units, i)
+		g.tick += len(units)
+		g.units = units
+		let near = [i, 3, i%7]
+		sort(near)
+		assert total(near)==i+3+i%7
+		g.near = near
+		assert noise(i)==i
+		assert same_items(g.units[len(g.units)-1].path, [i, i+1])&&g.near[0]<=g.near[2]
+	}
+	assert g.tick==1050
+}
+
+test "arrays in a map" {
+	let g = game()
+	for i in 0..200 {
+		let m: {int: [int]} = {}
+		let a = [i]
+		put(m, 1, a)
+		put(m, 2, [i, i])
+		if i%11==0 { g.old = a }
+		g.dict = m
+		assert noise(i)==i
+		assert same_items(g.dict[1], [i])&&same_items(g.dict[2], [i, i])&&same_items(g.old, [i/11*11])
+	}
+}
+
+test "a function value may keep it" {
+	let g = game()
+	let keeps: [[int]] = []
+	let f: fn([int]) -> int = a => keep_in(keeps, a)
+	for i in 0..50 {
+		let a = [i, i+1]
+		g.tick += f(a)
+		g.near = a
+		assert noise(i)==i
+	}
+	for i in 0..50 { assert same_items(keeps[i], [i, i+1]) }
+}
+
+test "a moved map with many entries" {
+	let g = game()
+	for i in 0..200 {
+		let m: {int: int} = {}
+		for k in 0..i%40 { m[k*3] = i+k }
+		if i%40>3 { remove(m, 3) }
+		g.seen = m
+		assert noise(i)==i
+		assert len(g.seen)==(i%40>3 ? i%40-1 : i%40)
+		for k in keys(g.seen) { assert g.seen[k]==i+k/3 }
+	}
+}
+
+fn main() {
+	print("ok")
+}
