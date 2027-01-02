@@ -1,0 +1,34 @@
+// Many arrays that a program deletes and fills again side by side: what they outgrow is there for the next round
+struct Grid {
+	cells: [[int]]
+	tags: [str]
+	spot: [f32]
+}
+
+/// A call has a loop of its own: it takes no blocks of the calls before it, which it could not free again.
+fn step(g: Grid, frame: int) {
+	for c in 0..100 {
+		delete g.cells[c]
+		g.cells[c] = []
+	}
+	for k in 0..500 { push(g.cells[k%100], frame) }
+	for k in 0..200 { g.spot = [1.0, 2.0, 3.0, 4.0] }
+}
+
+fn main() {
+	let g = Grid { cells: [], tags: [], spot: [] }
+	for c in 0..100 { push(g.cells, []) }
+	for level in 0..2 {
+		g.tags = ["x"]
+		for frame in 0..80000 {
+			for c in 0..100 {
+				delete g.cells[c]
+				g.cells[c] = []
+			}
+			for k in 0..500 { push(g.cells[k%100], frame) }
+		}
+	}
+	let each: fn(Grid, int) = step
+	for frame in 0..80000 { each(g, frame) }
+	print(len(g.cells[3]))
+}

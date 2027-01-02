@@ -1,0 +1,75 @@
+// After a `delete`, new arrays and maps take what growth and other deletes gave back (tests/memory/after_delete.fdg)
+value struct Spot {
+	x: int
+	y: int
+	at: long
+}
+
+struct World {
+	path: [int]
+	other: [int]
+	seen: {int: Spot}
+	near: {str: int}
+	far: {str: int}
+}
+
+fn new_world() -> World = World { path: [], other: [], seen: {}, near: {}, far: {} }
+
+fn grown(xs: [int], n: int) {
+	for k in 0..n { push(xs, k) }
+}
+
+test "literals that grow in a loop" {
+	let w = new_world()
+	let first = ["x"]
+	delete first
+	for i in 0..200 {
+		w.path = [i, 1, 2, 3]
+		let held = w.path
+		push(w.path, 4)
+		w.other = [i*2]
+		grown(w.other, i%9)
+		w.near = {"a": i}
+		for k in 0..i%7 { w.near[$"k{k}"] = k }
+		assert len(held)==5&&held[0]==i&&held[4]==4&&sum(held)==i+10&&sum(w.path)==i+10
+		assert w.other[0]==i*2&&len(w.other)==1+i%9&&sum(w.other)==i*2+(i%9)*(i%9-1)/2
+		assert w.near["a"]==i&&len(w.near)==1+i%7
+	}
+}
+
+test "maps that are deleted and made again" {
+	let w = new_world()
+	for i in 0..200 {
+		let old = w.near
+		delete w.seen
+		w.seen = {1: Spot { x: i, y: 2, at: 3 }, 2: Spot { x: 0, y: i, at: 4 }}
+		delete w.near
+		assert len(old)==0
+		w.near = {"a": i, "b": 1}
+		delete w.far
+		w.far = {"a": -i}
+		for k in 0..i%11 { w.far[$"{k}"] = k }
+		w.seen[3+i%5] = Spot { x: 7, y: 7, at: i }
+		assert w.seen[1].x==i&&w.seen[2].y==i&&w.seen[1].at==3&&w.seen[3+i%5].at==i
+		assert w.near["a"]==i&&w.near["b"]==1&&len(w.near)==2
+		assert w.far["a"]==-i&&len(w.far)==1+i%11
+	}
+}
+
+test "arrays that are deleted and made again" {
+	let w = new_world()
+	for i in 0..200 {
+		delete w.path
+		w.path = [i, 2]
+		grown(w.path, i%13)
+		delete w.other
+		w.other = map(w.path, x => x+1)
+		push(w.other, i)
+		assert w.path[0]==i&&w.path[1]==2&&len(w.path)==2+i%13
+		assert w.other[0]==i+1&&w.other[len(w.other)-1]==i&&len(w.other)==3+i%13
+	}
+}
+
+fn main() {
+	print("ok")
+}

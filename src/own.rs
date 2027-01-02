@@ -2133,7 +2133,7 @@ const HANDLE: i32 = 8;
 /// - str: STR (4 bytes of length, the text)
 /// - array: ARR, item size, shape of an item (items that are pointers), its kind when the program deletes such arrays, else -1
 /// - struct: STRUCT, size, number of pointer fields, offset and shape of each, then its kind as for an array
-/// - map: MAP, 1 for str keys else 0, shape of a value, size of the box of a value (0: none)
+/// - map: MAP, 1 for str keys else 0, shape of a value, size of the box of a value (0: none), then its kind as for an array
 /// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
 ///   and shape of each
 /// - box of a map value: BOX, size
@@ -2217,7 +2217,7 @@ impl Shape<'_> {
             }
             Ty::Map(k, x) => {
                 let boxed = x.is_128() || self.p.is_value(x);
-                self.v.extend([MAP, (**k == Ty::Str) as i32, 0, if boxed { box_size(self.p, x) as i32 } else { 0 }]);
+                self.v.extend([MAP, (**k == Ty::Str) as i32, 0, if boxed { box_size(self.p, x) as i32 } else { 0 }, self.p.deletes_data(t).map_or(-1, |k| k as i32)]);
                 // the text keys go too: `str` is one of the types that are freed, so what holds a text (`keys(m)`) counts
                 if **k == Ty::Str && self.node(k) == 0 && !self.moves {
                     self.v[i as usize + 1] = 0;
