@@ -1,5 +1,5 @@
 #!/bin/bash
-# The packages in packages/: format, lint, no capabilities, and their tests with run, the interpreter and --release.
+# The packages in packages/: format, lint, no capabilities, and their tests with run and the interpreter.
 # An app that installs each from its folder in a git repository with all of packages/ (`fledge add URL --path
 # packages/NAME`, as from the repository of Fledge) also compiles, so no file depends on where the package lies.
 # Usage: tests/algorithms.sh [path to fledge]
@@ -20,7 +20,7 @@ fail() { echo "FAIL $*"; bad=1; }
 one() {
 	out=$("$fledge" fmt --check "$1") || echo "FAIL $1: $out"
 	out=$("$fledge" lint "$1") || echo "FAIL $1: $out"
-	for mode in "" --interpret --release; do
+	for mode in "" --interpret; do
 		out=$("$fledge" test $mode "$1" 2>&1) || echo "FAIL $1 $mode: $out"
 	done
 }

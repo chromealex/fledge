@@ -279,6 +279,12 @@ wrong 'let q: u64 = 340282366920938463463374607431768211456' FDG0001 'this numbe
 wrong 'let q: [u8] = [1, 256]' FDG0006 '256 does not fit in u8, which holds 0 to 255'
 wrong 'let q: [i8] = [-129]' FDG0006 '-129 does not fit in i8, which holds -128 to 127'
 wrong 'let q: [u8] = a' FDG0006 'must be [u8], found [int]; to convert all items, write map(items, x => x)'
+wrong 'let q: [str] = a' FDG0006 'to convert all items, write map(items, x => str(x))'
+wrong 'let q: [int?] = a' FDG0006 'to convert all items, write map(items, x => x)'
+accepted 'let q: [int?] = map(a, x => x)'
+wrong 'let q: [int] = copy([x])' FDG0006 'to convert all items, write map(items, x => int(x))'
+wrong 'let q: [u8] = copy([x])' FDG0006 'to convert all items, write map(items, x => int(x))'
+accepted 'let q: [u8] = map(copy([x]), y => int(y))'
 wrong 'let q = u8(5)' FDG0005 'storing an int checks its range'
 wrong 'let q = 0xG1' FDG0001 'invalid hexadecimal number'
 wrong 'let q = 0b12' FDG0001 'invalid binary number'
@@ -472,6 +478,7 @@ bad_file 'fn f[T, E](x: T) -> T!E {\n    return x\n}\nfn main() {\n    let x = f
 bad_file 'fn f[T, E](x: T!E, d: T) -> T {\n    return x ?? d\n}\nfn main() {\n    print(f[int, int](3, 4))\n}' FDG0016 '`E` of `f` is the error of a `T!E`, so it must be an enum or str; int is not'
 bad_file 'fn f[T, E](x: T, e: E) -> T!E {\n    fail(e)\n}\nfn main() {\n    print(f(3, 4) ?? 1)\n}' FDG0016 '`E` of `f` is the error of a `T!E`, so it must be an enum or str; int is not'
 bad_file 'fn f[T, E](x: T) -> T!E {\n    fail("no")\n}\nfn main() {\n}' FDG0006 'the error must be E, found str'
+bad_file 'interface Shape {\n    fn area(s: Self) -> f64\n}\nstruct Sq {\n    a: f64\n}\nimpl Shape for Sq {\n    fn area(s: Sq) -> f64 {\n        return s.a\n    }\n}\nfn all(a: [Sq]) -> [Shape] {\n    return a\n}\nfn main() {\n}' FDG0006 'to convert all items, write map(items, x => x)'
 # a wrong field in a literal that has to tell the type parameter
 bad_file 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { a: "x", b: 1 }\n}' FDG0005 'Pair has no field `a`'
 file 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { firstt: "x", b: 1 }\n}\n' 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { first: "x", b: 1 }\n}\n'
@@ -486,6 +493,17 @@ bad_file 'fn f[T](x: T) {\n    let y: int = x\n}' FDG0006 '`y` must be int, foun
 bad_file 'fn f[T](x: T) -> T {\n    return x %% x\n}' FDG0006 '`%` works on integers only, and T may be another type'
 bad_file 'fn f[T: num](a: [T]) -> T {\n    return sum(a)\n}' FDG0006 '`sum` of [T] can be another type than T'
 bad_file 'fn f[T](x: T) {\n}\nfn f(x: int) {\n}' FDG0004 'function `f` is already defined'
+# a value in a text that is too long is called that, and not text in braces
+long=$(printf '+a%.0s' $(seq 3500))
+printf 'fn main() {\n    let a = 1\n    print($"{a%s}")\n}\n' "$long" > l.fdg
+got=$("$fledge" check l.fdg); case $got in *'"FDG0002","message":"this expression is too long; split it with a variable"'*) ;; *) echo "FAIL a long value in a text: $(echo "$got" | head -c 200)"; bad=1 ;; esac
+printf 'fn main() {\n    print($"{%s1%s}")\n}\n' "$(printf '(%.0s' $(seq 300))" "$(printf ')%.0s' $(seq 300))" > l.fdg
+got=$("$fledge" check l.fdg); case $got in *'"FDG0002","message":"code is nested too deeply"'*) ;; *) echo "FAIL a deep value in a text: $(echo "$got" | head -c 200)"; bad=1 ;; esac
+# --release is for build alone
+printf 'fn main() {\n    print(1)\n}\ntest "one" {\n    assert 1 == 1\n}\n' > l.fdg
+for c in run test check; do
+    got=$("$fledge" $c --release l.fdg 2>&1); case $got in *'--release works only with build'*) ;; *) echo "FAIL $c --release: $got"; bad=1 ;; esac
+done
 # a runtime error inside an instance is the same in all modes
 printf 'fn at[T](a: [T], i: int) -> T {\n    return a[i]\n}\nfn main() {\n    print(at(["a"], 0))\n    print(at([1, 2], len(args()) + 2))\n}\n' > r.fdg
 want='{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 2 is out of range for length 2","at":"2"}}'

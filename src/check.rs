@@ -2203,7 +2203,24 @@ impl<'a> Checker<'a> {
             d.msg += self.advice(&e.ty);
         }
         match (&e.ty, want) {
-            (Ty::Arr(_), Ty::Arr(_)) if d.fix.is_none() => d.msg += "; to convert all items, write map(items, x => x)",
+            (Ty::Arr(a), Ty::Arr(b)) if d.fix.is_none() => {
+                let number = |t: &Ty| t.small() || matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32);
+                let v = a.val();
+                // what `same` converts by itself: a wider number, a `T?`, an interface
+                let fits = |t: &Ty| v == *t || v.widens(t) || self.iface_variant(t, &v).is_some();
+                let item = match (&**a, &**b) {
+                    (_, b) if fits(b) || self.wrap_of(b).is_some_and(|(_, w)| w.val != Ty::Void && fits(&w.val)) => "x".into(),
+                    (a, Ty::Str) if number(a) || *a == Ty::Bool => "str(x)".to_string(),
+                    // what fits in an int is converted where it is stored
+                    (_, b) if v == Ty::Int && b.small() => "x".into(),
+                    (a, b) if number(a) && b.small() => "int(x)".into(),
+                    (a, b) if number(a) && number(b) => format!("{}(x)", self.name(b)),
+                    _ => String::new(),
+                };
+                if !item.is_empty() {
+                    d.msg += &format!("; to convert all items, write map(items, x => {item})");
+                }
+            }
             (Ty::Long, Ty::Int) if matches!(e.k, EK::Int(_)) => {
                 d.fix = None;
                 d.msg += ", because this number is too large for an int";

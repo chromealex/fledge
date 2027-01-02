@@ -2437,6 +2437,8 @@ impl Parser {
                 let e = self.inside(|p| p.expr());
                 match (e, &self.cur().t) {
                     (Ok(e), T::Fmt(..) | T::FmtEnd(_)) => parts.push(e),
+                    // a value, but one that the later steps cannot walk (`tall`)
+                    (Err(d), _) if d.msg.contains(" is too long; split") || d.msg.contains(" nested too deep") => return Err(d),
                     _ => return Err(crate::lexer::braces(open, close, &inner, sp.line)),
                 }
             }

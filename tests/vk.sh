@@ -12,7 +12,8 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-for m in "" --release; do "$fledge" test $m "$here/memory.fdg" > "$dir/log" 2>&1 || fail "memory $m: $(head -c 800 "$dir/log")"; done
+"$fledge" test "$here/memory.fdg" > "$dir/log" 2>&1 || fail "memory: $(head -c 800 "$dir/log")"
+python3 "$here/../../tools/tests_to_main.py" "$here/memory.fdg" "$dir/memory.fdg" && "$fledge" build --release "$dir/memory.fdg" -o "$dir/memory" > "$dir/log" 2>&1 && "$dir/memory" > "$dir/log" 2>&1 || fail "memory --release: $(head -c 800 "$dir/log")"
 [ -n "$CI" ] && case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit $bad ;; esac
 
 # Linux CI (or no /dev/dri): lavapipe only; other ICDs that fail to open a device warn through the loader, which
