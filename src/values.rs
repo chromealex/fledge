@@ -21,8 +21,7 @@ pub const MAX: i64 = 64;
 
 /// The vectors and matrices of the shader prelude (spec/shaders.md).
 pub fn is_vector(name: &str) -> bool {
-    let n = own_name(name);
-    crate::shader::VEC_NAMES[..15].contains(&n) || matches!(n, "half2" | "half3" | "half4")
+    crate::shader::is_value_name(own_name(name))
 }
 
 /// Sets `value` and `vat` of every struct and enum and `vat` of every variant.

@@ -576,6 +576,57 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = float(f(3))
 }
 F
+# generic functions, and variables outside of the functions; a built-in function that has the name of a generic one is itself
+expect FDG0013 '`keep`, which is not a function of this file' <<'F'
+fn keep[T: ord](x: T, lo: T, hi: T) -> T = x<lo ? lo : (x>hi ? hi : x)
+@compute(64)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [float]) { out[int(id.x)] = keep(float(id.x), 0.0, 1.0) }
+fn main() { print(keep(5, 1, 3)) }
+F
+expect FDG0013 'the GPU does not see `up`' <<'F'
+let up = vec3(1.0)
+@compute(64)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [float]) { out[int(id.x)] = up.y }
+fn main() { print(up.x) }
+F
+cat > "$dir/named.fdg" <<'F'
+struct Item { x: int, dir: vec3 }
+fn clamp[T: ord](x: T, lo: T, hi: T) -> T = x<lo ? lo : (x>hi ? hi : x)
+@compute(64)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [float]) { out[int(id.x)] = clamp(float(id.x), 0.0, 1.0) }
+fn work(es: [Item]) { parallel for e in es { e.dir = vec3(1.0, 1.0, 2.0) } }
+fn main() {
+	let es = [Item { x: 1, dir: vec3(0.0) }]
+	work(es)
+	print(clamp(5, 1, 3), es[0].dir.z)
+}
+F
+out=$("$fledge" run "$dir/named.fdg" 2>&1); [ "$out" = "3 2.0" ] || fail "a generic clamp beside a shader: $out"
+out=$("$fledge" shader "$dir/named.fdg" --target wgsl 2>&1); case $out in *"clamp(f32(id.x), 0.0, 1.0)"*) ;; *) fail "the clamp of a shader beside a generic one: $out" ;; esac
+# an impl of an interface of another file: its functions are lib.length there, and `length` is the built-in one
+mkdir -p "$dir/far"
+cat > "$dir/far/lib.fdg" <<'F'
+interface Sized { fn length(x: Self) -> f32 }
+fn size[T: Sized](x: T) -> f32 = length(x)
+F
+cat > "$dir/far/main.fdg" <<'F'
+use lib
+struct Bar { at: vec2 }
+impl lib.Sized for Bar { fn length(x: Bar) -> f32 = length(x.at)*2.0 }
+fn main() { print(length(vec2(3.0, 4.0)), lib.length(Bar { at: vec2(3.0, 4.0) }), lib.size(Bar { at: vec2(0.0, 2.0) })) }
+F
+out=$("$fledge" run "$dir/far/main.fdg" 2>&1); [ "$out" = "5.0 10.0 4.0" ] || fail "length beside an impl of another file's interface: $out"
+# the same with code that makes the program again: the result must not depend on that
+cat > "$dir/again.fdg" <<'F'
+use json
+struct A { n: int }
+fn f(o: uvec2?) { if let q = o { print(q.x*2) } }
+fn main() {
+	f(uvec2(4000000000))
+	print(json.write(A { n: 1 }))
+}
+F
+out=$("$fledge" run "$dir/again.fdg" 2>&1 | tr '\n' ' '); [ "$out" = '3705032704 {"n":1} ' ] || fail "a lane beside json.write: $out"
 expect FDG0013 '`print` cannot run' <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3) {
@@ -785,10 +836,10 @@ fn main() {
     let v = vec3(1.0) + vec2(1.0)
 }
 F
-# map, sum, ... give the items of an array of vectors to an inline function; a function value alone has no such type
+# an inline function whose parameters have no types (tests/ok/vector_types.fdg has one with a written type)
 expect FDG0006 "parameter of an inline function" <<'F'
 fn main() {
-    let f: fn(vec2) -> vec2 = v => v + vec2(2.0)
+    let f = v => v + vec2(2.0)
 }
 F
 expect FDG0006 "vec3 needs 3 numbers" <<'F'

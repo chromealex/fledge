@@ -1,0 +1,30 @@
+// Lanes of vectors whose type src/shader/lower.rs does not know first. Nothing else here may need the types: a program with
+// `v*2.0` for such a vector is made again anyway (tests/ok/vector_types.fdg)
+fn main() {
+	print("ok")
+}
+
+fn whole(o: uvec2?) -> [long] {
+	var out: [long] = []
+	if let q = o {
+		push(out, q.x*2)
+		push(out, q.x+q.x)
+		push(out, -q.y)
+	}
+	return out
+}
+
+fn known(q: uvec2) -> [long] = [q.x*2, q.x+q.x, -q.y]
+
+fn half(o: half2?) -> bool {
+	if let q = o { return q.x==0.1&&str(q.x*3.0)==third(q) }
+	return false
+}
+
+fn third(q: half2) -> str = str(q.x*3.0)
+
+test "lanes of an optional vector are as those of a parameter" {
+	assert whole(uvec2(4000000000, 1))[0]==3705032704
+	assert join(map(whole(uvec2(4000000000, 1)), x => str(x)), " ")==join(map(known(uvec2(4000000000, 1)), x => str(x)), " ")
+	assert half(half2(0.1))
+}
