@@ -437,27 +437,31 @@ pub struct Func {
     /// of a function made from an inline function: where its captured values are, behind the address of the code
     pub env: Layout,
     /// what its body has, see `has`; 0: not known
-    pub has: u8,
+    pub has: u32,
 }
 /// For `Func::has`. The checker sets them, so that later passes look only into the functions that have such code.
 pub mod has {
-    pub const KNOWN: u8 = 1;
+    pub const KNOWN: u32 = 1;
     /// an index or a slice, also of a vector
-    pub const INDEX: u8 = 2;
+    pub const INDEX: u32 = 2;
     /// a clause of a contract
-    pub const CONTRACT: u8 = 4;
+    pub const CONTRACT: u32 = 4;
     /// an inline function, which src/lift.rs makes a function of its own
-    pub const INLINE: u8 = 8;
+    pub const INLINE: u32 = 8;
     /// parallel code or stream loops, for src/conc.rs
-    pub const CONC: u8 = 16;
+    pub const CONC: u32 = 16;
     /// an assignment to a field or an item, or a call that changes a vector in place
-    pub const STORE: u8 = 32;
+    pub const STORE: u32 = 32;
     /// something its caller can see may be another after a call (values.rs, `changes`); set after all other passes
-    pub const CHANGES: u8 = 64;
+    pub const CHANGES: u32 = 64;
+    /// parameter `v`: its callers made it new and do not use it again (splice.rs, `give`)
+    pub const fn given(v: usize) -> u32 {
+        if v < 25 { 128 << v } else { 0 }
+    }
 }
 impl Func {
     /// May its body have one of these (`has`)?
-    pub fn may(&self, what: u8) -> bool {
+    pub fn may(&self, what: u32) -> bool {
         self.ext.is_none() && (self.has & has::KNOWN == 0 || self.has & what != 0)
     }
     /// May a call change something that its caller can see?

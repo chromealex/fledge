@@ -158,7 +158,10 @@ Memory is given back by regions, never one value at a time:
     frees its rounds by itself.
 
   A function that does not fit stays a call, and the loop looks at what it gives to it, as said above under "Replaced in a
-  called function"; when that does not hold, it frees nothing. Hot reload,
+  called function"; when that does not hold, it frees nothing. A function may also store an argument only at times:
+  `fn give(b: Bag, x: Item) -> bool { if len(b.items)>=b.cap { return false }`, `push(b.items, x)`, `return true }`. When the
+  argument is a new value (`give(b, item(i))`), or a variable with one that nothing uses after the call, and `give` does not
+  use x after the store, x moves there. See tests/memory/given_arguments.fdg. Hot reload,
   `build -g`, `--interpret`, tracing, profiling and coverage keep the calls. See tests/memory/moved_items.fdg.
 - A `T` stored into a place of type `T?` gets a small box of 16 bytes. In `if let n = p.free { p.used = n }` the box of
   `p.free` is stored again, when the function also moves whole `T?` values, as `p.free = n.next` does.
@@ -357,8 +360,8 @@ A node that is in an array or map when the whole array or map is replaced stays 
   that one function gives back data it got); one that calls a function which stores a struct or array from a variable
   that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
   a call inside a loop of that function; one that gives a value of the round to a function which stores it as it is into
-  data older than the loop (`add(g, Unit { .. })`), when the body of that function cannot stand in place of the call (see
-  "Functions that move or store what exists already").
+  data older than the loop (`add(g, Unit { .. })`), when the body of that function cannot stand in place of the call and
+  the value has another use before or after (see "Functions that move or store what exists already").
   A function with keep loops of its own frees nothing that it replaces outside of them.
 - The box of a `T` stored into a place of type `T?` stays until the program ends or its arena goes, when the loop also
   stores a whole `T?` that exists already. After `let top = p.free`, store `top` and not the `n` of `if let n = top`.

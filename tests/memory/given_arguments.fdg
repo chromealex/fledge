@@ -1,0 +1,42 @@
+// Each frame gives new items to functions that store them, if there is room.
+struct Item { id: int, count: int, name: str }
+struct Bag { items: [Item], slots: [Item?], cap: int }
+
+fn item(i: int) -> Item = Item { id: i, count: 1, name: $"item {i}" }
+fn give(b: Bag, x: Item) -> bool {
+	for y in b.items {
+		if y.id==x.id {
+			y.count += 1
+			return true
+		}
+	}
+	if len(b.items)>=b.cap { return false }
+	push(b.items, x)
+	return true
+}
+fn place(b: Bag, x: Item) -> bool {
+	for k in 0..len(b.slots) {
+		if b.slots[k]==none {
+			b.slots[k] = x
+			return true
+		}
+	}
+	return false
+}
+fn swap_in(b: Bag, x: Item) {
+	if len(b.items)==b.cap { b.items[x.id%b.cap] = x } else { push(b.items, x) }
+}
+
+fn main() {
+	let b = Bag { items: [], slots: [none, none, none], cap: 8 }
+	var n = 0
+	for frame in 0..1000000 {
+		let x = item(frame%20)
+		x.count = 2
+		if !give(b, x) { b.items = [] }
+		if !place(b, item(frame)) { b.slots = [none, none, none] }
+		swap_in(b, Item { id: frame, count: 0, name: $"other {frame}" })
+		n = (n+len(b.items)+b.items[0].count)%1000003
+	}
+	print(n)
+}

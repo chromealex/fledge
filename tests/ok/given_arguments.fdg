@@ -1,0 +1,194 @@
+// Functions that store an argument in some branch only. The value is of the round, and moves when nothing else has it.
+struct Item { id: int, count: int, name: str }
+struct Bag { items: [Item], slots: [Item?], best: Item, cap: int, sum: int }
+
+fn item(i: int) -> Item = Item { id: i, count: 1, name: $"item {i}" }
+fn bag() -> Bag = Bag { items: [], slots: [none, none, none], best: item(0), cap: 4, sum: 0 }
+fn waste(b: Bag, i: int) {
+	let rows = map(range(0, 40), k => [k, i, k+i])
+	b.sum += rows[3][1]%7+len(rows)
+}
+fn show(x: Item) -> str = $"{x.name} {x.id} {x.count}"
+fn all(b: Bag) -> str = join(map(b.items, x => show(x)), ", ")
+
+fn give(b: Bag, x: Item) -> bool {
+	for y in b.items {
+		if y.id==x.id {
+			y.count += x.count
+			return true
+		}
+	}
+	if len(b.items)>=b.cap { return false }
+	push(b.items, x)
+	return true
+}
+fn place(b: Bag, x: Item) -> int {
+	for k in 0..len(b.slots) {
+		if let y = b.slots[k] {
+			if y.id>x.id { continue }
+		}
+		b.slots[k] = x
+		return k
+	}
+	return -1
+}
+fn swap_in(b: Bag, x: Item) {
+	if len(b.items)==b.cap { b.items[x.id%b.cap] = x } else { push(b.items, x) }
+}
+// x has two places after this
+fn twice(b: Bag, x: Item) {
+	if x.id%2==0 { return }
+	b.best = x
+	push(b.items, x)
+}
+// x changes after the store
+fn later(b: Bag, x: Item) {
+	if x.id%3==0 { return }
+	push(b.items, x)
+	x.count += 10
+}
+
+test "a bag that gets full" {
+	let b = bag()
+	var lost = 0
+	for i in 0..60 {
+		waste(b, i)
+		if !give(b, item(i%7)) { lost += 1 }
+		if !give(b, Item { id: i%5, count: 2, name: "literal" }) { lost += 1 }
+		if i%20==19 { b.items = [] }
+		waste(b, i)
+	}
+	give(b, item(3))
+	give(b, item(3))
+	assert all(b)=="item 3 3 2"
+	assert lost==48
+}
+
+test "free slots, and an index out of the item" {
+	let b = bag()
+	for i in 0..60 {
+		waste(b, i)
+		let k = place(b, item(i*7%31))
+		b.sum += k
+		swap_in(b, item(i))
+		waste(b, i)
+	}
+	assert join(map(b.slots, s => show(s??b.best)), ", ")=="item 30 30 1, item 29 29 1, item 27 27 1"
+	assert all(b)=="item 56 56 1, item 57 57 1, item 58 58 1, item 59 59 1"
+}
+
+test "a variable, used before the call or after it" {
+	let b = bag()
+	for i in 0..60 {
+		let x = item(i)
+		x.count = i%9
+		if give(b, x) { b.sum += 1 }
+		let y = item(i+100)
+		swap_in(b, y)
+		waste(b, i)
+		y.count += 5
+		b.sum += len(y.name)
+	}
+	assert all(b)=="item 156 156 6, item 157 157 6, item 158 158 6, item 159 159 6"
+	assert b.sum==3056
+}
+
+test "two places, and a change after the store" {
+	let b = bag()
+	for i in 0..20 {
+		twice(b, item(i))
+		later(b, item(i))
+		waste(b, i)
+		b.best.count += 1
+		if len(b.items)>5 { b.items = b.items[3..] }
+	}
+	assert all(b)=="item 16 16 11, item 17 17 3, item 17 17 11, item 19 19 2, item 19 19 11"
+	assert show(b.best)=="item 19 19 2"
+	// a value that was there before
+	let old = item(200)
+	for i in 0..10 {
+		waste(b, i)
+		b.items = []
+		give(b, old)
+		old.count += 1
+	}
+	assert all(b)=="item 200 200 11"
+}
+
+struct Row { cells: [Thing?], all: [Thing], best: Thing }
+struct Thing { id: int, count: int }
+
+// it goes on after the store: two places have one value
+fn both(r: Row, x: Thing) -> int {
+	for k in 0..len(r.cells) {
+		r.cells[k] = x
+		if k<1 { continue }
+		return k
+	}
+	return -1
+}
+fn then_more(r: Row, x: Thing) -> int {
+	for k in 0..9 {
+		r.cells[k%2] = x
+		if x.count>0 { break }
+		return k
+	}
+	push(r.all, x)
+	return len(r.all)
+}
+// y is given back, and nothing says that it is new
+fn other(r: Row, x: Thing, y: Thing) -> Thing {
+	if len(r.all)>=4 { return y }
+	push(r.all, x)
+	return y
+}
+fn add(r: Row, x: Thing) -> bool {
+	if len(r.all)>=4 { return false }
+	push(r.all, x)
+	return true
+}
+
+test "one value in two places" {
+	let r = Row { cells: [none, none], all: [], best: Thing { id: 0, count: 1 } }
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		both(r, Thing { id: i, count: len(junk) })
+		if let a = r.cells[0] { a.count += 5 }
+		if let b = r.cells[1] { assert b.id==i&&b.count==45 }
+	}
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		r.all = []
+		then_more(r, Thing { id: i, count: len(junk) })
+		r.all[0].count += 7
+		if let a = r.cells[0] { assert a.count==47 }
+	}
+}
+
+test "a parameter that is not stored" {
+	let r = Row { cells: [none, none], all: [], best: Thing { id: 0, count: 1 } }
+	let old: [Thing] = []
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		let z = other(r, Thing { id: i, count: len(junk) }, r.best)
+		push(old, z)
+		r.best.count += 1
+		assert old[0].count==r.best.count
+	}
+}
+
+test "given in an inline function" {
+	let r = Row { cells: [], all: [], best: Thing { id: 0, count: 1 } }
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		let x = Thing { id: i, count: len(junk) }
+		let done = map(range(0, 2), k => add(r, x))
+		r.all[0].count += 5
+		assert r.all[1].count==45&&len(done)==2
+		r.all = []
+	}
+}
+
+fn main() {
+	print("ok")
+}

@@ -129,7 +129,7 @@ pub fn direct_setters(p: &mut Prog) {
         Some((id, (l.clone(), v, stays)))
     }).collect();
     if setters.is_empty() { return; }
-    fn block(b: &mut Vec<Stmt>, setters: &HashMap<usize, (Expr, usize, bool)>, tys: &[Vec<Ty>], locals: &mut Vec<Ty>, has: &mut u8) {
+    fn block(b: &mut Vec<Stmt>, setters: &HashMap<usize, (Expr, usize, bool)>, tys: &[Vec<Ty>], locals: &mut Vec<Ty>, has: &mut u32) {
         let mut at = 0;
         while at < b.len() {
             let s = &mut b[at];
@@ -2980,6 +2980,15 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         count(e, &mut n);
         !n.contains_key(&v)
     }
+    fn numbers(e: &Expr, v: usize, values: &Vals) -> bool {
+        match &e.k {
+            _ if none(e, v) => true,
+            EK::Field(x, ..) => var(x) == Some(v) && scalar(&e.ty) && !e.ty.counted() || numbers(x, v, values),
+            EK::Index(x, i) if !matches!(x.ty, Ty::Map(..)) => numbers(x, v, values) && numbers(i, v, values),
+            EK::Bin(_, a, b) => numbers(a, v, values) && numbers(b, v, values),
+            _ => false,
+        }
+    }
     fn uses(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         let mine = |e: &Expr| root(e) == Some(v);
         match &e.k {
@@ -3002,15 +3011,17 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
     let here = |s: &Stmt| at.iter().any(|x| std::ptr::eq(s, *x));
     b.iter().all(|s| {
         let good = match &s.k {
-            // the store itself, whose value holds v once: its place must not
-            SK::Assign(l, ..) if here(s) => none(l, v),
+            // the store itself, whose value holds v once: its place may only read a number of v, as `w.units[u.id] = u` does
+            SK::Assign(l, ..) if here(s) => root(l) != Some(v) && numbers(l, v, values),
             SK::Expr(e) if here(s) => match &e.k {
+                EK::Call(_, _, _, Callee::User(_)) => true, // `gives_away` asks the same of it
                 EK::Call(_, _, a, Callee::Builtin(B::Push)) => none(&a[0], v),
                 EK::Call(_, _, a, Callee::Builtin(B::Insert)) => none(&a[0], v) && none(&a[1], v),
                 _ => false,
             },
             SK::Return(Some(_)) if here(s) => true, // it stores v once (`stores_once`)
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
+            SK::If(..) if here(s) => true, // `gives_away`
             _ if here(s) => false,
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
@@ -3052,6 +3063,12 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
+    if handed(f, v) {
+        // nothing is stored into it: that would go to the arena of the caller, before the value does
+        let mut stores = vec![];
+        collect(&f.body, &mut stores);
+        return movable(p, values, &f.locals[v]) && only_used(&f.body, v, at, values) && stores.iter().all(|(_, place, ..)| root(place) != Some(v));
+    }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
@@ -3062,6 +3079,57 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
     let mut stores = vec![];
     collect(&f.body, &mut stores);
     stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place) == Some(v)).all(|(.., value, _, _)| new(value))
+}
+/// Is v a parameter that this function stores as it is, of a copy of the function whose callers give it new values (`give`)?
+fn handed(f: &Func, v: usize) -> bool {
+    v < f.nparams && f.has & has::given(v) != 0
+}
+/// Does the block of statement `at` end with a `return`, and does nothing between them use variable v or go elsewhere?
+/// `b.slots[i] = x`, `return true` in a loop
+fn leaves_after(b: &[Stmt], v: usize, at: &Stmt) -> bool {
+    fn plain(e: &Expr) -> bool {
+        let mut good = !matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty()));
+        parts(e, &mut |x| good = good && plain(x));
+        good
+    }
+    match b.iter().position(|s| std::ptr::eq(s, at)) {
+        Some(i) => {
+            let Some((Stmt { k: SK::Return(_), .. }, between)) = b[i + 1..].split_last() else { return false };
+            let next = |s: &Stmt| matches!(s.k, SK::Let(..) | SK::Assign(..) | SK::Expr(_)) && exprs(s).into_iter().all(|(e, _)| plain(e));
+            unused(&b[i + 1..], v) && between.iter().all(next)
+        }
+        None => b.iter().any(|s| blocks(s).into_iter().any(|b| leaves_after(b, v, at))),
+    }
+}
+/// Does a copy of `f` that has `has::given` for these parameters give each of these parameters one place, and use none of them after it?
+pub(crate) fn takes_over(p: &Prog, values: &Vals, f: &Func, params: &BTreeSet<usize>) -> bool {
+    params.iter().all(|v| handed(f, *v) && moves_out(p, values, f, *v, 0))
+}
+/// Is argument `e` of a call in statement `s` of `f` a new value that nothing uses after the call: `give(bag, item(i))`, or
+/// `give(bag, x)` as the last use of x?
+pub(crate) fn gives_away(p: &Prog, values: &Vals, f: &Func, s: &Stmt, e: &Expr) -> bool {
+    if !movable(p, values, &e.ty) {
+        return false;
+    }
+    // in an inline function, which may run more than once
+    fn again(e: &Expr, v: usize) -> bool {
+        let mut n = HashMap::new();
+        if matches!(e.k, EK::Fun(..)) {
+            count(e, &mut n);
+        }
+        let mut found = n.contains_key(&v);
+        parts(e, &mut |x| found = found || again(x, v));
+        found
+    }
+    let Some(v) = var(e) else { return strict(e, values) || new_value(p, values, e, 0) };
+    let mut n = HashMap::new();
+    exprs(s).into_iter().for_each(|(e, _)| count(e, &mut n));
+    v >= f.nparams && n.get(&v) == Some(&1)
+        && !exprs(s).into_iter().any(|(e, _)| again(e, v))
+        && matches!(&s.k, SK::Expr(_) | SK::Let(..) | SK::If(..))
+        && blocks(s).into_iter().all(|b| unused(b, v))
+        && after(&f.body, v, s, false) == Some(true)
+        && alone(p, values, f, v, &[s], 0)
 }
 /// Is every statement that stores, returns or names the value of variable `v` of `f` the last one to use it (each in a
 /// branch of its own if there are more), and is v `alone` up to there? Then its value moves.
@@ -3079,7 +3147,8 @@ fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool 
     }
     let mut sites = vec![];
     find(&f.body, v, &mut sites);
-    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false) == Some(true);
+    let own = handed(f, v);
+    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, own) == Some(true) || own && leaves_after(&f.body, v, s);
     let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
     depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
 }

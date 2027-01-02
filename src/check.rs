@@ -94,7 +94,7 @@ pub struct Checker<'a> {
     /// map, filter, sum, count, any or all over a stream, with the type of its items: src/check/stream.rs `fold`
     fold: Option<(B, Ty)>,
     /// for Func::has of this function
-    has: u8,
+    has: u32,
     /// the next expression is the whole value of a `let`, `=`, `return` or call statement
     top: bool,
     /// inside so many inline functions, where `?` cannot return

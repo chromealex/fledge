@@ -646,6 +646,7 @@ fn main() {
             // a debugger shows the calls as they are written
             if !debug {
                 fledge::splice::splice(&mut prog);
+                fledge::splice::give(&mut prog);
             }
             fledge::splice::rebox(&mut prog);
             if !debug {

@@ -384,7 +384,7 @@ pub struct Needs {
     pub conc: bool,
 }
 pub fn needs(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Needs {
-    let has = |b: u8| p.funcs.iter().any(|f| f.may(b));
+    let has = |b: u32| p.funcs.iter().any(|f| f.may(b));
     Needs {
         any: has(has::CONTRACT) || p.funcs.iter().any(|f| f.may(has::INDEX) && !f.is_test && home(f.sp).is_some()),
         lift: has(has::INLINE),
