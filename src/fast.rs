@@ -239,7 +239,7 @@ pub struct Facts {
     /// where the program puts values that may have another place already (src/own.rs)
     pub seconds: std::sync::OnceLock<crate::own::Seconds>,
     /// what each function may free in the arena of its caller (see `Facts::kdrops`)
-    kdrops: Vec<std::sync::OnceLock<(HashSet<String>, Vec<Ty>)>>,
+    kdrops: Vec<std::sync::OnceLock<(HashSet<String>, HashSet<Ty>)>>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
@@ -865,7 +865,7 @@ impl Facts {
         f
     }
     /// The types that function `g` may free in the arena that its caller gives it, and the types of the places there
-    pub fn kdrops(&self, p: &Prog, g: usize) -> &(HashSet<String>, Vec<Ty>) {
+    pub fn kdrops(&self, p: &Prog, g: usize) -> &(HashSet<String>, HashSet<Ty>) {
         self.kdrops[g].get_or_init(|| crate::own::kdrops_of(p, self, g))
     }
     /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set

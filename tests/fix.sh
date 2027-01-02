@@ -439,6 +439,27 @@ panics 'print(len(filter(range(0, 3000000), i => i * 1000 > 5)))' FDG1017 "$over
 panics 'print(len(map(range(0, 3000000), i => (3000000 - i) * 800 - 1000 / (i - 2900000))))' FDG1017 "$over"
 panics 'let q: [u8] = map(filter(range(0, 3000000), i => i % 7 == 0), i => i / 11000)' FDG1017 '256 does not fit in u8'
 run_panics
+# the last item goes in the place of item k (src/splice.rs, `last_in_place`): a wrong k stops the program where it is written
+cat > last.fdg <<'F'
+struct Unit { name: str }
+
+fn main() {
+	let n = int(args()[0])
+	let k = int(args()[1])
+	let a = map(range(0, n), i => Unit { name: str(i) })
+	if k!=len(a)-1 { a[k] = a[len(a)-1] }
+	pop(a)
+	a[k] = a[len(a)-1]
+	pop(a)
+	print(join(map(a, u => u.name), " "))
+}
+F
+"$fledge" build last.fdg -o fast > out && "$fledge" build --release last.fdg -o release > out || { echo "FAIL build last.fdg: $(head -c 800 out)"; bad=1; }
+for x in '5 1:0 3 2' '5 3:0 1 2' '5 4:{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 4 is out of range for length 4","at":"9"}}' '5 7:{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 7 is out of range for length 5","at":"7"}}' '5 -1:{"ok":false,"runtime_error":{"code":"FDG1001","message":"index -1 is out of range for length 5","at":"7"}}' '0 2:{"ok":false,"runtime_error":{"code":"FDG1001","message":"index -1 is out of range for length 0","at":"7"}}'; do
+    for c in "$fledge run last.fdg" "$fledge run --interpret last.fdg" ./fast ./release; do
+        got=$($c ${x%%:*} 2>&1); [ "$got" = "${x#*:}" ] || { echo "FAIL $c ${x%%:*}: $got"; bad=1; }
+    done
+done
 
 # A map in a match expression needs the same separator with or without parentheses.
 prog 'let v = match 1 { 1 => {0:0}, _ => {1:1} }' > a.fdg

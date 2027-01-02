@@ -1,0 +1,39 @@
+// The records of replaced maps are used again: after many rounds there are no more of them than maps. Two loops that a
+// first version of the search in tn_rec_of got wrong. A handle that is stored in each round beside many maps is freed too.
+
+struct Row { id: int, tags: {str: int} }
+
+struct State { last: mutex[str], rows: [Row] }
+
+fn renew(rows: [Row], r: int) {
+	for j in 0..3*len(rows) {
+		let x = rows[j%len(rows)]
+		if (x.id+r)%3==0 { x.tags = {"a": x.id, "c": r+j} }
+	}
+}
+
+// a function frees in the region of its caller
+fn frames(n: int) -> long {
+	let rows = map(range(0, 60), i => Row { id: i, tags: {"a": i} })
+	for i in 0..n { renew(rows, i) }
+	var sum: long = 0
+	for x in rows { sum += len(x.tags)+x.tags["a"] }
+	return sum
+}
+
+fn handles(n: int) -> long {
+	let s = State { last: mutex(""), rows: map(range(0, 600), i => Row { id: i, tags: {"a": i} }) }
+	var sum: long = 0
+	for i in 0..n {
+		s.last = mutex(join(array(200, "0123456789"), ""))
+		s.rows[i%600].tags = {"a": i, "b": 1}
+		sum += s.rows[(i+7)%600].tags["a"]
+	}
+	lock s.last as x { sum += len(x) }
+	return sum
+}
+
+fn main() {
+	print(frames(100000))
+	print(handles(100000))
+}

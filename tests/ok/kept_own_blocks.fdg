@@ -1,0 +1,19 @@
+// The loop of step takes blocks that the loop of main let go (`took` in src/runtime.c), makes units in them, and some of these stay
+// (w.log). The next run of that loop is another one: it must not take them for its own.
+struct Unit { id: int, name: str }
+struct Cell { id: int, name: str }
+struct World { cur: Unit, log: [Unit], cells: [Cell], n: int }
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}" }
+fn cell(i: int) -> Cell = Cell { id: i, name: $"cell {i}" }
+fn step(w: World, f: int) { for k in 0..3 { w.cur = unit(f*10+k) } }
+fn cells(f: int) -> [Cell] = map(range(0, 9), i => cell(f+i))
+fn main() {
+	let w = World { cur: unit(0), log: [], cells: [], n: 0 }
+	for f in 0..6 {
+		w.cells = cells(f)
+		step(w, f)
+		push(w.log, w.cur)
+		step(w, f+100)
+	}
+	print(join(map(w.log, u => $"{u.id} {u.name}"), ", "))
+}

@@ -1336,7 +1336,7 @@ impl<'a> C<'a> {
         let Ty::Struct(s) = owner.ty else { unreachable!() };
         let off = self.p.structs[s].at.off[*field] as usize;
         let (a, z, item, value, tail) = (self.expr(from), self.expr(end), self.object(owner), self.expr(r), self.stmt(&body[1], &body[..1]));
-        let shape = crate::own::shape(self.p, &Ty::Str, &Default::default());
+        let shape = crate::own::text_shape();
         let del = self.p.has_delete();
         Box::new(move |m| unsafe {
             let (mut i, z) = (a(m), z(m));

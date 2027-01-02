@@ -1,10 +1,12 @@
-//! Two rewrites that let more loops free what their rounds make (spec/memory.md, "Replaced values"). They change no
+//! Three rewrites that let more loops free what their rounds make (spec/memory.md, "Replaced values"). They change no
 //! result, and src/own.rs then plans the loops as if the program had been written so.
 //!
 //! - `splice`: a function that moves or stores a value which exists already (`push(w.dead, remove(w.alive, 0))`,
 //!   `u.target = t`) cannot be planned on its own: only its caller knows how old that value is. So a loop that calls it
 //!   gets the body of the function in place of the call. Where that cannot be, the loop looks at what it gives
 //!   (`own::Lent`).
+//! - `last_in_place`: `a[k] = a[len(a)-1]`, then `pop(a)` gives the last item two places for a moment. So it is taken out
+//!   first, and stored when k is not its own place.
 //! - `rebox`: `if let n = p.free { p.used = n }` stores the `Node?` that is there already, not a new one around `n`.
 use crate::ast::*;
 use crate::diag::Span;
@@ -377,6 +379,122 @@ fn flat(b: Vec<Stmt>) -> Option<(Vec<Stmt>, End)> {
     Some((out, End::Falls))
 }
 
+/// `a[k] = a[len(a)-1]`, then `pop(a)`, becomes `let last = pop(a)`, then `if k<len(a) { a[k] = last }`. Before it both items
+/// are read, so that a wrong index stops the program where it did. Also with `if k<len(a)-1` or `!=` around the store, and
+/// with `let n = len(a)-1` before it.
+pub fn last_in_place(p: &mut Prog) {
+    for i in 0..p.funcs.len() {
+        if p.funcs[i].ext.is_some() {
+            continue;
+        }
+        let mut body = std::mem::take(&mut p.funcs[i].body);
+        let mut locals = std::mem::take(&mut p.funcs[i].locals);
+        lasts(p, &mut body, &mut locals);
+        p.funcs[i].body = body;
+        p.funcs[i].locals = locals;
+    }
+}
+fn lasts(p: &Prog, b: &mut Vec<Stmt>, locals: &mut Vec<Ty>) {
+    let mut at = 0;
+    while at < b.len() {
+        match &mut b[at].k {
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => lasts(p, x, locals),
+            SK::If(_, x, y) => {
+                lasts(p, x, locals);
+                lasts(p, y, locals);
+            }
+            SK::Match(m) => m.arms.iter_mut().for_each(|a| lasts(p, &mut a.body, locals)),
+            _ => {}
+        }
+        if let Some(new) = b.get(at + 1).and_then(|next| last_out(p, &b[..at], &b[at], next, locals.len())) {
+            let SK::Let(.., x, _) = &new[new.len() - 2].k else { unreachable!() };
+            locals.push(x.ty.clone());
+            let n = new.len();
+            b.splice(at..at + 2, new);
+            at += n;
+        } else {
+            at += 1;
+        }
+    }
+}
+/// The statements for the store `s` and the `pop` after it; `last` is the number of the new variable
+fn last_out(p: &Prog, before: &[Stmt], s: &Stmt, next: &Stmt, last: usize) -> Option<Vec<Stmt>> {
+    /// no item: the store or the `pop` could change it
+    fn plain(e: &Expr) -> bool {
+        matches!(e.k, EK::Var(..) | EK::Int(_)) || matches!(&e.k, EK::Field(x, ..) if plain(x))
+    }
+    /// Is the array e another one after an item of some `[T]` is replaced? `n.kids[0].kids` may be, when `n.kids[0]` is n.
+    fn moves(e: &Expr, of: &Ty) -> bool {
+        match &e.k {
+            EK::Field(x, ..) => moves(x, of),
+            EK::Index(x, _) => x.ty == *of || moves(x, of),
+            _ => false,
+        }
+    }
+    fn same(x: &Expr, y: &Expr) -> bool {
+        match (&x.k, &y.k) {
+            (EK::Var(_, v), EK::Var(_, w)) => v == w,
+            (EK::Int(v), EK::Int(w)) => v == w,
+            (EK::Field(x, .., f), EK::Field(y, .., g)) => f == g && same(x, y),
+            (EK::Index(x, i), EK::Index(y, j)) => matches!(x.ty, Ty::Arr(_)) && same(x, y) && plain(i) && same(i, j),
+            _ => false,
+        }
+    }
+    let SK::Expr(out) = &next.k else { return None };
+    let EK::Call(_, _, a, Callee::Builtin(B::Pop)) = &out.k else { return None };
+    let a = &a[0];
+    let Ty::Arr(item) = &a.ty else { return None };
+    if p.is_value(item) || !matches!(**item, Ty::Struct(_) | Ty::Arr(_) | Ty::Map(..) | Ty::Enum(_, 0)) || p.deletes(item) || moves(a, &a.ty) {
+        return None;
+    }
+    let end = |e: &Expr| -> Option<Expr> {
+        let minus = |e: &Expr| match &e.k {
+            EK::Bin(Op::Sub, l, one) if matches!(one.k, EK::Int(1)) => match &l.k {
+                EK::Call(_, _, x, Callee::Builtin(B::Len)) if same(&x[0], a) => Some((**l).clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        // other variables may stand between `let n = len(a)-1` and the store, when nothing runs there
+        fn quiet(e: &Expr) -> bool {
+            let mut ok = !matches!(e.k, EK::Match(_) | EK::CallFn(..) | EK::Call(..)) || matches!(&e.k, EK::Call(_, _, _, Callee::Builtin(B::Len)));
+            crate::fast::parts(e, &mut |x| ok &= quiet(x));
+            ok
+        }
+        let EK::Var(_, v) = &e.k else { return minus(e) };
+        before.iter().rev().map_while(|s| match &s.k {
+            SK::Let(_, _, _, set, _, e, w) if quiet(e) => Some((e, (w == v).then_some(*set))),
+            _ => None,
+        }).find_map(|(e, is)| is.map(|set| (e, set))).and_then(|(e, set)| if set { None } else { minus(e) })
+    };
+    let (guard, store) = match &s.k {
+        SK::If(c, yes, no) if no.is_empty() && yes.len() == 1 => (Some(c), &yes[0]),
+        _ => (None, s),
+    };
+    let SK::Assign(to, None, from) = &store.k else { return None };
+    let (EK::Index(x, k), EK::Index(y, n)) = (&to.k, &from.k) else { return None };
+    if !same(x, a) || !same(y, a) || !plain(k) || from.ty != **item {
+        return None;
+    }
+    let len = end(n)?;
+    if let Some(c) = guard {
+        let EK::Bin(Op::Lt | Op::Ne, l, r) = &c.k else { return None };
+        if !same(l, k) || end(r).is_none() {
+            return None;
+        }
+    }
+    let new = |k, sp| Stmt { k, sp };
+    let reads = vec![new(SK::Expr(from.clone()), store.sp), new(SK::Expr(to.clone()), store.sp)];
+    let mut b = match guard {
+        Some(c) => vec![new(SK::If(c.clone(), reads, vec![]), s.sp)],
+        None => reads,
+    };
+    let var = Expr { k: EK::Var("last".into(), last), rg: from.rg, ..from.clone() };
+    b.push(new(SK::Let("last".into(), next.sp, next.sp, false, None, out.clone(), last), next.sp));
+    let c = Expr { k: EK::Bin(Op::Lt, k.clone(), Box::new(len)), sp: store.sp, ty: Ty::Bool, paren: false, height: 1, rg: ANY };
+    b.push(new(SK::If(c, vec![new(SK::Assign(to.clone(), None, var), store.sp)], vec![]), store.sp));
+    Some(b)
+}
 /// `if let n = p.free { p.used = n }`: the value for `p.used` is a `Node?` with n in it. The one that `p.free` gave is
 /// the same, as enums never change, so it goes there, and no new one of 16 bytes is made:
 /// `let top = p.free`, `if let n = top { p.used = top }`. Only where the function stores a whole value of that type
