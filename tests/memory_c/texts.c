@@ -15,7 +15,7 @@ static int count;
 static int find(const void *b) { for (int i = 0; i < count; i++) if (have[i] == b) return i; return -1; }
 static void check(const char *what, uintptr_t b) {
     int i = find((void *)b), got = 0;
-    if (tn_texts.cap) { const tn_text_at *t = &tn_texts.at[tn_text_slot((void *)b)]; got = t->block && t->rec == recs[i < 0 ? 0 : i].owner; }
+    if (tn_texts.cap) { const tn_text_at *t = &tn_texts.at[tn_at_slot(&tn_texts, (void *)b)]; got = t->block && t->rec == recs[i < 0 ? 0 : i].owner; }
     if (got != (i >= 0)) { printf("FAIL %s: block %llx is %sin the table\n", what, (unsigned long long)b, i < 0 ? "still " : "not "); exit(1); }
     if (i >= 0 && (b - tn_ar.text_lo > tn_ar.text_span || b + 16 - tn_ar.text_lo > tn_ar.text_span)) { printf("FAIL %s: outside the range\n", what); exit(1); }
 }
@@ -29,7 +29,7 @@ int main(void) {
     static uintptr_t same[64][4];
     put(16); gone(16); // now the table has its first size
     int full = 0, n[64] = { 0 };
-    for (uintptr_t b = 16; full < 64; b += 16) { int h = (int)tn_text_home((void *)b); if (n[h] < 4) { same[h][n[h]++] = b; if (n[h] == 4) full++; } }
+    for (uintptr_t b = 16; full < 64; b += 16) { int h = (int)tn_at_home(&tn_texts, (void *)b); if (n[h] < 4) { same[h][n[h]++] = b; if (n[h] == 4) full++; } }
     for (int h = 0; h < 64; h++)
         for (int out = 0; out < 24; out++) { // all orders of taking out four
             for (int k = 0; k < 4; k++) put(same[h][k]);

@@ -1,0 +1,82 @@
+// An item that `pop` or `remove` takes out and a branch stores again moves there (spec/memory.md).
+struct Unit { id: int, name: str, path: [int], hp: int }
+
+struct World { units: [Unit], old: [Unit], best: Unit, sel: Unit?, by: {int: Unit}, n: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i*2], hp: i%4 }
+
+fn world() -> World = World { units: map(range(0, 5), i => unit(i)), old: [unit(8), unit(9)], best: unit(20), sel: none, by: {}, n: 0 }
+
+fn text(all: [Unit]) -> str = join(map(all, u => $"{u.id} {u.name} {u.path[1]} {u.hp}"), ", ")
+
+fn kill(w: World, k: int) {
+	let last = pop(w.units)
+	if k<len(w.units) { w.units[k] = last }
+}
+
+test "the last one in the place of another" {
+	let w = world()
+	for i in 0..60 {
+		let k = i*3%len(w.units)
+		kill(w, k)
+		if k<len(w.units) { w.units[k].name += "!" }
+		push(w.units, unit(i))
+		let last = pop(w.units)
+		if i%5!=4 {
+			w.n += last.hp
+			w.units[i%4] = last
+		} else {
+			w.n += 1000
+			w.units[0].name += "?"
+		}
+		push(w.units, unit(i+100))
+	}
+	assert text(w.units)=="56 unit 56? 112 0, 57 unit 57 114 1, 158 unit 158! 316 2, 155 unit 155! 310 3, 159 unit 159 318 3"
+	assert w.n==12072
+}
+
+test "other places" {
+	let w = world()
+	for i in 0..30 {
+		let a = remove(w.units, i%5)
+		if i%2==0 { w.best = a }
+		push(w.units, unit(i))
+		let b = pop(w.units)
+		if i%3==0 { w.by[i%7] = b }
+		push(w.units, unit(i+50))
+		let c = remove(w.units, 0)
+		if i%4==0 { w.sel = c } else { w.n += 1 }
+		push(w.units, unit(i+70))
+		w.best.name += "."
+		if let s = w.sel { s.name += "," }
+	}
+	var s = ""
+	for k in 0..7 { if has(w.by, k) { s += $"{k} {w.by[k].name}, " } }
+	if let u = w.sel { s += u.name }
+	assert text(w.units)=="96 unit 96 192 0, 97 unit 97 194 1, 78 unit 78 156 2, 79 unit 79 158 3, 99 unit 99 198 3"
+	assert w.best.name=="unit 77.."
+	assert s=="0 unit 21, 1 unit 15, 2 unit 9, 3 unit 24, 4 unit 18, 5 unit 12, 6 unit 27, unit 75,,"
+	assert w.n==22
+}
+
+test "a branch that leaves before the store, and an item with two names" {
+	let w = world()
+	for i in 0..40 {
+		push(w.units, unit(i))
+		let a = pop(w.units)
+		if i%2==0 {
+			if i%3==0 { continue }
+			w.units[i%5] = a
+		}
+		let b = w.units[i%5]
+		push(w.units, b)
+		let c = pop(w.units)
+		if i%4==1 { w.units[(i+1)%5] = c }
+		b.name += "+"
+	}
+	assert text(w.units)=="14 unit 14++++ 28 2, 26 unit 26++ 52 2, 32 unit 32++ 64 0, 38 unit 38+ 76 2, 34 unit 34++ 68 2"
+}
+
+fn main() {
+	print("ok")
+}
