@@ -4830,7 +4830,10 @@ TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
 TN tn_str *tn_keep_ks(tn_str *x, tn_side *s);
+TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d);
 TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
+    // in a loop that frees, also for a function that it calls: the table that the map outgrows is freed (as in tn_grow_in)
+    if (a && a->f && m->n == m->cap) return tn_map_put_drop(m, k, s, a, 0);
     if (s == 1) {
         void *p = tn_map_find(m, k, s);
         if (p) return p;

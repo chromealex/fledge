@@ -1,0 +1,21 @@
+// A function that puts entries into a map of its caller: the table of a map that a loop replaced is used again, and so is one
+// that a map outgrows.
+struct Quest { got: {str: int}, title: str }
+struct World { quest: Quest, seen: {int: int} }
+
+fn quest(i: int) -> Quest = Quest { got: {}, title: $"quest {i}" }
+fn found(q: Quest, what: str) { q.got[what] = get(q.got, what, 0)+1 }
+fn see(w: World, id: int) { w.seen[id] = id }
+
+fn main() {
+	let w = World { quest: quest(0), seen: {} }
+	var n = 0
+	for frame in 0..1000000 {
+		if frame%2==0 { w.quest = quest(frame) }
+		found(w.quest, "wood")
+		if frame%8==0 { w.seen = {} }
+		see(w, frame%8)
+		n = (n+w.quest.got["wood"]+len(w.seen))%1000003
+	}
+	print(n)
+}

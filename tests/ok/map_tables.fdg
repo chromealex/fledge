@@ -1,0 +1,45 @@
+// Maps that functions fill: the tables that they outgrow, and those of maps that go, are used again.
+struct Bag { count: {str: int}, by_id: {int: str}, rows: {str: [int]} }
+struct World { bag: Bag, all: [Bag], sum: int }
+
+fn bag() -> Bag = Bag { count: {}, by_id: {}, rows: {} }
+fn add(b: Bag, what: str, n: int) { b.count[what] = get(b.count, what, 0)+n }
+fn fill(b: Bag, i: int, n: int) {
+	for k in 0..n {
+		add(b, $"item {k}", i)
+		b.by_id[k*7+i] = $"name {k} {i}"
+		b.rows[$"row {k%5}"] = [k, i]
+	}
+}
+fn show(b: Bag) -> str {
+	var s = $"{len(b.count)} {len(b.by_id)} {len(b.rows)}"
+	for k in keys(b.count) { s += $" {k}={b.count[k]}" }
+	for k in keys(b.by_id) { s += $" {k}:{b.by_id[k]}" }
+	for k in keys(b.rows) { s += $" {k}/{b.rows[k][0]}/{b.rows[k][1]}" }
+	return s
+}
+
+test "maps that grow in functions, and go" {
+	let w = World { bag: bag(), all: map(range(0, 4), k => bag()), sum: 0 }
+	for i in 0..80 {
+		if i%3==0 { w.bag = bag() }
+		fill(w.bag, i, i%40)
+		w.all[i%4] = bag()
+		fill(w.all[(i+1)%4], i, i%9)
+		let old = w.all[(i+2)%4]
+		// the round goes on reading a map that grows
+		for k in keys(old.count) {
+			add(old, k+"x", 1)
+			w.sum = (w.sum*3+old.count[k])%10007
+		}
+		fill(old, i, 12)
+		w.sum = (w.sum+len(show(old))+len(show(w.bag)))%10007
+	}
+	assert w.sum==3567
+	assert show(w.all[1])=="12 12 5 item 0=79 item 1=79 item 2=79 item 3=79 item 4=79 item 5=79 item 6=79 item 7=79 item 8=79 item 9=79 item 10=79 item 11=79 79:name 0 79 86:name 1 79 93:name 2 79 100:name 3 79 107:name 4 79 114:name 5 79 121:name 6 79 128:name 7 79 135:name 8 79 142:name 9 79 149:name 10 79 156:name 11 79 row 0/10/79 row 1/11/79 row 2/7/79 row 3/8/79 row 4/9/79"
+	assert show(w.all[2])=="0 0 0"
+}
+
+fn main() {
+	print("ok")
+}
