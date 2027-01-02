@@ -219,7 +219,13 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     let a = shared.unwrap();
                     let n = a.args.first().and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=65536).contains(n));
                     match (n, &g) {
-                        (Some(n), G::Buf(_)) if stage == Stage::Compute => PKind::Workgroup(n),
+                        (Some(n), G::Buf(t)) if stage == Stage::Compute => {
+                            if let Some((at, f)) = cpu_field(p, structs, t, 0) {
+                                bad = Some(e15(at, format!("a GPU has no type for the field {f}, and it is in the workgroup array `{name}`")));
+                                break;
+                            }
+                            PKind::Workgroup(n)
+                        }
                         _ => {
                             bad = Some(e15(a.sp, "@workgroup(n) stands before an array parameter of a compute shader, n a number: @workgroup(256) tile: [float]".into()));
                             break;
@@ -793,6 +799,14 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
                     return Err(format!("`{y}` and `{}` of entry point `{}` both have the number {n}, and this target counts buffers, textures and samplers together: give each of them a @slot of its own", x.name, p.funcs[en.func].name));
                 }
             }
+        }
+    }
+    // naga, which checks these, takes no subgroup_invocation_id in a workgroup of more than one dimension
+    if matches!(t, Target::Wgsl | Target::Spirv | Target::Hlsl | Target::Glsl(_)) {
+        let flat = |en: &Entry| en.wg[1..].iter().all(|n| *n <= 1);
+        if let Some(en) = es.iter().find(|en| !flat(en) && en.params.iter().any(|x| x.kind == PKind::Builtin("subgroup_invocation_id".into()))) {
+            let [x, y, z] = en.wg;
+            return Err(format!("FDG0023: `{}` takes subgroup_invocation_id, which needs a workgroup of one dimension in every target but msl: write @compute({}) and take the place in the group from local_invocation_index", p.funcs[en.func].name, x * y * z));
         }
     }
     // an f16 is a float there, so it cannot be in a buffer that the other targets share
@@ -3164,6 +3178,32 @@ fn mesh_sizes(en: &Entry) -> (u32, u32) {
         }
     }
     r
+}
+
+/// A field of the struct `g`, or of one in it, that no GPU has a type for: a text, an array, a map, an enum, `T?`.
+fn cpu_field(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, deep: usize) -> Option<(Span, String)> {
+    use crate::ast::TyEx;
+    fn lacks(p: &Prog, t: &TyEx) -> bool {
+        match t {
+            // a synonym such as i32, or a name that the checker reports
+            TyEx::Name(n, _) => {
+                let n = n.rsplit('.').next().unwrap();
+                // a struct of this name may stand in one file and an enum in another
+                n == "str" || p.enums.iter().any(|e| e.name == n) && !p.structs.iter().any(|s| s.name == n)
+            }
+            TyEx::Gen(_, _, a) => a.iter().any(|t| lacks(p, t)),
+            _ => true,
+        }
+    }
+    let G::St(n) = g else { return None };
+    let s = p.structs.iter().find(|s| s.name == *n).filter(|_| deep < 50)?; // a struct in itself is FDG0013
+    s.fields.iter().zip(structs.get(n)?).find_map(|(f, (_, g))| match g {
+        G::V(..) | G::M(_) => None,
+        G::St(_) => cpu_field(p, structs, g, deep + 1),
+        G::Arr(t, _) => cpu_field(p, structs, t, deep + 1),
+        G::Other if !lacks(p, &f.2) => None,
+        _ => Some((f.1, format!("`{}` of type `{}`", f.0, crate::parser::show_ty(&f.2)))),
+    })
 }
 
 /// Does `g` hold an f16, also in a field of a struct?

@@ -236,7 +236,7 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
         let mut biggest = if inner.contains(&s.name) { 16 } else { 4 };
         let mut pad = 0;
         let mut bad = false;
-        for (k, (name, sp, _)) in s.fields.iter().enumerate() {
+        for (k, (name, sp, t)) in s.fields.iter().enumerate() {
             // two structs of the same name (FDG0004, reported elsewhere) share one entry of `structs`
             let Some((_, g)) = structs.get(&s.name).and_then(|f| f.get(k)) else {
                 bad = true;
@@ -246,6 +246,8 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
             let (size, align) = match item.and_then(|_| size_align(g, structs)) {
                 Ok(x) => x,
                 Err(m) => {
+                    // no type of the GPU: `size_align` does not know its name
+                    let m = ["a ? ", "this type "].iter().fold(m, |m, x| m.replace(x, &format!("`{}` ", crate::parser::show_ty(t))));
                     errs.push(Diag::new("FDG0014", *sp, format!("field `{name}`: {m}")));
                     bad = true;
                     break;

@@ -804,6 +804,10 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16, 
             out.push_str(&l);
             out.push('\n');
         }
+        // naga asks for it with the functions of subgroups only
+        if rest.contains("gl_Subgroup") && !rest.contains("GL_KHR_shader_subgroup_basic") {
+            out.push_str("#extension GL_KHR_shader_subgroup_basic : require\n");
+        }
         out.push_str(rest);
         out.push('\n');
     }

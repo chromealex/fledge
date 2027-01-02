@@ -186,7 +186,8 @@ workgroup; `barrier()` waits until every invocation of the workgroup gets there 
 it, `storage_barrier()` the same for buffers. A subgroup is the invocations that the GPU runs in lockstep (32 on
 Apple GPUs): `@builtin(subgroup_invocation_id)`, `@builtin(subgroup_size)`, and `subgroup_add`,
 `subgroup_inclusive_add`, `subgroup_exclusive_add`, `subgroup_min`, `subgroup_max` of a value of every
-invocation, `subgroup_shuffle(x, lane)` and `subgroup_broadcast(x, lane)` (x of that lane). On the CPU an
+invocation, `subgroup_shuffle(x, lane)` and `subgroup_broadcast(x, lane)` (x of that lane). Only MSL has
+`subgroup_invocation_id` in a workgroup of two or three dimensions; write `@compute(64)` for the others. On the CPU an
 invocation runs alone: a test passes the array of a `@workgroup` parameter, `barrier()` does nothing, and a
 subgroup is that one invocation; so check such shaders on the GPU against a plain loop (tests/shaders/workgroup.fdg).
 

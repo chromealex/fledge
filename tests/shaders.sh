@@ -564,6 +564,74 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = 1.0
 }
 F
+expect FDG0013 "a str cannot run on the GPU" <<'F'
+const NAME = "x"
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    let s = NAME
+    out[0] = 1.0
+}
+F
+expect FDG0013 "an enum cannot run on the GPU" <<'F'
+enum Kind { Wood, Metal }
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    let s = Kind.Metal
+    out[0] = 1.0
+}
+F
+expect FDG0015 'no type for the field `name` of type `str`' <<'F'
+struct Named { name: str }
+struct Item { at: float, n: Named }
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @workgroup(4) items: [Item], out: [float]) {
+    out[0] = items[0].at
+}
+F
+expect FDG0015 'no type for the field `xs` of type `[int]`' <<'F'
+struct Item { xs: [int] }
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [int]) { out[i] = 1 }
+F
+expect FDG0013 "an enum cannot run on the GPU" <<'F'
+enum Kind { Wood, Metal }
+const USUAL = Kind.Wood
+const HERE = USUAL
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, out: [int]) {
+    let q = HERE
+    out[i] = 1
+}
+F
+expect FDG0013 'a `T?` cannot run on the GPU' <<'F'
+const MAYBE: int? = 5
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, out: [int]) {
+    let q = MAYBE
+    out[i] = 1
+}
+F
+expect FDG0013 "a str cannot run on the GPU" <<'F'
+const A = "a"
+const AB = A+"b"
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, out: [int]) {
+    let q = AB
+    out[i] = 1
+}
+F
+printf 'struct Pair[T] {\n\ta: T\n\tb: T\n}\nstruct Item {\n\tp: Pair[int]\n\tn: i32\n}\nconst TWO = 1+1\n@compute(4)\nfn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [int]) {\n\titems[i].p.a = i\n\tout[i] = items[i].p.a+TWO\n}\n' > "$dir/pair.fdg"
+printf 'enum Hit {\n\tNone\n\tSome\n}\n' > "$dir/hits.fdg"
+printf 'use hits\nstruct Hit {\n\tat: vec3\n}\nstruct Pair[T] {\n\ta: T\n\tb: T\n}\nstruct Item {\n\tp: Pair[Hit]\n}\n@compute(4)\nfn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [float]) {\n\titems[i].p.a.at = vec3(1.0)\n\tout[i] = items[i].p.a.at.x\n}\n' > "$dir/pairhit.fdg"
+"$fledge" shader "$dir/pairhit.fdg" --target wgsl > "$dir/log" || fail "a struct with the name of an enum in another file: $(head -c 300 "$dir/log")"
+for t in msl wgsl hlsl glsl; do "$fledge" shader "$dir/pair.fdg" --target $t > "$dir/log" && ! grep -q void.p "$dir/log" || fail "$t of a generic struct in a workgroup struct: $(head -c 300 "$dir/log")"; done
+expect FDG0014 'field `n`: `i32` cannot be in a GPU buffer' <<'F'
+struct Item { n: i32 }
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, items: [Item], out: [float]) {
+    out[0] = float(items[0].n)
+}
+F
 expect FDG0013 "no recursion" <<'F'
 fn f(n: int) -> int {
     if n < 1 {
@@ -666,6 +734,18 @@ for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
     case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
     "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
 done
+# the lane of a subgroup: the checker of all targets but Metal's takes it in a workgroup of one dimension only
+printf '@compute(4, 4)\nfn k(@builtin(subgroup_invocation_id) lane: u32, @builtin(global_invocation_id) id: uvec3, out: [float]) {\n\tout[int(id.x)] = float(lane)\n}\n' > "$dir/lane.fdg"
+for t in wgsl spirv hlsl glsl; do
+    out=$("$fledge" shader "$dir/lane.fdg" --target $t -o "$dir/lane.$t")
+    case $out in *'"FDG0023"'*'write @compute(16)'*) ;; *) fail "$t of a lane in @compute(4, 4): $(echo "$out" | head -c 300)" ;; esac
+done
+"$fledge" shader "$dir/lane.fdg" --target msl | grep -q thread_index_in_simdgroup || fail "msl of a lane in @compute(4, 4)"
+sed 's/(4, 4)/(16)/' "$dir/lane.fdg" > "$dir/lane1.fdg"
+for t in wgsl spirv hlsl glsl; do
+    out=$("$fledge" shader "$dir/lane1.fdg" --target $t -o "$dir/lane.comp") || fail "$t of a lane: $out"
+done
+! have glslangValidator || glslangValidator "$dir/lane.comp" > "$dir/log" 2>&1 || fail "glsl of a lane: $(head -c 400 "$dir/log")"
 # names of the program that are like made-up ones: in Metal, which only macOS compiles
 "$fledge" shader "$here/made_names.fdg" --target msl >"$dir/made.metal"
 for x in 'struct vs_in_own {' 'float(i), 1.0f), vs_in(q)' 'uint i_in_own \[\[vertex_id\]\]' 'float4(vs3_in.x, vs3_in.y' 'i < i_end2;'; do
