@@ -1,0 +1,63 @@
+
+## csv
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.6; best of 5 runs. A table of 1M rows, 50 MB (gen.py), some fields quoted. Rust: the csv crate (with serde for read); Python: csv. read: into structs; parse: into rows of texts; write: 1M rows to text, row by row in every language; stream: a file row by row.
+
+### Compiled: run time, seconds
+
+<!-- chart: csv-time unit=" s" title="csv: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.6; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| parse | 0.483 | 0.6 | 0.253 |
+| read | – | – | 0.275 |
+| stream | 0.459 | 0.502 | 0.141 |
+| write | 0.454 | 0.573 | 0.125 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: csv-memory unit=" MB" title="csv: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.6; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| parse | 218.5 | 218.3 | 282.8 |
+| read | – | – | 235.7 |
+| stream | 6.7 | 6.8 | 5.0 |
+| write | 65.2 | 65.3 | 37.3 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: csv-size unit=" KB" title="csv: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.6; best of 5 runs" -->
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| parse | 886 | 695 | 1294 |
+| read | – | – | 1330 |
+| stream | 867 | 695 | 1293 |
+| write | 218 | 696 | 1287 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: csv-interp-time unit=" s" title="csv: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.6; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | ruby |
+|---|---:|---:|---:|---:|---:|
+| parse | 0.619 | 0.636 | 0.971 | 1.18 | 5.99 |
+| read | – | – | 1.85 | 1.46 | 9.43 |
+| stream | 0.501 | 0.555 | 0.519 | 1.06 | 6.05 |
+| write | 0.632 | 0.605 | 0.595 | 0.317 | 1.46 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: csv-interp-memory unit=" MB" title="csv: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.6; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | ruby |
+|---|---:|---:|---:|---:|---:|
+| parse | 262.7 | 224.9 | 455.2 | 492.5 | 659.6 |
+| read | – | – | 401.2 | 339.0 | 444.4 |
+| stream | 10.9 | 13.8 | 11.5 | 20.3 | 18.5 |
+| write | 302.3 | 71.3 | 69.0 | 79.6 | 51.6 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | python | php | ruby |
+|---|---:|---:|---:|---:|---:|
+| parse | 2 / 53 | 8 / 169 | 4 / 65 | 7 / 114 | 3 / 56 |
+| read | – | 21 / 252 | 15 / 177 | 23 / 294 | 7 / 168 |
+| stream | 5 / 62 | 11 / 135 | 9 / 71 | 10 / 120 | 7 / 58 |
+| write | 7 / 144 | 13 / 216 | 9 / 163 | 9 / 215 | 8 / 147 |

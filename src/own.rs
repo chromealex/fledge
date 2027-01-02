@@ -1304,6 +1304,10 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         if moved.contains(&(site.value as *const Expr)) {
             continue;
         }
+        // in a loop that has the arena while it runs (`Keep::over`) it waits in the lists of that loop, as `frees` planned it
+        if matches!(k.outs.get(&(site.value as *const Expr)), Some((Target::OuterOr(t), _)) if k.over.contains(t)) {
+            continue;
+        }
         let (Some(Target::Outer), Some((ty, key))) = (w.target(site, &[], own, true), taken(site.value)) else { continue };
         let EK::Call(_, _, a, _) = &site.value.k else { continue };
         let map = matches!(a[0].ty, Ty::Map(..)) && matches!(&unsafe { &*site.stmt }.k, SK::Expr(e) if std::ptr::eq(e, site.value));

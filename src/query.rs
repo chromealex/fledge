@@ -331,7 +331,7 @@ impl Graph {
             items.extend(e.variants.iter().map(|v| (v.sp, "variant", format!("{}.{}", plain(e.sp), v.name))));
         }
         items.extend(prog.consts.iter().map(|c| (c.sp, "const", plain(c.sp))));
-        items.extend(prog.globals.iter().map(|c| (c.sp, "var", plain(c.sp))));
+        items.extend(prog.globals.iter().map(|c| (c.sp, if c.table { "const" } else { "var" }, plain(c.sp))));
         items.retain(|x| x.0.e > x.0.s && !x.2.is_empty());
         // a variable before the function that the compiler makes at its place
         items.sort_by_key(|x| (x.0.s, x.1 == "fn"));

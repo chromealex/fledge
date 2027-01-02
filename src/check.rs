@@ -879,6 +879,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if !fatal(&c.errs) && c.gstruct.is_some() {
         let e = global::order(p);
         c.errs.extend(e);
+        c.errs.extend(global::tables(p));
     }
     // the enums of all `T?` and `T!E`; the checks below look into their values
     for i in mine..c.wraps.len() {

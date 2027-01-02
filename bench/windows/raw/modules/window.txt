@@ -1,0 +1,67 @@
+
+## window
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8; median of 5 runs.
+
+### window: run time, seconds
+
+<!-- chart: window-run-time unit=" s" title="window: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| shapes, 1000 frames | 0.207 | 🔴 0.208 | 🟢 **0.196** | 0.203 |
+| sprites, 1000 frames | 🟢 **0.708** | 0.711 | 0.846 | 🔴 0.881 |
+
+### window: time per frame, ms
+
+<!-- chart: window-per-frame unit=" ms" title="window: time per frame, ms" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| shapes | 🔴 0.21 | 🔴 0.21 | 🟢 **0.20** | 🟢 **0.20** |
+| sprites | 🟢 **0.71** | 🟢 **0.71** | 0.85 | 🔴 0.88 |
+
+### window: peak memory, MB
+
+<!-- chart: window-memory unit=" MB" title="window: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| shapes | 10.2 | 🔴 10.3 | 🟢 **7.7** | 7.8 |
+| sprites | 10.2 | 🔴 10.3 | 🟢 **7.7** | 7.9 |
+
+### window: size of the program, KB
+
+<!-- chart: window-size unit=" KB" title="window: size of the program, KB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.3" -->
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| draw | 216 | 1085 | 🟢 **63** | 🔴 1215 |
+
+### window: size of the source
+
+<!-- chart: window-source unit="" title="window: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8" -->
+| | fledge --release | c | rust |
+|---|---:|---:|---:|
+| lines | 🟢 **22** | 77 | 🔴 111 |
+| tokens | 🟢 **385** | 1309 | 🔴 1342 |
+
+### window, interpreters: run time, seconds
+
+<!-- chart: window-interp-run-time unit=" s" title="window, interpreters: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6" -->
+| | fledge interp | fledge run | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| shapes, 20 frames | 0.0382 | 🟢 **0.0233** | 0.283 | 0.0985 | 0.052 | 0.598 | 0.0834 | 🔴 0.777 |
+| sprites, 20 frames | 0.0489 | 🟢 **0.0334** | 0.345 | 0.116 | 0.0911 | 1.4 | 0.108 | 🔴 2.82 |
+
+### window, interpreters: peak memory, MB
+
+<!-- chart: window-interp-memory unit=" MB" title="window, interpreters: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.1" -->
+| | fledge interp | fledge run | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| shapes | 🟢 **14.3** | 19.0 | 26.3 | 51.0 | 37.1 | 41.2 | 37.4 | 🔴 73.4 |
+| sprites | 🟢 **14.3** | 18.7 | 26.1 | 49.4 | 24.0 | 41.2 | 37.4 | 🔴 73.4 |
+
+### window, interpreters: size of the source
+
+<!-- chart: window-interp-source unit="" title="window, interpreters: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6" -->
+| | fledge interp | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|
+| lines | 🟢 **22** | 34 | 56 | 🔴 80 | 64 |
+| tokens | 🟢 **385** | 628 | 🔴 1204 | 1130 | 919 |

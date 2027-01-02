@@ -1,0 +1,42 @@
+## runtime
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9; median of 3 runs.
+
+### Start-up: hello, milliseconds (median of 20)
+
+<!-- chart: runtime-start unit=" ms" title="Start-up: hello, milliseconds (median of 20)" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | Fledge --release | Fledge build | C | Rust | Go | Fledge run | Node.js | Python |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| again | 6.76 | 6.78 | 🟢 **4.63** | 5.18 | 5.93 | 8.57 | 🔴 26.6 | 16.5 |
+| new file | 26.3 | 36.6 | 🟢 **20.5** | 81.5 | 🔴 91.4 | – | – | – |
+
+### Start-up: peak memory, MB
+
+<!-- chart: runtime-start-memory unit=" MB" title="Start-up: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.9" -->
+| | Fledge --release | Fledge build | C | Rust | Go | Fledge run | Node.js | Python |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| hello | 6.54 | 6.58 | 🟢 **4.16** | 4.84 | 6.1 | 10.6 | 🔴 44.4 | 11.1 |
+
+### Allocator: 20M nodes per thread, seconds
+
+<!-- chart: runtime-churn unit=" s" title="Allocator: 20M nodes per thread, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.1" -->
+| | Fledge --release | Fledge build | C | Rust | Go |
+|---|---:|---:|---:|---:|---:|
+| 1 thread | 🟢 **0.715** | 1.46 | 🔴 1.99 | 1.54 | 0.76 |
+| 2 threads | 🟢 **0.78** | 1.5 | 🔴 2.11 | 1.68 | 0.953 |
+| 4 threads | 🟢 **0.934** | 1.53 | 🔴 2.2 | 1.77 | 1.72 |
+| 8 threads | 🟢 **0.96** | 1.71 | 2.33 | 1.99 | 🔴 2.96 |
+| 16 threads | 🟢 **1.21** | 2.41 | 3.13 | 2.71 | 🔴 4.31 |
+| 28 threads | 🟢 **1.56** | 3.31 | 4.44 | 3.64 | 🔴 6.66 |
+
+### Allocator: peak memory, MB
+
+<!-- chart: runtime-churn-memory unit=" MB" title="Allocator: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | Fledge --release | Fledge build | C | Rust | Go |
+|---|---:|---:|---:|---:|---:|
+| 1 thread | 6.8 | 6.9 | 🟢 **4.4** | 5.0 | 🔴 23.5 |
+| 2 threads | 7.7 | 7.8 | 🟢 **4.5** | 5.1 | 🔴 33.0 |
+| 4 threads | 8.1 | 8.2 | 🟢 **4.8** | 5.3 | 🔴 42.9 |
+| 8 threads | 8.7 | 8.9 | 🟢 **5.5** | 5.8 | 🔴 144.5 |
+| 16 threads | 9.9 | 10.1 | 🟢 **6.6** | 7.1 | 🔴 259.7 |
+| 28 threads | 11.8 | 12.0 | 🟢 **8.6** | 9.3 | 🔴 420.3 |

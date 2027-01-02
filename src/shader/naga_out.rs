@@ -178,6 +178,17 @@ fn addresses(words: &[u32]) -> Result<Vec<u32>, String> {
 }
 
 #[cfg(not(no_hlsl))]
+/// Constant tables with plain lists: naga calls a function that returns an array, which glslang takes for recursion.
+fn tables(hlsl: &str) -> String {
+    let list = |l: &str| {
+        let (decl, call) = l.strip_prefix("static const ")?.split_once(" = Constructarray")?;
+        let items = call.split_once('(')?.1.strip_suffix(");")?;
+        Some(format!("static const {decl} = {{{items}}};\n"))
+    };
+    hlsl.lines().map(|l| list(l).unwrap_or_else(|| format!("{l}\n"))).collect()
+}
+
+#[cfg(not(no_hlsl))]
 pub fn hlsl(wgsl: &str) -> Result<String, String> {
     let (m, info) = module(wgsl)?;
     let mut opt = naga::back::hlsl::Options::default();
@@ -212,7 +223,7 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
         let name = name.as_deref().unwrap_or(&e.name);
         head.push_str(&format!("// {}: dxc -HV 2018{half} -T {stage}_{sm} -E {name}\n", e.name));
     }
-    Ok(head + &non_uniform_sizes(&s))
+    Ok(head + &non_uniform_sizes(&tables(&s)))
 }
 
 /// The registers of Direct3D 11 and Direct3D 9 for the resources of an entry point: the letter, and the number among
@@ -367,7 +378,7 @@ pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
         }
     }
     let mut out = head;
-    for l in s.lines() {
+    for l in tables(&s).lines() {
         // the samplers of naga are in a heap that Direct3D 12 has: here each has its register
         if l.starts_with("SamplerState nagaSamplerHeap[") || l.starts_with("SamplerComparisonState nagaComparisonSamplerHeap[") || l.starts_with("StructuredBuffer<uint> nagaGroup") {
             continue;
@@ -659,6 +670,59 @@ fn non_uniform_sizes(hlsl: &str) -> String {
 }
 
 #[cfg(not(no_glsl))]
+/// GLSL ES 3.00 has no functions for bits, and naga writes those of 3.10: here they are, for the ones that `s` calls.
+fn bits300(s: String) -> String {
+    let mut s = s;
+    let mut need = [false; 4];
+    let names = ["bitCount", "bitfieldReverse", "findLSB", "findMSB"];
+    for (n, need) in names.iter().zip(&mut need) {
+        let call = format!("{n}(");
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s.as_str();
+        while let Some(at) = rest.find(&call) {
+            // `mybitCount(` is a function of the program
+            let whole = !rest[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            *need |= whole;
+            out.push_str(&rest[..at]);
+            out.push_str(if whole { "fledge_" } else { "" });
+            out.push_str(&call);
+            rest = &rest[at + call.len()..];
+        }
+        out.push_str(rest);
+        s = out;
+    }
+    if !need.contains(&true) {
+        return s;
+    }
+    let mut fs = String::new();
+    for (i, u) in [("int", "uint"), ("ivec2", "uvec2"), ("ivec3", "uvec3"), ("ivec4", "uvec4")] {
+        // the others count with it
+        if need[0] || need[2] || need[3] {
+            fs += &format!("{i} fledge_bitCount({u} x) {{ x -= (x >> 1) & 0x55555555u; x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u); return {i}((((x + (x >> 4)) & 0x0f0f0f0fu) * 0x01010101u) >> 24); }}\n");
+            fs += &format!("{i} fledge_bitCount({i} x) {{ return fledge_bitCount({u}(x)); }}\n");
+        }
+        if need[1] {
+            let swaps: String = [(1, "55555555"), (2, "33333333"), (4, "0f0f0f0f"), (8, "00ff00ff")].iter().map(|(n, m)| format!("x = ((x >> {n}) & 0x{m}u) | ((x & 0x{m}u) << {n}); ")).collect();
+            fs += &format!("{u} fledge_bitfieldReverse({u} x) {{ {swaps}return (x >> 16) | (x << 16); }}\n");
+            fs += &format!("{i} fledge_bitfieldReverse({i} x) {{ return {i}(fledge_bitfieldReverse({u}(x))); }}\n");
+        }
+        if need[2] {
+            // -1 for 0
+            let none = if i == "int" { "x == 0u ? 1 : 0".to_string() } else { format!("{i}(equal(x, {u}(0u)))") };
+            fs += &format!("{i} fledge_findLSB({u} x) {{ return fledge_bitCount(~x & (x - 1u)) - 33 * ({none}); }}\n");
+            fs += &format!("{i} fledge_findLSB({i} x) {{ return fledge_findLSB({u}(x)); }}\n");
+        }
+        if need[3] {
+            fs += &format!("{i} fledge_findMSB({u} x) {{ x |= x >> 1; x |= x >> 2; x |= x >> 4; x |= x >> 8; x |= x >> 16; return fledge_bitCount(x) - 1; }}\n");
+        }
+    }
+    let precise = "precision highp int;\n";
+    let at = s.find(precise).map_or(0, |i| i + precise.len());
+    s.insert_str(at, &fs);
+    s
+}
+
+#[cfg(not(no_glsl))]
 /// GLSL ES of each entry point (`name`, stage) of the WGSL, one text after the other, each with its own
 /// `#version` and a comment that names the entry point and binds the names to the bindings of the other
 /// targets. `slots`: the numbers of `@slot`, by the name of the variable. `version`: 300, 310, or 0 for 300 where the entry point fits in it, else 310.
@@ -704,7 +768,7 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16, 
                 Err(e) => last = format!("GLSL ES {v}: {e}"),
             }
         }
-        let Some((s, r, v)) = done else {
+        let Some((mut s, r, v)) = done else {
             let code = if last.contains("64-bit") { "FDG0023: " } else { "" };
             return Err(format!("{code}entry point `{name}` cannot be GLSL ES: {last}"));
         };
@@ -714,6 +778,9 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16, 
             Stage::Compute => "compute",
             Stage::Mesh => "mesh",
         };
+        if v == 300 {
+            s = bits300(s);
+        }
         // #version comes first in GLSL ES; the comments that name the entry and its bindings follow it
         let (version, rest) = s.split_once('\n').unwrap_or((&s, ""));
         out.push_str(version);

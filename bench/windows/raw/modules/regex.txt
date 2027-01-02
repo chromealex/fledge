@@ -1,0 +1,63 @@
+
+## regex
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5; best of 5 runs. A 100 MB web server log (gen.py). C is PCRE2 with its JIT; Rust the regex crate; Python re. ips: count IPv4 addresses with \b; captures: sum a group over 5xx lines; replace: mask e-mails; ignorecase: count (?i)timeout|refused. Other compiled languages: C# System.Text.RegularExpressions with [GeneratedRegex] (source-generated, also under NativeAOT); Java java.util.regex; Kotlin kotlin.text.Regex (java.util.regex underneath); Go regexp (RE2); Swift Regex (the language's own, Swift 5.7+; ips with .wordBoundaryKind(.simple), the \b of the other engines; NSRegularExpression not used). Zig has no regex in its standard library and is left out. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
+
+### Compiled: run time, seconds
+
+<!-- chart: regex-time unit=" s" title="regex: run time, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5; best of 5 runs" -->
+| | fledge --release | fledge --release no-asm | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| captures | 0.0696 | 0.105 | 0.0792 | 0.0684 | 0.351 | 0.332 | 0.202 | 0.298 | 0.153 | 6.79 |
+| ignorecase | 0.0505 | 0.0995 | 0.052 | 0.0563 | 0.391 | 0.381 | 0.62 | 0.759 | 2.53 | 26.1 |
+| ips | 0.0978 | 0.112 | 0.0983 | 0.0954 | 0.54 | 0.425 | 0.744 | 0.838 | 1.95 | 21.1 |
+| replace | 0.084 | 0.0826 | 0.0866 | 0.0944 | 0.368 | 0.289 | 0.883 | 0.999 | 2.16 | 13.8 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: regex-memory unit=" MB" title="regex: peak memory, compiled" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5; best of 5 runs" -->
+| | fledge --release | fledge --release no-asm | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| captures | 106.2 | 106.2 | 106.3 | 102.2 | 428.8 | 415.6 | 283.3 | 473.5 | 132.8 | 205.4 |
+| ignorecase | 104.0 | 103.9 | 104.0 | 102.3 | 418.8 | 402.4 | 256.7 | 436.5 | 126.5 | 205.3 |
+| ips | 104.0 | 104.0 | 104.1 | 102.6 | 417.7 | 402.3 | 351.7 | 541.2 | 214.2 | 296.3 |
+| replace | 194.9 | 194.9 | 195.0 | 193.2 | 602.2 | 590.4 | 581.6 | 566.3 | 384.5 | 262.3 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: regex-size unit=" KB" title="regex: program size" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5; best of 5 runs" -->
+| | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| captures | 327 | 733 | 2839 | 8 | 1428 | 1 | 5743 | 3020 | 28 |
+| ignorecase | 281 | 733 | 2837 | 8 | 1412 | 1 | 5742 | 3012 | 22 |
+| ips | 281 | 733 | 2836 | 8 | 1254 | 1 | 5742 | 3012 | 22 |
+| replace | 303 | 733 | 2843 | 8 | 1642 | 1 | 5742 | 3012 | 22 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: regex-interp-time unit=" s" title="regex: run time, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| captures | 0.103 | 0.0863 | 0.222 | 0.104 | 0.108 | 0.0825 | 0.461 | 0.413 | 0.238 |
+| ignorecase | 0.053 | 0.059 | 1.15 | 0.0982 | 0.125 | 0.0678 | 0.866 | 0.686 | 0.385 |
+| ips | 0.1 | 0.106 | 1.67 | 0.156 | 0.148 | 0.242 | 1.61 | 1.25 | 0.447 |
+| replace | 0.0886 | 0.0936 | – | 0.177 | 0.513 | 0.229 | – | – | – |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: regex-interp-memory unit=" MB" title="regex: peak memory, interpreters" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.5; best of 5 runs" -->
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| captures | 131.8 | 112.9 | 303.0 | 138.4 | 237.8 | 145.1 | 153.5 | 293.5 | 133.7 |
+| ignorecase | 107.6 | 111.1 | 303.0 | 117.7 | 237.7 | 118.2 | 196.9 | 389.8 | 123.1 |
+| ips | 107.6 | 111.1 | 303.1 | 117.7 | 237.7 | 143.0 | 153.5 | 293.4 | 156.3 |
+| replace | 199.0 | 202.0 | – | 302.1 | 237.7 | 214.7 | – | – | – |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | C# | Java | Kotlin | Go | Swift | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| captures | 2 / 69 | 12 / 165 | 14 / 131 | 16 / 164 | 11 / 109 | 22 / 150 | 9 / 88 | 7 / 82 | 4 / 75 | 7 / 95 | 7 / 87 | 3 / 69 |
+| ignorecase | 1 / 32 | 7 / 109 | 8 / 75 | 9 / 104 | 5 / 62 | 15 / 97 | 3 / 52 | 3 / 49 | 3 / 43 | 2 / 50 | 8 / 75 | 2 / 32 |
+| ips | 1 / 64 | 7 / 140 | 8 / 107 | 10 / 149 | 5 / 97 | 15 / 128 | 4 / 93 | 3 / 80 | 3 / 77 | 2 / 85 | 6 / 104 | 2 / 66 |
+| replace | 1 / 43 | 7 / 116 | 8 / 85 | 9 / 112 | 5 / 71 | 15 / 106 | 3 / 61 | 3 / 56 | 3 / 56 | 2 / 61 | 3 / 59 | 2 / 42 |

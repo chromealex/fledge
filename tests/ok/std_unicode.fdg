@@ -63,6 +63,15 @@ test "nfc" {
 	assert unicode.nfc("a"+unicode.char(0x302)+unicode.char(0x323))=="ậ"
 	assert unicode.nfc(unicode.char(0x212B))=="Å"
 }
+test "nfc of a long run of marks" {
+	let low = unicode.char(0x301)+unicode.char(0x300)
+	let high = unicode.char(0x315)
+	// marks of one class keep their order; with 100,000 the time must not grow with the square
+	for n in [1, 10, 11, 12, 100, 100000] {
+		assert unicode.nfc("x"+join(array(n, high+low), "")+"y")=="x"+join(array(n, low), "")+join(array(n, high), "")+"y"
+	}
+}
+
 test "classes" {
 	assert unicode.is_letter('a')&&unicode.is_letter(0x5E9)&&unicode.is_letter(0x65E5)&&!unicode.is_letter('1')
 	assert unicode.is_digit('7')&&unicode.is_digit(0x661)&&!unicode.is_digit('x')

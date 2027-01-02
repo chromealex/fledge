@@ -1,0 +1,82 @@
+
+## image
+
+Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7; median of 5 runs.
+
+### image: run time, seconds
+
+<!-- chart: image-run-time unit=" s" title="image: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.6" -->
+| | fledge --release | fledge | c stb | rust image |
+|---|---:|---:|---:|---:|
+| png-read | 🟢 **0.0702** | 0.0703 | 🔴 0.158 | 0.081 |
+| jpeg-read | 🟢 **0.0482** | 🟢 **0.0482** | 🔴 0.064 | 0.0542 |
+| resize | 0.084 | 🟢 **0.0811** | – | 🔴 0.16 |
+| png-write | 0.201 | 0.203 | 🔴 1.37 | 🟢 **0.129** |
+| jpeg-write | 🟢 **0.13** | 🟢 **0.13** | 0.274 | 🔴 0.303 |
+| png-small | 🔴 1.74 | 🔴 1.74 | 1.19 | 🟢 **0.952** |
+
+### image: peak memory, MB
+
+<!-- chart: image-memory unit=" MB" title="image: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | fledge --release | fledge | c stb | rust image |
+|---|---:|---:|---:|---:|
+| png-read | 🟢 **76** | 🟢 **76** | 84 | 🔴 85 |
+| jpeg-read | 🟢 **53** | 🟢 **53** | 67 | 🔴 85 |
+| resize | 🟢 **67** | 🟢 **67** | – | 🔴 157 |
+| png-write | 🟢 **101** | 🟢 **101** | 🔴 148 | 146 |
+| jpeg-write | 🟢 **64** | 🟢 **64** | 67 | 🔴 85 |
+| png-small | 🟢 **99** | 🟢 **99** | 🔴 170 | 111 |
+
+### image: size of the program, KB
+
+<!-- chart: image-size unit=" KB" title="image: size of the program, KB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.1" -->
+| | fledge --release | fledge | c stb | rust image |
+|---|---:|---:|---:|---:|
+| img | 623 | 1059 | 🟢 **236** | 🔴 4918 |
+
+### image: size of the source
+
+<!-- chart: image-source unit="" title="image: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.7" -->
+| | fledge --release | c stb | rust image |
+|---|---:|---:|---:|
+| lines | 🟢 **14** | 🔴 39 | 34 |
+| tokens | 🟢 **215** | 🔴 557 | 538 |
+
+### image: the smallest PNG file of the picture, MB (png-small)
+
+<!-- chart: image-png-small unit=" MB" title="image: the smallest PNG file of the picture, MB (png-small)" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0" -->
+| | fledge --release | fledge | c stb | rust image | php |
+|---|---:|---:|---:|---:|---:|
+| png-small | 🟢 **24.61** | 🟢 **24.61** | 33.54 | 24.97 | 🔴 33.85 |
+
+### image, interpreters: run time, seconds
+
+<!-- chart: image-interp-run-time unit=" s" title="image, interpreters: run time, seconds" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0" -->
+| | fledge interp | fledge run | php |
+|---|---:|---:|---:|
+| png-read | 🟢 **0.0724** | 0.0747 | 🔴 0.169 |
+| jpeg-read | 🟢 **0.0506** | 0.0533 | 🔴 0.0859 |
+| resize | 🟢 **0.084** | 0.0865 | 🔴 0.21 |
+| png-write | 🟢 **0.203** | 🟢 **0.203** | 🔴 0.814 |
+| jpeg-write | 🟢 **0.133** | 🔴 0.137 | 0.136 |
+| png-small | 🔴 1.75 | 🔴 1.75 | 🟢 **0.82** |
+
+### image, interpreters: peak memory, MB
+
+<!-- chart: image-interp-memory unit=" MB" title="image, interpreters: peak memory, MB" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 2.0" -->
+| | fledge interp | fledge run | php |
+|---|---:|---:|---:|
+| png-read | 🟢 **80.0** | 83.2 | 🔴 102.1 |
+| jpeg-read | 🟢 **56.5** | 59.4 | 🔴 68.1 |
+| resize | 🟢 **70.8** | 73.8 | 🔴 82.6 |
+| png-write | 🟢 **105.6** | 108.2 | 🔴 168.2 |
+| jpeg-write | 🟢 **67.9** | 71.4 | 🔴 80.2 |
+| png-small | 🟢 **103.1** | 106.4 | 🔴 168.1 |
+
+### image, interpreters: size of the source
+
+<!-- chart: image-interp-source unit="" title="image, interpreters: size of the source" caption="Intel(R) Core(TM) i9-14900K, Windows 11, 2027-01-01, load 1.8" -->
+| | fledge interp | php |
+|---|---:|---:|
+| lines | 🟢 **14** | 🔴 19 |
+| tokens | 🟢 **215** | 🔴 317 |
