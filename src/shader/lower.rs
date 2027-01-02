@@ -784,7 +784,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let wide = g == I1 && items.iter().any(|x| l.exact(x).is_some_and(|(v, _)| !is_i32(v)));
         if wide || !matches!(g, G::V(..) | G::M(_)) || g.kind().is_some_and(S::wide) {
             l.lets.insert((l.file, c.name.clone()));
-            l.globals.insert((l.file, c.name.clone()), G::Buf(Box::new(if wide { G::V(S::L, 1) } else { g })));
+            l.globals.insert((l.file, c.name.clone()), G::Buf(Box::new(if wide { G::Other } else { g })));
             continue;
         }
         // in a file with shaders its floats have 32 bits, as those of the buffers
@@ -1462,6 +1462,7 @@ impl Lower<'_> {
     fn has_far(&self, e: &Expr) -> bool {
         match &e.k {
             EK::Int(v) => !is_i32(*v),
+            EK::Bin(op, ..) if op.is_cmp() => false,
             EK::Var(n, _) => self.item(n).and_then(|x| self.nums.get(&x)).is_some_and(|(v, long)| *long || !is_i32(*v)),
             _ => {
                 let mut far = false;
@@ -2618,6 +2619,8 @@ impl Lower<'_> {
                     self.copy(x, &t);
                     if k == 0 {
                         first = t;
+                    } else if first == I1 && t != I1 {
+                        first = G::Other; // `[1, far]` holds longs: the checker tells
                     }
                 }
                 G::Buf(Box::new(first))
