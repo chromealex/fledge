@@ -1,0 +1,120 @@
+// Loops over levels with a loop over frames in them, which calls functions that take out and replace. What they free is
+// free from the next frame on, but not while the level still has a name for it
+struct Unit {
+	id: int
+	name: str
+}
+
+struct World {
+	units: [Unit]
+	grid: [int]
+}
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}" }
+
+fn kill(w: World, id: int) {
+	for i in 0..len(w.units) {
+		if w.units[i].id==id {
+			remove(w.units, i)
+			return
+		}
+	}
+}
+
+fn step(w: World, i: int) {
+	w.grid = [i, i+1, i+2]
+	kill(w, i)
+}
+
+fn waves(w: World) -> int {
+	var right = 0
+	for level in 0..3 {
+		push(w.units, unit(level*100))
+		let last = w.units[len(w.units)-1]
+		for i in level*100..level*100+20 {
+			kill(w, i)
+			w.grid = [i, i+1, i+2]
+			push(w.units, unit(i+1))
+		}
+		if last.name==$"unit {level*100}" { right += 1 }
+	}
+	return right
+}
+
+fn first(w: World) -> Unit? = w.units[0]
+
+test "a unit of the level is used after the frames that remove it" {
+	let w = World { units: [], grid: [] }
+	for level in 0..3 {
+		push(w.units, unit(level*100))
+		let last = w.units[len(w.units)-1]
+		for i in level*100..level*100+20 {
+			step(w, i)
+			push(w.units, unit(i+1))
+		}
+		assert last.name==$"unit {level*100}"
+	}
+	for level in 0..3 {
+		push(w.units, unit(level*100))
+		let last = w.units[len(w.units)-1]
+		for i in level*100..level*100+20 {
+			w.grid = [i, i+1, i+2]
+			kill(w, i)
+			push(w.units, unit(i+1))
+		}
+		assert last.name==$"unit {level*100}"
+	}
+	assert waves(w)==3
+	for i in 0..2 { assert waves(w)==3 }
+}
+
+test "a unit out of a function around the frames, and the array of the level" {
+	let w = World { units: [], grid: [] }
+	for i in 0..3 {
+		w.units = [unit(i), unit(i+1)]
+		if let u = first(w) {
+			for k in 0..9 {
+				kill(w, k)
+				push(w.units, unit(k+50))
+			}
+			assert u.name==$"unit {i}"
+		}
+	}
+	for i in 0..3 {
+		w.units = [unit(i), unit(i+1)]
+		w.grid = [i]
+		let grid = w.grid
+		for k in 0..9 { step(w, k) }
+		assert grid[0]==i&&len(grid)==1&&w.grid[0]==8&&len(w.units)==0
+	}
+}
+
+// it takes out something of another type than the loop itself
+fn cut(grids: [[int]]) {
+	if len(grids)>2 { remove(grids, 0) }
+}
+
+fn mixed(w: World, grids: [[int]], from: int) {
+	for level in from..from+3 {
+		push(w.units, unit(level+1000))
+		let last = w.units[len(w.units)-1]
+		for i in 0..40 {
+			push(grids, [i, i])
+			cut(grids)
+			if len(w.units)>2 { remove(w.units, 0) }
+			push(w.units, unit(i))
+		}
+		assert last.name==$"unit {level+1000}"
+	}
+}
+
+test "a unit that the frames remove beside a function that removes other things" {
+	let w = World { units: [unit(1), unit(2)], grid: [] }
+	let grids: [[int]] = []
+	for k in 0..3 { mixed(w, grids, k*3) }
+	assert w.units[len(w.units)-1].name=="unit 39"&&grids[1][0]==39
+}
+
+fn main() {
+	print("ok")
+}

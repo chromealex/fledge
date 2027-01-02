@@ -1,0 +1,96 @@
+// Levels with many frames: what functions take out and replace in a frame goes at the next frame, not at the next level.
+struct Unit { id: int, name: str }
+struct World { units: [Unit], live: [Unit], grid: [int], focus: Unit }
+
+fn kill(w: World, id: int) {
+	for i in 0..len(w.units) {
+		if w.units[i].id==id {
+			remove(w.units, i)
+			return
+		}
+	}
+}
+
+fn step(w: World, i: int) {
+	w.grid = [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7]
+	push(w.units, Unit { id: i, name: $"unit {i}" })
+	kill(w, i-1)
+}
+
+// in a function that got the world from outside
+fn play(w: World, level: int, frames: int) {
+	push(w.units, Unit { id: level-10, name: $"level {level}" })
+	for i in 0..frames {
+		w.grid = [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7]
+		push(w.units, Unit { id: i, name: $"unit {i}" })
+		kill(w, i-1)
+	}
+	kill(w, frames-1)
+}
+
+// in one that made it: a unit goes from list to list
+fn own(frames: int) -> int {
+	let w = World { units: [], live: [], grid: [], focus: Unit { id: 0, name: "" } }
+	for i in 0..frames {
+		push(w.live, Unit { id: i, name: $"name {i}" })
+		let u = pop(w.live)
+		if i%2==0 { push(w.units, u) }
+		w.grid = [i, i+1]
+		kill(w, i-2)
+	}
+	return len(w.units)
+}
+
+// one that calls itself, and one with a loop and an array of its own
+fn trim(w: World, n: int) {
+	if n>0 {
+		if len(w.units)>2 { remove(w.units, 0) }
+		trim(w, n-1)
+	}
+}
+
+fn sweep(w: World) -> int {
+	let names: [str] = []
+	var i = 0
+	while i<len(w.units) {
+		if w.units[i].id<0 {
+			push(names, w.units[i].name)
+			remove(w.units, i)
+		} else { i += 1 }
+	}
+	return len(names)
+}
+
+fn with_both(w: World, frames: int) {
+	for i in 0..frames {
+		w.grid = [i, i+1, i+2, i+3]
+		trim(w, 2)
+		sweep(w)
+	}
+}
+
+// the level holds a unit: the frames free the old grids all the same
+fn held(w: World, frames: int) {
+	for level in 0..2 {
+		push(w.units, Unit { id: level, name: $"level {level}" })
+		let last = w.units[len(w.units)-1]
+		for i in 0..frames {
+			w.grid = [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7]
+			kill(w, i)
+		}
+		w.focus.id += len(last.name)
+	}
+}
+
+fn main() {
+	let w = World { units: [], live: [], grid: [], focus: Unit { id: 0, name: "" } }
+	for level in 0..2 {
+		push(w.units, Unit { id: level-20, name: $"level {level}" })
+		for i in 0..1000000 { step(w, i) }
+		kill(w, 999999)
+	}
+	for level in 0..2 { play(w, level, 1000000) }
+	with_both(w, 1000000)
+	for i in 0..2 { held(w, 1000000) }
+	print(len(w.units), len(w.grid), own(1000000))
+}

@@ -1,0 +1,43 @@
+// Each frame makes a unit, and functions that store nothing take the old ones out.
+struct Unit { id: int, name: str, path: [int] }
+struct World { units: [Unit], shots: [Unit], all: {int: Unit} }
+
+fn kill(w: World, id: int) {
+	for i in 0..len(w.units) {
+		if w.units[i].id==id {
+			remove(w.units, i)
+			return
+		}
+	}
+}
+fn step(w: World, frame: int) -> int {
+	for k in 3..5 { kill(w, frame-k) }
+	return len(w.units)
+}
+fn cut(shots: [Unit]) {
+	while len(shots)>4 { pop(shots) }
+}
+fn forget(w: World, id: int) {
+	if has(w.all, id) { remove(w.all, id) }
+}
+
+fn next(shots: [Unit]) -> Unit? {
+	if len(shots)<4 { return none }
+	return remove(shots, 0)
+}
+
+fn main() {
+	let w = World { units: [], shots: [], all: {} }
+	var n = 0
+	for frame in 0..1000000 {
+		push(w.units, Unit { id: frame, name: $"unit {frame}", path: [frame, 1] })
+		push(w.shots, Unit { id: frame, name: $"shot {frame}", path: [] })
+		w.all[frame] = Unit { id: frame, name: "", path: [frame] }
+		n = (n+step(w, frame))%1000003
+		if let u = next(w.shots) { n = (n+len(u.name))%1000003 }
+		push(w.shots, Unit { id: frame, name: "new", path: [] })
+		cut(w.shots)
+		forget(w, frame-2)
+	}
+	print(n, len(w.units), len(w.shots), len(w.all))
+}

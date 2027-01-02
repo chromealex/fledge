@@ -171,7 +171,7 @@ pub(crate) fn own_vars(b: &[Stmt]) -> Ids {
 }
 /// The same for a whole function, where a value that a call of a function of the program makes new
 /// (`own::new_value`: `let all = new_part()`) is made by this run too.
-fn own_vars_of(p: &Prog, values: &Vals, b: &[Stmt]) -> Ids {
+pub(crate) fn own_vars_of(p: &Prog, values: &Vals, b: &[Stmt]) -> Ids {
     own_vars_by(b, &|e| fresh(e) || matches!(e.k, EK::Call(_, _, _, Callee::User(_))) && crate::own::new_value(p, values, e, 0))
 }
 fn own_vars_by(b: &[Stmt], new: &dyn Fn(&Expr) -> bool) -> Ids {
@@ -225,6 +225,8 @@ pub struct Facts {
     /// that can be put into any older arena. A keep loop may call them: the call gets the arena of the round's
     /// older data through `tn_ks`, and their stores go there (src/own.rs).
     pub pkeep: Vec<bool>,
+    /// those of them that store nothing there and only take out (`Facts::removers`)
+    pub removes: Vec<bool>,
     /// what the functions of `pkeep` store there as it is, without making it (src/own.rs)
     pub lent: Vec<crate::own::Lent>,
     /// those of `pkeep` that need no arena for it: they make and free nothing there (`own::idle`)
@@ -239,7 +241,7 @@ pub struct Facts {
     /// where the program puts values that may have another place already (src/own.rs)
     pub seconds: std::sync::OnceLock<crate::own::Seconds>,
     /// what each function may free in the arena of its caller (see `Facts::kdrops`)
-    kdrops: Vec<std::sync::OnceLock<(HashSet<String>, Vec<Ty>)>>,
+    kdrops: Vec<std::sync::OnceLock<crate::own::Drops>>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
@@ -600,7 +602,8 @@ impl Facts {
     /// Both interpreters return through the wrapper's frame even for a
     /// final call. They can free its scratch data before popping the frame.
     pub fn interpreted(p: &Prog, fixed: bool) -> Self {
-        Self::heap(p).private_calls(p, fixed, false)
+        let facts = Self::heap(p);
+        if fixed { facts.removers(p).private_calls(p, true, false) } else { facts.private_calls(p, false, false) }
     }
     /// Scalars and immutable text give a capture-free function no way to
     /// retain temporary objects in its arguments. A scalar global can
@@ -614,7 +617,11 @@ impl Facts {
             .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
         if !fixed && !self.quiet.is_empty() {
             // code that may still change (--hot, a library): a callback of later code may keep what it gets
+            let removers = self.removes.contains(&true);
             self = Facts::with_quiet(p, self.values.clone(), HashSet::new(), true);
+            if removers {
+                self = self.removers(p);
+            }
         }
         if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
             return self;
@@ -850,22 +857,43 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], lent: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], removes: vec![false; n], lent: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
         (f.pkeep, f.lent) = f.param_keepers(p, owns, lend);
         f.idle = (0..n).map(|i| f.pkeep[i] && crate::own::idle(p, &p.funcs[i], &f.lent[i])).collect();
-        // nor may one that they call take it
+        f.arenas();
+        f
+    }
+    /// `idle` and `asks` after `pkeep`
+    fn arenas(&mut self) {
+        // one that they call may not take an arena either
         loop {
-            let gone: Vec<usize> = (0..n).filter(|i| f.idle[*i] && f.links.calls[*i].iter().any(|g| f.pkeep[*g] && !f.idle[*g])).collect();
+            let gone: Vec<usize> = (0..self.idle.len()).filter(|i| self.idle[*i] && self.links.calls[*i].iter().any(|g| self.pkeep[*g] && !self.idle[*g])).collect();
             if gone.is_empty() {
                 break;
             }
-            gone.into_iter().for_each(|i| f.idle[i] = false);
+            gone.into_iter().for_each(|i| self.idle[i] = false);
         }
-        f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
-        f
+        self.asks = self.links.calls.iter().map(|c| c.iter().any(|g| self.pkeep[*g])).collect();
     }
-    /// The types that function `g` may free in the arena that its caller gives it, and the types of the places there
-    pub fn kdrops(&self, p: &Prog, g: usize) -> &(HashSet<String>, Vec<Ty>) {
+    /// `fn kill(w: World, id: int) { remove(w.all, id) }` keeps nothing, but it may free what it takes out in the arena of
+    /// its caller: it is one of `pkeep` too, and so is one that calls it with data of its own caller. Before `closed_calls`, which changes `keeps`. Not
+    /// under `--hot`, where loops do not let functions free (`own::dcalls`) and a new body may remove nothing.
+    pub fn removers(mut self, p: &Prog) -> Self {
+        let mut may: Vec<bool> = (0..p.funcs.len()).map(|i| !self.funcs[i].keeps && may_take(&p.funcs[i]) && self.stores[i].is_empty()).collect();
+        let mut callers = vec![vec![]; p.funcs.len()];
+        self.links.calls.iter().enumerate().for_each(|(i, c)| c.iter().for_each(|g| callers[*g].push(i)));
+        let mut todo: Vec<usize> = (0..p.funcs.len()).collect();
+        while let Some(i) = todo.pop() {
+            if may[i] && crate::own::removes(p, &self.values, &p.funcs[i].body, &self.removes, &|e| self.links.young(i, e)) {
+                (may[i], self.pkeep[i], self.removes[i]) = (false, true, true);
+                todo.extend(&callers[i]);
+            }
+        }
+        self.arenas();
+        self
+    }
+    /// What function `g` may free in the arena that its caller gives it
+    pub fn kdrops(&self, p: &Prog, g: usize) -> &crate::own::Drops {
         self.kdrops[g].get_or_init(|| crate::own::kdrops_of(p, self, g))
     }
     /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
@@ -876,7 +904,7 @@ impl Facts {
         let found: Vec<Option<crate::own::Lent>> = (0..n)
             .map(|i| {
                 let f = &p.funcs[i];
-                let may = self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line");
+                let may = self.funcs[i].keeps && may_take(f) && self.stores[i].is_empty();
                 may.then(|| crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))).flatten().filter(|l| lend || l.types.is_empty())
             })
             .collect();
@@ -987,6 +1015,10 @@ impl Facts {
     }
 }
 
+/// May this function take the arena of its caller?
+fn may_take(f: &Func) -> bool {
+    f.ext.is_none() && !f.is_test && f.name != "main" && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line")
+}
 /// The function types in a type
 fn fn_types(t: &Ty, out: &mut HashSet<Ty>) {
     match t {

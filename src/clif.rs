@@ -2,7 +2,7 @@
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
 use crate::cgen::{fold_op, key_str, text_type};
-use crate::own::{self, Keep, Target};
+use crate::own::{self, Keep, Lets, Target};
 use crate::fast::{self, appended, chain, fresh_text, growing, only_reads, scalar, Facts};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, SourceLoc,
@@ -53,7 +53,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_ks", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_pass", &[I, I], None), ("tn_ks_pass_on", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_arr_fill", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
@@ -205,7 +205,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, 
             Some(id)
         })
         .collect();
-    let facts = Facts::new(p).closed_calls(p, hot.is_none());
+    let facts = if hot.is_none() { Facts::new(p).removers(p).closed_calls(p, true) } else { Facts::new(p).closed_calls(p, false) };
     let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
     let uses = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| x.sym == "fdg_random_bits"));
     let rnd = uses.then(|| {
@@ -907,7 +907,7 @@ impl<'a> G<'_, 'a> {
             let x = self.rt("tn_ks_take", &[]).unwrap();
             self.b.def_var(v, x);
             self.ks = Some(v);
-            if !self.keep.kdrops.is_empty() {
+            if self.keep.asks() {
                 // whether the caller lets this function free what it replaces there (tn_drop_ks)
                 let d = self.b.declare_var(I);
                 let x = self.rt("tn_ksd_take", &[]).unwrap();
@@ -1306,10 +1306,16 @@ impl<'a> G<'_, 'a> {
     fn lend(&mut self, e: &Expr, t: Target) {
         let sv = self.sv(t);
         match (self.keep.lets_drop(e), t) {
-            (true, Target::Loop(_)) => self.rt("tn_ks_set_d", &[sv]),
-            (true, _) => {
-                let leave = self.leave(t);
-                self.rt("tn_ks_pass", &[sv, leave])
+            (Some(lets), _) => {
+                let all = if let Target::Loop(_) = t { self.int(3) } else { self.leave(t) };
+                let leave = match lets {
+                    Lets::All => all,
+                    Lets::Stored => self.b.ins().band_imm_u(all, 1),
+                    Lets::Taken => self.b.ins().ushr_imm_u(all, 1),
+                };
+                // a function that only takes out may get the arena that this loop has (`Drops::plain`)
+                let over = matches!(t, Target::OuterOr(n) if self.keep.over.contains(&n));
+                self.rt(if over { "tn_ks_pass_on" } else { "tn_ks_pass" }, &[sv, leave])
             }
             _ => self.rt("tn_ks_set", &[sv]),
         };
@@ -1370,7 +1376,7 @@ impl<'a> G<'_, 'a> {
         if t == Target::Outer {
             return ksd;
         }
-        let (ks, own) = (self.b.use_var(self.ks.unwrap()), self.int(1));
+        let (ks, own) = (self.b.use_var(self.ks.unwrap()), self.int(3));
         self.b.ins().select(ks, ksd, own)
     }
     fn exit(&mut self, mark: Option<Value>, sv: Option<Value>) {

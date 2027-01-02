@@ -1,0 +1,140 @@
+// Functions that take items out of arrays and maps with `remove` and `pop` and store nothing. A loop that calls them lets
+// them free what they take out, unless that has another place.
+struct Unit { id: int, name: str, path: [int] }
+struct World { units: [Unit], all: {str: Unit}, dead: [Unit], shown: Unit, sum: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i*2] }
+fn world() -> World = World { units: map(range(0, 4), k => unit(k)), all: {}, dead: [], shown: unit(0), sum: 0 }
+fn waste(w: World, i: int) {
+	let rows = map(range(0, 40), k => [k, i, k+i])
+	w.sum += rows[3][1]%7+len(rows)
+}
+fn show(x: Unit) -> str = $"{x.name} {x.id} {len(x.path)} {x.path[0]}"
+
+fn kill(w: World, id: int) {
+	for i in 0..len(w.units) {
+		if w.units[i].id==id {
+			remove(w.units, i)
+			return
+		}
+	}
+}
+fn step(w: World, i: int) -> bool {
+	kill(w, i-3)
+	return len(w.units)>3
+}
+fn forget(w: World, key: str) {
+	if has(w.all, key) { remove(w.all, key) }
+}
+fn cut(w: World, n: int) {
+	while len(w.units)>n { pop(w.units) }
+}
+// gives back what it takes out
+fn first(w: World) -> Unit {
+	let u = w.units[0]
+	remove(w.units, 0)
+	return u
+}
+
+test "through one function and through two" {
+	let w = world()
+	var more = 0
+	for i in 4..60 {
+		waste(w, i)
+		push(w.units, unit(i))
+		if step(w, i) { more += 1 }
+		waste(w, i)
+	}
+	assert join(map(w.units, u => show(u)), ", ")=="unit 0 0 2 0, unit 57 57 2 57, unit 58 58 2 58, unit 59 59 2 59"
+	assert more==56
+}
+
+test "the last items, and the values of a map" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		push(w.units, unit(i))
+		push(w.units, unit(i+1))
+		cut(w, i%4+1)
+		w.all[$"key {i%7}"] = unit(i)
+		forget(w, $"key {i%5}")
+		waste(w, i)
+	}
+	assert join(map(w.units, u => show(u)), ", ")=="unit 0 0 2 0, unit 57 57 2 57, unit 58 58 2 58, unit 59 59 2 59"
+	assert join(map(keys(w.all), k => k+" "+show(w.all[k])), ", ")=="key 5 unit 54 54 2 54, key 6 unit 55 55 2 55, key 0 unit 56 56 2 56, key 1 unit 57 57 2 57, key 2 unit 58 58 2 58, key 3 unit 59 59 2 59"
+}
+
+test "a unit that something else has stays" {
+	let w = world()
+	for i in 4..60 {
+		waste(w, i)
+		push(w.units, unit(i))
+		if i%3==0 { w.shown = w.units[1] }
+		if i%5==0 { push(w.dead, w.units[0]) }
+		kill(w, i-4)
+		waste(w, i)
+	}
+	assert show(w.shown)=="unit 54 54 2 54"
+	assert join(map(w.dead, u => show(u)), ", ")=="unit 1 1 2 1, unit 6 6 2 6, unit 11 11 2 11, unit 16 16 2 16, unit 21 21 2 21, unit 26 26 2 26, unit 31 31 2 31, unit 36 36 2 36, unit 41 41 2 41, unit 46 46 2 46, unit 51 51 2 51"
+}
+
+test "a unit with a name in the round, and one that the function gives back" {
+	let w = world()
+	for i in 4..60 {
+		push(w.units, unit(i))
+		let u = w.units[0]
+		kill(w, u.id)
+		waste(w, i)
+		w.sum += len(u.name)+u.path[1]
+		push(w.units, unit(i+100))
+		w.shown = first(w)
+		waste(w, i)
+		w.shown.path[0] += 1
+	}
+	assert show(w.shown)=="unit 157 157 2 158"
+	assert w.sum==8498
+	assert join(map(w.units, u => show(u)), ", ")=="unit 58 58 2 58, unit 158 158 2 158, unit 59 59 2 59, unit 159 159 2 159"
+}
+
+// the oldest unit, if there are enough
+fn next(w: World) -> Unit? {
+	if len(w.units)<4 { return none }
+	return remove(w.units, 0)
+}
+fn renamed(w: World, i: int) -> Unit {
+	let u = pop(w.units)
+	u.name = $"renamed {i}"
+	return u
+}
+
+test "what a function gives back is used, or stored" {
+	let w = world()
+	for i in 4..60 {
+		waste(w, i)
+		push(w.units, unit(i))
+		if let u = next(w) {
+			waste(w, i)
+			w.sum += len(u.name)+u.path[1]
+		}
+		push(w.units, unit(i+100))
+		let r = renamed(w, i)
+		waste(w, i)
+		w.sum += len(r.name)
+	}
+	assert w.sum==11240
+	for i in 4..60 {
+		push(w.units, unit(i))
+		if let u = next(w) { push(w.dead, u) }
+		w.shown = renamed(w, i)
+		push(w.units, unit(i))
+		if len(w.dead)>5 { w.dead = w.dead[3..] }
+		waste(w, i)
+	}
+	assert show(w.shown)=="renamed 59 59 2 59"
+	assert join(map(w.dead, u => show(u)), ", ")=="unit 51 51 2 51, unit 52 52 2 52, unit 53 53 2 53, unit 54 54 2 54, unit 55 55 2 55"
+	assert join(map(w.units, u => show(u)), ", ")=="unit 56 56 2 56, unit 57 57 2 57, unit 58 58 2 58, unit 59 59 2 59"
+}
+
+fn main() {
+	print("ok")
+}

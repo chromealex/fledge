@@ -337,13 +337,16 @@ pub struct Keep {
     /// replaces it: the keep loop, and the shape of the value (empty: only the str key of the entry)
     pub outs: HashMap<*const Expr, (Target, Vec<i32>)>,
     /// calls of `calls` whose function may free what it replaces in the arena it gets (`kdrops`): the caller lets it
-    /// (`tn_ksd`), as nothing in the loop can still hold such a value
-    pub dcalls: HashSet<*const Expr>,
+    /// (`tn_ksd`), as nothing in the loop can still hold such a value. See `Lets`
+    pub dcalls: HashMap<*const Expr, Lets>,
     /// in a function that takes the caller's arena: the types of what its stores there free when the caller lets it
     /// (`tn_drop_ks`); empty when it frees nothing
     pub kdrops: HashSet<String>,
     /// and the types of the structs, arrays and maps that those values are in
     kinto: Vec<Ty>,
+    /// the same for `Drops::taken`
+    ktaken: HashSet<String>,
+    kinto_taken: Vec<Ty>,
     /// the stores, pushes and calls that the backend asked for (`Keep::check`)
     asked: std::cell::RefCell<HashSet<usize, Quickly>>,
 }
@@ -473,9 +476,13 @@ impl Keep {
             Target::OuterOr(n) => !self.over.contains(&n),
         }
     }
-    /// Does the call let its function free what it replaces in the arena it gets?
-    pub fn lets_drop(&self, e: &Expr) -> bool {
-        self.dcalls.contains(&(e as *const Expr))
+    /// Does this function use what its caller lets it free?
+    pub fn asks(&self) -> bool {
+        !(self.kdrops.is_empty() && self.ktaken.is_empty())
+    }
+    /// What does the call let its function free of what it replaces in the arena it gets?
+    pub fn lets_drop(&self, e: &Expr) -> Option<Lets> {
+        self.dcalls.get(&(e as *const Expr)).copied()
     }
 }
 
@@ -754,8 +761,8 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     }
     if callees {
         dcalls(p, facts, &w, &from, &shared, &mut k);
+        inner(p, f, &w, &shared, &mut k);
     }
-    inner(p, f, &w, &shared, &mut k);
     k
 }
 
@@ -798,6 +805,26 @@ pub struct Lent {
     pub params: BTreeSet<usize>,
     /// the types of the values, as `aliases` names them
     pub types: HashSet<String>,
+}
+/// Does `b` take more than a number out of data that this function did not make itself, by `remove(w.all, id)`, `pop(a)`, or a
+/// call of a function of `new` with such data? Then it may free that in the arena of its caller, so it is one of
+/// `Facts::pkeep` also when it stores nothing.
+pub fn removes(p: &Prog, values: &Vals, b: &[Stmt], new: &[bool], young: &dyn Fn(&Expr) -> bool) -> bool {
+    fn expr(e: &Expr, takes: &dyn Fn(&Expr) -> bool) -> bool {
+        let mut found = takes(e) || matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| block(&a.body, takes)));
+        parts(e, &mut |x| found = found || expr(x, takes));
+        found
+    }
+    fn block(b: &[Stmt], takes: &dyn Fn(&Expr) -> bool) -> bool {
+        b.iter().any(|s| exprs(s).into_iter().any(|(e, _)| expr(e, takes)) || blocks(s).into_iter().any(|b| block(b, takes)))
+    }
+    let own = crate::fast::own_vars_of(p, values, b);
+    let mine = |e: &Expr| number(&e.ty) || root(e).is_some_and(|v| own.contains(&v)) || young(e);
+    block(b, &|e| match &e.k {
+        EK::Call(_, _, a, Callee::User(g)) => new[*g] && !a.iter().all(mine),
+        EK::Call(_, _, a, _) => taken(e).is_some_and(|(ty, key)| key || !plain(ty, values)) && !mine(&a[0]),
+        _ => false,
+    })
 }
 /// Does a function of `Facts::pkeep` only link values that were there before the call, as `disk.next = top` and `u.target =
 /// none`? Then it takes no memory of the caller's arena and frees none there, so it needs none (`Facts::idle`).
@@ -1057,11 +1084,35 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     // per keep loop: the types it frees; and the loops inside it that replace something
     let mut frees: HashMap<usize, HashSet<String>> = HashMap::new();
     let mut want: HashMap<*const Stmt, Vec<usize>> = HashMap::new();
-    // what a called function frees in such a loop waits in the same lists, and is of other types
-    let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c))).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
+    // what a called function frees in such a loop waits in the same lists. Apart (`taken`, `may`): what functions take out
+    // that only remove. When something may hold such a value, the loop frees the rest, and these calls lose the leave
+    let mut taken_out: HashMap<usize, HashSet<String>> = HashMap::new();
+    let mut may: HashMap<*const Stmt, Vec<usize>> = HashMap::new();
+    let mut takers = vec![];
+    for site in &w.sites {
+        let (Some(c), EK::Call(_, _, _, Callee::User(g))) = (site.call, &site.value.k) else { continue };
+        let Some(&(Target::Loop(t) | Target::OuterOr(t))) = k.calls.get(&c) else { continue };
+        let (d, lets, remover) = (w.facts.kdrops(p, *g), k.dcalls.get(&c), w.facts.removes[*g]);
+        let of = if remover { &mut taken_out } else { &mut frees };
+        of.entry(t).or_default().extend(d.stored.0.iter().cloned());
+        if !remover && lets == Some(&Lets::All) {
+            taken_out.entry(t).or_default().extend(d.taken.0.iter().cloned());
+        }
+        if remover || lets == Some(&Lets::All) {
+            takers.push((c, t, remover));
+        }
+        if lets.is_some() {
+            let of = if remover || d.stored.0.is_empty() { &mut may } else { &mut want };
+            for l in site.around.iter().skip_while(|l| k.loops.get(*l) != Some(&t)).skip(1) {
+                let v = of.entry(*l).or_default();
+                if !v.contains(&t) {
+                    v.push(t);
+                }
+            }
+        }
+    }
     for site in w.sites.iter().filter(|s| k.drops.contains_key(&s.stmt)) {
         let (Target::Loop(t) | Target::OuterOr(t)) = k.stores[&site.stmt] else { continue };
-        if calls.contains(&t) { continue; }
         let Some((l, _)) = site.place else { continue };
         let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         s.node(p.place(l));
@@ -1078,7 +1129,6 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
         let e = site.value as *const Expr;
         let to = k.outs.get(&e).map(|d| &d.0).or_else(|| w.conditional.get(&e).and_then(|(b, _)| k.discard.get(b)).map(|d| &d.1));
         let (Some(Target::Loop(t) | Target::OuterOr(t)), Some((ty, key))) = (to, taken(site.value)) else { continue };
-        if calls.contains(t) { continue; }
         let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         s.node(ty);
         if key {
@@ -1092,7 +1142,7 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
             }
         }
     }
-    if want.is_empty() {
+    if want.is_empty() && may.is_empty() {
         return;
     }
     // a str variable leaves its buffer in the same lists (`tn_untext`), and `let old = v` or a `for x in v` still has it
@@ -1138,22 +1188,42 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
         at.truncate(n);
     }
     let loops: HashMap<*const Stmt, usize> = k.loops.clone();
-    let mut out = HashMap::new();
+    let (mut out, mut back) = (HashMap::new(), HashSet::new());
+    let none = HashSet::new();
     walk(&f.body, f, &mut vec![], &mut |l, at| {
-        let Some(ts) = want.get(&l) else { return };
-        let ok = |t: &usize| {
+        let free = |t: &usize, of: &HashSet<String>| {
             let inside = at.iter().rev().take_while(|h| !matches!(h, Holder::Loop(s) if loops.get(s) == Some(t)));
             inside.into_iter().all(|h| match h {
                 Holder::Loop(_) => true,
-                Holder::Of(ty) => !holds(p, ty, &frees[t]),
+                Holder::Of(ty) => !holds(p, ty, of),
                 Holder::Any => false,
             })
         };
-        let v: Vec<usize> = ts.iter().copied().filter(ok).collect();
+        let (sure, more) = (want.get(&l).map_or(&[][..], |v| v), may.get(&l).map_or(&[][..], |v| v));
+        let mut v: Vec<usize> = vec![];
+        for t in sure.iter().chain(more.iter().filter(|t| !sure.contains(t))) {
+            if !free(t, frees.get(t).unwrap_or(&none)) {
+                continue;
+            }
+            if !free(t, taken_out.get(t).unwrap_or(&none)) {
+                if !sure.contains(t) {
+                    continue;
+                }
+                back.insert(*t);
+            }
+            v.push(*t);
+        }
         if !v.is_empty() {
             out.insert(l, v);
         }
     });
+    for (c, _, remover) in takers.into_iter().filter(|(_, t, _)| back.contains(t)) {
+        if remover {
+            k.dcalls.remove(&c);
+        } else {
+            k.dcalls.insert(c, Lets::Stored);
+        }
+    }
     k.inner = out;
 }
 /// A text that the expression makes, or a literal. `str(x)` of a text is x itself, so only numbers count there.
@@ -1345,22 +1415,58 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
         if all.reaches(*g, me) {
             continue;
         }
-        let (types, into) = facts.kdrops(p, *g);
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
-            k.dcalls.insert(c);
-            k.kdrops.extend(types.iter().cloned());
-            k.kinto.extend(into.iter().cloned());
+        let d = facts.kdrops(p, *g);
+        if let Some(mut lets) = d.may(p, from, a, &before, shared) {
+            if facts.removes[*g] && !facts.removes[me] {
+                lets = Lets::Taken;
+                k.ktaken.extend(d.stored.0.iter().cloned());
+                k.kinto_taken.extend(d.stored.1.iter().cloned());
+            } else {
+                k.kdrops.extend(d.stored.0.iter().cloned());
+                k.kinto.extend(d.stored.1.iter().cloned());
+            }
+            if lets == Lets::All {
+                k.ktaken.extend(d.taken.0.iter().cloned());
+                k.kinto_taken.extend(d.taken.1.iter().cloned());
+            }
+            k.dcalls.insert(c, lets);
             if let Target::OuterOr(t) = to {
                 k.reuse.insert(t); // called from elsewhere, the loop frees it itself
             }
         }
     }
 }
-/// What function `g` may free in the arena of its caller: `Keep::kdrops` and `Keep::kinto`
-pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> (HashSet<String>, Vec<Ty>) {
+/// What a call lets its function free in the arena it gets (`tn_ksd`: 1 is `Drops::stored`, 2 is `Drops::taken`)
+#[derive(Clone, Copy, PartialEq)]
+pub enum Lets {
+    All,
+    Stored,
+    /// The function is one of `Facts::removes`: what it frees is `taken` for the one that calls it, and `stored` for itself
+    Taken,
+}
+/// What a function may free in the arena of its caller: the types, and those of the places where such values are
+#[derive(Default)]
+pub struct Drops {
+    /// `Keep::kdrops`, `Keep::kinto`
+    pub stored: (HashSet<String>, Vec<Ty>),
+    /// what functions take out that it calls and that only remove (`Facts::removes`). The caller may let it free the
+    /// others and not these: `step(w)` still frees the old grid when a unit that its `kill(w, id)` takes out has a second place
+    pub taken: (HashSet<String>, Vec<Ty>),
+}
+impl Drops {
+    /// What may a call with the arguments `a` free here?
+    fn may(&self, p: &Prog, from: &Origins, a: &[Expr], before: &dyn Fn(usize) -> bool, shared: &HashSet<String>) -> Option<Lets> {
+        let ok = |(types, into): &(HashSet<String>, Vec<Ty>)| {
+            let only = |x: &Expr| from.old(x, before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
+            types.is_disjoint(shared) && a.iter().all(only)
+        };
+        let lets = if ok(&self.taken) { Lets::All } else { Lets::Stored };
+        (ok(&self.stored) && !(self.stored.0.is_empty() && (self.taken.0.is_empty() || lets == Lets::Stored))).then_some(lets)
+    }
+}
+pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> Drops {
     let k = plan_in(p, facts, &p.funcs[g], g, false);
-    (k.kdrops, k.kinto)
+    Drops { stored: (k.kdrops, k.kinto), taken: (k.ktaken, k.kinto_taken) }
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
 /// none of those types can be held elsewhere by what the loop keeps (`shared`). Then the loop frees (`reuse`).
@@ -1369,11 +1475,9 @@ fn dcalls(p: &Prog, facts: &Facts, w: &Walk, from: &Origins, shared: &HashSet<St
         let (Some(c), EK::Call(_, _, _, Callee::User(g))) = (site.call, &site.value.k) else { continue };
         let EK::Call(_, _, a, _) = &site.value.k else { continue };
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
-        let (types, into) = facts.kdrops(p, *g);
         let before = |v: usize| !w.decl.get(&v).is_some_and(|d| site.around.iter().any(|l| k.loops.get(l) == Some(&t) && d.contains(l)));
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
-            k.dcalls.insert(c);
+        if let Some(lets) = facts.kdrops(p, *g).may(p, from, a, &before, shared) {
+            k.dcalls.insert(c, lets);
             k.reuse.insert(t);
         }
     }
@@ -1806,7 +1910,9 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     }
     // a loop that calls a function storing into older data (`Keep::calls`) cannot borrow the arena of the caller
     // (`Keep::over`). It frees what it replaces all the same: such a function stores only new values there (`dyn_ok`)
-    let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c))).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
+    // But one that only takes out may use that arena while the loop has it, as if it stood there: no loop in it borrows it.
+    let remover = |e: &Expr| matches!(&e.k, EK::Call(_, _, _, Callee::User(g)) if w.facts.removes[*g]);
+    let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c)) && !remover(s.value)).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
     let before = |t: usize| move |v: usize| !w.decl.get(&v).is_some_and(|d| d.contains(&keep[t]));
     for site in &w.sites {
         // only in a loop of this function
@@ -1883,10 +1989,11 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
         }
     }
     // every store of such a loop into the arena of the caller, also one that frees nothing, must find the lists there
-    k.over = k.stores.values().chain(k.pushes.values()).chain(k.outs.values().map(|o| &o.0)).chain(k.discard.values().map(|d| &d.1)).filter_map(|t| match t {
+    // Not in a function that only takes out: that frees in the lists of its caller (`kdrops`).
+    k.over = if w.facts.removes[w.me] { HashSet::new() } else { k.stores.values().chain(k.pushes.values()).chain(k.outs.values().map(|o| &o.0)).chain(k.discard.values().map(|d| &d.1)).filter_map(|t| match t {
         Target::OuterOr(n) if k.reuse.contains(n) && !calls.contains(n) => Some(*n),
         _ => None,
-    }).collect();
+    }).collect() };
     shared
 }
 
@@ -2682,7 +2789,9 @@ impl<'a> Walk<'a> {
         // only when the new value takes memory: a loop that moves values around (`a[i] = a[j]`) frees nothing
         let makes = |s: &Site| s.around.contains(&l) && s.call.is_none() && !self.round(s, l) && (self.facts.expr(s.value).makes || self.moved.contains(&(s.value as *const Expr)) || self.born.iter().any(|v| stores(s.value, *v)));
         self.sites.iter().any(|s| s.once.is_none() && s.place.is_some_and(|(p, op)| replaced(self.p, p, op, s.text)) && makes(s))
-            || self.takes.iter().any(|s| s.around.contains(&l) && taken(s.value).is_some_and(|(t, key)| key || !scalar(t))) && self.sites.iter().any(makes)
+            || self.sites.iter().any(makes) && (self.takes.iter().any(|s| s.around.contains(&l) && taken(s.value).is_some_and(|(t, key)| key || !scalar(t)))
+                // a function that the loop calls takes it out
+                || self.sites.iter().any(|s| s.around.contains(&l) && s.call.is_some() && matches!(&s.value.k, EK::Call(_, _, _, Callee::User(g)) if self.facts.removes[*g])))
     }
     /// Does a round make something that it does not keep? Else a keep loop would only cost time.
     fn waste(&self, l: *const Stmt, cond: Option<&Expr>, body: &[Stmt]) -> bool {
