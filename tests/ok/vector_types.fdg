@@ -298,6 +298,8 @@ var wider = wide+WIDE[1]
 let same = BIG
 let bigs = [BIG-1, 2]
 let either = len(wides)==2 ? BIG : 1
+let mixed = [1, wide]
+let small = BIG>5 ? 1 : 2
 
 test "a module-level long is a long, also in a table" {
 	let a = u32(WIDE[1])
@@ -307,4 +309,5 @@ test "a module-level long is a long, also in a table" {
 	wider -= wide
 	assert wider==WIDE[1]&&f32(wide)==3000000000.0
 	assert u32(same)==a&&u32(bigs[0])==a-u32(1)&&u32(either)==a&&u32(bigs[1])==u32(2)
+	assert u32(mixed[1])==a&&u32(4294967295)+small==u32(0)
 }
