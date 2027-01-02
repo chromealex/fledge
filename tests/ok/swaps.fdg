@@ -1,0 +1,128 @@
+// A swap of two places, and `a[k] = a[len(a)-1]` with `pop(a)`, leave each value one place. What only looks so does not.
+struct Unit { id: int, name: str, path: [int] }
+struct World { units: [Unit], dead: [Unit], cur: Unit, alt: Unit, rows: [[int]], best: Unit?, last: Unit?, sum: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i*2] }
+fn world() -> World = World { units: map(range(0, 6), k => unit(k)), dead: [], cur: unit(20), alt: unit(21), rows: [[1], [2, 2], [3, 3, 3]], best: none, last: unit(22), sum: 0 }
+fn waste(w: World, i: int) {
+	let junk = map(range(0, 40), k => Unit { id: k, name: $"junk {i} {k}", path: [k, i] })
+	w.sum += junk[3].path[1]
+}
+fn show(u: Unit) -> str = $"{u.id} {u.name} {u.path[0]} {u.path[1]}"
+fn all(w: World) -> str = join(map(w.units, u => show(u)), ", ")
+
+fn swap(a: [Unit], i: int, j: int) {
+	let x = a[i]
+	a[i] = a[j]
+	a[j] = x
+}
+fn cut(a: [Unit], k: int) {
+	a[k] = a[len(a)-1]
+	pop(a)
+}
+fn cut_named(w: World, k: int) -> Unit {
+	let gone = w.units[k]
+	let end = len(w.units)-1
+	w.units[k] = w.units[end]
+	pop(w.units)
+	return gone
+}
+fn flip(w: World) {
+	let a = w.units
+	w.units = w.dead
+	w.dead = a
+}
+
+test "swaps in a loop, and in functions" {
+	let w = world()
+	for i in 6..60 {
+		w.units[i%6] = unit(i)
+		waste(w, i)
+		swap(w.units, i%6, (i+2)%6)
+		swap(w.units, 3, 3)
+		let x = w.cur
+		w.cur = w.alt
+		w.alt = x
+		w.cur = unit(i+100)
+		waste(w, i)
+		let r = w.rows[0]
+		w.rows[0] = w.rows[i%3]
+		w.rows[i%3] = r
+		w.rows[1] = [i, i]
+		let b = w.best
+		w.best = w.last
+		w.last = b
+		if i%4==0 { w.best = unit(i+200) }
+	}
+	assert all(w)=="58 unit 58 58 116, 59 unit 59 59 118, 4 unit 4 4 8, 5 unit 5 5 10, 2 unit 2 2 4, 3 unit 3 3 6"
+	assert $"{show(w.cur)}, {show(w.alt)}"=="159 unit 159 159 318, 158 unit 158 158 316"
+	assert join(map(w.rows, r => str(r[0])), " ")=="54 59 57"
+}
+
+test "the last one takes the place of what goes" {
+	let w = world()
+	for i in 6..60 {
+		push(w.units, unit(i))
+		waste(w, i)
+		cut(w.units, i%len(w.units))
+		waste(w, i)
+		push(w.units, unit(i+100))
+		cut(w.units, len(w.units)-1)
+		push(w.units, unit(i+200))
+		w.cur = cut_named(w, i%4)
+		waste(w, i)
+	}
+	assert all(w)=="256 unit 256 256 512, 257 unit 257 257 514, 258 unit 258 258 516, 259 unit 259 259 518, 53 unit 53 53 106, 54 unit 54 54 108"
+	assert show(w.cur)=="59 unit 59 59 118"
+}
+
+test "two buffers" {
+	let w = world()
+	for i in 0..40 {
+		w.dead = []
+		for k in 0..3 { push(w.dead, unit(i+k)) }
+		waste(w, i)
+		flip(w)
+		waste(w, i)
+	}
+	assert all(w)=="39 unit 39 39 78, 40 unit 40 40 80, 41 unit 41 41 82"
+	assert join(map(w.dead, u => show(u)), ", ")=="38 unit 38 38 76, 39 unit 39 39 78, 40 unit 40 40 80"
+}
+
+test "no swap" {
+	let w = world()
+	for i in 6..40 {
+		push(w.units, unit(i))
+		// the second place of x is not the one that the first store read
+		let x = w.units[0]
+		w.units[0] = w.units[1]
+		w.units[2] = x
+		w.units[0].id += 1
+		assert w.units[1].id==w.units[0].id
+		waste(w, i)
+		// not the last one
+		w.units[3] = w.units[len(w.units)-2]
+		pop(w.units)
+		waste(w, i)
+		// x has two places after it
+		let y = w.units[1]
+		w.units[1] = w.units[4]
+		w.units[4] = y
+		w.cur = y
+		w.units[4] = unit(i)
+		waste(w, i)
+		w.sum += w.cur.path[1]
+		assert len(w.cur.name)>5
+		// something between the two
+		w.units[5] = w.units[len(w.units)-1]
+		push(w.units, unit(i+50))
+		pop(w.units)
+		waste(w, i)
+	}
+	assert all(w)=="38 unit 37 37 74, 38 unit 38 38 76, 37 unit 36 36 72, 5 unit 5 5 10, 39 unit 39 39 78, 5 unit 5 5 10"
+	assert show(w.cur)=="38 unit 37 37 74"
+}
+
+fn main() {
+	print("ok")
+}

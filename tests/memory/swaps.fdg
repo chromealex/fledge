@@ -1,0 +1,41 @@
+// A sort, a heap, `a[k] = a[len(a)-1]` with `pop(a)`, and two buffers: a swap leaves each item one place, so a loop goes on
+// freeing what other lines replace and take out.
+struct Node { cost: int, name: str }
+struct World { heap: [Node], units: [Node], front: [Node], back: [Node] }
+
+fn node(i: int) -> Node = Node { cost: i*7%13, name: $"node {i}" }
+fn put(h: [Node], n: Node) {
+	push(h, n)
+	var k = len(h)-1
+	while k>0&&h[(k-1)/2].cost>h[k].cost {
+		let up = (k-1)/2
+		let x = h[up]
+		h[up] = h[k]
+		h[k] = x
+		k = up
+	}
+}
+fn cut(a: [Node], k: int) {
+	a[k] = a[len(a)-1]
+	pop(a)
+}
+fn flip(w: World) {
+	let a = w.front
+	w.front = w.back
+	w.back = a
+}
+
+fn main() {
+	let w = World { heap: [], units: map(range(0, 8), k => node(k)), front: [], back: [] }
+	var n = 0
+	for frame in 0..1000000 {
+		put(w.heap, node(frame))
+		if len(w.heap)>6 { cut(w.heap, 6) }
+		push(w.units, node(frame+1))
+		cut(w.units, frame%8)
+		w.back = [node(frame+2)]
+		flip(w)
+		n = (n+w.heap[0].cost+len(w.units[3].name)+w.front[0].cost)%1000003
+	}
+	print(n, len(w.units))
+}

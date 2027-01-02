@@ -3336,9 +3336,10 @@ impl<'a> C<'a> {
                     } else {
                         // the arena of the caller only when that one lets this function too
                         let d = match (self.keep.lets_drop(e), t) {
-                            (false, _) => "0",
-                            (_, Target::Loop(_)) => "1",
-                            _ => leave(t),
+                            (0, _) => "0".into(),
+                            (d, Target::Loop(_)) => d.to_string(),
+                            (1, _) => leave(t).into(),
+                            (d, _) => format!("({0}) ? ({0}) | {d} : 0", leave(t)),
                         };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }

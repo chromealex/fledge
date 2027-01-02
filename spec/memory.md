@@ -111,6 +111,10 @@ Memory is given back by regions, never one value at a time:
   - a store that runs once per run of the loop (followed by `return`, or by `break` of the loop) frees nothing;
   - a value of another type read from older data and stored again (`w.focus = w.ents[3]`) has two places: the
     function never frees values of that type;
+  - a swap of two places leaves each value one place: `let x = a[i]`, `a[i] = a[j]`, `a[j] = x`, one right after the other, also
+    of fields (`w.front`, `w.back`). So does `a[k] = a[len(a)-1]`, `pop(a)`. See tests/memory/swaps.fdg.
+    What `pop(a)` or `remove(a, i)` takes out moves too: `let x = pop(a)`, then one store of x, or one in each branch of
+    an `if` or `match`. See tests/memory/taken_items.fdg.
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
@@ -119,9 +123,11 @@ Memory is given back by regions, never one value at a time:
 - **Replaced in a called function.** A function that stores into its parameters' data
   (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
-  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
-  nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
-  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
+  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function.
+  Types of values that the loop also stores into other older data stay: `push(hist, all.cur)` before the call keeps every
+  `Node`, and the function still frees what it replaces of other types. The loop tells it which types stay (`tn_ksd`). Only what
+  a loop of the function made itself is freed there also when its type is one of them.
+  See tests/memory/kept_elsewhere.fdg. Not under `--hot`. Called from elsewhere, the function stores as before.
   A function that changes a text with an operator outside its loops (`all.log += line`, `all.names[k] += "x"` in a map)
   frees nothing this way.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls

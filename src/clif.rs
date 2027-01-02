@@ -1306,12 +1306,14 @@ impl<'a> G<'_, 'a> {
     fn lend(&mut self, e: &Expr, t: Target) {
         let sv = self.sv(t);
         match (self.keep.lets_drop(e), t) {
-            (true, Target::Loop(_)) => self.rt("tn_ks_set_d", &[sv]),
-            (true, _) => {
-                let leave = self.leave(t);
+            (0, _) => self.rt("tn_ks_set", &[sv]),
+            (1, Target::Loop(_)) => self.rt("tn_ks_set_d", &[sv]),
+            (d, _) => {
+                let (leave, d) = (if let Target::Loop(_) = t { self.int(1) } else { self.leave(t) }, self.int(d));
+                let (all, none) = (self.b.ins().bor(leave, d), self.int(0));
+                let leave = self.b.ins().select(leave, all, none);
                 self.rt("tn_ks_pass", &[sv, leave])
             }
-            _ => self.rt("tn_ks_set", &[sv]),
         };
     }
     /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory

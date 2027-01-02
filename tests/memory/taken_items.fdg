@@ -1,0 +1,38 @@
+// What `pop` takes out and a store takes over has one place, as before: a loop with a heap frees all that goes.
+struct Node { cost: int, name: str }
+struct World { open: [Node], spare: [Node], used: [Node], sum: int }
+
+fn node(i: int) -> Node = Node { cost: i*37%101, name: $"node {i}" }
+fn take(w: World) -> Node {
+	let top = w.open[0]
+	let last = pop(w.open)
+	if len(w.open)>0 {
+		w.open[0] = last
+		var k = 0
+		while 2*k+1<len(w.open) {
+			let c = 2*k+2<len(w.open)&&w.open[2*k+2].cost<w.open[2*k+1].cost ? 2*k+2 : 2*k+1
+			if w.open[k].cost<=w.open[c].cost { break }
+			let x = w.open[k]
+			w.open[k] = w.open[c]
+			w.open[c] = x
+			k = c
+		}
+	}
+	return top
+}
+fn use_spare(w: World) {
+	let n = pop(w.spare)
+	push(w.used, n)
+}
+
+fn main() {
+	let w = World { open: map(range(0, 20), k => node(k)), spare: [], used: [], sum: 0 }
+	for frame in 0..1000000 {
+		push(w.open, node(frame))
+		w.sum = (w.sum*7+take(w).cost)%1000003
+		push(w.spare, node(frame+1))
+		use_spare(w)
+		if len(w.used)>8 { w.used = [] }
+	}
+	print(w.sum)
+}

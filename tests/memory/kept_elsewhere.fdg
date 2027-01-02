@@ -1,0 +1,200 @@
+// A loop that keeps one of the units elsewhere too lets the functions that it calls free all else that they replace there
+// (spec/memory.md, "Replaced in a called function").
+struct Unit { id: int, name: str, path: [int], words: [str] }
+struct Squad { path: [int], words: [str] }
+struct Member { id: int, squad: Squad }
+struct World { members: [Member], units: [Unit], target: Unit, log: [Unit], path: [int], lines: [str], paths: [[int]], far: [float], n: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i], words: [] }
+
+// called by the loop that keeps a unit, and by one that keeps none
+fn step(w: World, frame: int) {
+	if frame%50==0 { w.units = [unit(frame), unit(frame+1)] }
+	w.path = range(frame, frame+30+frame%7)
+	w.lines = [$"frame {frame} of a game with a log", $"{len(w.units)} units and {frame%9} more"]
+	w.n = (w.n+w.path[3]+len(w.lines[0])+w.units[0].id)%1000003
+}
+// a function between: it keeps one
+fn aim(w: World, frame: int) {
+	for k in 0..2 {
+		step(w, frame+k)
+		if frame%1000==0 { w.target = w.units[1] }
+	}
+}
+fn turn(w: World, frame: int) {
+	if frame%50==0 { w.units = [unit(frame)] }
+	w.path = range(0, 40+frame%5)
+	w.lines = split($"a {frame} of words that a game shows {frame%13}", " ")
+}
+// its own loop frees the units of its earlier rounds, also when the last one stays
+fn rounds(w: World, frame: int) {
+	for k in 0..8 { w.units = [unit(frame+k), unit(frame)] }
+}
+fn twice(w: World, frame: int) {
+	rounds(w, frame)
+	rounds(w, frame+1)
+}
+// a function between that keeps nothing itself
+fn middle(w: World, frame: int) {
+	w.n += 1
+	for k in 0..2 { step(w, frame+k) }
+}
+// its loop replaces a path and the words of each unit once
+fn walk(w: World, frame: int) {
+	for u in w.units {
+		u.path = range(frame, frame+3)
+		u.words = [$"a unit says {frame} things", $"and {u.id} more of them"]
+	}
+}
+// it keeps units, and the loop that calls it paths
+fn some_of_all(w: World, frame: int) {
+	for k in 0..2 {
+		if frame%10==0 { middle(w, frame+k) }
+		if frame%10000==0 { push(w.log, w.units[0]) }
+	}
+	w.far = array(60, float(frame%7))
+}
+// called outside all loops: nothing keeps what its own loop replaces
+fn alone(w: World, n: int) {
+	for frame in 0..n {
+		step(w, frame)
+		w.units = [unit(frame), unit(frame+1)]
+	}
+}
+fn ends(w: World, n: int) {
+	alone(w, n)
+	w.target = w.units[1]
+}
+// all of them have the same squad: its path is replaced many times in one call
+fn march(w: World, frame: int) {
+	for m in w.members {
+		m.squad.path = range(frame, frame+10+m.id%5)
+		m.squad.words = [$"a squad goes {frame} steps"]
+	}
+}
+// called by a loop, and once outside all loops
+fn both(w: World, n: int) {
+	if n>1 {
+		alone(w, n)
+	} else {
+		step(w, n)
+	}
+	w.target = w.units[0]
+}
+fn world() -> World = World { members: [], units: [unit(0)], target: unit(0), log: [], path: [], lines: [], paths: [], far: [], n: 0 }
+
+// each in a function of its own: what a function keeps elsewhere counts for all its loops
+fn test_log() {
+	let w = world()
+	for frame in 0..500000 {
+		step(w, frame)
+		if frame%5000==0 { push(w.log, w.units[0]) }
+	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("log", w.n, w.target.name, len(w.far))
+}
+fn test_alone_too() {
+	let w = world()
+	for frame in 0..500000 { step(w, frame) }
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("alone_too", w.n, w.target.name, len(w.far))
+}
+fn test_aims() {
+	let w = world()
+	for frame in 0..250000 { aim(w, frame) }
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("aims", w.n, w.target.name, len(w.far))
+}
+fn test_turns() {
+	let w = world()
+	for frame in 0..500000 {
+		turn(w, frame)
+		if frame%5000==0 { w.target = w.units[0] }
+		w.n = (w.n+len(w.lines)+w.path[9])%1000003
+	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("turns", w.n, w.target.name, len(w.far))
+}
+fn test_rounds_twice() {
+	let w = world()
+	for frame in 0..25000 {
+		twice(w, frame)
+		push(w.log, w.units[0])
+		if len(w.log)>9 { w.log = [] }
+	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("rounds_twice", w.n, w.target.name, len(w.far))
+}
+fn test_between() {
+	let w = world()
+	for frame in 0..250000 {
+		middle(w, frame)
+		if frame%5000==0 { w.target = w.units[0] }
+	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("between", w.n, w.target.name, len(w.far))
+}
+fn test_walks() {
+	let w = world()
+	w.units = [unit(1), unit(2), unit(3)]
+	for frame in 0..400000 {
+		walk(w, frame)
+		if frame%5000==0 { push(w.paths, w.units[1].path) }
+	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("walks", w.n, w.target.name, len(w.far))
+}
+fn test_parts() {
+	let w = world()
+	for frame in 0..400000 {
+		some_of_all(w, frame)
+		if frame%20000==0 { push(w.paths, w.path) }
+	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("parts", w.n, w.target.name, len(w.far))
+}
+fn test_outside() {
+	let w = world()
+	ends(w, 800000)
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("outside", w.n, w.target.name, len(w.far))
+}
+fn test_squads() {
+	let w = world()
+	let squad = Squad { path: [], words: [] }
+	for i in 0..200 { push(w.members, Member { id: i, squad: squad }) }
+	for frame in 0..10000 {
+		march(w, frame)
+		if frame%1000==0 { push(w.paths, squad.path) }
+	}
+	for l in w.paths { w.n = (w.n*31+l[1])%1000003 }
+	print("squads", w.n, squad.words[0])
+}
+fn test_both() {
+	let w = world()
+	for i in 0..20 { both(w, i%2) }
+	both(w, 800000)
+	print("both", w.n, w.target.name)
+}
+fn main() {
+	test_log()
+	test_alone_too()
+	test_aims()
+	test_turns()
+	test_rounds_twice()
+	test_between()
+	test_walks()
+	test_parts()
+	test_outside()
+	test_squads()
+	test_both()
+}

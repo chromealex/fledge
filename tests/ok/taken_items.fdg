@@ -1,0 +1,117 @@
+// A value that `pop` or `remove` takes out and a store takes over has one place, as before. One that two stores take has two.
+struct Node { cost: int, name: str, path: [int] }
+struct World { open: [Node], done: [Node], spare: [Node], best: Node, hold: Node?, sum: int }
+
+fn node(i: int) -> Node = Node { cost: i*37%101, name: $"node {i}", path: [i, i+1] }
+fn world() -> World = World { open: [], done: [], spare: [], best: node(0), hold: none, sum: 0 }
+fn show(n: Node) -> int = (n.cost*31+len(n.name)*7+n.path[0]+n.path[1])%10007
+
+fn add(w: World, n: Node) {
+	push(w.open, n)
+	var k = len(w.open)-1
+	while k>0&&w.open[k].cost<w.open[(k-1)/2].cost {
+		let up = (k-1)/2
+		let x = w.open[k]
+		w.open[k] = w.open[up]
+		w.open[up] = x
+		k = up
+	}
+}
+fn take(w: World) -> Node {
+	let top = w.open[0]
+	let last = pop(w.open)
+	if len(w.open)>0 {
+		w.open[0] = last
+		var k = 0
+		while true {
+			var low = k
+			for c in [2*k+1, 2*k+2] {
+				if c<len(w.open)&&w.open[c].cost<w.open[low].cost { low = c }
+			}
+			if low==k { break }
+			let x = w.open[k]
+			w.open[k] = w.open[low]
+			w.open[low] = x
+			k = low
+		}
+	}
+	return top
+}
+
+test "a heap" {
+	let w = world()
+	for i in 0..300 {
+		add(w, node(i))
+		if i%3==2 {
+			let n = take(w)
+			w.sum = (w.sum*7+show(n))%10007
+			if i%4==0 { push(w.done, n) }
+		}
+		if len(w.done)>5 { w.done = [] }
+	}
+	var last = -1
+	while len(w.open)>0 {
+		let n = take(w)
+		assert n.cost>=last
+		last = n.cost
+		w.sum = (w.sum*7+show(n))%10007
+	}
+	assert w.sum==472
+}
+
+// one place on each way, or none
+fn sorted_out(w: World, i: int) {
+	let n = pop(w.open)
+	if i%3==0 { push(w.done, n) } else if i%3==1 {
+		n.name = $"spare {i}"
+		push(w.spare, n)
+	}
+}
+// two places: neither store may free what the other has
+fn both(w: World) {
+	let n = remove(w.open, 0)
+	w.best = n
+	push(w.done, n)
+}
+fn maybe_both(w: World, i: int) {
+	let n = pop(w.open)
+	if i%2==0 { w.best = n }
+	push(w.done, n)
+}
+fn each(w: World) {
+	let n = pop(w.open)
+	for k in 0..2 { push(w.spare, n) }
+}
+fn again(w: World, i: int) {
+	var n = pop(w.open)
+	w.best = n
+	n = w.open[0]
+	w.hold = n
+}
+
+test "one place or two" {
+	let w = world()
+	for i in 0..200 {
+		for k in 0..6 { push(w.open, node(i*6+k)) }
+		sorted_out(w, i)
+		if i%5==0 { both(w) }
+		if i%7==0 { maybe_both(w, i) }
+		if i%11==0 { each(w) }
+		if i%13==0 { again(w, i) }
+		w.sum = (w.sum*3+show(w.best)+(w.hold??w.best).cost)%10007
+		if len(w.done)>4 {
+			let n = pop(w.done)
+			w.sum = (w.sum+show(n))%10007
+		}
+		if len(w.done)>8 { w.done = [] }
+		for n in w.done { w.sum = (w.sum*3+show(n))%10007 }
+		for n in w.spare { w.sum = (w.sum*3+show(n))%10007 }
+		if i%9==0 { w.spare = [] }
+		if i%4==0 { w.open = [] }
+	}
+	assert w.sum==9333
+}
+
+fn main() {
+	print("ok")
+}
