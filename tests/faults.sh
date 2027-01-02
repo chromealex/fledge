@@ -323,4 +323,39 @@ if [ -z "$win" ] && [ -f "$embed" ]; then
         fail "link with libfledge.a: $(cat log)"
     fi
 fi
+
+# Work arrays lie on the stack of their function (spec/memory.md). A C compiler must not make such a function a part of one
+# that calls itself: each call would have the arrays then, and this depth would be too much
+cat > deep.fdg <<'FLEDGE'
+fn odd(n: int) -> int {
+	if n==0 { return 1 }
+	var r = 1
+	if n%5000==7 { r += step1(n%1000) }
+	return (even(n-1)*3+r)%1000003
+}
+fn even(n: int) -> int {
+	if n==0 { return 0 }
+	return (odd(n-1)*7+n%5)%1000003
+}
+fn step1(x: int) -> int {
+	let a = array(240, x)
+	for i in 1..240 { a[i] = (a[i-1]*17+i)%1013 }
+	return a[x%240]+step2(x+a[1])
+}
+fn step2(x: int) -> int {
+	let a = array(240, x)
+	for i in 1..240 { a[i] = (a[i-1]*17+i+1)%1013 }
+	return a[x%240]+step3(x+a[1])
+}
+fn step3(x: int) -> int {
+	let a = array(240, x)
+	for i in 1..240 { a[i] = (a[i-1]*17+i+2)%1013 }
+	return a[x%240]
+}
+
+fn main() { print(odd(12000)) }
+FLEDGE
+want=$("$fledge" run deep.fdg 2>&1)
+got=$("$fledge" build --release deep.fdg -o deep > err 2>&1 && ./deep 2>&1)
+[ -n "$want" ] && [ "$got" = "$want" ] || fail "arrays on the stack below a deep recursion: $got, not $want $(head -c 400 err)"
 exit $bad

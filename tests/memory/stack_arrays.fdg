@@ -1,0 +1,54 @@
+// Each call works with arrays of its own that it gives to nobody, and also stores into older data, through a function value
+// that keeps what it gets too: so nothing of the round can be freed. The arrays lie on the stack of the function, and
+// memory stays flat (3 GB before).
+struct World {
+	found: [int]
+	count: int
+}
+
+fn visit(nodes: [int], at: int, stack: [int], size: [int], on: fn(int) -> bool) {
+	if nodes[at]%3==0 {
+		stack[size[0]] = at
+		size[0] += 1
+	} else {
+		on(nodes[at])
+	}
+}
+
+fn query(nodes: [int], from: int, on: fn(int) -> bool) -> int {
+	let stack = array(512, 0)
+	let size = [0]
+	let near = array(4, vec3(1.0, 0.0, 0.0))
+	near[from%4].y = f32(from)
+	if near[from%4].x+near[from%4].y<0.0 { return 0 }
+	stack[0] = from
+	size[0] = 1
+	var seen = 0
+	while size[0]>0 {
+		size[0] -= 1
+		let at = stack[size[0]]
+		seen += 1
+		if at*2+2<len(nodes) {
+			visit(nodes, at*2+1, stack, size, on)
+			visit(nodes, at*2+2, stack, size, on)
+		}
+	}
+	return seen
+}
+
+fn take(w: World, x: int) -> bool {
+	if w.count<100 { push(w.found, x) }
+	w.count += 1
+	return true
+}
+
+fn main() {
+	let w = World { found: [], count: 0 }
+	let nodes = map(range(0, 1000), i => i*7%30)
+	let on: fn(int) -> bool = x => take(w, x)
+	var s = 0
+	for i in 0..1500000 {
+		s = (s+query(nodes, i%20, on))%1000003
+	}
+	print($"{s} {w.count} {len(w.found)}")
+}

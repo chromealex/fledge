@@ -40,6 +40,8 @@ pub struct Sum {
     cap_writes: Vec<bool>,
     /// it stores into what a captured value holds (not only into the captured value)
     pub(crate) cap_deep: bool,
+    /// the parameters in whose class it may give an array other memory for its items: a push, an insert, or C code
+    grows: Vec<bool>,
 }
 
 impl Sum {
@@ -68,6 +70,8 @@ struct Classes {
     old: Vec<bool>,
     around: Vec<u32>,
     tree: Vec<Nest>,
+    /// arrays that can lie on the stack: the variable of their `let`, and how many items (`Links::fixed`)
+    fixed: HashMap<usize, usize>,
 }
 /// A loop of a function; number 0 stands for the function itself
 struct Nest {
@@ -85,6 +89,7 @@ pub struct Links {
     loops: HashMap<Loop, usize>,
     /// false in tests that compare with the rules without this analysis
     on: bool,
+    deep: Vec<bool>,
 }
 
 const OLD: u32 = 0;
@@ -176,6 +181,10 @@ struct Walk<'a> {
     /// of a function of parallel code: the node of each captured value, by offset (`Func::env`)
     caps: HashMap<i32, u32>,
     cap_written: Vec<u32>,
+    /// nodes whose arrays may get other memory for their items
+    grown: Vec<u32>,
+    /// each `let a = array(8, 0)` or `let a = [1, 2]` with items that hold no memory: the variable, the loop around it, the number of items
+    lets: Vec<(usize, u32, usize)>,
 }
 
 impl<'a> Walk<'a> {
@@ -262,9 +271,21 @@ impl<'a> Walk<'a> {
                 if let (Some(v), Some(x)) = (v, self.var(*id)) {
                     self.join(v, x);
                 }
+                let n = match &e.k {
+                    EK::Call(_, _, a, Callee::Builtin(B::Array)) => if let EK::Int(n) = a[0].k { usize::try_from(n).unwrap_or(0) } else { 0 },
+                    EK::Array(v) => v.len(),
+                    _ => 0,
+                };
+                if n > 0 && matches!(&e.ty, Ty::Arr(t) if !self.h.ty(t) && **t != Ty::Str) {
+                    self.lets.push((*id, self.around, n));
+                }
             }
-            SK::Assign(l, _, r) => {
+            SK::Assign(l, op, r) => {
                 let v = self.expr(f, r);
+                if op.is_some() && matches!(l.ty, Ty::Arr(_)) {
+                    let n = self.expr(f, l).unwrap_or(OLD);
+                    self.grown.push(n);
+                }
                 let map = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
                 if let EK::Var(_, id) = &l.k {
                     if let (Some(v), Some(x)) = (v, self.var(*id)) {
@@ -397,6 +418,7 @@ impl<'a> Walk<'a> {
                 let v: Vec<_> = a.iter().map(|x| self.expr(f, x)).collect();
                 let n = self.made();
                 self.joined(v, n);
+                self.grown.push(n);
                 Some(n)
             }
             EK::Func(_) => Some(self.made()),
@@ -433,6 +455,7 @@ impl<'a> Walk<'a> {
                         self.joined([y], x);
                     }
                 }
+                self.grown.extend(v.iter().enumerate().filter(|(i, _)| s.grows.get(*i).copied().unwrap_or(true)).filter_map(|(_, n)| *n));
                 for (i, x) in a.iter().enumerate() {
                     if s.writes.get(i).copied().unwrap_or(true) && self.h.ty(&x.ty) {
                         self.note(x, v[i]);
@@ -499,7 +522,11 @@ impl<'a> Walk<'a> {
             B::Split | B::Join | B::Find | B::Has | B::Any | B::All | B::Count | B::Sum | B::Range | B::Contains | B::Replace | B::Trim => new(self),
             B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Hash | B::Unhandled | B::Contract | B::CallLine => new(self),
             // changes the order only; sort_by calls a function that may be one of the program
-            B::Sort | B::Reverse | B::Delete => None,
+            B::Sort | B::Reverse => None,
+            B::Delete => {
+                self.grown.extend(first);
+                None
+            }
             B::SortBy => {
                 if let Some(EK::Func(g)) = a.get(1).map(|x| &x.k) {
                     let s = self.sum(*g);
@@ -539,6 +566,7 @@ impl<'a> Walk<'a> {
             B::Push | B::Insert => {
                 let n = first.unwrap_or(OLD);
                 self.joined(v, n);
+                self.grown.push(n);
                 self.store(&a[0], Some(n));
                 None
             }
@@ -572,6 +600,7 @@ impl<'a> Walk<'a> {
         }
         for (g, caps) in cls {
             let v: Vec<Option<u32>> = caps.iter().map(|x| self.expr(f, x)).collect();
+            self.grown.extend(v.iter().flatten());
             let s = self.sum(g);
             self.wild |= s.wild || s.writes.contains(&true);
             if s.caps.len() != v.len() {
@@ -680,8 +709,32 @@ impl Links {
                 todo.extend(users[i].iter().map(|c| at[*c]));
             }
         }
-        let none = || Classes { of: vec![], at: HashMap::default(), old: vec![], around: vec![], tree: vec![] };
-        Links { sums, calls: all, funcs: funcs.into_iter().map(|c| c.unwrap_or_else(none)).collect(), loops, on }
+        let none = || Classes { of: vec![], at: HashMap::default(), old: vec![], around: vec![], tree: vec![], fixed: HashMap::default() };
+        let mut deep = vec![false; n];
+        if funcs.iter().flatten().any(|c| !c.fixed.is_empty()) {
+            let (made, called) = by_value(p);
+            // a call of a function value may reach every function that the program makes a value of its type: such a type
+            // stands between the two
+            let types: Vec<&Ty> = made.keys().copied().collect();
+            let place: HashMap<&Ty, usize> = types.iter().enumerate().map(|(k, t)| (*t, n + k)).collect();
+            let mut next: Vec<Vec<usize>> = (0..n).map(|g| all[g].iter().chain(&calls[g]).copied().chain(called[g].iter().filter_map(|t| place.get(t).copied())).collect()).collect();
+            next.extend(types.iter().map(|t| made[*t].clone()));
+            // a function that calls itself, also through others, may be deep: its arrays stay out of the stack
+            let again = cycles(&next);
+            for (c, _) in funcs.iter_mut().zip(&again).filter(|x| *x.1) {
+                c.iter_mut().for_each(|c| c.fixed.clear());
+            }
+            let mut todo: Vec<usize> = (0..next.len()).filter(|g| again[*g]).collect();
+            deep = again;
+            while let Some(g) = todo.pop() {
+                for x in &next[g] {
+                    if !std::mem::replace(&mut deep[*x], true) {
+                        todo.push(*x);
+                    }
+                }
+            }
+        }
+        Links { sums, calls: all, funcs: funcs.into_iter().map(|c| c.unwrap_or_else(none)).collect(), loops, on, deep }
     }
     /// The class of a place or an argument in function `i`; None: unknown, or it may be older than the function
     fn class(&self, i: usize, e: &Expr) -> Option<u32> {
@@ -703,10 +756,96 @@ impl Links {
         let up = |k: u32| (k != 0).then_some(k);
         self.class(i, e).map(|k| std::iter::successors(up(f.around[k as usize]), move |k| up(f.tree[*k as usize].up)).map(|k| f.tree[k as usize].name))
     }
+    /// Does a function that calls itself, also through others, reach function `i`? Known when the program has such arrays (`fixed`).
+    pub fn deep(&self, i: usize) -> bool {
+        self.deep[i]
+    }
+    /// The arrays of function `i` that nothing leads to after it returns, nor in the next round of the loop around them,
+    /// and that keep the memory of their items: by the variable of their `let`, the number of items. They can lie on the
+    /// stack.
+    pub fn fixed(&self, i: usize) -> &HashMap<usize, usize> {
+        &self.funcs[i].fixed
+    }
     /// Was everything that `e` leads to made in this round of the loop with this body?
     pub fn young_in(&self, body: Loop, e: &Expr) -> bool {
         self.loops.get(&body).is_some_and(|i| self.around(*i, e).is_some_and(|mut a| a.any(|l| l == body)))
     }
+}
+
+/// The nodes of a graph that lead back to themselves: one pass (Tarjan), so that a program of many functions costs little
+fn cycles(next: &[Vec<usize>]) -> Vec<bool> {
+    let n = next.len();
+    let mut back = vec![false; n];
+    // the turn in which a node came, from 1 on, and the first turn that it leads back to; n+1 when its group is done
+    let (mut turn, mut low, mut count) = (vec![0; n], vec![0; n], 0);
+    let mut open = vec![];
+    let mut path: Vec<(usize, usize)> = vec![];
+    for start in 0..n {
+        if turn[start] == 0 {
+            path.push((start, 0));
+        }
+        while let Some((g, k)) = path.last_mut() {
+            let g = *g;
+            if *k == 0 {
+                count += 1;
+                (turn[g], low[g]) = (count, count);
+                open.push(g);
+            }
+            if let Some(x) = next[g].get(*k) {
+                *k += 1;
+                back[g] |= *x == g;
+                if turn[*x] == 0 {
+                    path.push((*x, 0));
+                } else {
+                    low[g] = low[g].min(low[*x]);
+                }
+                continue;
+            }
+            path.pop();
+            if let Some((up, _)) = path.last() {
+                low[*up] = low[*up].min(low[g]);
+            }
+            if low[g] == turn[g] {
+                let at = open.iter().rposition(|x| *x == g).unwrap();
+                let many = open.len() - at > 1;
+                for x in open.drain(at..) {
+                    back[x] |= many;
+                    low[x] = n + 1;
+                }
+            }
+        }
+    }
+    back
+}
+
+/// The functions that the program makes function values, by type; and for each function the types of the function values
+/// that it calls, or that it gives to a built-in or a C function, which may call them.
+fn by_value(p: &Prog) -> (HashMap<&Ty, Vec<usize>>, Vec<Vec<&Ty>>) {
+    fn go<'a>(p: &Prog, e: &'a Expr, made: &mut HashMap<&'a Ty, Vec<usize>>, called: &mut Vec<&'a Ty>) {
+        match &e.k {
+            EK::Func(f) | EK::Closure(f, _) => made.entry(&e.ty).or_default().push(*f),
+            EK::CallFn(g, _) => called.push(&g.ty),
+            EK::Call(_, _, a, to) if matches!(to, Callee::Builtin(_)) || matches!(to, Callee::User(g) if p.funcs[*g].ext.is_some()) => {
+                called.extend(a.iter().map(|x| &x.ty).filter(|t| matches!(t, Ty::Fn(..))));
+            }
+            _ => {}
+        }
+        parts(e, &mut |x| go(p, x, made, called));
+    }
+    fn block<'a>(p: &Prog, b: &'a [Stmt], made: &mut HashMap<&'a Ty, Vec<usize>>, called: &mut Vec<&'a Ty>) {
+        for s in b {
+            crate::fast::exprs(s).iter().for_each(|e| go(p, e.0, made, called));
+            crate::fast::blocks(s).into_iter().for_each(|b| block(p, b, made, called));
+        }
+    }
+    let mut made = HashMap::default();
+    let called = p.funcs.iter().map(|f| {
+        let mut v = vec![];
+        block(p, &f.body, &mut made, &mut v);
+        v
+    }).collect();
+    p.globals.iter().for_each(|g| go(p, &g.val, &mut made, &mut vec![]));
+    (made, called)
 }
 
 /// C functions of the standard library that get or give structs, whose code was read: they copy what they get, store none
@@ -729,11 +868,11 @@ fn ext(h: &Holds, f: &Func, wild: bool, ours: bool) -> Sum {
         let to = if ours { v.first().map_or(OLD, |i| *i as u32 + 1) } else { OLD };
         v.iter().for_each(|i| same[i + 1] = to);
     }
-    Sum { same, writes: vec![wild; n], wild, caps: vec![], cap_writes: vec![], cap_deep: false }
+    Sum { same, writes: vec![wild; n], wild, caps: vec![], cap_writes: vec![], cap_deep: false, grows: vec![f.ext.is_some(); n] }
 }
 
 fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine: bool, on: bool) -> (Sum, Classes, Vec<usize>) {
-    let mut w = Walk { h, sums, nodes: vec![], vars: vec![None; f.locals.len()], at: HashMap::default(), around: 0, tree: vec![Nest { name: 0, up: 0, depth: 0 }], written: vec![], own, wild, ret: 0, caps_mine, used: vec![], caps: HashMap::default(), cap_written: vec![] };
+    let mut w = Walk { h, sums, nodes: vec![], vars: vec![None; f.locals.len()], at: HashMap::default(), around: 0, tree: vec![Nest { name: 0, up: 0, depth: 0 }], written: vec![], own, wild, ret: 0, caps_mine, used: vec![], caps: HashMap::default(), cap_written: vec![], grown: vec![], lets: vec![] };
     w.node(0); // OLD
     for i in 0..f.nparams {
         let n = w.node(0);
@@ -764,10 +903,26 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
     // stores into what a captured value holds: a caller that has no use for `cap_writes` takes them as stores into older data
     let cap_deep = cap_roots.iter().any(|r| written.contains(r));
     let older = &roots[..=n as usize];
+    let grown: HashSet<u32> = std::mem::take(&mut w.grown).into_iter().map(|n| w.root(n)).collect();
+    let grows: Vec<bool> = (1..=n).map(|i| grown.contains(&roots[i as usize])).collect();
+    // `all` has what the function gets, gives back and captures
+    let mut fixed = HashMap::default();
+    let mut twice = HashSet::new();
+    let mut met = HashSet::new();
+    for (id, l, n) in std::mem::take(&mut w.lets) {
+        if !met.insert(id) {
+            twice.insert(id);
+        }
+        let Some(r) = w.vars[id].map(|v| w.root(v)) else { continue };
+        if on && !all.contains(&r) && !grown.contains(&r) && w.nodes[r as usize].around == l {
+            fixed.insert(id, n);
+        }
+    }
+    fixed.retain(|id, _| !twice.contains(id));
     let wild = w.wild || written.contains(&OLD) || !on && !written.iter().all(|r| older.contains(r));
     // number the classes
     let mut number = HashMap::default();
-    let mut c = Classes { of: vec![], at: HashMap::default(), old: vec![], around: vec![], tree: vec![] };
+    let mut c = Classes { of: vec![], at: HashMap::default(), old: vec![], around: vec![], tree: vec![], fixed };
     let mut class = |w: &mut Walk, c: &mut Classes, n: u32| {
         let r = w.root(n);
         *number.entry(r).or_insert_with(|| {
@@ -786,5 +941,5 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
         c.at.insert(e, k);
     }
     c.tree = w.tree;
-    (Sum { same, writes, wild, caps, cap_writes, cap_deep }, c, w.used)
+    (Sum { same, writes, wild, caps, cap_writes, cap_deep, grows }, c, w.used)
 }

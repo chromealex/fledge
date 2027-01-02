@@ -77,6 +77,9 @@ one means nothing in another. `use gl` works there too. Not in an exported funct
 frame, a Fledge function value runs like one that C keeps: a runtime error in it ends the program, and `NAME_keep()`
 after making it keeps it alive (spec/export.md, Memory). A linked .js file cannot `import` others.
 
+The stack of emcc has 64 KB, and a Fledge function may keep work arrays of up to 32 KB there (spec/memory.md): with such
+arrays give it more, as in `-sSTACK_SIZE=1MB`.
+
 ## Browser APIs
 
 `use webgl` (WebGL 2) and `use webgpu` are generated from the WebIDL of their specifications by tools/webidl.py

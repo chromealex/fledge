@@ -259,7 +259,8 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
             pthread_t t;
             pthread_attr_t at;
             pthread_attr_init(&at);
-            pthread_attr_setstacksize(&at, (size_t)8 << 20);
+            pthread_attr_setstacksize(&at, (size_t)9 << 20);
+            pthread_attr_setguardsize(&at, (size_t)1 << 20); // TN_GUARD in src/runtime.c
             pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
             if (pthread_create(&t, &at, j_loop, 0) != 0) { tn_thread_lost(); pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
             pthread_attr_destroy(&at);

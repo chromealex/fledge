@@ -27,7 +27,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)), ("tn_hash64", &[I, I], Some(I)),
     ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_f32", &[F4], Some(I)), ("tn_print_f32", &[F4], None), ("tn_parse_f32", &[I, I], Some(F4)), ("tn_i128_f32", &[W], Some(F4)), ("tn_u128_f32", &[W], Some(F4)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
-    ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
+    ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_arr_here", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_globals", &[I], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
     ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_snap", &[I, I, I, I], None), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None), ("tn_contract", &[I, I, I], None),
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
@@ -443,7 +443,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashMap::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, here: None, ks: None, ksd: None, pools: HashMap::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -577,7 +577,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashMap::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, here: None, ks: None, ksd: None, pools: HashMap::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -813,6 +813,8 @@ struct G<'b, 'a> {
     sides: Vec<Value>,
     /// for the next struct, array or enum literal: the keep loop whose older arena it is made in
     keep_to: Option<Target>,
+    /// the array that comes next lies on the stack: the number of its items (`Keep::stack`)
+    here: Option<usize>,
     /// the arena from the caller (own::Target::Outer), in a function that takes one
     ks: Option<Variable>,
     /// with `ks`, when this function may free there (`Keep::kdrops`): the caller lets it
@@ -1669,11 +1671,7 @@ impl<'a> G<'_, 'a> {
     }
     /// Bytes of a `t` in an array or a field.
     fn size(&self, t: &Ty) -> i64 {
-        match (self.p.value(t), self.p.venum(t)) {
-            (Some(s), _) => self.p.structs[s].vat.size,
-            (_, Some(e)) => self.p.enums[e].vat.size,
-            _ => t.size(),
-        }
+        self.p.item_size(t)
     }
     fn vload(&mut self, m: Mem, t: &Ty, p: Value, off: i32) -> Vec<Value> {
         let l = leaves(self.p, t);
@@ -2086,7 +2084,10 @@ impl<'a> G<'_, 'a> {
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = match self.keep.of_let(s, *id) {
                     Some(t) => vec![self.kept(e, &e.ty, t)], // see `born` in own.rs
-                    None => self.ev(e),
+                    None => {
+                        self.here = self.keep.stack.get(id).copied();
+                        self.ev(e)
+                    }
                 };
                 self.def_local(*id, v);
                 self.set_own(*id, 0);
@@ -3420,10 +3421,12 @@ impl<'a> G<'_, 'a> {
             }
             EK::Array(v) => {
                 let to = self.keep_to.take();
+                let here = self.here.take();
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 let vs: Vec<Vec<Value>> = v.iter().map(|x| if self.p.is_value(t) { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
                 let (n, s, l) = (self.int(vs.len() as i64), self.int(self.size(t)), self.int(ln as i64));
                 let a = match to {
+                    _ if here.is_some() => self.on_stack(t, vs.len()),
                     _ if self.p.deletes_data(&e.ty).is_some() => {
                         let (side, kind) = (self.side(to), self.int(self.p.deletes_data(&e.ty).unwrap()));
                         self.rt("tn_del_arr_new", &[side, n, s, kind, l]).unwrap()
@@ -3559,7 +3562,9 @@ impl<'a> G<'_, 'a> {
                     let n = self.rt("tn_split_count", &[x, sep, l]).unwrap();
                     return Some(self.b.ins().ireduce(types::I32, n));
                 }
+                let here = self.here.take();
                 let a: Vec<Value> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
+                self.here = here;
                 if matches!(b, B::Split | B::Trim | B::Replace | B::Upper | B::Lower) && fresh_text(&args[0]) {
                     // a long text that only this call sees (see the same in cgen.rs): changed in its own buffer, or
                     // freed after the call
@@ -3679,6 +3684,16 @@ impl<'a> G<'_, 'a> {
         self.b.ins().iconcat(z, z)
     }
     /// The address of `v` in the stack frame, stored as a `t`.
+    /// An array of `n` items on the stack, without its items
+    fn on_stack(&mut self, t: &Ty, n: usize) -> Value {
+        let s = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (16 + n as i64 * self.size(t)) as u32, 4));
+        let a = self.b.ins().stack_addr(I, s, 0);
+        let (len, items) = (self.b.ins().iconst(types::I32, n as i64), self.b.ins().stack_addr(I, s, 16));
+        self.store(Mem::Header, len, a, 0);
+        self.store(Mem::Header, len, a, 4);
+        self.store(Mem::Header, items, a, 8);
+        a
+    }
     fn spill(&mut self, t: &Ty, v: Value) -> Value {
         let s = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, self.size(t) as u32, 3));
         let p = self.b.ins().stack_addr(I, s, 0);
@@ -3884,6 +3899,11 @@ impl<'a> G<'_, 'a> {
                     self.fit(a[1], args[1].rg, t, args[1].sp.line);
                 }
                 let x = self.spill(t, a[1]);
+                if let Some(n) = self.here.take() {
+                    let to = self.on_stack(t, n);
+                    let (n, s) = (self.int(n as i64), self.int(self.size(t)));
+                    return self.rt("tn_arr_here", &[to, n, x, s]);
+                }
                 let (n, s, l) = (self.wide(a[0]), self.int(self.size(t)), self.int(ln as i64));
                 match self.p.deletes_data(ty) {
                     Some(kind) => {

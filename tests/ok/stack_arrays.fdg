@@ -1,0 +1,284 @@
+// Arrays that only their function uses lie on its stack (spec/memory.md); all others live on: those that are given back,
+// stored, captured, pushed into, or used in the next round of a loop.
+value struct P {
+	x: int
+	y: f32
+	z: long
+}
+
+struct Box {
+	a: [int]
+	n: int
+}
+
+struct W {
+	keep: [int]
+	log: [int]
+	boxes: [Box]
+}
+
+var held: [int] = []
+
+fn sum(a: [int]) -> int {
+	var s = 0
+	for x in a { s += x }
+	return s
+}
+
+fn line(a: [int]) -> str {
+	return join(map(a, x => str(x)), " ")
+}
+
+fn grow(a: [int], n: int) {
+	for i in 0..n { push(a, i) }
+}
+
+fn swap_in(w: W, a: [int]) {
+	w.keep = a
+}
+
+fn same(a: [int]) -> [int] {
+	return a
+}
+
+// stays: works with its items, through calls too
+fn stays(w: W, n: int) -> int {
+	let a = array(64, n)
+	let b = [n, n+1, n+2]
+	var p = array(16, P { x: n, y: 1.5, z: 7 })
+	for i in 0..64 { a[i] += i*b[i%3] }
+	p[3].x += 5
+	p[4] = P { x: 1, y: 2.0, z: 3 }
+	push(w.log, n)
+	sort(a)
+	reverse(a)
+	return sum(a)+p[3].x+p[4].x+int(p[15].z)+len(a)+sum(b)
+}
+
+fn swaps(w: W, n: int) -> int {
+	let a = array(8, 0)
+	let b = array(8, 1)
+	var from = a
+	var to = b
+	for r in 0..5 {
+		for i in 0..8 { to[i] = from[(i+1)%8]+n+r }
+		let t = from
+		from = to
+		to = t
+	}
+	push(w.log, from[0])
+	return sum(from)*3+sum(to)
+}
+
+fn last_round(w: W, n: int) -> int {
+	var old = [0, 0, 0]
+	var s = 0
+	for r in 0..5 {
+		let a = [r, r+n, r*n]
+		s = s*7%100003+sum(old)
+		old = a
+		push(w.log, r)
+	}
+	return s+sum(old)
+}
+
+fn round_only(w: W, n: int) -> int {
+	var s = 0
+	for r in 0..5 {
+		let a = array(9, r)
+		var b = a
+		b[2] = n
+		s = s*7%100003+sum(a)
+		push(w.log, r)
+	}
+	return s
+}
+
+fn returned(n: int) -> [int] {
+	let a = array(5, n)
+	a[1] = 2
+	return a
+}
+
+fn in_box(n: int) -> Box {
+	let a = [n, 1]
+	let b = Box { a, n }
+	return b
+}
+
+fn in_choice(n: int) -> [int] {
+	let a = [n, 1]
+	let b = [n, 2]
+	return n%2==0 ? a : same(b)
+}
+
+fn stored(w: W, n: int) {
+	let a = [n, 5]
+	swap_in(w, a)
+	let b = [n, 6]
+	push(w.boxes, Box { a: b, n })
+	let c = [n, 7]
+	held = c
+}
+
+fn pushed(w: W, n: int) -> int {
+	let a = [n, 5]
+	grow(a, 100)
+	let b = [n]
+	push(b, 3)
+	let c = [n, 2]
+	insert(c, 0, 9)
+	push(w.log, len(a))
+	return sum(a)+sum(b)+sum(c)
+}
+
+fn popped(w: W, n: int) -> int {
+	let a = [n, 5, 6]
+	let x = pop(a)+remove(a, 0)
+	push(w.log, x)
+	return x*10+len(a)+a[0]
+}
+
+fn bump(a: [int], i: int, by: int) -> int {
+	a[i] += by
+	return a[i]
+}
+
+fn counter(n: int) -> fn() -> int {
+	let a = [n]
+	return () => bump(a, 0, 1)
+}
+
+fn call(f: fn(int) -> int, n: int) -> int {
+	return f(n)
+}
+
+fn captured(w: W, n: int) -> int {
+	let a = [n, 0]
+	let r = call(x => bump(a, 1, x+len(w.log)%3), 5)
+	return r+a[1]
+}
+
+fn deep(w: W, n: int) -> int {
+	let a = array(200, n)
+	push(w.log, n)
+	return n==0 ? 0 : (deep(w, n-1)+a[n%200])%1000003
+}
+
+fn branch(w: W, n: int) -> int {
+	var b = [1]
+	if n%2==0 {
+		let s = array(6, n)
+		b = s
+	}
+	push(w.log, n)
+	let over = array(6, 77)
+	return sum(b)+sum(over)
+}
+
+fn sliced(w: W, n: int) -> [int] {
+	let a = array(20, n)
+	a[3] = 9
+	push(w.log, 1)
+	return a[2..5]
+}
+
+fn mapped(w: W, n: int) -> [int] {
+	let a = array(20, n)
+	push(w.log, 1)
+	return map(filter(a, x => x>0), x => x+a[0])
+}
+
+fn small(w: W, n: int) -> int {
+	let a: [u8] = array(300, n&255)
+	let f: [bool] = array(70, n%2==0)
+	let g: [float] = [1.5, float(n)]
+	let v: [vec3] = array(4, vec3(1.0, 2.0, f32(n)))
+	a[7] = 200
+	v[2] = v[1]*2.0
+	push(w.log, 1)
+	return int(a[7])+int(a[8])+(f[69] ? 1 : 0)+int(g[1])+int(v[2].z+v[3].z)
+}
+
+fn rows(w: W, n: int) -> int {
+	let rows = [[n, 1], [n, 2]]
+	let r = rows[1]
+	push(w.log, 1)
+	push(r, 4)
+	return sum(rows[1])
+}
+
+test "arrays of a call" {
+	let w = W { keep: [], log: [], boxes: [] }
+	var s = 0
+	let fs: [fn() -> int] = []
+	var kept: [[int]] = []
+	for n in 0..300 {
+		s = s*31%1000003+stays(w, n)
+		s = s*31%1000003+swaps(w, n)
+		s = s*31%1000003+last_round(w, n)
+		s = s*31%1000003+round_only(w, n)
+		s = s*31%1000003+pushed(w, n)+popped(w, n)
+		s = s*31%1000003+captured(w, n)+branch(w, n)
+		s = s*31%1000003+small(w, n)+rows(w, n)
+		stored(w, n)
+		if n%50==0 {
+			push(fs, counter(n))
+			push(kept, returned(n))
+			push(kept, in_box(n).a)
+			push(kept, in_choice(n+1))
+			push(kept, in_choice(n))
+			push(kept, sliced(w, n))
+			push(kept, mapped(w, n))
+		}
+	}
+	s = s*31%1000003+deep(w, 400)
+	for f in fs { s = s*31%1000003+f()+f() }
+	for k in kept { s = s*31%1000003+sum(k) }
+	for b in w.boxes { s = s*31%1000003+sum(b.a) }
+	s = s*31%1000003+sum(w.keep)+sum(held)
+	assert s==784744
+	assert len(w.log)==5513&&sum(w.log)%1000003==481012
+	// the arrays that leave their function keep what they have
+	assert line(returned(4))=="4 2 4 4 4"
+	assert line(kept[1])=="0 1"
+	assert line(w.keep)=="299 5"
+	assert line(held)=="299 7"
+	assert line(w.boxes[17].a)=="17 6"
+}
+
+fn main() {}
+
+fn walk(n: int, next: fn(int) -> int) -> int {
+	let a = array(2000, n)
+	return n==0 ? 0 : (a[n%2000]+next(n-1))%1000003
+}
+
+fn go(n, by: int) -> int {
+	return walk(n, k => go(k, by)+by)
+}
+
+// the arrays take 20 MB together, more than a stack has
+test "a function that calls itself through a function value" {
+	assert go(2500, 1)==128741
+}
+
+fn odd(n: int) -> int {
+	if n==0 { return 1 }
+	let r = n%5000==7 ? work(n) : 1
+	return (even(n-1)*3+r)%1000003
+}
+fn even(n: int) -> int {
+	if n==0 { return 0 }
+	return (odd(n-1)*7+n%5)%1000003
+}
+fn work(x: int) -> int {
+	let a = array(512, x)
+	for i in 1..512 { a[i] = (a[i-1]*17+i)%1013 }
+	return a[x%512]
+}
+
+// the C compiler would make `work` a part of `odd`: 2 KB in each call
+test "functions that call each other, and one of them calls a function with an array" {
+	assert odd(20000)==852674
+}

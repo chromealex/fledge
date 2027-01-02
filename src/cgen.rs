@@ -358,6 +358,8 @@ pub struct C<'a> {
     call_arenas: bool,
     /// for the next struct, array or enum literal: the saved arena (`{n}`) it is made in
     keep_to: Option<Target>,
+    /// the array that comes next lies on the stack: the variable of its `let` (`Keep::stack`)
+    here: Option<usize>,
     /// the keep loops around the current statement, outermost first
     sides: Vec<usize>,
     /// C names of the functions
@@ -451,6 +453,8 @@ fn words(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty())
 }
 
+/// Before a function with arrays on the stack that a recursive one reaches.
+const NOT_INLINE: &str = "__attribute__((noinline)) ";
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
 pub const DEF: char = '\u{1}';
 
@@ -582,6 +586,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         keep: Keep::default(),
         call_arenas: false,
         keep_to: None,
+        here: None,
         sides: vec![],
         names: &names,
         wide: &[],
@@ -762,7 +767,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 let i = i.parse::<usize>().unwrap();
                 if !open(i) {
                     u.push_str("static ");
-                    if dbg.is_none() && !trace && (lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]]) || leaf(rest)) {
+                    if dbg.is_none() && !trace && (lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]]) || leaf(rest)) && !rest.starts_with(NOT_INLINE) {
                         u.push_str("inline ");
                     }
                 }
@@ -1529,6 +1534,14 @@ impl<'a> C<'a> {
             self.grow.clear();
             growing(&f.body, false, &mut self.grow);
             self.keep = own::plan(self.p, &self.facts, f, i);
+            let mut stack: Vec<_> = self.keep.stack.iter().map(|(v, n)| (*v, *n)).collect();
+            stack.sort();
+            let arrays = !stack.is_empty();
+            for (v, n) in stack {
+                let Ty::Arr(t) = &f.locals[v] else { unreachable!() };
+                let t = self.item_ty(t);
+                let _ = writeln!(self.o, "struct {{ tn_arr a; {t} d[{n}]; }} at{v};");
+            }
             self.call_arenas = self.dbg.is_none() && !self.trace && self.can_defer_arenas(f, i);
             if self.keep.takes {
                 self.line("tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;".into());
@@ -1569,6 +1582,12 @@ impl<'a> C<'a> {
             self.o.push_str("}\n");
             if k == 0 && self.wide.get(i) == Some(&true) {
                 self.widen(i, f, from);
+            }
+            if arrays && self.facts.links.deep(i) {
+                // a recursive function that it became a part of would have these arrays in each of its calls
+                let def = format!("{DEF}{i}{DEF}");
+                let at = self.o.rfind(&def).unwrap() + def.len();
+                self.o.insert_str(at, NOT_INLINE);
             }
         }
     }
@@ -2414,7 +2433,10 @@ impl<'a> C<'a> {
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = match self.keep.of_let(s, *id) {
                     Some(t) => self.kept(e, &e.ty, t), // see `born` in own.rs
-                    None => self.expr(e),
+                    None => {
+                        self.here = self.keep.stack.contains_key(id).then_some(*id);
+                        self.expr(e)
+                    }
                 };
                 self.line(format!("v{id} = {v};"));
                 if self.grow.contains(id) {
@@ -3186,6 +3208,7 @@ impl<'a> C<'a> {
             }
             EK::Array(v) => {
                 let to = self.keep_to.take();
+                let here = self.here.take();
                 let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "));
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
@@ -3209,6 +3232,7 @@ impl<'a> C<'a> {
                     .collect();
                 let ct = self.item_ty(t);
                 let a = match to {
+                    _ if here.is_some() => self.on_stack(here.unwrap(), vs.len()),
                     _ if self.p.deletes_data(&e.ty).is_some() => {
                         let to = to.map_or("0".into(), |t| t.to_string());
                         self.tmp(&e.ty, format!("tn_del_arr_new({to}, {}, {}, {}, {ln})", vs.len(), self.size(t), self.p.deletes_data(&e.ty).unwrap()))
@@ -3399,7 +3423,9 @@ impl<'a> C<'a> {
                     });
                     return String::new();
                 }
+                let here = self.here.take();
                 let mut a: Vec<String> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
+                self.here = here;
                 if matches!(b, B::Split | B::Trim | B::Replace | B::Upper | B::Lower) && fresh_text(&args[0]) {
                     // a long text that only this call sees, such as `split(read_file(p), "\n")`: free it after
                     a[0] = self.atom(&Ty::Str, &a[0]);
@@ -3879,6 +3905,11 @@ impl<'a> C<'a> {
         self.line(format!("{t} {v}; if (__builtin_expect(__builtin_{f}_overflow(({t}){}, ({t}){}, &{v}), 0)) tn_panic(217, {ln}, {k}, 0);", a[1], a[2]));
         v
     }
+    /// The array of variable `v` on the stack, with `n` items, without their values
+    fn on_stack(&mut self, v: usize, n: usize) -> String {
+        self.line(format!("at{v}.a.len = at{v}.a.cap = {n}; at{v}.a.p = at{v}.d;"));
+        format!("(&at{v}.a)")
+    }
     fn builtin(&mut self, b: B, args: &[Expr], a: &[String], ty: &Ty, ln: usize) -> String {
         let v = match b {
             B::Print => {
@@ -3907,6 +3938,14 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
                 let (amp, one) = if self.p.is_value(t) { ("", "[]") } else { ("&", "") };
+                if let Some(v0) = self.here.take() {
+                    // a loop over a known number of items: the C compiler takes its widest stores
+                    let n = self.keep.stack[&v0];
+                    let x = self.tmp(t, v);
+                    let a = self.on_stack(v0, n);
+                    self.line(format!("for (int i_ = 0; i_ < {n}; i_++) at{v0}.d[i_] = {x};"));
+                    return a;
+                }
                 match self.p.deletes_data(ty) {
                     Some(kind) => format!("tn_del_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {kind}, {ln})", a[0], self.ty(t), self.size(t)),
                     None => format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t)),

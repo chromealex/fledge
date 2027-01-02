@@ -642,6 +642,7 @@ fn main() {
         fledge::own::text_updates(&mut prog);
         if !interpret {
             fledge::own::direct_setters(&mut prog);
+            fledge::own::vector_fills(&mut prog);
             fledge::own::stream_values(&mut prog);
             // a debugger shows the calls as they are written
             if !debug {

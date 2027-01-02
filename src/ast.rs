@@ -870,6 +870,14 @@ impl Prog {
             _ => None,
         }
     }
+    /// The bytes of a `t` in an array
+    pub fn item_size(&self, t: &Ty) -> i64 {
+        match (self.value(t), self.venum(t)) {
+            (Some(s), _) => self.structs[s].vat.size,
+            (_, Some(e)) => self.enums[e].vat.size,
+            _ => t.size(),
+        }
+    }
     /// Is `t` kept as a value in compiled code: a value struct or a value enum?
     pub fn is_value(&self, t: &Ty) -> bool {
         self.value(t).is_some() || self.venum(t).is_some()

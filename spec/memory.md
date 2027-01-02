@@ -36,6 +36,13 @@ Memory is given back by regions, never one value at a time:
   See tests/rounds/isolated_counter.fdg. Only numeric calls to the standard math module
   are allowed as foreign calls.
 - **Functions** that return a number, bool or plain enum free everything they made when they return.
+- **Arrays on the stack.** `let a = array(512, 0)` or `let a = [1, 2, 3]`, with a number of items that is written there and
+  items that are numbers, bools, vectors or value structs, takes no memory of a region when nothing leads to it after the function
+  returns, or after the round of the loop it is made in. Other functions may read and change its items, but a push,
+  an insert, a store of the array itself, a function value that captures it, C code and parallel code leave it in a region.
+  An array has at most 16 KB there and a function 32 KB, and a function that calls itself, also through others or function
+  values, has none. A recursion that C code makes, with a function value it kept or an `@export fn`, is not seen: it goes
+  less deep. Not under `--hot` and `--interpret`. See tests/memory/stack_arrays.fdg.
 - **Keep loops.** A round that stores values into data that is older than the round (an outer array, map,
   struct or variable) still frees everything else. Such a round runs in a side arena, and every store puts its
   value into the arena of the data it goes into:

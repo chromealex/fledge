@@ -200,7 +200,8 @@ static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), vo
     pthread_attr_t at;
     pthread_t tmp;
     pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, (size_t)8 << 20);
+    pthread_attr_setstacksize(&at, (size_t)9 << 20);
+    pthread_attr_setguardsize(&at, (size_t)1 << 20); // TN_GUARD in src/runtime.c
     if (!t) pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     int ok = pthread_create(t ? t : &tmp, &at, f, a) == 0;
     pthread_attr_destroy(&at);
