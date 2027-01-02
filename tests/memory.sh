@@ -83,18 +83,18 @@ one() {
 }
 export -f one fail limit
 export secs fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
-printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
+printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {} ||
+    fail "not every program was checked with ASan: an xargs or bash of this script failed"
 
 [ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"
 [ "$(uname -sm)" = "Darwin x86_64" ] && echo "SKIP memory leaks: \`leaks\` leaves stopped programs on Intel Macs, and the CI machine froze around them (see tests/objc.sh)"
 # peak memory in MB of a program
 peak() {
-    python3 - "$@" <<'EOF'
+    python3 -c '
 import os, resource, subprocess, sys
 p = subprocess.Popen(sys.argv[1:], stdout=subprocess.DEVNULL)
 _, _, r = os.wait4(p.pid, 0)
-print(int(r.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)))
-EOF
+print(int(r.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)))' "$@"
 }
 # The checks of spec/memory.md ("the region is always that of the array or map") must stop a program where it is not so:
 # the generated C with the choice of the region taken out or turned round, and each check alone.
@@ -288,17 +288,24 @@ if "$fledge" build --lib static --asan "$tmp/loop_errors/er.fdg" -o "$tmp/loop_e
 else fail "errors in loops, debug library: $(tail -5 "$tmp/loop_errors/log")"; fi
 
 # programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
-for f in tests/memory/*.fdg; do
-    n=$(basename "$f" .fdg)
+flat() {
+    n=$(basename "$1" .fdg)
     for mode in --release ""; do
         [ $short = 1 ] && [ -z "$mode" ] && continue
-        "$fledge" build $mode "$f" -o "$tmp/$n.flat" >/dev/null 2>&1 || { fail "build $mode $f"; continue; }
+        out="$tmp/$n.flat${mode:+_release}"
+        # `one` above has built it as a release already
+        if [ -n "$mode" ] && [ -x "$tmp/tests_memory_$n" ]; then out="$tmp/tests_memory_$n"
+        else "$fledge" build $mode "$1" -o "$out" >/dev/null 2>&1 || { fail "build $mode $1"; continue; }; fi
         # parallel_rounds: with every thread of the machine the allocator's caches alone vary between 55 and 110 MB. Two
         # threads need 65 to 75 MB, and 600 MB when the rounds are not freed
-        mb=$([ "$n" = parallel_rounds ] && export FLEDGE_THREADS=2; peak "$tmp/$n.flat")
+        mb=$([ "$n" = parallel_rounds ] && export FLEDGE_THREADS=2; peak "$out")
         echo "$n ${mode:-fast}: $mb MB"
-        [ "$mb" -le 100 ] || fail "$f ${mode:-fast}: peak memory $mb MB, more than 100 MB"
+        [ "$mb" -le 100 ] || fail "$1 ${mode:-fast}: peak memory $mb MB, more than 100 MB"
     done
-done
+}
+export -f flat peak
+export short
+printf '%s\n' tests/memory/*.fdg | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'flat "$1"' _ {} ||
+    fail "not every program of tests/memory was measured: an xargs or bash of this script failed"
 [ -e "$tmp/failed" ] && exit 1
 echo "memory tests passed"
