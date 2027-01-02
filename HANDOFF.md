@@ -102,12 +102,12 @@ What the measurement closes in ACCEPTANCE.json (the other outputs are in bench/w
 
 ## In flight on 2 Jan
 
-- **The commit to check is f53be7f1.** On 2 Jan more came into main after the freeze of 1 Jan (9fcc9b9d): two repairs of shaders (2cac177e) and constant
-  tables, `const DISK = [vec2(0.0, 1.0), vec2(0.5, 0.25)]` (EXPERIMENTAL; it also changes src/check/global.rs). The checks made on 9fcc9b9d have to
-  run again: full CI, the rehearsal, the random programs, http and websocket.
-  The tables of 1 Jan (bench/windows) were measured on 9fcc9b9d. For all 101 programs of bench/ with a `main` and 238 of tests/ok, the compilers
-  of both commits write the same C (`build --release --emit-c`, Linux x64), and src/clif.rs, src/cgen.rs, the VM and the runtime did not change.
-- claude/release-1.0 comes into main without the lines of README.md that name the tag. They belong to the release commit
+- **The code to check is that of f5ee7dbc.** On 2 Jan more came into main after the freeze of 1 Jan (9fcc9b9d): two repairs of shaders (2cac177e), constant
+  tables (f53be7f1, EXPERIMENTAL), and #241 with #187, #193, #219, #221, #222 and #224; #219 repairs a read of freed memory. The checks made on
+  9fcc9b9d have to run again when the owner says that the code is frozen: full CI, the rehearsal, the random programs, http and websocket.
+  The tables of 1 Jan (bench/windows) were measured on 9fcc9b9d. For all 101 programs of bench/ with a `main` the compilers of both commits
+  write the same C (`build --release --emit-c`, Linux x64). Of 238 files of tests/ok five differ: std_unicode, fuzz and three replaced_*.
+- claude/release-1.0 is in main (#240), without the lines of README.md that name the tag. They belong to the release commit
   (RELEASE-1.0.md, "The release commit"), as each push to main deploys the website.
 - Then: full CI by hand on main, the evidence, the readiness report, and the owner's written yes.
 
@@ -217,8 +217,7 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
     of 256. What it prints there changes from run to run, under `fledge run` as often as in release. With `http.close` a small copy is stable.
 - Known crashes of the compiler on wrong programs, for 1.1: a generic struct that holds itself (`struct Box[T] { b: Box[int] }`) overflows
   the stack, src/shader/lower.rs:1037 panics in `fledge lsp` (#189 repairs it), and expressions with
-  some thousand operators overflow the stack (#188). With `--target webgl2` or `glsl`, `count_leading_zeros` is wrong for some values from
-  2^24 on (#193).
+  some thousand operators overflow the stack (#188).
 - Random programs on Linux and macOS (CI, efa24f3b), what they still report: clang's UBSan stops at each http and websocket handler, "call through
   pointer to incorrect function type" (H_CALL, w_call_handler): the types differ only in what the pointers point to. For 1.1 give them one type; until
   then add -fno-sanitize=function. "SELFCHECK failed" when skip equals stop is a fault of tools/difffuzz/gen.py. Changed copies of
@@ -247,6 +246,9 @@ commits that main has.
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
 - Parallel loops can update an item's fields through helpers. The compiler checks aliases and rejects changes to
   shared data. Duplicate items in a loop that updates them give FDG1034. See spec/concurrency.md for limits.
+- `build --release`, a long pure `map` (#182, for 1.1): `delete` of an item that a helper thread made stops a correct program with FDG1035,
+  and the memory of the helpers stays until the program ends. `FLEDGE_THREADS=1` avoids the error (tried on 2 Jan, Linux x64, 200,000 items);
+  `run`, `build` and `--interpret` are right.
 - Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
