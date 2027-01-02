@@ -1235,15 +1235,16 @@ fn reach(p: &Prog, t: &Ty, all: &mut (HashSet<String>, bool)) {
 /// are never freed.
 /// A function that takes the arena of its caller: what a store there replaces (`all.cur = parse(line)`) can be freed like
 /// in a keep loop of the caller (spec/memory.md, "Replaced values"), when the caller lets it (`Keep::dcalls`). Outside its
-/// own keep loops only plain stores of fields, array items and map values (`m[k] = t`: the key stays): not with an operator
-/// and not of boxed numbers. In them `frees` planned the stores; with the leave of the caller they also free what its loop
-/// made before (tn_side_enter_ks), so the place must be older than the function there too. A function that it calls stores
+/// own keep loops only plain stores of fields, array items and map values (`m[k] = t`: the key stays), of texts
+/// also with `+=`: not of numbers with an operator and not of boxed ones. In them `frees` planned the stores; with the
+/// leave of the caller they also free what its loop made before (tn_side_enter_ks), so the place must be older than the function there too. A function that it calls stores
 /// only new values into older data (`dyn_ok`), so none that it stores gets a second place there.
 /// Returns false when the function must never get the leave: then no type stands for what its loops would free with it.
 fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Ids, k: &mut Keep) -> bool {
     let outer = |s: &Site| k.stores.get(&s.stmt) == Some(&Target::Outer);
-    // `m[k] += 1` changes a number of an entry that is there: it stores neither a key nor a value
-    if w.sites.iter().any(|s| outer(s) && (s.key.is_some() && s.place.is_some_and(|(l, op)| op.is_some() && !scalar(p.place(l))) || s.boxed || s.text)) {
+    // `m[k] += 1` changes a number of an entry that is there: it stores neither a key nor a value. `m[k] += "x"` stores a new
+    // text there, and no key
+    if w.sites.iter().any(|s| outer(s) && (s.key.is_some() && s.place.is_some_and(|(l, op)| op.is_some() && !scalar(p.place(l)) && l.ty != Ty::Str) || s.boxed || s.text)) {
         return false;
     }
     let born = k.born.clone();
@@ -1274,7 +1275,10 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
     k.kinto.extend(into);
     let mut drops = vec![];
     for site in w.sites.iter().filter(|s| outer(s) && s.push.is_none()) {
-        let Some((l, None)) = site.place else { continue };
+        let Some((l, op)) = site.place else { continue };
+        if op.is_some() && l.ty != Ty::Str {
+            continue;
+        }
         let (EK::Field(x, ..) | EK::Index(x, _)) = &l.k else { continue };
         if !from.only_place(x, &gone(p, p.place(l), shared), &before) {
             continue;
@@ -2676,7 +2680,9 @@ impl<'a> Walk<'a> {
     }
     fn replaces(&self, l: *const Stmt) -> bool {
         // only when the new value takes memory: a loop that moves values around (`a[i] = a[j]`) frees nothing
-        let makes = |s: &Site| s.around.contains(&l) && s.call.is_none() && !self.round(s, l) && (self.facts.expr(s.value).makes || self.moved.contains(&(s.value as *const Expr)) || self.born.iter().any(|v| stores(s.value, *v)));
+        // (`w.t += "x"` makes the longer text)
+        let grows = |s: &Site| s.place.is_some_and(|(l, op)| op.is_some() && l.ty == Ty::Str);
+        let makes = |s: &Site| s.around.contains(&l) && s.call.is_none() && !self.round(s, l) && (self.facts.expr(s.value).makes || grows(s) || self.moved.contains(&(s.value as *const Expr)) || self.born.iter().any(|v| stores(s.value, *v)));
         self.sites.iter().any(|s| s.once.is_none() && s.place.is_some_and(|(p, op)| replaced(self.p, p, op, s.text)) && makes(s))
             || self.takes.iter().any(|s| s.around.contains(&l) && taken(s.value).is_some_and(|(t, key)| key || !scalar(t))) && self.sites.iter().any(makes)
     }

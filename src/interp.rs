@@ -1341,7 +1341,7 @@ impl<'a> C<'a> {
         Box::new(move |m| unsafe {
             let (mut i, z) = (a(m), z(m));
             if i >= z { return Flow::Next; }
-            let mut slot = [0u64; 18]; // tn_side, as in clif.rs
+            let mut slot = [0u64; 19]; // tn_side, as in clif.rs
             let side = slot.as_mut_ptr().cast();
             tn_side_enter_f(side);
             let mark = Region::new(del);

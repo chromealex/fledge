@@ -1231,7 +1231,7 @@ impl<'a> G<'_, 'a> {
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
         let pool = self.loop_pool(s, cond, body);
         if let Some(k) = self.keep.of_loop(s) {
-            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 144, 3)); // a tn_side
+            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 152, 3)); // a tn_side
             let sv = self.b.ins().stack_addr(I, slot, 0);
             if self.keep.over.contains(&k) {
                 let ks = self.b.use_var(self.ks.unwrap());

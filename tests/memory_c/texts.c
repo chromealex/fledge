@@ -98,6 +98,30 @@ int main(void) {
     }
     tn_side_exit(&loop);
     if (tn_bigs || tn_texts.n) { puts("FAIL text after exit"); return 1; }
+    // The loop of a called function replaces long texts from the loop of its caller, once or twice: the records are used again.
+    static const int32_t text[] = { 0, 1 };
+    for (int twice = 0; twice < 2; twice++) {
+        tn_str *items[4] = { 0 };
+        tn_side_enter_f(&loop);
+        for (int round = 0; round < 1000; round++) {
+            tn_side_round(&loop);
+            tn_side_enter_ks(&inner, &loop, 1);
+            char *mark = tn_mark();
+            for (int i = 0; i < 4 << twice; i++) {
+                tn_release(mark);
+                tn_side_round(&inner);
+                tn_str *s = tn_keep_new(tn_text(5000 + round % 7 * 100), &loop);
+                tn_drop_in(&loop, items[i % 4], text);
+                items[i % 4] = s;
+            }
+            tn_side_exit(&inner);
+        }
+        int records = 0;
+        for (tn_bigrec *r = loop.bigs; r; r = r->next) records++;
+        if (records > 32) { printf("FAIL loop of a function: %d records for 4 texts\n", records); return 1; }
+        tn_side_exit(&loop);
+        tn_drop_after(0);
+    }
     puts("texts table: passed");
     return 0;
 }

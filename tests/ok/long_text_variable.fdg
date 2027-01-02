@@ -1,0 +1,92 @@
+// A loop frees the long text that a variable leaves behind. What was stored from the variable is a copy
+struct World {
+	a: str
+	list: [str]
+	by: {str: str}
+	h: int
+}
+
+fn first(s: str) -> str = s[..1]
+
+fn long(n: int) -> str {
+	var s = "0123456789"
+	while len(s)<n { s += s }
+	return s[..n]
+}
+
+fn world() -> World = World { a: "", list: ["", ""], by: {"x": ""}, h: 0 }
+
+test "a long text of a variable in a field, an item and a map" {
+	let w = world()
+	let base = long(9000)
+	var last = "q"
+	var seen = ""
+	for i in 0..8 {
+		if i>1 { seen += $"{w.a[8995..]} {w.list[i%2][8995..]} {w.by["x"][8995..]} {first(w.a)};" }
+		w.a = last
+		w.list[(i+1)%2] = last
+		w.by["x"] = last
+		last = base+str(i)
+	}
+	assert seen=="567890 567890 567890 0;567891 567891 567891 0;567892 567892 567892 0;567893 567893 567893 0;567894 567894 567894 0;567895 567895 567895 0;"
+	assert len(last)==9001
+}
+
+test "a short text in the long buffer of a variable" {
+	let w = world()
+	let base = long(9000)
+	var last = ""
+	var seen = ""
+	for i in 0..18 {
+		if i%6==0 { last = base+str(i) }
+		if i%6==1 {
+			last = "short"+str(i)
+			w.a = last
+		}
+		if i%6==2 { last = base+"b" }
+		if i%6==4 { seen += w.a+";" }
+	}
+	assert seen=="short1;short7;short13;"
+	assert last[8998..]=="89b"
+}
+
+fn fill(w: World, held: str, n: int) {
+	var mine = held
+	for i in 0..n {
+		w.list[i%2] = mine
+		w.a = held
+		mine = held+str(i)
+	}
+}
+
+test "a variable of the caller" {
+	let w = world()
+	let base = long(6000)
+	var last = "ab"
+	var seen = ""
+	for i in 0..6 {
+		fill(w, last, i+2)
+		last = base+str(i)
+		seen += $"{w.a[max(0, len(w.a)-2)..]} {w.list[0][max(0, len(w.list[0])-3)..]};"
+	}
+	assert seen=="ab ab;90 901;91 911;92 923;93 933;94 945;"
+}
+
+test "a long key that was read before the remove" {
+	let w = world()
+	let base = long(9000)
+	var seen = ""
+	for i in 0..6 {
+		w.by[base+str(i)] = str(i)
+		let k = keys(w.by)[1]
+		w.a = k
+		remove(w.by, k)
+		seen += k[8999..]+w.a[8999..]+" "
+	}
+	assert seen=="9090 9191 9292 9393 9494 9595 "
+	assert len(w.by)==1
+}
+
+fn main() {
+	print("ok")
+}
