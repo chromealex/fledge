@@ -127,7 +127,7 @@ fn rehash[K: key, V](t: Tab[K, V], k: K, v: V) {
 		cap *= 2
 	}
 	let ks = array(int(cap), k)
-	let vs = t.keys_only ? ovs : map(array(int(cap), 0), i => v)
+	let vs = map(array(t.keys_only ? 0 : int(cap), 0), i => v)
 	let cs: [u64] = array(int(cap/8), u64(0))
 	let gmask = cap/8-1
 	for j in 0..long(len(ocs))*8 {

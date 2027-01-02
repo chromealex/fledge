@@ -1,0 +1,29 @@
+// A map that a function makes and that the loop stores: with more than four entries its table had to grow while it was
+// moved to the older data, and the smaller tables stayed.
+struct Game {
+	near: {int: int}
+	names: {int: str}
+}
+
+fn around(i: int) -> {int: int} {
+	let m: {int: int} = {}
+	for k in 0..20 { m[k] = i+k }
+	return m
+}
+
+fn named(i: int) -> {int: str} {
+	let m: {int: str} = {}
+	for k in 0..6 { m[k] = $"n{i+k}" }
+	return m
+}
+
+fn main() {
+	let g = Game { near: {}, names: {} }
+	var n = 0
+	for i in 0..300000 {
+		g.near = around(i)
+		g.names = named(i)
+		n += g.near[19]%3+len(g.names[5])
+	}
+	print($"{n} {len(g.near)} {len(g.names)}")
+}

@@ -1,0 +1,18 @@
+// Sets, counters and LRUs with text keys stay as large as what is in them.
+use collections
+
+fn main() {
+	let seen = collections.set[str]()
+	let counts = collections.counter[str]()
+	let recent = collections.lru[str, str](20)
+	var n = 0
+	for i in 0..2500000 {
+		let name = $"unit {i}"
+		add(seen, name)
+		if i>=20 { remove(seen, $"unit {i-20}") }
+		add(counts, $"kind {i%50}")
+		put(recent, name, $"state {i}")
+		n = (n+len(get(recent, $"unit {i-10}")??""))%1000003
+	}
+	print(n, len(seen), len(counts), len(recent))
+}

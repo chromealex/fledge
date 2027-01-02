@@ -620,6 +620,8 @@ pub struct Prog {
     /// the file of each function, for hot reload, as functions of two files may have the same name: empty for the main
     /// file, `std:NAME` for a standard module, else its path
     pub homes: Vec<std::sync::Arc<str>>,
+    /// for hot reload: what code that may still run relies on about these functions (`own::asked`)
+    pub relied: std::collections::HashSet<crate::own::Ask>,
     /// the checker replaces every use by the value, so backends ignore these
     pub consts: Vec<Const>,
     pub funcs: Vec<Func>,
