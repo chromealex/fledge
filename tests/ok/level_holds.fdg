@@ -1,0 +1,61 @@
+// A level holds a value that its frames take out of the world: it stays until the level ends, whatever else the frames free
+struct Unit {
+	id: int
+	name: str
+}
+
+struct World {
+	units: [Unit]
+	seen: {str: int}
+	grid: [int]
+	n: int
+}
+
+fn main() {
+	print("ok")
+}
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}" }
+
+fn world() -> World = World { units: [unit(1), unit(2)], seen: {}, grid: [], n: 0 }
+
+fn play(w: World, from: int) {
+	for level in from..from+3 {
+		push(w.units, unit(level+1000))
+		let first = w.units[len(w.units)-1]
+		for i in 0..40 {
+			w.grid = [i, i+1, i+2]
+			w.n += len($"garbage {i}")
+			if len(w.units)>2 { remove(w.units, 0) }
+			push(w.units, unit(i))
+		}
+		assert first.name==$"unit {level+1000}"&&first.id==level+1000
+	}
+}
+
+fn play_keys(w: World, from: int) {
+	for level in from..from+3 {
+		w.seen[$"level {level}"] = level
+		let first = keys(w.seen)[len(w.seen)-1]
+		for i in 0..40 {
+			w.grid = [i, i+1, i+2]
+			w.n += len($"garbage {i}")
+			remove(w.seen, $"level {level}")
+			remove(w.seen, $"key {i-1}")
+			w.seen[$"key {i}"] = i
+		}
+		assert first==$"level {level}"
+	}
+}
+
+test "a unit that the frames remove from an array" {
+	let w = world()
+	for k in 0..3 { play(w, k*3) }
+	assert w.units[len(w.units)-1].name=="unit 39"&&w.grid[2]==41
+}
+
+test "a text key that the frames remove from a map" {
+	let w = world()
+	for k in 0..3 { play_keys(w, k*3) }
+	assert w.seen["key 39"]==39&&w.grid[2]==41
+}
